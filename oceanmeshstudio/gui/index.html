@@ -1108,6 +1108,8 @@ async function installLayer(info) {
 }
 function dropLayer(id) {
   const L = S.layerGL.get(id); if (!L) return;
+  if (S.vedit && S.vedit.id === id) { S.vedit = null; S.vdrag = null; }
+  if (S.vmarks && S.vmarks.id === id) S.vmarks = null;
   if (L.tex) gl.deleteTexture(L.tex); if (L.buf) gl.deleteBuffer(L.buf); if (L.vao) gl.deleteVertexArray(L.vao);
   if (L.sbuf) gl.deleteBuffer(L.sbuf); if (L.svao) gl.deleteVertexArray(L.svao);
   S.layerGL.delete(id);
@@ -1234,7 +1236,13 @@ function layerRow(id, L) {
         <div class="row">colour <input type="color" class="cc" value="${L.contourColour || "#7a3e9d"}" style="width:38px;height:22px;padding:0"> width <input type="number" class="cw" value="${L.contourWidth || 1.5}" min="0.5" max="8" step="0.5" style="width:46px"> <button class="cgo">Draw</button></div>${i.cells && i.cells[0] * i.cells[1] > 25e6 ? `<div class="small">A large grid: contours are drawn for the area in view (zoom to the region first).</div>` : ""}
         <div class="small">e.g. <i>-200</i> for one contour, <i>0, -20, -50, -200</i>, or <i>-1000:0:100</i>. Each set becomes a line layer, labelled with its levels; it can also be given the role <i>constraint</i>.</div></div>`)
       : `<div class="row">colour <input type="color" class="lc" value="${rgbHex(lineRGB(L))}" style="width:38px;height:22px;padding:0"> width <input type="range" class="lw" min="0.5" max="8" step="0.5" value="${L.width || 1.5}" style="width:80px"></div>` +
-        (L.sn ? `<label class="row"><input type="checkbox" class="sp" ${L.showSpacing ? "checked" : ""}> show vertex spacing</label>` : "")) + `</div>`;
+        (L.sn ? `<label class="row"><input type="checkbox" class="sp" ${L.showSpacing ? "checked" : ""}> show vertex spacing</label>` : "") +
+        (i.generated ? "" : `<div class="opts" style="margin-top:4px"><b>Check for meshing</b>
+          <div class="row" title="Problems are judged against this element size: specks smaller than (4 h0)^2, slivers narrower than h0/2, gaps and nearly closed rings within h0">h0 <input type="number" class="vh0" value="${L.vh0 || suggestH0()}" min="1" style="width:64px"> m in <select class="vwhere"><option value="view" ${L.vwhere !== "all" ? "selected" : ""}>the view</option><option value="all" ${L.vwhere === "all" ? "selected" : ""}>the whole layer</option></select> <button class="vchk">Check</button></div>
+          <div class="vres small">${L.vres || ""}</div>
+          <div class="row"><button class="vfix" title="A new layer with the ticked problems repaired (this layer is kept)">Fixed copy</button> thin to <input type="number" class="vsimp" placeholder="off" min="0" style="width:56px" title="Douglas-Peucker: drop points within this many metres of the line"> m</div>
+          <div class="row"><button class="vedit">${S.vedit && S.vedit.id === id ? "Stop editing points" : "Edit points"}</button><button class="vsave">Save as&hellip;</button></div>
+          <div class="small">Edit points: drag a point; double-click a line to add one; Alt-click a point to delete it; Ctrl+Z undoes; Esc stops.</div></div>`)) + `</div>`;
   d.querySelector(".vis").onchange = (e) => { L.visible = e.target.checked; renderGroupHeads(); redraw(); };
   d.querySelector(".lrow").addEventListener("click", (ev) => {
     if (ev.target.closest("input, select, button, a, label")) return;
@@ -1261,8 +1269,127 @@ function layerRow(id, L) {
     d.querySelector(".lc").oninput = (e) => { L.colour = e.target.value; d.querySelector(".chip").style.background = e.target.value; redraw(); };
     d.querySelector(".lw").oninput = (e) => { L.width = +e.target.value; redraw(); };
     const sp = d.querySelector(".sp"); if (sp) sp.onchange = (e) => { L.showSpacing = e.target.checked; redraw(); };
+    if (!i.generated) wireVectorPanel(d, id, L);
   }
   return d;
+}
+// ---------------------------------------------------------------- vector data: check, fix, edit, save
+const VSEV = { error: "#b3261e", warning: "#d9822b", info: "#7a7a7a" };
+function suggestH0() { const h = S.nests.map(n => +n.h0).filter(v => v > 0); return h.length ? Math.min(...h) : 1000; }
+function wireVectorPanel(d, id, L) {
+  const q = (c) => d.querySelector(c);
+  q(".vh0").onchange = (e) => { L.vh0 = +e.target.value; };
+  q(".vwhere").onchange = (e) => { L.vwhere = e.target.value; };
+  q(".vchk").onclick = () => vectorCheck(id, L, d);
+  q(".vfix").onclick = () => vectorFix(id, L, d);
+  q(".vedit").onclick = () => { if (S.vedit && S.vedit.id === id) stopVectorEdit(); else startVectorEdit(id); };
+  q(".vsave").onclick = () => vectorSaveDialog(id, L);
+  for (const a of d.querySelectorAll(".vgo")) a.onclick = (e) => { e.preventDefault(); const it = S.vmarks && S.vmarks.issues[+a.dataset.k]; if (it) goToIssue(it); };
+}
+function vectorReq(id, L, d) {
+  const h0 = +d.querySelector(".vh0").value || suggestH0(); L.vh0 = h0;
+  const where = d.querySelector(".vwhere").value; L.vwhere = where;
+  return { id, h0, bbox_merc: where === "view" ? viewBox() : null };
+}
+async function vectorCheck(id, L, d) {
+  busy(true, "Checking the layer...");
+  let r; try { r = await post("/api/vector/check", vectorReq(id, L, d)); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { toast(r.message, "err"); return; }
+  S.vmarks = { id, issues: r.issues };
+  const kinds = Object.entries(r.counts).sort((a, b) => ["error", "warning", "info"].indexOf(a[1].severity) - ["error", "warning", "info"].indexOf(b[1].severity));
+  let html = kinds.length ? "" : "Nothing to fix for meshing.";
+  for (const [k, c] of kinds) html += `<label class="row" style="margin:1px 0" title="${c.fix ? "Fixed copy " + c.fix : "Reported only: needs a decision (edit the points)"}">` +
+    (c.fix ? `<input type="checkbox" class="vk" value="${k}" checked>` : `<input type="checkbox" disabled>`) +
+    `<span style="flex:1"><span style="color:${VSEV[c.severity]}">&#9679;</span>&nbsp;${c.n.toLocaleString()} ${c.label}</span></label>`;
+  const first = r.issues.slice(0, 60).map((it, k) => it.severity === "info" ? "" : `<a href="#" class="vgo" data-k="${k}">${it.label}, part ${it.part + 1}</a>`).filter(Boolean);
+  if (first.length) html += `<div style="max-height:110px;overflow:auto;margin-top:2px">${first.join("<br>")}</div>`;
+  L.vres = html; logLine(r.message); renderLayerList(); redraw();
+}
+function goToIssue(it) {
+  const s = 600 / scale() / 2, [x, y] = it.merc;
+  if (Math.abs(S.cx - x) > s || Math.abs(S.cy - y) > s || S.zoom < 12) fitTo([x - 2e-5, y - 2e-5, x + 2e-5, y + 2e-5]);
+  S.flash = { x, y, t: performance.now() }; redraw();
+}
+async function vectorFix(id, L, d) {
+  const kinds = [...d.querySelectorAll(".vk")].filter(c => c.checked).map(c => c.value);
+  const simp = d.querySelector(".vsimp").value;
+  const req = { ...vectorReq(id, L, d), kinds: L.vres ? kinds : null, simplify: simp ? +simp : null };
+  busy(true, "Making a fixed copy...");
+  let r; try { r = await post("/api/vector/fix", req); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { toast(r.message, "err"); return; }
+  await installLayer(r); logLine(r.message); toast(r.message, "ok"); afterLayersChanged(); redraw();
+}
+function vectorSaveDialog(id, L) {
+  const base = (L.info.name || "layer").replace(/[^A-Za-z0-9 ._-]+/g, "").trim().replace(/\s+/g, "_") + ".shp";
+  openBrowser({ kind: "vector", mode: "save", title: "Save the layer", okLabel: "Save", name: base,
+    extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite existing files</label>
+      <div class="small">.shp: ESRI shapefile (with .shx, .dbf and .prj); .geojson: GeoJSON. Longitude/latitude, WGS84. Rings are saved as polygons; open lines go to a second file (<i>name</i>_lines) when the layer has both.</div>`,
+    onOk: async (path) => {
+      busy(true, "Saving the layer...");
+      let r; try { r = await post("/api/vector/save", { id, path, overwrite: $("overwrite").checked }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+      logLine(r.message); toast(r.message, r.ok ? "ok" : "err");
+    } });
+}
+S.vedit = null; S.vdrag = null; S.vmarks = null;
+let vpartsTimer = null;
+function scheduleEditParts() { if (!S.vedit) return; clearTimeout(vpartsTimer); vpartsTimer = setTimeout(loadEditParts, 250); }
+async function loadEditParts() {
+  if (!S.vedit) return;
+  const r = await post("/api/vector/parts", { id: S.vedit.id, bbox_merc: viewBox(), limit: 30000 });
+  if (!S.vedit) return;
+  if (r.too_many) { S.vedit.parts = []; if (!S.vedit.warned) toast(`${r.too_many.toLocaleString()} points in view: zoom in to edit them.`, "err"); S.vedit.warned = true; }
+  else { S.vedit.parts = r.parts || []; S.vedit.warned = false; }
+  redrawOverlay();
+}
+function startVectorEdit(id) {
+  if (S.drawing || S.shape) { toast("Finish the drawing first.", "err"); return; }
+  S.vedit = { id, parts: [] }; loadEditParts(); renderLayerList();
+  toast("Editing points: drag a point; double-click a line to add one; Alt-click a point to delete it; Ctrl+Z undoes; Esc stops.", "ok");
+}
+function stopVectorEdit() { S.vedit = null; S.vdrag = null; mapEl.style.cursor = "default"; renderLayerList(); redraw(); }
+function vHit(sx, sy, tol = 7) {
+  if (!S.vedit) return null;
+  let best = null, bd = tol;
+  for (const P of S.vedit.parts) { const xy = P.xy;
+    for (let i = 0; i < xy.length; i += 2) { const [px, py] = toScreen(xy[i], xy[i + 1]); const dd = Math.hypot(px - sx, py - sy); if (dd < bd) { bd = dd; best = { part: P.part, index: (P.start || 0) + i / 2, local: i / 2, P }; } } }
+  return best;
+}
+function vSegHit(sx, sy, tol = 6) {
+  let best = null, bd = tol;
+  for (const P of (S.vedit ? S.vedit.parts : [])) { const xy = P.xy, n = xy.length / 2;
+    for (let i = 0; i + 1 < n; i++) { const a = toScreen(xy[2 * i], xy[2 * i + 1]), b = toScreen(xy[2 * i + 2], xy[2 * i + 3]);
+      const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((sx - a[0]) * dx + (sy - a[1]) * dy) / L2));
+      const dd = Math.hypot(a[0] + t * dx - sx, a[1] + t * dy - sy); if (dd < bd) { bd = dd; best = { part: P.part, index: (P.start || 0) + i }; } } }
+  return best;
+}
+async function reloadLayerGeometry(id, info) {
+  const L = S.layerGL.get(id); if (!L) return;
+  L.info = { ...L.info, ...info };
+  const buf = await (await fetch(`/api/layer/${id}/data`)).arrayBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, L.buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(buf), gl.STATIC_DRAW);
+  L.n = buf.byteLength / 8; S.sceneDirty = true;
+}
+async function vectorEdit(req) {
+  const r = await post("/api/vector/edit", { id: S.vedit.id, ...req });
+  if (!r.ok) { toast(r.message, "err"); return; }
+  await reloadLayerGeometry(S.vedit.id, r.info); await loadEditParts(); renderLayerList(); redraw();
+}
+function drawVectorEdit() {
+  if (S.vmarks) for (const it of S.vmarks.issues) {
+    const [sx, sy] = toScreen(it.merc[0], it.merc[1]); if (sx < -10 || sy < -10 || sx > S.W + 10 || sy > S.H + 10) continue;
+    ov.beginPath(); ov.arc(sx, sy, it.severity === "info" ? 3 : 5, 0, 2 * Math.PI); ov.fillStyle = VSEV[it.severity]; ov.fill(); ov.lineWidth = 1; ov.strokeStyle = "#fff"; ov.stroke();
+  }
+  if (!S.vedit) return;
+  for (const P of S.vedit.parts) {
+    const xy = P.xy.slice(), dg = S.vdrag && S.vdrag.run === P ? S.vdrag : null;
+    if (dg && dg.m) { xy[2 * dg.local] = dg.m[0]; xy[2 * dg.local + 1] = dg.m[1];
+      if (P.closed && xy.length > 4 && P.xy[0] === P.xy[P.xy.length - 2] && P.xy[1] === P.xy[P.xy.length - 1] && (dg.local === 0 || dg.local === xy.length / 2 - 1)) { xy[0] = xy[xy.length - 2] = dg.m[0]; xy[1] = xy[xy.length - 1] = dg.m[1]; } }
+    ov.beginPath();
+    for (let i = 0; i < xy.length; i += 2) { const [sx, sy] = toScreen(xy[i], xy[i + 1]); i ? ov.lineTo(sx, sy) : ov.moveTo(sx, sy); }
+    ov.lineWidth = dg ? 2 : 1; ov.strokeStyle = dg ? "#d9822b" : "rgba(20,22,51,0.6)"; ov.stroke();
+    for (let i = 0; i < xy.length; i += 2) { const [sx, sy] = toScreen(xy[i], xy[i + 1]); if (sx < -5 || sy < -5 || sx > S.W + 5 || sy > S.H + 5) continue;
+      ov.fillStyle = dg && i / 2 === dg.local ? "#d9822b" : "#fff"; ov.fillRect(sx - 3, sy - 3, 6, 6); ov.strokeStyle = "#141633"; ov.lineWidth = 1; ov.strokeRect(sx - 3, sy - 3, 6, 6); }
+  }
 }
 function renderLayerList() {
   const boxes = { mesh: $("layers-mesh"), in: $("layers-in"), built: $("layers-built"), oth: $("layers-oth") };
@@ -1556,6 +1683,7 @@ function drawOverlay() {
     if (age < 1.2) { const [sx, sy] = toScreen(S.flash.x, S.flash.y); ov.beginPath(); ov.arc(sx, sy, 10 + 30 * age, 0, 2 * Math.PI); ov.strokeStyle = `rgba(179,38,30,${1 - age / 1.2})`; ov.lineWidth = 3; ov.stroke(); redrawOverlay(); }
   }
   drawNestLabels();
+  drawVectorEdit();
   drawShape();
   drawBcPick(path);
   if (S.smoothPreview) for (const part of S.smoothPreview.parts) {
@@ -1874,7 +2002,7 @@ function draw() {
   const t0 = performance.now();
   const vk = `${S.cx.toFixed(9)},${S.cy.toFixed(9)},${S.zoom.toFixed(3)},${S.W},${S.H}`;
   const moved = vk !== S.viewKey;
-  if (moved) { S.viewKey = vk; scheduleLabels(); }
+  if (moved) { S.viewKey = vk; scheduleLabels(); scheduleEditParts(); }
   // the mesh and data layers are drawn again only when they changed, or when the view has settled after
   // panning or zooming; in between, their cached picture is moved and scaled (fast at any mesh size)
   const fresh = S.cache && S.cache.vk === vk;
@@ -1898,6 +2026,9 @@ mapEl.addEventListener("mousedown", (e) => {
   const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, m = toMerc(sx, sy);
   if (S.drawing && S.drawing.kind === "box") { S.drawing.pts = [m, m]; drag = { box: true }; return; }
   if (S.shape) { const h = shapeHit(sx, sy); if (h) { S.shapeDrag = { h, sx, sy, moved: false }; drag = { shape: true }; return; } }
+  if (S.vedit && !S.drawing && e.button === 0) { const h = vHit(sx, sy);
+    if (h) { if (e.altKey) { vectorEdit({ op: "delete", part: h.part, index: h.index }); drag = null; return; }
+      S.vdrag = { part: h.part, index: h.index, local: h.local, run: h.P, m: null, sx, sy }; drag = { vedit: true }; return; } }
   drag = { sx, sy, cx: S.cx, cy: S.cy, moved: false };
   window.__lastDrag = drag;
   $("tip").style.display = "none"; S.hover = null;
@@ -1915,7 +2046,9 @@ window.addEventListener("mousemove", (e) => {
   if (S.bcPick && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) bcHover(m, e.shiftKey);
   if (!drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) sizeReadout(m);
   if (!drag && S.meta && S.meta.has_mesh && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H && e.target.closest && e.target.closest("#map") && !e.target.closest("#island")) hoverAt(m, e.clientX - r.left, e.clientY - r.top);
+  if (S.vedit && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) mapEl.style.cursor = vHit(sx, sy) ? "move" : "default";
   if (!drag) return;
+  if (drag.vedit) { if (S.vdrag && (S.vdrag.m || Math.abs(sx - S.vdrag.sx) + Math.abs(sy - S.vdrag.sy) > 2)) { S.vdrag.m = m; redrawOverlay(); } return; }
   if (drag.box) { S.drawing.pts[1] = m; redrawOverlay(); return; }
   if (drag.shape) { const d = S.shapeDrag; if (d && (d.moved || Math.abs(sx - d.sx) + Math.abs(sy - d.sy) > 3)) { d.moved = true; shapeDragTo(m, e); } return; }
   if (drag.node) { if (S.selNode && S.dragNode) { S.dragNode.want = m; const r = clampMove(S.selNode, m); S.dragNode.pos = r.pos; S.dragNode.t = r.t;
@@ -1929,6 +2062,10 @@ window.addEventListener("mouseup", (e) => {
   if (!drag) return;
   const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, m = toMerc(sx, sy);
   if (drag.box) { finishBox(); drag = null; return; }
+  if (drag.vedit) { const d = S.vdrag; drag = null;
+    if (d && d.m) vectorEdit({ op: "move", part: d.part, index: d.index, x: d.m[0], y: d.m[1] }).then(() => { S.vdrag = null; redraw(); });
+    else { S.vdrag = null; redraw(); }
+    return; }
   if (drag.shape) {
     const d = S.shapeDrag, sh = S.shape; S.shapeDrag = null; drag = null;
     if (d && sh && !d.moved && d.h.kind === "edge") {        // a click on an edge handle: arc <-> straight
@@ -1950,6 +2087,8 @@ window.addEventListener("mouseup", (e) => {
 });
 mapEl.addEventListener("contextmenu", (e) => { if (S.drawing && S.drawing.kind === "poly") { e.preventDefault(); finishPoly(); } });
 mapEl.addEventListener("dblclick", (e) => {
+  if (S.vedit && !S.drawing) { const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+    const h = vSegHit(sx, sy); if (h && !vHit(sx, sy, 4)) { e.preventDefault(); const m = toMerc(sx, sy); vectorEdit({ op: "insert", part: h.part, index: h.index, x: m[0], y: m[1] }); return; } }
   if (!S.drawing && !S.measure && !S.bcPick && !S.createMode && !S.deleteMode && !S.flipMode && !S.moveMode) {   // zoom in (Alt/Option: out)
     const r = mapEl.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.altKey ? -1 : 1); return;
   }
@@ -1999,6 +2138,8 @@ window.addEventListener("keydown", (e) => {
   if (mod && e.altKey && (key === "s" || e.code === "KeyS")) { e.preventDefault(); if ($("fdlg").style.display !== "block") saveProject(); return; }
   if (mod && key === "s") { e.preventDefault(); if ($("fdlg").style.display !== "block") (e.shiftKey ? saveAs : quickSave)(); return; }
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || $("fdlg").style.display === "block") return;
+  if (S.vedit && e.key === "Escape") { e.preventDefault(); stopVectorEdit(); return; }
+  if (S.vedit && mod && key === "z" && !e.shiftKey) { e.preventDefault(); vectorEdit({ op: "undo" }); return; }
   if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); if (!$("redo").disabled) $("redo").click(); return; }
   if (!mod && key === "f" && !S.drawing) { fitAll(); return; }
   if (S.measure && e.key === "Escape") { setMeasure(false); return; }

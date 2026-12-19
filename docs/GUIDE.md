@@ -332,6 +332,20 @@ cover most US state planes in metres or US survey feet. The formulas are checked
 worked examples. When **pyproj** is installed, every other EPSG code or WKT definition works too, through it.
 Without pyproj, NAD83 is treated as WGS84; they differ by about 1 to 2 metres.
 
+**Checking and fixing vector data.** Every shoreline, outline or line layer has *Check for meshing* in its
+details (&#8943;). At a given h0 it finds, in the view or the whole layer: lines that cross themselves or each
+other, repeated parts, rings that are nearly closed but open, gaps between line ends that nearly meet (within
+h0), spikes where a line turns back, repeated points, parts with too few points, polygons smaller than
+(4 h0)&sup2; (they are left out when meshing) and polygons narrower than h0/2 on average. Each problem is marked
+on the map (red: errors, orange: warnings, grey: notes) and the first ones are listed as links that go to them.
+*Fixed copy* makes a new layer with the ticked problems repaired (the smaller loop is cut where a line crosses
+itself; ends are joined; rings closed; spikes, repeats, copies and specks removed), optionally thinned with
+the Douglas-Peucker rule to a tolerance in metres; crossings between different lines are reported, not fixed,
+because they need a decision. *Edit points* edits the layer itself: drag a point, double-click a line to add
+one, Alt-click a point to delete it, Ctrl+Z to undo, Esc to stop (zoom in until the view holds fewer than
+30,000 points). *Save as* writes the layer to a shapefile or GeoJSON file in longitude/latitude. The whole
+GSHHS full-resolution shoreline (9.3 million points) is checked in about a minute; a view in a few seconds.
+
 **Projecting a mesh.** Under the mesh layer, *Coordinates* shows the system the mesh is in. For a planar mesh
 *Mesh is in* states it (nothing moves; the mesh is placed on the map). *Project to* converts every node to
 another system (connectivity, depths, attributes and boundaries are kept); it can be undone, and saving

@@ -29,7 +29,7 @@ import numpy as np
 
 from .. import operators as O
 from .. import quality as Q
-from ..crs import ViewTransform, lonlat_to_merc, mesh_crs
+from ..crs import ViewTransform, lonlat_to_merc, merc_to_lonlat, mesh_crs
 from .. import geodata as G
 from .. import meshgen as MG
 from .. import domain as ED
@@ -855,6 +855,33 @@ class State:
                 self.fields.pop("elevation", None)
             return self._register_layer(layer)
 
+    def _pack_lines(self, layer, info, notes=None):
+        """The drawn geometry of a line layer (segments in map coordinates) and its summary in `info`."""
+        # very large line files are thinned for display only (the full data are used for meshing)
+        nv = layer.n_vertices
+        stride = max(1, int(math.ceil(nv / 2_000_000)))
+        if stride > 1:
+            parts = [p if len(p) <= 4 * stride else np.vstack([p[::stride], p[-1:]]) for p in layer.parts]
+            shown = G.LineLayer(layer.name, layer.path, layer.crs, parts, layer.closed)
+            (notes if notes is not None else []).append(f"display shows every {stride}th vertex ({nv:,} vertices in the file, all used for meshing)")
+        else:
+            shown = layer
+        seg = shown.segments().reshape(-1, 2)
+        mm = lonlat_to_merc(seg[:, 0], seg[:, 1]) if len(seg) else np.zeros((0, 2))
+        o = mm.min(axis=0) if len(mm) else np.zeros(2)
+        layer._payload = (mm - o).astype(np.float32).tobytes()
+        info.update(origin=[float(o[0]), float(o[1])], parts=len(layer.parts), vertices=layer.n_vertices,
+                    segments=int(len(seg) // 2), bbox=layer.bbox)
+        singles = [p[0] for p in layer.parts if len(p) == 1]
+        if singles:                                     # points (single-vertex parts) are drawn as dots
+            sp = np.asarray(singles, float)[:20000]
+            pm = lonlat_to_merc(sp[:, 0], sp[:, 1])
+            info["points_merc"] = pm.round(10).tolist()
+            info["n_points"] = len(singles)
+            mm = np.vstack([mm, pm]) if len(mm) else pm
+        if len(mm):
+            info["merc_bbox"] = [float(mm[:, 0].min()), float(mm[:, 1].min()), float(mm[:, 0].max()), float(mm[:, 1].max())]
+
     def _register_layer(self, layer, role=None):
         with self.lock:
             mc = mesh_crs(self.view) if self.mesh is not None else G.CRS.geographic()
@@ -872,30 +899,7 @@ class State:
             info = {"id": lid, "kind": layer.kind, "name": layer.name, "path": layer.path, "crs": layer.crs.label,
                     "notes": notes}
             if layer.kind == "lines":
-                # very large line files are thinned for display only (the full data are used for meshing)
-                nv = layer.n_vertices
-                stride = max(1, int(math.ceil(nv / 2_000_000)))
-                if stride > 1:
-                    parts = [p if len(p) <= 4 * stride else np.vstack([p[::stride], p[-1:]]) for p in layer.parts]
-                    shown = G.LineLayer(layer.name, layer.path, layer.crs, parts, layer.closed)
-                    notes.append(f"display shows every {stride}th vertex ({nv:,} vertices in the file, all used for meshing)")
-                else:
-                    shown = layer
-                seg = shown.segments().reshape(-1, 2)
-                mm = lonlat_to_merc(seg[:, 0], seg[:, 1]) if len(seg) else np.zeros((0, 2))
-                o = mm.min(axis=0) if len(mm) else np.zeros(2)
-                layer._payload = (mm - o).astype(np.float32).tobytes()
-                info.update(origin=[float(o[0]), float(o[1])], parts=len(layer.parts), vertices=layer.n_vertices,
-                            segments=int(len(seg) // 2), bbox=layer.bbox)
-                singles = [p[0] for p in layer.parts if len(p) == 1]
-                if singles:                                     # points (single-vertex parts) are drawn as dots
-                    sp = np.asarray(singles, float)[:20000]
-                    pm = lonlat_to_merc(sp[:, 0], sp[:, 1])
-                    info["points_merc"] = pm.round(10).tolist()
-                    info["n_points"] = len(singles)
-                    mm = np.vstack([mm, pm]) if len(mm) else pm
-                if len(mm):
-                    info["merc_bbox"] = [float(mm[:, 0].min()), float(mm[:, 1].min()), float(mm[:, 0].max()), float(mm[:, 1].max())]
+                self._pack_lines(layer, info, notes)
             else:
                 rgba, mb = layer.render_merc()
                 layer._payload = rgba.tobytes()
@@ -1467,6 +1471,213 @@ class State:
             NL = G.LineLayer(name, "", G.CRS.geographic(), parts, closed, [note])
             info = self._register_layer(NL, role=req.get("role") or L.info.get("role"))
             return {**info, "message": f"{name}: {n0:,} points became {n1:,}"}
+
+    # -- vector data: check, fix, edit, save
+    def _line_layer(self, lid):
+        L = self.layers.get(int(lid))
+        if L is None or L.kind != "lines" or getattr(L, "generated", None):
+            raise ValueError("Choose a line layer (shoreline, outline, lines or points).")
+        return L
+
+    @staticmethod
+    def _parts_in(L, bbox):
+        """Indices of the parts whose extent meets a longitude/latitude box (all parts without one)."""
+        if not bbox:
+            return np.arange(len(L.parts))
+        x0, y0, x1, y1 = map(float, bbox)
+        keep = []
+        for k, q in enumerate(L.parts):
+            if len(q) and q[:, 0].max() >= x0 and q[:, 0].min() <= x1 and q[:, 1].max() >= y0 and q[:, 1].min() <= y1:
+                keep.append(k)
+        return np.asarray(keep, int)
+
+    def _req_bbox(self, req):
+        b = req.get("bbox_merc")
+        if not b:
+            return None
+        ll = merc_to_lonlat(np.array([b[0], b[2]]), np.array([b[3], b[1]]))
+        return [float(ll[0, 0]), float(ll[0, 1]), float(ll[1, 0]), float(ll[1, 1])]
+
+    def vector_check(self, req):
+        """Check a line layer for meshing at size h0 (metres): crossings, gaps, spikes, specks..."""
+        from ..vectors import CHECKS, check_lines
+        from ..crs import lonlat_to_merc
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            h0 = float(req.get("h0") or 1000.0)
+            gap = req.get("gap")
+            sel = self._parts_in(L, self._req_bbox(req))
+            rep = check_lines([L.parts[k] for k in sel], [L.closed[k] for k in sel], h0=h0,
+                              gap=None if gap in (None, "") else float(gap))
+            iss = sorted(rep.issues, key=lambda i: (["error", "warning", "info"].index(CHECKS[i.kind][0]), i.kind))
+            limit = int(req.get("limit", 20000))
+            out = []
+            for i in iss[:limit]:
+                d = i.as_dict()
+                d["part"] = int(sel[i.part])
+                if d["other"] >= 0 and i.kind in ("crossing_other", "gap", "duplicate"):
+                    d["other"] = int(sel[i.other])
+                m = lonlat_to_merc(np.array([i.lon]), np.array([i.lat]))[0]
+                d["merc"] = [float(m[0]), float(m[1])]
+                out.append(d)
+            counts = {k: {"n": n, "severity": CHECKS[k][0], "label": CHECKS[k][1], "fix": CHECKS[k][2]}
+                      for k, n in rep.counts().items()}
+            where = "the view" if req.get("bbox_merc") else "the whole layer"
+            msg = f"{L.info['name']} ({where}, h0 {h0:g} m): " + rep.summary() + f" ({rep.seconds:.1f} s)"
+            self.log.append(msg)
+            return {"ok": True, "message": msg, "counts": counts, "issues": out, "n_issues": len(rep.issues),
+                    "seconds": rep.seconds, "h0": h0}
+
+    def vector_fix(self, req):
+        """A fixed copy of a line layer (the original stays): the chosen kinds of problem repaired, optionally
+        thinned to a tolerance; only the parts within the box are touched when one is given."""
+        from ..vectors import fix_lines
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            h0 = float(req.get("h0") or 1000.0)
+            gap = req.get("gap")
+            simp = req.get("simplify")
+            sel = self._parts_in(L, self._req_bbox(req))
+            fp, fc, done = fix_lines([L.parts[k] for k in sel], [L.closed[k] for k in sel], h0=h0, kinds=req.get("kinds"),
+                                     gap=None if gap in (None, "") else float(gap),
+                                     simplify=None if simp in (None, "", 0) else float(simp))
+            rest = np.setdiff1d(np.arange(len(L.parts)), sel)
+            parts = [L.parts[k] for k in rest] + fp
+            closed = [L.closed[k] for k in rest] + fc
+            what = ", ".join(f"{n:,} {k.replace('_', ' ')}" for k, n in done.items()) or "nothing needed fixing"
+            name = L.info["name"] + " (fixed)"
+            NL = G.LineLayer(name, L.path, L.crs, parts, closed, [f"fixed copy of {L.info['name']} at h0 {h0:g} m: {what}"])
+            info = self._register_layer(NL, role=req.get("role") or L.info.get("role"))
+            msg = f"{name}: {what}"
+            self.log.append(msg)
+            return {**info, "message": msg, "done": done}
+
+    def vector_parts(self, req):
+        """The points of a line layer within a map box (in map coordinates), for editing: each part is cut to
+        the runs of points inside the box (plus one point either side), with the index of each run's start."""
+        from ..crs import lonlat_to_merc
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            box = self._req_bbox(req)
+            limit = int(req.get("limit", 30000))
+            sel = self._parts_in(L, box)
+            out, n = [], 0
+            if box:
+                x0, y0, x1, y1 = box
+                dx, dy = (x1 - x0) * 0.1, (y1 - y0) * 0.1
+                x0, x1, y0, y1 = x0 - dx, x1 + dx, y0 - dy, y1 + dy
+            for k in sel:
+                q = np.asarray(L.parts[k], float)
+                if box:
+                    inside = (q[:, 0] >= x0) & (q[:, 0] <= x1) & (q[:, 1] >= y0) & (q[:, 1] <= y1)
+                    if not inside.any():
+                        continue
+                    grow = inside.copy(); grow[1:] |= inside[:-1]; grow[:-1] |= inside[1:]
+                    edges = np.flatnonzero(np.diff(np.r_[0, grow.astype(np.int8), 0]))
+                    runs = list(zip(edges[::2], edges[1::2]))
+                else:
+                    runs = [(0, len(q))]
+                for a, b in runs:
+                    n += b - a
+                    if n > limit:
+                        return {"ok": True, "too_many": int(n), "parts": []}
+                    m = lonlat_to_merc(q[a:b, 0], q[a:b, 1])
+                    out.append({"part": int(k), "start": int(a), "closed": bool(L.closed[k]) and a == 0 and b == len(q),
+                                "xy": m.round(12).ravel().tolist()})
+            return {"ok": True, "parts": out, "n": int(n)}
+
+    def vector_edit(self, req):
+        """Move, insert or delete one point of a line layer, or undo the last such edit.  For a closed ring
+        stored with its first point repeated at the end, both copies move together."""
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            op = req.get("op")
+            hist = L.__dict__.setdefault("_edits", [])
+            if op == "undo":
+                if not hist:
+                    return {"ok": False, "message": "No point edit to undo on this layer."}
+                L.parts, L.closed = hist.pop()
+            else:
+                k, i = int(req["part"]), int(req.get("index", 0))
+                if not 0 <= k < len(L.parts):
+                    return {"ok": False, "message": "No such part."}
+                q = np.asarray(L.parts[k], float).copy()
+                rep = len(q) > 1 and bool(L.closed[k]) and np.array_equal(q[0], q[-1])
+                hist.append(([p for p in L.parts], list(L.closed)))
+                del hist[:-30]
+                if op in ("move", "insert"):
+                    ll = merc_to_lonlat(np.array([req["x"]]), np.array([req["y"]]))[0]
+                if op == "move":
+                    q[i] = ll
+                    if rep and i in (0, len(q) - 1):
+                        q[0] = q[-1] = ll
+                elif op == "insert":                 # after point i
+                    q = np.insert(q, i + 1, ll, axis=0)
+                elif op == "delete":
+                    if len(q) <= (4 if rep else 2):
+                        hist.pop()
+                        return {"ok": False, "message": "That would leave too few points; delete the part instead."}
+                    q = np.delete(q, i, axis=0)
+                    if rep and i == 0:
+                        q[-1] = q[0]
+                    elif rep and i == len(q):
+                        q[-1] = q[0]
+                elif op == "delete_part":
+                    parts = [p for j, p in enumerate(L.parts) if j != k]
+                    closed = [c for j, c in enumerate(L.closed) if j != k]
+                    L.parts, L.closed = parts, closed
+                    q = None
+                else:
+                    hist.pop()
+                    return {"ok": False, "message": f"unknown edit {op!r}"}
+                if q is not None:
+                    parts = list(L.parts); parts[k] = q; L.parts = parts
+            L.edited = True
+            self._pack_lines(L, L.info)
+            if "(edited)" not in L.info["name"]:
+                L.info["name"] += " (edited)"
+            for key in ("_vcheck",):
+                L.__dict__.pop(key, None)
+            return {"ok": True, "info": L.info, "undo": len(hist)}
+
+    def vector_save(self, req):
+        """Write a line layer to a shapefile or GeoJSON file (longitude/latitude, WGS84): rings as polygons,
+        open lines as lines (in a second file named ..._lines when the layer has both)."""
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            p = Path(clean_path(req["path"]))
+            over = bool(req.get("overwrite"))
+            rings = [q for q, c in zip(L.parts, L.closed) if c and len(q) >= 3]
+            lines = [q for q, c in zip(L.parts, L.closed) if not (c and len(q) >= 3) and len(q) >= 2]
+            written = []
+            try:
+                if rings:
+                    written.append(G.write_features(p, [([q], {"part": k + 1}) for k, q in enumerate(rings)], polygons=True, overwrite=over))
+                if lines:
+                    lp = p if not rings else p.with_name(p.stem + "_lines" + (p.suffix or ".shp"))
+                    written.append(G.write_features(lp, [([q], {"part": k + 1}) for k, q in enumerate(lines)], polygons=False, overwrite=over))
+            except FileExistsError as e:
+                return {"ok": False, "message": str(e)}
+            if not written:
+                return {"ok": False, "message": "The layer has nothing to save."}
+            msg = f"Saved {L.info['name']} to " + " and ".join(map(str, written))
+            self.log.append(msg)
+            return {"ok": True, "message": msg, "files": [str(w) for w in written]}
 
     @staticmethod
     def parse_levels(text):
@@ -2798,6 +3009,16 @@ def make_handler(state: State):
                     return self._json(state.build_edgefx(req))
                 if path == "/api/build/estimate":
                     return self._json(state.build_estimate(req))
+                if path == "/api/vector/check":
+                    return self._json(state.vector_check(req))
+                if path == "/api/vector/fix":
+                    return self._json(state.vector_fix(req))
+                if path == "/api/vector/parts":
+                    return self._json(state.vector_parts(req))
+                if path == "/api/vector/edit":
+                    return self._json(state.vector_edit(req))
+                if path == "/api/vector/save":
+                    return self._json(state.vector_save(req))
                 if path == "/api/build/generate":
                     return self._json(state.build_generate(req))
                 if path == "/api/pick":

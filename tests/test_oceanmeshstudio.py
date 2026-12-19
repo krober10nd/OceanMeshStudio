@@ -1457,3 +1457,111 @@ def test_quick_estimate_before_meshing(build_inputs):
     assert not q["exact"] and q["factors"][0] > 1.25 and len(q["per_nest"]) == 2
     assert abs(q["nodes"] - full) / full < 0.15, (q, full)
     assert 0.5 <= q["p"] <= 2.5
+
+
+# ----------------------------------------------------------------------------- vector checks (1.5)
+def _deg(m, lat=40.0):
+    """metres east, north -> degrees near (0, lat)."""
+    from oceanmeshstudio.vectors import M_PER_DEG
+    m = np.asarray(m, float)
+    return np.c_[m[:, 0] / (M_PER_DEG * np.cos(np.radians(lat))), lat + m[:, 1] / M_PER_DEG]
+
+
+def _problem_parts():
+    sq = lambda x0, y0, s: np.array([[x0, y0], [x0 + s, y0], [x0 + s, y0 + s], [x0, y0 + s], [x0, y0]], float)
+    good = sq(0, 0, 20000)
+    bowtie = np.array([[30000, 0], [50000, 20000], [50000, 0], [30000, 20000.0], [30000, 0]])   # crosses itself
+    # a big ring with a small loop where it crosses itself near one corner
+    loop = np.array([[60000, 0], [90000, 0], [90000, 30000], [62000, 30000], [61000, 31000], [61500, 32000],
+                     [62500, 29000], [60000, 30000], [60000, 0]], float)
+    spiky = np.array([[0, 40000], [20000, 40000], [20000, 60000], [10000, 60000], [10000, 90000], [10050, 60000],
+                      [0, 60000], [0, 40000]], float)
+    reps = np.array([[30000, 40000], [50000, 40000], [50000, 40000], [50000, 60000], [30000, 60000], [30000, 40000]], float)
+    almost = np.array([[60000, 40000], [80000, 40000], [80000, 60000], [60000, 60000], [60000, 40300]], float)
+    l1 = np.array([[0, 100000], [20000, 100000.0]]); l2 = np.array([[20400, 100000], [40000, 100000.0]])
+    speck = sq(100000, 0, 1500)
+    cross_a = np.array([[100000, 40000], [130000, 70000.0]]); cross_b = np.array([[100000, 70000], [130000, 40000.0]])
+    parts = [good, bowtie, loop, spiky, reps, almost, l1, l2, speck, good.copy(), cross_a, cross_b, np.array([[0, 0.0]])]
+    closed = [True, True, True, True, True, False, False, False, True, True, False, False, False]
+    return [_deg(p) for p in parts], closed
+
+
+def test_vector_check_finds_each_problem():
+    from oceanmeshstudio.vectors import check_lines
+    parts, closed = _problem_parts()
+    rep = check_lines(parts, closed, h0=1000.0)
+    c = rep.counts()
+    for k in ("crossing_self", "crossing_other", "duplicate", "not_closed", "gap", "spike", "repeat", "degenerate", "speck"):
+        assert c.get(k, 0) >= 1, (k, c)
+    selfx = {i.part for i in rep.issues if i.kind == "crossing_self"}
+    assert {1, 2} <= selfx <= {1, 2, 3}                       # 3: the spike touches its own ring
+    assert {(i.part, i.other) for i in rep.issues if i.kind == "crossing_other"} == {(10, 11)}
+    assert [i.other for i in rep.issues if i.kind == "duplicate"] == [0]
+    assert not any(i.part == 0 for i in rep.issues)            # the clean square has nothing
+    assert "line crosses itself" in rep.summary()
+
+
+def test_vector_fixes_leave_only_what_needs_a_person():
+    from oceanmeshstudio.vectors import check_lines, fix_lines
+    parts, closed = _problem_parts()
+    fp, fc, done = fix_lines(parts, closed, h0=1000.0)
+    for k in ("crossing_self", "duplicate", "not_closed", "gap", "spike", "repeat", "degenerate", "speck"):
+        assert done.get(k, 0) >= 1, (k, done)
+    left = check_lines(fp, fc, h0=1000.0).counts()
+    assert set(left) <= {"crossing_other"}, left            # crossing lines need a decision: reported, not fixed
+    # the big ring keeps its big loop, the bow-tie keeps one triangle
+    from oceanmeshstudio.vectors import _metric, _area, _ring
+    areas = sorted(abs(_area(_ring(_metric([q])[0], True))) for q, c in zip(fp, fc) if c)
+    assert areas[-1] > 8e8                                   # 30 km x 30 km ring, minus its small loop
+
+
+def test_douglas_peucker_keeps_within_tolerance():
+    from oceanmeshstudio.vectors import douglas_peucker, _metric
+    t = np.linspace(0, 2 * np.pi, 2000, endpoint=False)
+    ring = _deg(np.c_[20000 * np.cos(t), 20000 * np.sin(t) + 100 * np.sin(40 * t)])
+    out = douglas_peucker(ring, True, 250.0)
+    assert 20 < len(out) < 400
+    # every original point is within the tolerance (plus a little for the metric approximation) of the thinned ring
+    m, o = _metric([ring])[0], _metric([np.vstack([out, out[:1]])])[0]
+    A, B = o[:-1], o[1:]
+    d = np.full(len(m), np.inf)
+    for a, b in zip(A, B):
+        ab = b - a; t2 = np.clip(((m - a) @ ab) / max(ab @ ab, 1e-12), 0, 1)
+        d = np.minimum(d, np.hypot(*(m - (a + t2[:, None] * ab)).T))
+    assert d.max() < 260
+
+
+def test_viewer_checks_fixes_edits_and_saves_a_line_layer(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import lonlat_to_merc
+    parts, closed = _problem_parts()
+    st = State(None, None)
+    L = G.LineLayer("problems", "", G.CRS.geographic(), parts, closed)
+    info = st._register_layer(L, role="shoreline")
+    lid = info["id"]
+    r = st.vector_check({"id": lid, "h0": 1000})
+    assert r["ok"] and "crossing_self" in r["counts"] and r["issues"][0]["severity"] == "error"
+    assert all(len(i["merc"]) == 2 for i in r["issues"])
+    f = st.vector_fix({"id": lid, "h0": 1000})
+    assert f["ok"] and f["role"] == "shoreline" and f["done"]["gap"] == 1
+    left = st.vector_check({"id": f["id"], "h0": 1000})["counts"]
+    assert set(left) <= {"crossing_other"}
+    # move a corner of the clean square, then undo
+    sq = st.layers[lid].parts[0].copy()
+    m = lonlat_to_merc(np.array([sq[2, 0] + 0.01]), np.array([sq[2, 1]]))[0]
+    e = st.vector_edit({"id": lid, "op": "move", "part": 0, "index": 2, "x": m[0], "y": m[1]})
+    assert e["ok"] and abs(st.layers[lid].parts[0][2, 0] - (sq[2, 0] + 0.01)) < 1e-9 and "(edited)" in e["info"]["name"]
+    assert st.vector_edit({"id": lid, "op": "move", "part": 0, "index": 0, "x": m[0], "y": m[1]})["ok"]
+    assert np.array_equal(st.layers[lid].parts[0][0], st.layers[lid].parts[0][-1])   # the ring stays closed
+    assert st.vector_edit({"id": lid, "op": "insert", "part": 0, "index": 1, "x": m[0], "y": m[1]})["ok"]
+    assert len(st.layers[lid].parts[0]) == 6
+    for _ in range(3):
+        assert st.vector_edit({"id": lid, "op": "undo"})["ok"]
+    assert np.array_equal(st.layers[lid].parts[0], sq)
+    pv = st.vector_parts({"id": lid})
+    assert pv["ok"] and len(pv["parts"]) == len(parts)
+    s = st.vector_save({"id": f["id"], "path": str(tmp_path / "fixed.shp")})
+    assert s["ok"] and len(s["files"]) == 2                       # rings and lines in two files
+    back = G.load_layer(s["files"][0])
+    assert all(back.closed) and len(back.parts) == sum(1 for c in st.layers[f["id"]].closed if c)
