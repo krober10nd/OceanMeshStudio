@@ -114,6 +114,8 @@ lcol = ramp(dc / 0.25 + jit * 0.5, LAND)
 
 THEMES = {   # light: for white pages; dark: for dark pages (GitHub dark mode, dark slides)
     "light": dict(limb="#141633", ring=[(0, (154, 210, 217)), (0.5, (62, 105, 175)), (1, (46, 45, 91))], text=("#141633", "#3e69af")),
+    # universal: mid-tone lettering readable on white and on dark pages alike (for places that cannot switch)
+    "universal": dict(limb="#6f8fb8", ring=[(0, (154, 210, 217)), (0.5, (80, 130, 196)), (1, (62, 105, 175))], text=("#2f6db5", "#3fa0d8")),
     "dark": dict(limb="#d6e6f2", ring=[(0, (184, 228, 234)), (0.5, (104, 160, 214)), (1, (70, 112, 186))], text=("#eef3f9", "#7db3ea")),
 }
 
@@ -169,7 +171,7 @@ plt.rcParams["svg.hashsalt"] = "oceanmeshstudio"
 
 R = 1.0
 size = 1.18
-for theme, sfx in (("light", ""), ("dark", "_dark")):
+for theme, sfx in (("light", ""), ("dark", "_dark"), ("universal", "_universal")):
     # full logo: globe as the O, text baseline near the globe's bottom (as in the original)
     fig = plt.figure(figsize=(11.6, 2.4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off(); ax.set_aspect("equal")
     draw_globe(ax, 0, 0, R, theme=theme)
