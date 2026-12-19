@@ -112,11 +112,17 @@ jit = rng.normal(0, 0.035, len(T))
 wcol = ramp(np.sqrt(dc / 0.5) + jit, WATER)
 lcol = ramp(dc / 0.25 + jit * 0.5, LAND)
 
-def draw_globe(ax, cx, cy, R, lw=0.35):
+THEMES = {   # light: for white pages; dark: for dark pages (GitHub dark mode, dark slides)
+    "light": dict(limb="#141633", ring=[(0, (154, 210, 217)), (0.5, (62, 105, 175)), (1, (46, 45, 91))], text=("#141633", "#3e69af")),
+    "dark": dict(limb="#d6e6f2", ring=[(0, (184, 228, 234)), (0.5, (104, 160, 214)), (1, (70, 112, 186))], text=("#eef3f9", "#7db3ea")),
+}
+
+def draw_globe(ax, cx, cy, R, lw=0.35, theme="light"):
+    th = THEMES[theme]
     tri = A[T] * R + [cx, cy]
     ax.add_collection(PolyCollection(tri[onland], facecolors=lcol[onland], edgecolors=lcol[onland], linewidths=0.4, zorder=2))
     ax.add_collection(PolyCollection(tri[~onland], facecolors=wcol[~onland], edgecolors="#141633", linewidths=lw, zorder=3))
-    ax.add_patch(Circle((cx, cy), R, fill=False, edgecolor="#141633", linewidth=lw * 3.2, zorder=4))
+    ax.add_patch(Circle((cx, cy), R, fill=False, edgecolor=th["limb"], linewidth=lw * 3.2, zorder=4))
     # the closed ring: a strip of triangles all the way round (the mesh is complete)
     n = 96
     r0, r1 = R * 1.075, R * 1.155
@@ -125,7 +131,7 @@ def draw_globe(ax, cx, cy, R, lw=0.35):
     a2 = a + np.pi / n
     outs = np.c_[np.cos(a2), np.sin(a2)] * r1 + [cx, cy]
     tris, cols = [], []
-    ring = ramp(0.5 - 0.5 * np.cos(np.linspace(0, 2 * np.pi, n, endpoint=False)), [(0, (154, 210, 217)), (0.5, (62, 105, 175)), (1, (46, 45, 91))])
+    ring = ramp(0.5 - 0.5 * np.cos(np.linspace(0, 2 * np.pi, n, endpoint=False)), th["ring"])
     for k in range(n):
         k1 = (k + 1) % n
         tris.append([ins[k], ins[k1], outs[k]]); cols.append(ring[k])
@@ -141,11 +147,12 @@ instancer.instantiateVariableFont(f, {"wght": 700}, inplace=True)
 f.save(OUT + "Montserrat-Bold-static.ttf")
 fp = FontProperties(fname=OUT + "Montserrat-Bold-static.ttf")
 
-def wordmark(ax, x0, base, size, gap):
+def wordmark(ax, x0, base, size, gap, theme="light"):
+    c1, c2 = THEMES[theme]["text"]
     p1 = TextPath((0, 0), "ceanMesh", size=size, prop=fp)
     p2 = TextPath((0, 0), "Studio", size=size, prop=fp)
     w1 = p1.get_extents().x1
-    for path, dx, col in ((p1, 0, "#141633"), (p2, w1 + gap, "#3e69af")):
+    for path, dx, col in ((p1, 0, c1), (p2, w1 + gap, c2)):
         verts = path.vertices + [x0 + dx, base]
         ax.add_patch(PathPatch(MPath(verts, path.codes), facecolor=col, edgecolor=col, linewidth=size * 0.055,
                                joinstyle="round", capstyle="round", zorder=5))
@@ -160,19 +167,19 @@ def save(fig, name, dpi_png):
 plt.rcParams["svg.fonttype"] = "path"
 plt.rcParams["svg.hashsalt"] = "oceanmeshstudio"
 
-# full logo: globe as the O, text baseline near the globe's bottom (as in the original)
 R = 1.0
 size = 1.18
-fig = plt.figure(figsize=(11.6, 2.4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off(); ax.set_aspect("equal")
-draw_globe(ax, 0, 0, R)
-end = wordmark(ax, R * 1.22, -R * 0.86, size, 0.06)
-ax.set_xlim(-R * 1.2, end + 0.05); ax.set_ylim(-R * 1.2, R * 1.2)
-fig.set_size_inches(2.4 * (end + 0.05 + R * 1.2) / (2.4 * R), 2.4)
-save(fig, "oceanmeshstudio_logo", 160)
-
-# icon: the globe and its ring
-fig = plt.figure(figsize=(4, 4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off(); ax.set_aspect("equal")
-draw_globe(ax, 0, 0, 1.0, lw=0.5)
-ax.set_xlim(-1.19, 1.19); ax.set_ylim(-1.19, 1.19)
-save(fig, "oceanmeshstudio_icon", 128)
+for theme, sfx in (("light", ""), ("dark", "_dark")):
+    # full logo: globe as the O, text baseline near the globe's bottom (as in the original)
+    fig = plt.figure(figsize=(11.6, 2.4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off(); ax.set_aspect("equal")
+    draw_globe(ax, 0, 0, R, theme=theme)
+    end = wordmark(ax, R * 1.22, -R * 0.86, size, 0.06, theme=theme)
+    ax.set_xlim(-R * 1.2, end + 0.05); ax.set_ylim(-R * 1.2, R * 1.2)
+    fig.set_size_inches(2.4 * (end + 0.05 + R * 1.2) / (2.4 * R), 2.4)
+    save(fig, "oceanmeshstudio_logo" + sfx, 160)
+    # icon: the globe and its ring
+    fig = plt.figure(figsize=(4, 4)); ax = fig.add_axes([0, 0, 1, 1]); ax.set_axis_off(); ax.set_aspect("equal")
+    draw_globe(ax, 0, 0, 1.0, lw=0.5, theme=theme)
+    ax.set_xlim(-1.19, 1.19); ax.set_ylim(-1.19, 1.19)
+    save(fig, "oceanmeshstudio_icon" + sfx, 128)
 print("done")

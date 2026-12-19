@@ -1,4 +1,4 @@
-<p align="center"><img src="docs/logo/oceanmeshstudio_logo.png" alt="OceanMeshStudio" width="640"></p>
+<p align="center"><picture><source media="(prefers-color-scheme: dark)" srcset="docs/logo/oceanmeshstudio_logo_dark.png"><img src="docs/logo/oceanmeshstudio_logo.png" alt="OceanMeshStudio" width="640"></picture></p>
 
 **Build, check and fix coastal ocean meshes in your web browser.** OceanMeshStudio makes multiscale
 triangular meshes with the OceanMesh2D sizing functions, then walks you through every problem area and
