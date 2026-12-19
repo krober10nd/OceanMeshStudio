@@ -112,6 +112,7 @@ class State:
         self.lock = threading.RLock()
         self.path = Path(path) if path else None
         self.utm = utm
+        self.f13_meta = {}                       # nodal attributes read from a fort.13 that are not built in
         self.thresholds = thresholds or Thresholds()
         self.undo, self.redo = [], []
         self.undo_depth = undo_depth
@@ -294,6 +295,14 @@ class State:
             return zn[mesh.tri].mean(axis=1)
 
     def _field_values(self, mesh, name):
+        if name.startswith("f13:"):
+            from .. import nodal as N
+            nm, _, part = name[4:].partition(":")
+            v = N.get(mesh, nm, self.f13_meta)
+            if v is None:
+                return np.full(mesh.n_elems, np.nan, np.float32)
+            node = v.max(axis=1) if part == "max" else (v.mean(axis=1) if part in ("mean", "") else v[:, int(part)])
+            return node[mesh.tri].mean(axis=1).astype(np.float32)
         if name == "size_ratio":
             return self._size_ratio(mesh)
         if name == "elevation":
@@ -353,7 +362,8 @@ class State:
                         "origin": self.chunk_box[i][:2]} for i, e in enumerate(self.chunk_elems)],
             "fields": {k: v[0] for k, v in Q.ELEMENT_FIELDS.items()} | {"issues": "Worst issue (category)"}
                       | ({"size_ratio": "Mesh size / intended size (size function)"} if self.build.get("efx") is not None else {})
-                      | ({"elevation": f"Elevation (m, positive up; datum 0), {self.elevation_source()}"} if self.elevation_source() else {}),
+                      | ({"elevation": f"Elevation (m, positive up; datum 0), {self.elevation_source()}"} if self.elevation_source() else {})
+                      | self._f13_fields(m),
             "topobathy": bool(self.elevation_source()),
             "field_ranges": FIELD_RANGES,
             "issue_order": ISSUE_ORDER,
@@ -1471,6 +1481,161 @@ class State:
             NL = G.LineLayer(name, "", G.CRS.geographic(), parts, closed, [note])
             info = self._register_layer(NL, role=req.get("role") or L.info.get("role"))
             return {**info, "message": f"{name}: {n0:,} points became {n1:,}"}
+
+    # -- nodal attributes (fort.13)
+    def _f13_fields(self, m):
+        from .. import nodal as N
+        out = {}
+        for nm in N.present(m):
+            a = N.attribute_info(nm, self.f13_meta)
+            if a.n == 1:
+                out["f13:" + nm] = f"fort.13: {a.label} ({a.units})"
+            else:
+                out[f"f13:{nm}:mean"] = f"fort.13: {a.label}, mean of {a.n} ({a.units})"
+                out[f"f13:{nm}:max"] = f"fort.13: {a.label}, largest of {a.n} ({a.units})"
+        return out
+
+    def f13_info(self):
+        from .. import nodal as N
+        with self.lock:
+            m = self.mesh
+            names = list(N.ATTRIBUTES) + [k for k in self.f13_meta if k not in N.ATTRIBUTES]
+            have = N.present(m) if m is not None else []
+            out = []
+            for nm in names:
+                a = N.attribute_info(nm, self.f13_meta)
+                row = {"name": nm, "label": a.label, "units": a.units, "n": a.n, "default": list(a.default),
+                       "note": a.note, "present": nm in have}
+                if m is not None and nm in have:
+                    v = N.get(m, nm, self.f13_meta)
+                    row.update(min=float(np.nanmin(v)), max=float(np.nanmax(v)), mean=float(np.nanmean(v)))
+                out.append(row)
+            return {"ok": True, "attributes": out, "tables": list(N.BUILTIN_TABLES), "has_mesh": m is not None}
+
+    def _mesh_rings(self, req):
+        """Polygons for an attribute: the closed parts of a layer, or a ring drawn on the map, in mesh coordinates."""
+        rings = []
+        if req.get("layer") not in (None, ""):
+            L = self._line_layer(req["layer"])
+            mc = mesh_crs(self.view)
+            if mc is None:
+                raise ValueError("The mesh has no coordinate system, so a layer cannot be laid over it.")
+            for q, c in zip(L.parts, L.closed):
+                if len(q) >= 3:
+                    rings.append(mc.from_lonlat(q[:, 0], q[:, 1]) if not self.mesh.geographic else np.asarray(q, float))
+        if req.get("ring"):
+            rings.append(self.view.from_merc(np.asarray(req["ring"], float)))
+        if not rings:
+            raise ValueError("Choose a polygon layer or draw a polygon.")
+        return rings
+
+    def f13_set(self, req):
+        """Set a nodal attribute: mode 'default' (every node), 'polygon' (inside or outside polygons), 'raster'
+        (values sampled from a raster layer), 'tau0' (OceanMesh2D Calc_tau0), 'landcover' (Manning's n, canopy
+        or directional wind roughness from a land-cover raster and table) or 'remove'.  Undoable."""
+        from .. import nodal as N
+        with self.lock:
+            if self.mesh is None:
+                return {"ok": False, "message": "Open or make a mesh first."}
+            nm = req.get("name")
+            mode = req.get("mode", "default")
+            t0 = time.time()
+            new = self.mesh.copy()
+            try:
+                a = N.attribute_info(nm, self.f13_meta)
+                if mode == "remove":
+                    N.remove(new, nm, self.f13_meta)
+                    msg = f"removed {a.label}"
+                elif mode == "default":
+                    val = req.get("value")
+                    val = a.default if val in (None, "") else [float(x) for x in str(val).replace(",", " ").split()]
+                    N.set_values(new, nm, np.tile(np.resize(np.asarray(val, float), a.n), (new.n_nodes, 1)), self.f13_meta)
+                    msg = f"{a.label}: every node set to {' '.join(f'{x:g}' for x in np.resize(val, a.n))}"
+                elif mode == "polygon":
+                    rings = self._mesh_rings(req)
+                    mask = N.nodes_in_polygons(new.xy, rings, inside=req.get("inside", True) not in (False, "false", "outside"))
+                    val = [float(x) for x in str(req.get("value", "")).replace(",", " ").split()]
+                    if not val:
+                        return {"ok": False, "message": "Give the value to set."}
+                    k = N.set_where(new, nm, mask, val, self.f13_meta)
+                    msg = f"{a.label}: {k:,} nodes {'inside' if req.get('inside', True) not in (False, 'false', 'outside') else 'outside'} the polygons set to {' '.join(f'{x:g}' for x in val)}"
+                elif mode == "raster":
+                    R = self.layers.get(int(req["layer"]))
+                    if R is None or R.kind != "raster":
+                        return {"ok": False, "message": "Choose a raster layer."}
+                    mc = mesh_crs(self.view)
+                    K, v = G.grid_data(new, R, mc, method="linear")
+                    cur = N.ensure(new, nm, meta=self.f13_meta).copy()
+                    cur[K] = np.asarray(v, float)[:, None]
+                    N.set_values(new, nm, cur, self.f13_meta)
+                    msg = f"{a.label}: {len(K):,} nodes from {R.name}"
+                elif mode == "tau0":
+                    ll = self.view.lonlat(new.xy) if new.geographic else None
+                    v = N.calc_tau0(new, ll, float(req.get("depth") or 10.0), float(req.get("distance") or 2.0))
+                    N.set_values(new, "primitive_weighting_in_continuity_equation", v, self.f13_meta)
+                    nm = "primitive_weighting_in_continuity_equation"
+                    u, c = np.unique(v, return_counts=True)
+                    msg = "tau0 (OceanMesh2D Calc_tau0): " + ", ".join(f"{n:,} nodes {x:g}" for x, n in zip(u, c))
+                elif mode == "landcover":
+                    R = self.layers.get(int(req["layer"]))
+                    if R is None or R.kind != "raster":
+                        return {"ok": False, "message": "Choose the land-cover raster."}
+                    ll = self.view.lonlat(new.xy)
+                    if ll is None:
+                        return {"ok": False, "message": "The mesh has no coordinate system: say which it is in first."}
+                    T = N.read_table(req.get("table") or "nlcd")
+                    what = req.get("what") or {"mannings_n_at_sea_floor": "mannings", "surface_canopy_coefficient": "canopy",
+                                               "surface_directional_effective_roughness_length": "wind"}.get(nm)
+                    if what == "wind":
+                        v, k = N.directional_roughness(new, ll, R, T, float(req.get("work_res") or 90.0))
+                        nm = "surface_directional_effective_roughness_length"
+                    elif what in ("mannings", "canopy"):
+                        v, k = N.landcover_values(new, ll, R, T, what)
+                        nm = "mannings_n_at_sea_floor" if what == "mannings" else "surface_canopy_coefficient"
+                    else:
+                        return {"ok": False, "message": "Land cover gives Manning's n, the canopy coefficient or directional wind roughness."}
+                    N.set_values(new, nm, v, self.f13_meta)
+                    a = N.attribute_info(nm, self.f13_meta)
+                    msg = f"{a.label} from {R.name} with the {T.name} table: {k:,} of {new.n_nodes:,} nodes on the land cover"
+                else:
+                    return {"ok": False, "message": f"unknown mode {mode!r}"}
+            except (ValueError, KeyError, OSError) as e:
+                return {"ok": False, "message": str(e).strip("'\"")}
+            self._push_undo()
+            self.mesh = new
+            for k in list(self.fields):
+                if k.startswith("f13:"):
+                    self.fields.pop(k)
+            self.version += 1
+            msg += f" ({time.time() - t0:.1f} s)"
+            self.log.append(msg)
+            return {"ok": True, "message": msg, "name": nm}
+
+    def f13_io(self, req):
+        """Read a fort.13 onto the mesh, or write the chosen attributes to one."""
+        from .. import nodal as N
+        with self.lock:
+            if self.mesh is None:
+                return {"ok": False, "message": "Open or make a mesh first."}
+            p = Path(clean_path(req["path"]))
+            try:
+                if req.get("op") == "read":
+                    new = self.mesh.copy()
+                    meta = N.read_fort13(p, new)
+                    self.f13_meta.update({k: v for k, v in meta.items()})
+                    self._push_undo(); self.mesh = new; self.version += 1
+                    msg = f"read {len(meta)} nodal attributes from {p.name}: " + ", ".join(meta)
+                else:
+                    names = req.get("names") or N.present(self.mesh)
+                    if not names:
+                        return {"ok": False, "message": "The mesh has no nodal attributes yet."}
+                    N.write_fort13(p, self.mesh, names, meta=self.f13_meta, title=req.get("title"),
+                                   overwrite=bool(req.get("overwrite")))
+                    msg = f"wrote {len(names)} nodal attributes to {p}"
+            except (ValueError, OSError, IndexError) as e:
+                return {"ok": False, "message": str(e)}
+            self.log.append(msg)
+            return {"ok": True, "message": msg}
 
     # -- vector data: check, fix, edit, save
     def _line_layer(self, lid):
@@ -2827,6 +2992,7 @@ def clean_path(path):
 
 
 FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".2dm"), "project": (".om2c",), "vector": (".shp", ".geojson", ".json"),
+              "f13": (".13",), "table": (".txt", ".csv", ".table"),
               "data": (".shp", ".geojson", ".json", ".kml", ".wkt", ".txt", ".csv", ".xy", ".dat", ".tif", ".tiff", ".asc", ".nc")}
 
 
@@ -3009,6 +3175,12 @@ def make_handler(state: State):
                     return self._json(state.build_edgefx(req))
                 if path == "/api/build/estimate":
                     return self._json(state.build_estimate(req))
+                if path == "/api/f13/info":
+                    return self._json(state.f13_info())
+                if path == "/api/f13/set":
+                    return self._json(state.f13_set(req))
+                if path == "/api/f13/io":
+                    return self._json(state.f13_io(req))
                 if path == "/api/vector/check":
                     return self._json(state.vector_check(req))
                 if path == "/api/vector/fix":

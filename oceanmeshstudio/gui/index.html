@@ -495,6 +495,30 @@
       <label>Apply to <select id="iwhere"><option value="all">the whole mesh</option><option value="selection">the drawn selection</option></select></label>
       <button id="irun" class="primary">Interpolate</button>
     </div></details>
+    <details class="acc" id="i-f13"><summary>Nodal attributes (fort.13)</summary><div class="body">
+      <div class="hint">ADCIRC nodal attributes, as OceanMesh2D makes them: set an attribute everywhere, inside polygons, from a raster, by calculation (tau0) or from land cover (Manning's n, canopy, directional wind roughness). Values follow the mesh through every edit; each step can be undone. Colour the mesh by an attribute from <i>Colour by</i> or <i>show</i> below.</div>
+      <div id="f13list" class="small"></div>
+      <label>Attribute <select id="f13name"></select></label>
+      <div class="small" id="f13note"></div>
+      <label>Set by <select id="f13mode"><option value="default">one value everywhere</option><option value="polygon">polygons</option><option value="landcover">land cover</option><option value="raster">a raster's values</option><option value="tau0">calculation (OceanMesh2D Calc_tau0)</option><option value="remove">remove it</option></select></label>
+      <div id="f13p-default" class="f13p"><div class="row">value <input type="text" id="f13val" style="width:140px" placeholder="the default"></div></div>
+      <div id="f13p-polygon" class="f13p" style="display:none">
+        <div class="row">polygons <select id="f13poly"></select></div>
+        <div class="row"><select id="f13in"><option value="inside">inside</option><option value="outside">outside</option></select> set to <input type="text" id="f13pval" style="width:90px"></div>
+      </div>
+      <div id="f13p-landcover" class="f13p" style="display:none">
+        <div class="row">land cover <select id="f13lc"></select></div>
+        <div class="row">table <select id="f13tab"><option value="nlcd">NLCD (United States)</option><option value="ccap">C-CAP (United States coast)</option><option value="esa_worldcover">ESA WorldCover (global)</option><option value="file">a table file&hellip;</option></select></div>
+        <div class="row" id="f13tabrow" style="display:none"><input type="text" id="f13tabpath" placeholder="path of the table (.txt)" style="width:170px"><button class="ic" id="f13tabbrowse">&#8943;</button></div>
+        <div class="row" id="f13wres" title="Directional roughness is computed on the land cover averaged to this cell size; Gaussian weights with sigma 6 km make it insensitive below about 200 m">working cell <input type="number" id="f13res" value="90" style="width:60px"> m</div>
+        <div class="small">Table files: one row per class: class, Manning's n, canopy (0/1), z0 (m), name; a row starting <i>default</i> is used for classes not listed. Copy a built-in table to adapt it to another region.</div>
+      </div>
+      <div id="f13p-raster" class="f13p" style="display:none"><div class="row">raster <select id="f13ras"></select></div></div>
+      <div id="f13p-tau0" class="f13p" style="display:none"><div class="row">depth cut <input type="number" id="f13dc" value="10" style="width:50px"> m, node spacing <input type="number" id="f13dist" value="2" style="width:46px"> km</div>
+        <div class="small">0.03 where nodes are within the spacing of each other; beyond it 0.02 up to the depth cut and 0.005 deeper. Needs depths.</div></div>
+      <div class="row"><button id="f13go" class="primary">Apply</button></div>
+      <div class="row"><button id="f13read">Read fort.13&hellip;</button><button id="f13write">Write fort.13&hellip;</button></div>
+    </div></details>
     <details class="acc" id="i-bc"><summary>Boundaries</summary><div class="body">
       <div class="hint">As OceanMesh2D's make_bc: each boundary loop is split into ocean runs (open boundaries) and land runs (mainland, type 20; islands, type 21). Weir pairs (type 24) are kept. Draw an area and mark it to override.</div>
       <div class="row">ocean where <select id="bcm"><option value="depth">deeper than</option><option value="domain">on an outline (meshes built here)</option></select> <input type="number" id="bcd" value="10" step="any" style="width:56px"> m</div>
@@ -3961,6 +3985,68 @@ $("irun").onclick = async () => {
     }
   } finally { busy(false); }
 };
+
+// ---------------------------------------------------------------- nodal attributes (fort.13)
+S.f13 = null;
+async function loadF13() {
+  if (!S.meta || !S.meta.has_mesh) return;
+  const r = await post("/api/f13/info", {}); if (!r.ok) return;
+  S.f13 = r.attributes;
+  const sel = $("f13name"), keep = sel.value || "mannings_n_at_sea_floor"; sel.innerHTML = "";
+  for (const a of r.attributes) sel.add(new Option((a.present ? "\u2713 " : "") + a.label + (a.n > 1 ? ` (${a.n} values)` : ""), a.name));
+  sel.value = [...sel.options].some(o => o.value === keep) ? keep : sel.options[0].value;
+  const have = r.attributes.filter(a => a.present);
+  $("f13list").innerHTML = have.length ? "<b>On the mesh:</b><br>" + have.map(a => `${escHtml(a.label)}: ${fmtNum(a.min)} to ${fmtNum(a.max)} ${escHtml(a.units)} <a href="#" class="f13show" data-n="${a.name}" data-k="${a.n > 1 ? ":max" : ""}">show</a>`).join("<br>") : "No nodal attributes on the mesh yet.";
+  for (const el of document.querySelectorAll(".f13show")) el.onclick = async (e) => { e.preventDefault(); await showField("f13:" + el.dataset.n + el.dataset.k); };
+  f13Panes();
+}
+const fmtNum = (v) => (v === undefined || v === null) ? "?" : (Math.abs(v) >= 1000 || (Math.abs(v) < 0.001 && v !== 0) ? (+v).toExponential(2) : (+(+v).toPrecision(4)).toString());
+async function showField(name) {
+  S.meta = await (await fetch("/api/meta")).json(); updateMeta(); buildControls();
+  if ([...$("field").options].some(o => o.value === name)) { $("field").value = name; await $("field").onchange(); }
+}
+function f13Panes() {
+  const mode = $("f13mode").value, a = (S.f13 || []).find(x => x.name === $("f13name").value);
+  for (const el of document.querySelectorAll(".f13p")) el.style.display = el.id === "f13p-" + mode ? "block" : "none";
+  $("f13note").textContent = a ? `${a.units}; default ${a.default.slice(0, 3).join(" ")}${a.n > 3 ? " ..." : ""}${a.note ? "; " + a.note : ""}` : "";
+  $("f13tabrow").style.display = $("f13tab").value === "file" ? "flex" : "none";
+  $("f13wres").style.display = $("f13name").value === "surface_directional_effective_roughness_length" ? "flex" : "none";
+  const rasters = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated);
+  for (const id of ["f13lc", "f13ras"]) { const s = $(id), k = s.value; s.innerHTML = ""; for (const L of rasters) s.add(new Option(L.info.name, L.info.id)); if (!s.options.length) s.add(new Option("(add one with Add data\u2026)", "")); if ([...s.options].some(o => o.value === k)) s.value = k; }
+  const ps = $("f13poly"), pk = ps.value; ps.innerHTML = "";
+  if (S.sel) ps.add(new Option("the selected area (Select an area)", "sel"));
+  for (const L of S.layerGL.values()) if (L.info.kind !== "raster" && !L.info.generated) ps.add(new Option(L.info.name, L.info.id));
+  if (!ps.options.length) ps.add(new Option("(draw one with Select an area, or add a polygon layer)", ""));
+  if ([...ps.options].some(o => o.value === pk)) ps.value = pk;
+}
+$("f13mode").onchange = f13Panes; $("f13name").onchange = f13Panes; $("f13tab").onchange = f13Panes;
+$("i-f13").addEventListener("toggle", () => { if ($("i-f13").open) loadF13(); });
+$("f13tabbrowse").onclick = () => openBrowser({ kind: "table", mode: "open", title: "Land-cover table", okLabel: "Use", onOk: (p) => { $("f13tabpath").value = p; } });
+$("f13go").onclick = async () => {
+  if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }
+  const name = $("f13name").value, mode = $("f13mode").value, req = { name, mode };
+  if (mode === "default") req.value = $("f13val").value;
+  if (mode === "polygon") { const v = $("f13poly").value; if (!v) { toast("Draw an area with Select an area, or add a polygon layer.", "err"); return; }
+    if (v === "sel") req.ring = S.sel.coords; else req.layer = +v; req.inside = $("f13in").value === "inside"; req.value = $("f13pval").value; }
+  if (mode === "landcover") { req.layer = +$("f13lc").value; req.table = $("f13tab").value === "file" ? $("f13tabpath").value : $("f13tab").value; req.work_res = +$("f13res").value || 90; }
+  if (mode === "raster") req.layer = +$("f13ras").value;
+  if (mode === "tau0") { req.depth = +$("f13dc").value; req.distance = +$("f13dist").value; }
+  busy(true, "Setting " + (($("f13name").selectedOptions[0] || {}).text || "the attribute") + "...");
+  let r; try { r = await post("/api/f13/set", req); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  logLine(r.message); toast(r.message, r.ok ? "ok" : "err");
+  if (!r.ok) return;
+  await loadF13();
+  const a = (S.f13 || []).find(x => x.name === r.name);
+  if (a && a.present) await showField("f13:" + a.name + (a.n > 1 ? ":max" : ""));
+  else { S.meta = await (await fetch("/api/meta")).json(); updateMeta(); buildControls(); }
+};
+$("f13read").onclick = () => openBrowser({ kind: "f13", mode: "open", title: "Read a fort.13 onto the mesh", okLabel: "Read",
+  onOk: async (path) => { busy(true, "Reading fort.13..."); let r; try { r = await post("/api/f13/io", { op: "read", path }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+    logLine(r.message); toast(r.message, r.ok ? "ok" : "err"); if (r.ok) { await loadF13(); S.meta = await (await fetch("/api/meta")).json(); updateMeta(); buildControls(); } } });
+$("f13write").onclick = () => openBrowser({ kind: "f13", mode: "save", title: "Write fort.13", okLabel: "Write", name: "fort.13",
+  extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">Every attribute on the mesh is written; each attribute's most common value is its default, so only the other nodes are listed.</div>`,
+  onOk: async (path) => { busy(true, "Writing fort.13..."); let r; try { r = await post("/api/f13/io", { op: "write", path, overwrite: $("overwrite").checked }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+    logLine(r.message); toast(r.message, r.ok ? "ok" : "err"); } });
 
 // ---------------------------------------------------------------- boundaries and whole-mesh operations
 async function afterWholeMeshEdit(r) {

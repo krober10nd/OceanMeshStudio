@@ -1,0 +1,17 @@
+# ESA WorldCover (global, 10 m) lookup table for OceanMeshStudio
+# columns: class  mannings_n  canopy  z0_m  name
+# There is no standard table for WorldCover.  These values are carried over from the NLCD table through the
+# closest NLCD class (in brackets in the name), so they are a starting point: edit them for your region, or
+# copy this file and give it to the land-cover tools as your own table.
+default  0.020  1  0.001  (classes not listed)
+10   0.100  0  0.710  Tree cover [NLCD 43 mixed forest]
+20   0.050  1  0.120  Shrubland [NLCD 52 shrub/scrub]
+30   0.034  1  0.040  Grassland [NLCD 71 grassland/herbaceous]
+40   0.037  1  0.060  Cropland [NLCD 82 cultivated crops]
+50   0.100  1  0.400  Built-up [NLCD 23 developed, medium intensity]
+60   0.090  1  0.040  Bare / sparse vegetation [NLCD 31 barren land]
+70   0.010  1  0.012  Snow and ice [NLCD 12 perennial ice/snow]
+80   0.020  1  0.001  Permanent water bodies [NLCD 11 open water]
+90   0.045  1  0.110  Herbaceous wetland [NLCD 95 emergent herbaceous wetlands]
+95   0.100  0  0.550  Mangroves [NLCD 90 woody wetlands]
+100  0.025  1  0.020  Moss and lichen [NLCD 74 moss]

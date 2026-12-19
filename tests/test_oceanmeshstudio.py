@@ -1565,3 +1565,145 @@ def test_viewer_checks_fixes_edits_and_saves_a_line_layer(tmp_path):
     assert s["ok"] and len(s["files"]) == 2                       # rings and lines in two files
     back = G.load_layer(s["files"][0])
     assert all(back.closed) and len(back.parts) == sum(1 for c in st.layers[f["id"]].closed if c)
+
+
+# ----------------------------------------------------------------------------- nodal attributes (1.5)
+def _landcover_case(px=100.0, n=420):
+    """A synthetic land-cover raster in UTM 18N (NLCD classes) and a small mesh whose nodes sit on pixel centres."""
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.mesh import Mesh
+    rng = np.random.default_rng(3)
+    cls = np.full((n, n), 11, np.float32)                          # open water
+    cls[:, :n // 3] = 42                                             # evergreen forest to the west
+    cls[n // 2:, n // 3:2 * n // 3] = 23                             # town to the south-east of it
+    cls[rng.random((n, n)) < 0.05] = 71
+    cls[:20, -20:] = 0                                               # a corner of no data
+    crs = CRS.utm(18, True)
+    x0, y0 = 500000.0, 4500000.0                                     # first pixel centre (top left)
+    R = G.RasterLayer("lc", "", crs, n, n, x0, y0, px, -px, lambda r0, r1, c0, c1, s: cls[r0:r1:s, c0:c1:s])
+    # nodes at pixel centres in the middle of the raster
+    ii, jj = np.meshgrid(np.arange(170, 260, 30), np.arange(150, 270, 40))
+    xy = np.c_[x0 + jj.ravel() * px, y0 - ii.ravel() * px]
+    from scipy.spatial import Delaunay
+    m = Mesh(xy, Delaunay(xy).simplices.astype(np.int64), geographic=False)
+    ll = crs.to_lonlat(xy[:, 0], xy[:, 1])
+    return R, cls, m, ll, (ii.ravel(), jj.ravel())
+
+
+def _adcircmodules_reference(cls, lut, node_rc, px):
+    """Directional wind reduction exactly as ADCIRCModules GriddataWindRoughness::computeMultipleFromLookup."""
+    import math
+    root3 = math.sqrt(3.0)
+    look = [[3, 2, 1, 0, 11, 10, 9], [3, -1, -1, -1, -1, -1, 9], [3, 4, 5, 6, 7, 8, 9]]
+    sgn = lambda v: int(v > 0) - int(v < 0)
+    out = []
+    for (r, c) in zip(*node_rc):
+        wind, weight, near = np.zeros(12), np.zeros(12), 0.0
+        R = int(10000 / px) + 1
+        for rr in range(max(0, r - R), min(cls.shape[0], r + R + 1)):
+            for cc in range(max(0, c - R), min(cls.shape[1], c + R + 1)):
+                dxm, dym = (cc - c) * px, -(rr - r) * px
+                if math.hypot(dxm, dym) > 10000:
+                    continue
+                k = int(cls[rr, cc])
+                if k < 0 or k >= len(lut) or not np.isfinite(lut[k]):
+                    continue
+                zl = lut[k]
+                dx, dy = dxm / 1000, dym / 1000
+                d = dx * dx + dy * dy
+                w = (1 / (6 * math.sqrt(2 * math.pi))) * math.exp(-d / (2 * 36))
+                if d > 1e-30:
+                    tanxy = abs(dy / dx) if abs(dx) > 1e-16 else 1e7
+                    kk = min(1, int(tanxy / (2 - root3))) + min(1, int(tanxy)) + min(1, int(tanxy / (2 + root3)))
+                    dr = look[sgn(dx) + 1][kk * sgn(dy) + 3]
+                    weight[dr] += w; wind[dr] += w * zl
+                else:
+                    near += w
+        tot = weight + near
+        out.append(np.where(tot > 1e-12, wind / np.maximum(tot, 1e-300), 0.0))
+    return np.array(out)
+
+
+def test_directional_roughness_matches_adcircmodules():
+    from oceanmeshstudio.nodal import read_table, directional_roughness
+    R, cls, m, ll, rc = _landcover_case()
+    T = read_table("nlcd")
+    got, n = directional_roughness(m, ll, R, T, work_res=100.0)
+    assert n == m.n_nodes
+    ref = _adcircmodules_reference(cls, T.lut("z0"), rc, 100.0)
+    assert np.allclose(got, ref, rtol=1e-6, atol=1e-9), np.abs(got - ref).max()
+    # forest lies west: wind blowing east (sector 0) is rougher than wind blowing west (sector 6)
+    assert (got[:, 0] > got[:, 6]).all()
+    # coarser working grid stays close
+    got3, _ = directional_roughness(m, ll, R, T, work_res=300.0)
+    assert np.abs(got3 - ref).max() < 0.05
+
+
+def test_landcover_mannings_and_canopy_and_fort13_round_trip(tmp_path):
+    from oceanmeshstudio import nodal as N
+    R, cls, m, ll, rc = _landcover_case()
+    T = N.read_table("nlcd")
+    n, k = N.landcover_values(m, ll, R, T, "mannings")
+    assert k == m.n_nodes
+    # nodes in the forest get forest values, in open water water values (node half-spacing covers a few pixels)
+    col = rc[1]
+    forest, water = col < 420 // 3 - 5, col > 2 * 420 // 3 + 5
+    assert np.allclose(n[forest], 0.11, atol=0.02) and np.allclose(n[water], 0.02, atol=0.01)
+    can, _ = N.landcover_values(m, ll, R, T, "canopy")
+    assert (can[forest] < 0.3).all() and (can[water] > 0.7).all()
+    N.set_values(m, "mannings_n_at_sea_floor", n)
+    N.set_values(m, "surface_canopy_coefficient", can)
+    z, _ = N.directional_roughness(m, ll, R, T, work_res=100.0)
+    N.set_values(m, "surface_directional_effective_roughness_length", z)
+    # polygons and defaults
+    ring = np.array([[m.xy[:, 0].min() - 1, m.xy[:, 1].min() - 1], [m.xy[:, 0].mean(), m.xy[:, 1].min() - 1],
+                     [m.xy[:, 0].mean(), m.xy[:, 1].max() + 1], [m.xy[:, 0].min() - 1, m.xy[:, 1].max() + 1]])
+    inside = N.nodes_in_polygons(m.xy, [ring])
+    assert 0 < N.set_where(m, "advection_state", inside, -5.0) < m.n_nodes
+    m.node_attrs["depth"] = np.linspace(1, 50, m.n_nodes)
+    N.set_values(m, "primitive_weighting_in_continuity_equation", N.calc_tau0(m, distance_km=0.5))
+    assert set(np.unique(N.get(m, "primitive_weighting_in_continuity_equation"))) <= {0.005, 0.02, 0.03}
+    p = N.write_fort13(tmp_path / "fort.13", m)
+    from oceanmeshstudio.mesh import Mesh
+    m2 = Mesh(m.xy.copy(), m.tri.copy(), geographic=False)
+    meta = N.read_fort13(p, m2)
+    assert list(meta) == N.present(m)
+    for name in N.present(m):
+        assert np.allclose(N.get(m2, name, meta), N.get(m, name), rtol=1e-5, atol=1e-9), name
+    assert meta["surface_directional_effective_roughness_length"].n == 12
+
+
+def test_viewer_sets_shows_and_writes_nodal_attributes(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio import nodal as N
+    R, cls, m, ll, rc = _landcover_case()
+    m.node_attrs["depth"] = np.linspace(1, 40, m.n_nodes)
+    st = State(m, None)
+    assert st.set_crs("utm 18N")["ok"]
+    rid = st._register_layer(R)["id"]
+    r = st.f13_set({"name": "mannings_n_at_sea_floor", "mode": "landcover", "layer": rid, "table": "nlcd"})
+    assert r["ok"], r
+    r = st.f13_set({"name": "surface_directional_effective_roughness_length", "mode": "landcover", "layer": rid, "table": "ccap"})
+    assert r["ok"] and "ccap" in r["message"]
+    assert st.f13_set({"name": "primitive_weighting_in_continuity_equation", "mode": "tau0"})["ok"]
+    # a polygon drawn on the map (in map coordinates) sets advection state inside it
+    from oceanmeshstudio.crs import lonlat_to_merc
+    box = np.array([[ll[:, 0].min() - 0.01, ll[:, 1].min() - 0.01], [ll[:, 0].mean(), ll[:, 1].min() - 0.01],
+                    [ll[:, 0].mean(), ll[:, 1].max() + 0.01], [ll[:, 0].min() - 0.01, ll[:, 1].max() + 0.01]])
+    ring = lonlat_to_merc(box[:, 0], box[:, 1]).tolist()
+    r = st.f13_set({"name": "advection_state", "mode": "polygon", "ring": ring, "value": "-2", "inside": True})
+    assert r["ok"] and "nodes inside" in r["message"]
+    info = {a["name"]: a for a in st.f13_info()["attributes"]}
+    assert info["mannings_n_at_sea_floor"]["present"] and info["surface_directional_effective_roughness_length"]["max"] > 0
+    meta = st.meta()
+    assert "f13:surface_directional_effective_roughness_length:max" in meta["fields"]
+    f = st.field("f13:mannings_n_at_sea_floor")
+    assert f.shape == (st.mesh.n_elems,) and np.isfinite(f).all()
+    out = tmp_path / "fort.13"
+    assert st.f13_io({"op": "write", "path": str(out)})["ok"]
+    st.undo_redo("undo")                                        # the polygon step goes
+    assert N.get(st.mesh, "advection_state") is None
+    assert st.f13_io({"op": "read", "path": str(out)})["ok"]
+    assert (N.get(st.mesh, "advection_state") == -2).any()

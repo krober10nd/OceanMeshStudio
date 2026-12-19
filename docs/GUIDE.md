@@ -332,6 +332,27 @@ cover most US state planes in metres or US survey feet. The formulas are checked
 worked examples. When **pyproj** is installed, every other EPSG code or WKT definition works too, through it.
 Without pyproj, NAD83 is treated as WGS84; they differ by about 1 to 2 metres.
 
+**Nodal attributes (fort.13).** Under *Nodal attributes* in Improve mesh, each ADCIRC nodal attribute that
+OceanMesh2D makes can be set: Manning's n, the quadratic friction coefficient, the surface canopy coefficient,
+the directional wind roughness (`surface_directional_effective_roughness_length`), tau0
+(`primitive_weighting_in_continuity_equation`), eddy viscosity, surface submergence state, initial river
+elevation, advection state, subgrid barrier, elemental slope limiter, sea surface height above geoid and
+internal tide friction. *Set by* one value everywhere; inside or outside polygons (the area drawn with
+*Select an area*, or any polygon layer); a raster's values; OceanMesh2D's Calc_tau0 (0.03 where nodes are
+within 2 km of each other, beyond that 0.02 in water up to 10 m deep and 0.005 deeper); or land cover.
+Land cover gives Manning's n and the canopy coefficient (the table's values averaged over the pixels within
+half of each node's mean edge length, as OceanMesh2D's cell averaging) and the directional wind roughness.
+The roughness follows ADCIRCModules (Z. Cobell): for each node, land-cover pixels within 10 km, Gaussian
+weights with sigma 6 km, in twelve 30-degree upwind sectors, the first for wind blowing to the east and then
+counter-clockwise. It is computed as twelve FFT correlations on the land cover averaged to a working cell
+(90 m by default) and matches a direct copy of ADCIRCModules' loop to 1e-6 at the native cell size.
+Built-in tables: NLCD and C-CAP (Manning's n and canopy from OceanMesh2D's tables, roughness from SMS's
+Directional Roughness Tool tables) and ESA WorldCover (global; carried over from the closest NLCD class, so a
+starting point to adjust). Any other land cover works with a text table: one row per class with Manning's n,
+canopy (0 or 1), roughness z0 in metres and a name, plus a `default` row. Attributes follow the mesh through
+every edit and can be undone; *show* colours the mesh by one. *Read fort.13* puts a file's attributes on the
+mesh; *Write fort.13* writes them all, each with its most common value as the default.
+
 **Checking and fixing vector data.** Every shoreline, outline or line layer has *Check for meshing* in its
 details (&#8943;). At a given h0 it finds, in the view or the whole layer: lines that cross themselves or each
 other, repeated parts, rings that are nearly closed but open, gaps between line ends that nearly meet (within
