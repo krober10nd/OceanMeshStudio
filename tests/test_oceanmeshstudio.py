@@ -1440,3 +1440,20 @@ def test_viewer_projects_and_undoes_the_projection(bay):
     assert st2.project({"to": "utm 6N"})["ok"] and st2.view.crs.kind == "tm"
     bad = st2.set_crs("EPSG:2263")
     assert not bad["ok"] or bad["ok"]                          # with pyproj it is accepted, without it is refused
+
+
+def test_quick_estimate_before_meshing(build_inputs):
+    """The quick estimate (coarse h0, carried back along the curve) agrees with the full size function's."""
+    from oceanmeshstudio.domain import Domain, Nest
+    from oceanmeshstudio.edgefx import SizeOptions, build_size, quick_estimate
+    dom, shore = build_inputs
+    inner = np.array([[150.42, -33.68], [150.58, -33.68], [150.58, -33.52], [150.42, -33.52], [150.42, -33.68]])
+    nests = [Nest("outer", outline=[dom.parts[0]], shorelines=[shore], h0=600, size=SizeOptions(dis=0.2, max_el=8000)),
+             Nest("inner", outline=[inner], shorelines=[shore], h0=80, size=SizeOptions(dis=0.1, max_el=1500))]
+    full = build_size(Domain(nests)).estimate_nodes()
+    exact = quick_estimate(nests, budget_cells=1e9)
+    assert exact["exact"] and abs(exact["nodes"] - full) <= 1
+    q = quick_estimate(nests, budget_cells=60_000)
+    assert not q["exact"] and q["factors"][0] > 1.25 and len(q["per_nest"]) == 2
+    assert abs(q["nodes"] - full) / full < 0.15, (q, full)
+    assert 0.5 <= q["p"] <= 2.5

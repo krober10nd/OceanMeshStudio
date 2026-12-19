@@ -367,7 +367,8 @@
         <div class="small" id="nblendhint" style="display:none">Automatic width: wide enough to cover each size difference at the nest's gradation rate; smooth weights; the rate is enforced afterwards.</div>
         <label class="row"><input type="checkbox" id="ninvert"> invert: mesh the land inside the outlines</label>
       </div>
-      <div class="row"><button id="bbuild" class="primary">Build domain</button></div>
+      <div class="row"><button id="bbuild" class="primary">Build domain</button><button id="bestimate" title="How many nodes this design will have, before building anything at full resolution: built with coarser h0 and carried back (a few seconds). Uses the sizes set under Mesh size.">Estimate nodes</button></div>
+      <div id="bestinfo" class="small"></div>
       <div id="bdominfo" class="small"></div>
       <div class="small" style="margin-top:4px">Boundary points, once you zoom in: <span style="color:#3366f2">&#9679;</span> closer than 0.75 &times; h0/2, <span style="color:#1a9e4b">&#9679;</span> about h0/2, <span style="color:#d62a2a">&#9679;</span> farther than 1.5 &times; h0/2.</div>
     </div></details>
@@ -3396,6 +3397,19 @@ async function loadBcLayers(layers) {
   afterLayersChanged();
 }
 $("bbuild").onclick = buildDomain;
+const escHtml = (t) => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+async function estimateNodes() {
+  busy(true, "Estimating the mesh size...");
+  let r; try { r = await post("/api/build/estimate", buildRequest()); } catch (e) { r = { ok: false, message: String(e) }; }
+  busy(false);
+  if (!r.ok) { toast(r.message || "Could not estimate.", "err"); return; }
+  const parts = r.per_nest.length > 1 ? " (" + r.per_nest.map((v, i) => `${escHtml(r.names[i] || "nest " + (i + 1))}: ${v.toLocaleString()}`).join(", ") + ")" : "";
+  const how = r.exact ? "built at the real h0" : `from coarser builds, h0 &times; ${r.factors.map(f => f.toFixed(1)).join(", ")}`;
+  const half = r.p ? `<br>Halving every h0 would give about ${Math.round(r.nodes * Math.pow(2, r.p)).toLocaleString()} nodes; doubling, about ${Math.round(r.nodes / Math.pow(2, r.p)).toLocaleString()}.` : "";
+  $("bestinfo").innerHTML = `Estimate: about <b>${r.nodes.toLocaleString()}</b> nodes${parts}; ${how}, ${r.seconds.toFixed(1)} s.${half}`;
+  logLine("Estimate: " + r.message);
+}
+$("bestimate").onclick = estimateNodes;
 $("bedgefx").onclick = buildEdgefx;
 $("bgen").onclick = generateMesh;
 $("ninvert").onchange = staleDomain;

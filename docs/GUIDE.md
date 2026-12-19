@@ -165,6 +165,15 @@ cut runs outside the nest), then clips, filters, smooths and resamples them, com
 | 4 Generate mesh | Force-balance generation (section 4) with progress; optional cleaning and automatic boundaries. **Constraints (high-fidelity meshing)**: line layers with the role constraint are resampled by the size function into fixed points (a 1-D mesh of each feature), cleaned (points within half a size of the boundary, points within the *collar* of another constraint or crossing it, and pieces too short are dropped, the shorter constraint giving way) and kept as element edges; **Preview** draws the resampled constraints with their collars and the dropped points before meshing. |
 | 5 Next steps | Interpolate bathymetry, check the boundaries, go to stage 2. |
 
+**Estimating the size of a design before meshing.** *Estimate nodes* (under Nests and domain) says how many
+nodes the current nests and sizes will give, without building them at full resolution: the domain and size
+function are built with every h0 multiplied by f, 2f and 4f (f chosen so the grids stay near 2 million cells),
+and the counts are carried back to the real h0 along a curve through the three. It also says what halving or
+doubling every h0 would give, and splits the total by nest. On the ECGC example it takes 4 s (the full domain
+and size function take 22 s) and gives 87,353 against 85,115 from the full size function and 81,657 in the
+mesh made. Small designs are simply built at their own h0. Once the size function is built, its own estimate
+appears under Mesh size.
+
 ![Nests and domain: the ECGC outer domain and the New York inset, with the meshing region shaded](build_nests.png)
 ![The size function in whole-metre bands, from 30 m in the New York inset to 50 km offshore](build_edgefx.png)
 ![The shape editor: a box over Chesapeake Bay turned 24 degrees, with one edge bowed outwards as an arc](shape_editor.png)

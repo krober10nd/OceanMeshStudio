@@ -1563,6 +1563,25 @@ class State:
             return {"ok": True, "invert": D2.invert, "area_km2": float(D2.area() / 1e6),
                     "layers": [self._prepared_layer(D2), self._mask_layer(D2)]}
 
+    def build_estimate(self, req):
+        """How many nodes the current design will have, without building it at full resolution."""
+        with self.lock:
+            try:
+                nests = self._nests_from(req.get("nests") or [], req)
+                bw = req.get("blend_width")
+                r = EF.quick_estimate(nests, invert=bool(req.get("invert", False)), blend=req.get("blend", "gradation"),
+                                      blend_width=None if bw in (None, "") else float(bw))
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            names = [n.name for n in nests if n.enabled]
+            how = ("built at the real h0" if r["exact"] else
+                   f"from coarser builds (h0 x {r['factors'][0]:.1f}, x {r['factors'][1]:.1f}, x {r['factors'][2]:.1f})")
+            msg = f"about {r['nodes']:,} nodes ({how}, {r['seconds']:.1f} s)"
+            if r["p"]:
+                msg += f"; halving every h0 would give about {int(r['nodes'] * 2 ** r['p']):,}"
+            self.log.append("estimate: " + msg)
+            return {"ok": True, **r, "names": names, "message": msg}
+
     def build_edgefx(self, req):
         with self.lock:
             D = self.build.get("domain")
@@ -2777,6 +2796,8 @@ def make_handler(state: State):
                     return self._json(state.build_invert())
                 if path == "/api/build/edgefx":
                     return self._json(state.build_edgefx(req))
+                if path == "/api/build/estimate":
+                    return self._json(state.build_estimate(req))
                 if path == "/api/build/generate":
                     return self._json(state.build_generate(req))
                 if path == "/api/pick":

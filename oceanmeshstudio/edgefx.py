@@ -319,18 +319,22 @@ class SizeField:
         # sizes are true metres; the projection stretches lengths by its scale factor
         return out * self.nests[0].grid.scale_factor(P)
 
-    def estimate_nodes(self):
-        """Expected number of nodes: the integral of 1 / (h^2 sqrt(3)/2) over the meshing region."""
+    def estimate_nodes(self, per_nest=False):
+        """Expected number of nodes: the integral of 1 / (h^2 sqrt(3)/2) over the meshing region (with
+        per_nest, the share of each nest, where it is the finest)."""
         D = self.domain
         total = 0.0
+        shares = []
         for k, (Dk, N) in enumerate(zip(D.data, self.nests)):
             own = Dk.region & Dk.mask
             if k + 1 < len(D.data):
                 finer = D.nest_of(Dk.grid.points()).reshape(Dk.grid.shape) > k
                 own &= ~finer
             h = N.H[own].astype(float)
-            total += float(np.sum(1.0 / (h ** 2 * math.sqrt(3) / 2))) * Dk.grid.dx ** 2
-        return int(total)
+            part = float(np.sum(1.0 / (h ** 2 * math.sqrt(3) / 2))) * Dk.grid.dx ** 2
+            shares.append(part)
+            total += part
+        return [int(v) for v in shares] if per_nest else int(total)
 
 
 def build_size(domain, blend="gradation", blend_width=None, blend_power=1.0, progress=None):
@@ -435,3 +439,57 @@ def size_bands(hmin, hmax, step=None, target=10):
     s = max(1, int(round(s)))
     hi = lo + s * math.ceil(rng / s)
     return list(range(lo, hi + 1, s)), s
+
+
+def quick_estimate(nests, invert=False, blend="gradation", blend_width=None, budget_cells=2_000_000, progress=None):
+    """How many nodes a design will have, before meshing and quickly: the domain and size function are built
+    with every nest's h0 raised by factors f, 2f and 4f so the grids stay within `budget_cells`, and the node
+    count is carried back to the real h0 along a curve through the three (log N quadratic in log h0; N goes as
+    about h0^-1 where the coast sets the sizes and h0^-2 where h0 fills an area).  Small designs are built at
+    their own h0.  Returns a dict: nodes, per-nest nodes, the exponent p (halving every h0 multiplies the
+    nodes by about 2^p), the factors used and the seconds taken."""
+    import dataclasses
+    import time
+    from .domain import Domain
+    t0 = time.time()
+    say = progress or (lambda m: None)
+    nests = [n for n in nests if n.enabled]
+    if not nests:
+        raise ValueError("no nests to estimate")
+    cells = 0.0
+    for n in nests:
+        ll = Domain._extent_points(n)
+        lo, hi = ll.min(axis=0), ll.max(axis=0)
+        lat = math.radians(float(np.clip((lo[1] + hi[1]) / 2, -89, 89)))
+        w = (hi[0] - lo[0]) * 111_320.0 * math.cos(lat)
+        h = (hi[1] - lo[1]) * 110_574.0
+        cells += min(max(w * h, 1.0) / (n.h0 / 2) ** 2, 12_000_000)      # Domain caps each grid at 12 million
+    f = max(1.0, math.sqrt(cells / budget_cells))
+    need_dem = any(n.size is not None and n.size.needs_dem() for n in nests)
+
+    def run(k):
+        _stop_check()
+        say(f"estimating with h0 x {k:.1f}")
+        scaled = [dataclasses.replace(n, h0=n.h0 * k) for n in nests]
+        D = Domain(scaled, invert=invert, need_dem=need_dem)
+        S = build_size(D, blend=blend, blend_width=blend_width)
+        return np.asarray(S.estimate_nodes(per_nest=True), float)
+
+    if f < 1.25:
+        per = run(1.0)
+        return {"nodes": int(per.sum()), "per_nest": [int(v) for v in per], "p": None, "factors": [1.0],
+                "seconds": time.time() - t0, "exact": True}
+    ks = np.array([f, 2 * f, 4 * f])
+    levels = np.array([run(k) for k in ks])                  # (3, nests)
+
+    def extrapolate(N):
+        if (N <= 0).any():
+            return 0.0, None
+        x, y = np.log(ks), np.log(N)
+        s1, s2 = (y[1] - y[0]) / (x[1] - x[0]), (y[2] - y[1]) / (x[2] - x[1])
+        g = float(np.clip((s2 - s1) / (x[2] - x[0]), -0.5, 0.5))
+        return math.exp(y[0] + s1 * (0 - x[0]) + g * (0 - x[0]) * (0 - x[1])), float(-s1)
+    per = [extrapolate(levels[:, j])[0] for j in range(levels.shape[1])]
+    _, p = extrapolate(levels.sum(axis=1))
+    return {"nodes": int(round(sum(per))), "per_nest": [int(round(v)) for v in per], "p": p,
+            "factors": [float(k) for k in ks], "seconds": time.time() - t0, "exact": False}
