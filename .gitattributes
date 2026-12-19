@@ -1,0 +1,6 @@
+# Normalise line endings; keep Windows and Mac launchers runnable on their own systems
+* text=auto
+*.bat text eol=crlf
+*.command text eol=lf
+*.nc binary
+*.png binary

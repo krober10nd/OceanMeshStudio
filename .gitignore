@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+.venv/
+venv/
+
+# Operating systems and editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Work files: meshes, projects and data belong outside the code (or in a data repository)
+*.om2c
+*.14
+*.grd
+*.gr3
+*.2dm
+*.nc
+*.tif
+*.tiff
+*.shp
+*.shx
+*.dbf
+*.prj
+*.cpg
+*.zip
+# ...except the small grids the tests read
+!tests/data/*.nc

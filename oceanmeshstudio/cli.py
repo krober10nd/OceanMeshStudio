@@ -1,0 +1,203 @@
+"""Command line.
+
+  python -m oceanmeshstudio check   mesh.14 [--dt 2] [--csv issues.csv]
+  python -m oceanmeshstudio apply   mesh.14 out.14 direct_smooth [--param q_floor=0.7] [--polygon poly.csv | --bbox x0 y0 x1 y1 | --issues]
+  python -m oceanmeshstudio improve mesh.14 out.14 [--ops a,b,c] [--polygon poly.csv | --bbox ... ] [--rounds 4]
+  python -m oceanmeshstudio gui     [mesh.14] [--port 8765] [--utm 18N] [--dt 2] [--layer shoreline.shp] [--layer dem.tif@EPSG:26918]
+  python -m oceanmeshstudio interp  mesh.14 dem.tif out.14 [--method ca|linear] [--N 1] [--offset 0] [--utm 18N]
+  python -m oceanmeshstudio renumber mesh.14 out.14
+  python -m oceanmeshstudio list
+
+Polygons are CSV or whitespace files of x y (or lon lat) rows in the mesh's own coordinates.
+
+Author: Keith Roberts.
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import sys
+import time
+
+import numpy as np
+
+
+def _poly(path):
+    txt = open(path).read().replace(",", " ")
+    vals = [list(map(float, ln.split()[:2])) for ln in txt.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    return np.array(vals)
+
+
+def _params(items):
+    out = {}
+    for it in items or []:
+        k, v = it.split("=", 1)
+        try:
+            out[k] = float(v) if "." in v or "e" in v.lower() else int(v)
+        except ValueError:
+            out[k] = {"true": True, "false": False}.get(v.lower(), v)
+    return out
+
+
+def main(argv=None):
+    from . import operators as O
+    from .io import read_mesh, write_mesh
+    from .issues import Thresholds, find_issues
+    from .pipeline import DEFAULT_SEQUENCE, apply_on_region, improve
+
+    import sys
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if not argv:                                          # plain "oceanmeshstudio": open the viewer
+        argv = ["gui"]
+    ap = argparse.ArgumentParser(prog="oceanmeshstudio", description="Build, check and improve coastal ocean meshes (with no command: open the viewer)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    def common(p):
+        p.add_argument("--dt", type=float, help="time step (s) for the Courant check")
+        p.add_argument("--max-slope", type=float, help="depth gradient limit for the slope check")
+        p.add_argument("--min-quality", type=float, default=0.3)
+        p.add_argument("--max-valence", type=int, default=8)
+        p.add_argument("--max-area-change", type=float, default=0.5)
+
+    def region(p):
+        p.add_argument("--polygon", help="file of polygon vertices")
+        p.add_argument("--bbox", nargs=4, type=float, metavar=("X0", "Y0", "X1", "Y1"))
+        p.add_argument("--issues", action="store_true", help="work on clusters around detected issues")
+        p.add_argument("--rings", type=int, default=2)
+        p.add_argument("--overwrite", action="store_true")
+
+    p = sub.add_parser("check", help="report issues"); p.add_argument("mesh"); common(p)
+    p.add_argument("--csv", help="write every issue (category, value, location) to this CSV file")
+    p = sub.add_parser("apply", help="apply one operator"); p.add_argument("mesh"); p.add_argument("out"); p.add_argument("op")
+    p.add_argument("--param", action="append", help="name=value"); common(p); region(p)
+    p = sub.add_parser("improve", help="hill-climbing sequence of operators"); p.add_argument("mesh"); p.add_argument("out")
+    p.add_argument("--ops", help="comma separated operator names (default: the standard sequence)")
+    p.add_argument("--rounds", type=int, default=4); p.add_argument("--strategy", default="first", choices=["first", "best"])
+    p.add_argument("--max-patch-elems", type=int, default=50000); common(p); region(p)
+    p = sub.add_parser("gui", help="open the viewer (with no mesh: start in the Build stage)"); p.add_argument("mesh", nargs="?"); common(p)
+    p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--utm", help="UTM zone of a planar mesh, e.g. 18N, for basemaps"); p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--layer", action="append", help="line or grid file to show (append @CRS if the file has none)")
+    p = sub.add_parser("interp", help="depth from an elevation model"); p.add_argument("mesh"); p.add_argument("dem"); p.add_argument("out")
+    p.add_argument("--method", default="ca", choices=["ca", "linear"]); p.add_argument("--N", type=float, default=1.0)
+    p.add_argument("--offset", type=float, default=0.0, help="added to the grid values (m), e.g. a vertical datum shift")
+    p.add_argument("--depths", action="store_true", help="the grid holds depths (positive down) instead of elevations")
+    p.add_argument("--min-depth", type=float, default=-np.inf); p.add_argument("--max-depth", type=float, default=np.inf)
+    p.add_argument("--ignore-overland", action="store_true"); p.add_argument("--fill", action="store_true")
+    p.add_argument("--dem-crs", help="coordinate system of the grid if the file has none"); p.add_argument("--utm", help="UTM zone of a planar mesh")
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("renumber", help="reverse Cuthill-McKee renumbering"); p.add_argument("mesh"); p.add_argument("out")
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("bc", help="make open, mainland and island boundaries (ocean where deeper than --depth)")
+    p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--depth", type=float, default=10.0); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("merge", help="merge a second mesh into the first (the second wins where they overlap)")
+    p.add_argument("mesh"); p.add_argument("insert"); p.add_argument("out"); p.add_argument("--gap", type=float, default=2.0)
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("courant", help="remove nodes until the Courant number is at most --cr for time step --dt")
+    p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--dt", type=float, required=True); p.add_argument("--cr", type=float, default=0.5)
+    p.add_argument("--overwrite", action="store_true")
+    sub.add_parser("list", help="list operators and issue categories")
+    a = ap.parse_args(argv)
+
+    if a.cmd == "list":
+        from .issues import CATEGORY_INFO
+        print("Operators:")
+        for k, (fn, label, d) in O.OPERATORS.items():
+            print(f"  {k:22s} {label}  {d if d else ''}")
+        print("Issue categories:")
+        for k, (sev, label) in CATEGORY_INFO.items():
+            print(f"  {k:22s} {sev:8s} {label}")
+        return 0
+
+    if a.cmd in ("bc", "merge", "courant"):
+        t0 = time.time()
+        mesh = read_mesh(a.mesh).oriented()
+        if a.cmd == "bc":
+            from .boundary import make_bc
+            out, cnt = make_bc(mesh, depth=a.depth)
+            print(", ".join(f"{v} {k}" for k, v in cnt.items()))
+        elif a.cmd == "merge":
+            from .meshops import merge
+            r = merge(mesh, read_mesh(a.insert).oriented(), gap=a.gap)
+            print(r.info.get("message")); out = r.mesh
+        else:
+            from .meshops import bound_courant
+            r = bound_courant(mesh, a.dt, a.cr)
+            print(f"{r.changed:,} edges collapsed: {mesh.n_nodes:,} -> {r.mesh.n_nodes:,} nodes"); out = r.mesh
+        write_mesh(a.out, out, overwrite=a.overwrite)
+        print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
+        return 0
+
+    if a.cmd in ("interp", "renumber"):
+        t0 = time.time()
+        mesh = read_mesh(a.mesh).oriented()
+        if a.cmd == "renumber":
+            out, _, _, info = O.renumber(mesh)
+            print(f"bandwidth {info['bandwidth_before']:,} -> {info['bandwidth_after']:,}")
+        else:
+            from .crs import CRS
+            from .geodata import interp_depth, load_layer
+            dem = load_layer(a.dem, a.dem_crs)
+            print("; ".join(dem.notes))
+            mc = CRS.geographic() if mesh.geographic else (CRS.parse(a.utm) if a.utm else None)
+            if mc is None:
+                print("the mesh is planar: give its UTM zone with --utm"); return 1
+            out, info = interp_depth(mesh, dem, mc, None, a.method, a.N, not a.depths, a.offset, a.min_depth, a.max_depth,
+                                     a.ignore_overland, "inside" if a.fill else "ignore")
+            print(info)
+        write_mesh(a.out, out, overwrite=a.overwrite)
+        print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
+        return 0
+
+    th = Thresholds(min_quality=a.min_quality, max_valence=a.max_valence, max_area_change=a.max_area_change,
+                    dt=a.dt, max_slope=a.max_slope)
+    if a.cmd == "gui":
+        from .gui.server import serve
+        serve(a.mesh, a.port, a.host, a.utm, a.dt, not a.no_browser, th, layers=a.layer or ())
+        return 0
+
+    t0 = time.time()
+    mesh = read_mesh(a.mesh).oriented()
+    print(f"{a.mesh}: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements ({time.time() - t0:.1f} s)")
+    if a.cmd == "check":
+        rep = find_issues(mesh, th)
+        print(rep)
+        if a.csv:
+            with open(a.csv, "w", newline="") as fh:
+                w = csv.DictWriter(fh, ["category", "severity", "kind", "index", "value", "x", "y"])
+                w.writeheader()
+                for r in rep.to_records(mesh):
+                    r["index"] += 1                    # one-based like the file
+                    w.writerow(r)
+            print(f"wrote {a.csv}")
+        return 0
+
+    poly = _poly(a.polygon) if a.polygon else None
+    if a.cmd == "apply":
+        params = {**O.OPERATORS[a.op][2], **_params(a.param)}
+        if poly is None and a.bbox is None and not a.issues:
+            r = O.apply(mesh, a.op, **params)
+            out, changed = r.mesh, r.changed
+        else:
+            from .patch import select_elements
+            if a.issues:
+                rep = find_issues(mesh, th)
+                mask = select_elements(mesh, elements=rep.element_mask(mesh), rings=a.rings)
+            else:
+                mask = select_elements(mesh, polygon=poly, bbox=a.bbox, rings=a.rings)
+            out, changed = apply_on_region(mesh, a.op, mask, params)
+        print(f"{a.op}: {changed:,} changes")
+    else:
+        ops = a.ops.split(",") if a.ops else list(DEFAULT_SEQUENCE)
+        kw = dict(polygon=poly, bbox=a.bbox) if (poly is not None or a.bbox is not None) else {}
+        res = improve(mesh, ops, rings=a.rings, thresholds=th, max_rounds=a.rounds, strategy=a.strategy,
+                      max_patch_elems=a.max_patch_elems, log=print, **kw)
+        print(res.summary())
+        out = res.mesh
+    write_mesh(a.out, out, overwrite=a.overwrite)
+    print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

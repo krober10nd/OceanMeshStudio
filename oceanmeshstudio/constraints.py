@@ -1,0 +1,299 @@
+"""High-fidelity constraints: lines and polygons kept as edges of the generated mesh.
+
+As in OceanMesh2D's high-fidelity meshing (Roberts, pull request 339), each constraint line or polygon is
+resampled to the local mesh size (a one-dimensional mesh of the feature that follows the size function), the
+resulting straight-line graph is cleaned of cases that would give bad elements, and the points become fixed
+points of the generation.  After the last triangulation, any constraint segment that is not already an edge is
+recovered by edge flips (Sloan's algorithm), so the final connectivity contains every kept segment.
+
+Cleaning (in the spirit of OceanMesh2D's CleanPSLG):
+  * points closer than `boundary_gap` x h to the meshing boundary are dropped (they would make slivers there);
+  * a point closer than `collar` x h to a point or segment of another constraint (or of a far part of its own)
+    is in conflict; the shorter constraint loses the point (longer chains are kept, as preserveLongChains);
+    crossings are conflicts too, since crossing lines come within the collar of each other;
+  * chains split by dropped points and shorter than `min_points` points are deleted (deleteShortChains).
+
+Author: Keith Roberts.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+from scipy.spatial import cKDTree
+
+
+@dataclass
+class ConstraintSet:
+    points: np.ndarray                       # (n, 2) projected coordinates of the fixed points
+    segs: np.ndarray                         # (m, 2) indices into points: the constraint segments
+    chain: np.ndarray                        # (n,) chain index of each point
+    h: np.ndarray                            # (n,) local mesh size at each point
+    collar: float = 0.5
+    conflicts: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))   # dropped points (projected)
+    stats: dict = field(default_factory=dict)
+    closed: list = field(default_factory=list)     # per chain: a closed ring
+
+
+def resample_chain(q, size, h_floor, closed):
+    """Points along a polyline or ring spaced by the local mesh size (a 1D mesh of the feature)."""
+    q = np.asarray(q, float)
+    if closed and len(q) > 2 and np.allclose(q[0], q[-1]):
+        q = q[:-1]
+    if len(q) < 2:
+        return q
+    line = np.vstack([q, q[:1]]) if closed else q
+    seg = np.hypot(*np.diff(line, axis=0).T)
+    s = np.r_[0, np.cumsum(seg)]
+    if s[-1] <= 0:
+        return q[:1]
+    fine = np.linspace(0, s[-1], max(2, int(s[-1] / (0.25 * h_floor)) + 2))
+    P = np.c_[np.interp(fine, s, line[:, 0]), np.interp(fine, s, line[:, 1])]
+    h = np.maximum(size(P), h_floor)
+    dens = np.r_[0, np.cumsum(0.5 * (1 / h[1:] + 1 / h[:-1]) * np.diff(fine))]
+    n = max(1, int(round(dens[-1])))
+    if closed:
+        n = max(n, 3)
+    target = np.linspace(0, dens[-1], n + 1)
+    st = np.interp(target, dens, fine)
+    out = np.c_[np.interp(st, s, line[:, 0]), np.interp(st, s, line[:, 1])]
+    return out[:-1] if closed else out
+
+
+def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, clean=True):
+    """Resample and clean the constraint layers of every nest of `domain` with the size function `size`.
+    Returns a ConstraintSet in the domain's projected coordinates."""
+    chains, closed_of = [], []
+    for k, Dk in enumerate(domain.data):
+        for L in Dk.nest.constraints:
+            for part, c in zip(L.parts, getattr(L, "closed", [False] * len(L.parts))):
+                if len(part) < 2:
+                    continue
+                q = resample_chain(domain.from_lonlat(np.asarray(part, float)), size, Dk.nest.h0, bool(c))
+                if len(q) >= 2:
+                    chains.append(q)
+                    closed_of.append(bool(c) and len(q) >= 3)
+    n_in = len(chains)
+    n_pts_in = int(sum(len(q) for q in chains))
+    if not chains:
+        return ConstraintSet(np.zeros((0, 2)), np.zeros((0, 2), np.int64), np.zeros(0, np.int64), np.zeros(0),
+                             collar, stats={"chains_in": 0, "points_in": 0, "chains": 0, "points": 0, "segments": 0})
+    P = np.vstack(chains)
+    cid = np.repeat(np.arange(len(chains)), [len(q) for q in chains])
+    pos = np.concatenate([np.arange(len(q)) for q in chains])
+    clen = np.array([len(q) for q in chains])
+    h = np.maximum(size(P), size.h0 if hasattr(size, "h0") else 0)
+    keep = np.ones(len(P), bool)
+    conflicts = []
+    n_boundary = n_conflict = 0
+    # 1. too close to the meshing boundary (or outside it)
+    d = domain.sdf(P)
+    near = d > -boundary_gap * h
+    n_boundary = int(near.sum())
+    keep &= ~near
+    if clean and len(P) > 1:
+        # 2. conflicts with other constraints (points and segment midpoints), or with far parts of the same one
+        seg_a = np.flatnonzero((pos[:-1] + 1 == pos[1:]) & (cid[:-1] == cid[1:]))
+        mids = 0.5 * (P[seg_a] + P[seg_a + 1])
+        samp = np.vstack([P, mids])
+        s_cid = np.r_[cid, cid[seg_a]]
+        s_pos = np.r_[pos.astype(float), pos[seg_a] + 0.5]
+        s_own = np.r_[np.arange(len(P)), -np.ones(len(mids), np.int64)]
+        tree = cKDTree(samp)
+        rad = collar * h
+        rmax = float(rad.max())
+        # pairs within the largest collar, then the local collar of the smaller size
+        pairs = tree.query_ball_point(P, r=rmax, return_sorted=False)
+        ii = np.repeat(np.arange(len(P)), [len(x) for x in pairs])
+        jj = np.fromiter((j for x in pairs for j in x), np.int64, count=len(ii))
+        other = s_cid[jj] != cid[ii]
+        gap = np.abs(s_pos[jj] - pos[ii])
+        ringed = np.asarray(closed_of, bool)[cid[ii]]
+        ringgap = np.minimum(gap, np.where(ringed, clen[cid[ii]] - gap, np.inf))
+        same_far = (~other) & (ringgap > 2.0)
+        dist = np.hypot(*(samp[jj] - P[ii]).T)
+        hit = (other | same_far) & (dist < collar * np.minimum(h[ii], np.where(s_own[jj] >= 0, h[np.maximum(s_own[jj], 0)], h[ii])))
+        ii, jj = ii[hit], jj[hit]
+        # the shorter chain loses; on equal length the later one
+        lose = np.zeros(len(P), bool)
+        if len(ii):
+            ci, cj = cid[ii], s_cid[jj]
+            mine = (clen[ci] < clen[cj]) | ((clen[ci] == clen[cj]) & (ci > cj)) | (ci == cj)
+            lose[ii[mine]] = True
+        # segments that cross (they can pass between the sampled points): the lesser chain loses both ends
+        sa, sb = seg_a, seg_a + 1
+        if len(sa) > 1:
+            slen = np.hypot(*(P[sb] - P[sa]).T)
+            mt = cKDTree(mids)
+            cand = mt.query_pairs(float(slen.max()), output_type="ndarray")
+            if len(cand):
+                u, v = cand[:, 0], cand[:, 1]
+                ok = (cid[sa[u]] != cid[sa[v]]) | (np.abs(pos[sa[u]] - pos[sa[v]]) > 1)
+                u, v = u[ok], v[ok]
+                def orient(A, B, C):
+                    return (B[:, 0] - A[:, 0]) * (C[:, 1] - A[:, 1]) - (B[:, 1] - A[:, 1]) * (C[:, 0] - A[:, 0])
+                A, B, C, Dd = P[sa[u]], P[sb[u]], P[sa[v]], P[sb[v]]
+                x = (orient(A, B, C) * orient(A, B, Dd) < 0) & (orient(C, Dd, A) * orient(C, Dd, B) < 0)
+                u, v = u[x], v[x]
+                if len(u):
+                    cu, cv = cid[sa[u]], cid[sa[v]]
+                    first = (clen[cu] < clen[cv]) | ((clen[cu] == clen[cv]) & (cu > cv))
+                    loser = np.where(first, u, v)
+                    lose[sa[loser]] = True
+                    lose[sb[loser]] = True
+        n_conflict = int((lose & keep).sum())
+        keep &= ~lose
+        conflicts = P[lose]
+    if len(conflicts) == 0:
+        conflicts = np.zeros((0, 2))
+    # 3. split chains at dropped points; drop short pieces
+    pts_out, ch_out, h_out, segs, ring = [], [], [], [], []
+    base = 0
+    n_short = 0
+    nchain = 0
+    for c in range(len(chains)):
+        idx = np.flatnonzero(cid == c)
+        k = keep[idx]
+        if k.all() and closed_of[c]:
+            m = len(idx)
+            pts_out.append(P[idx]); h_out.append(h[idx]); ch_out.append(np.full(m, nchain))
+            segs.append(np.c_[base + np.arange(m), base + (np.arange(m) + 1) % m])
+            base += m; nchain += 1; ring.append(True)
+            continue
+        # runs of kept points (a ring cut open is rotated so a run does not wrap)
+        if closed_of[c] and not k.all():
+            r0 = int(np.flatnonzero(~k)[0])
+            idx, k = np.roll(idx, -r0), np.roll(k, -r0)
+        cuts = np.flatnonzero(np.diff(np.r_[0, k.astype(int), 0]))
+        for a, b in zip(cuts[0::2], cuts[1::2]):
+            run = idx[a:b]
+            if len(run) < min_points:
+                n_short += len(run)
+                continue
+            m = len(run)
+            pts_out.append(P[run]); h_out.append(h[run]); ch_out.append(np.full(m, nchain))
+            segs.append(np.c_[base + np.arange(m - 1), base + np.arange(1, m)])
+            base += m; nchain += 1; ring.append(False)
+    if pts_out:
+        pts, hh, ch = np.vstack(pts_out), np.concatenate(h_out), np.concatenate(ch_out)
+        sg = np.vstack(segs).astype(np.int64)
+    else:
+        pts, hh, ch, sg = np.zeros((0, 2)), np.zeros(0), np.zeros(0, np.int64), np.zeros((0, 2), np.int64)
+    stats = {"chains_in": n_in, "points_in": n_pts_in, "near_boundary": n_boundary, "conflicts": n_conflict,
+             "short": n_short, "chains": int(nchain), "points": int(len(pts)), "segments": int(len(sg))}
+    return ConstraintSet(pts, sg, ch, hh, collar, conflicts, stats, ring)
+
+
+# ----------------------------------------------------------------------------- edge recovery
+def _cross(p, a, b, c, d):
+    """True if open segments ab and cd cross properly."""
+    def o(u, v, w):
+        return (v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0])
+    A, B, C, D = p[a], p[b], p[c], p[d]
+    d1, d2, d3, d4 = o(A, B, C), o(A, B, D), o(C, D, A), o(C, D, B)
+    return d1 * d2 < 0 and d3 * d4 < 0
+
+
+def recover_edges(p, tri, segs, protected=None, max_flips_per_edge=2000):
+    """Make every segment of `segs` an edge of the triangulation `tri` (counter-clockwise triangles of points
+    `p`) by flipping the edges that cross it (Sloan 1993).  Edges in `protected` (and recovered segments) are
+    never flipped.  Returns (tri, recovered, missing) with the segments that could not be recovered."""
+    tri = np.asarray(tri).copy()
+    n = len(p)
+    if len(segs) == 0 or len(tri) == 0:
+        return tri, 0, np.zeros((0, 2), np.int64)
+    key = lambda u, v: (min(u, v), max(u, v))
+    ek = np.sort(np.vstack([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1)
+    have = set(map(tuple, ek.tolist())) if len(tri) < 3_000_000 else None
+    sk = np.sort(np.asarray(segs, np.int64), axis=1)
+    if have is not None:
+        miss = np.array([tuple(s) not in have for s in sk.tolist()], bool)
+    else:
+        code = ek[:, 0].astype(np.int64) * n + ek[:, 1]
+        miss = ~np.isin(sk[:, 0] * n + sk[:, 1], code)
+    todo = sk[miss]
+    if len(todo) == 0:
+        return tri, 0, np.zeros((0, 2), np.int64)
+    lock = set(map(tuple, sk.tolist()))
+    if protected is not None:
+        lock |= set(map(tuple, np.sort(np.asarray(protected), axis=1).tolist()))
+    # local edge -> triangles map over the triangles near the missing segments
+    cen = p[tri].mean(axis=1)
+    tt = cKDTree(cen)
+    mid = 0.5 * (p[todo[:, 0]] + p[todo[:, 1]])
+    ln = np.hypot(*(p[todo[:, 0]] - p[todo[:, 1]]).T)
+    near = tt.query_ball_point(mid, r=1.5 * ln + 1e-12)
+    local = sorted(set(j for x in near for j in x))
+    E = {}
+    for t in local:
+        a, b, c = tri[t]
+        for u, v in ((a, b), (b, c), (c, a)):
+            E.setdefault(key(u, v), []).append(t)
+    rec = 0
+    missing = []
+    for a, b in todo.tolist():
+        if key(a, b) in E:
+            rec += 1
+            continue
+        # crossing edges among the local triangles' edges
+        cross = [e for e in E if a not in e and b not in e and _cross(p, a, b, e[0], e[1])]
+        ok = True
+        flips = 0
+        while cross:
+            if flips > max_flips_per_edge:
+                ok = False
+                break
+            e = cross.pop(0)
+            ts = E.get(e, [])
+            if len(ts) != 2 or e in lock:
+                ok = False
+                break
+            t1, t2 = ts
+            u, v = e
+            w1 = [x for x in tri[t1] if x != u and x != v][0]
+            w2 = [x for x in tri[t2] if x != u and x != v][0]
+            if not _cross(p, u, v, w1, w2):           # quad not strictly convex: try the others first
+                cross.append(e)
+                flips += 1
+                if flips > 4 * (len(cross) + 1) * 50:
+                    ok = False
+                    break
+                continue
+            # flip u-v to w1-w2, keeping counter-clockwise order
+            T1 = np.array([w1, u, w2]); T2 = np.array([w2, v, w1])
+            for T in (T1, T2):
+                if (p[T[1], 0] - p[T[0], 0]) * (p[T[2], 1] - p[T[0], 1]) - (p[T[1], 1] - p[T[0], 1]) * (p[T[2], 0] - p[T[0], 0]) < 0:
+                    T[[1, 2]] = T[[2, 1]]
+            for t in (t1, t2):
+                aa, bb, cc = tri[t]
+                for x, y in ((aa, bb), (bb, cc), (cc, aa)):
+                    lst = E.get(key(x, y))
+                    if lst is not None and t in lst:
+                        lst.remove(t)
+                        if not lst:
+                            del E[key(x, y)]
+            tri[t1], tri[t2] = T1, T2
+            for t in (t1, t2):
+                aa, bb, cc = tri[t]
+                for x, y in ((aa, bb), (bb, cc), (cc, aa)):
+                    E.setdefault(key(x, y), []).append(t)
+            flips += 1
+            ne = key(w1, w2)
+            if a not in ne and b not in ne and _cross(p, a, b, w1, w2):
+                cross.append(ne)
+        if ok and key(a, b) in E:
+            rec += 1
+        else:
+            missing.append((a, b))
+    return tri, rec, np.asarray(missing, np.int64).reshape(-1, 2)
+
+
+def segments_present(tri, segs):
+    """Share of segments that are edges of tri (for checks)."""
+    if len(segs) == 0:
+        return 1.0
+    ek = np.sort(np.vstack([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]]), axis=1)
+    have = set(map(tuple, ek.tolist()))
+    sk = np.sort(np.asarray(segs), axis=1)
+    return float(np.mean([tuple(s) in have for s in sk.tolist()]))

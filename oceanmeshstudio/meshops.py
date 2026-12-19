@@ -1,0 +1,461 @@
+"""Operations on whole meshes (OceanMesh2D msh methods): extract a region, remesh a patch, merge two meshes
+(the second takes precedence where they overlap) and limit the Courant number by removing nodes
+(CheckTimestep / bound_courant_number).
+
+Remeshing and merging cut a hole, then fill it with a small force-balance mesh whose boundary nodes are the
+existing nodes around the hole, held fixed, so the new elements join the old ones edge to edge.
+
+Author: Keith Roberts.
+"""
+from __future__ import annotations
+
+import math
+
+import numpy as np
+from scipy.spatial import Delaunay, cKDTree
+
+from .domain import inpoly, ring_edges
+from .mesh import Mesh, TransverseMercator
+from .operators import _quality, delete_elements, OpResult
+from .patch import points_in_polygon
+
+
+def _keep_bc(new, olds):
+    """Boundary strings of the new mesh following those of the meshes it came from (if they had any)."""
+    from .boundary import transfer_boundaries
+    if not any(m.boundaries for m in olds):
+        return new
+    out, _ = transfer_boundaries(new, olds)
+    return out
+
+
+# ----------------------------------------------------------------------------- planar helpers
+def _cross2(a, b):
+    return a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+
+
+def _elem_size(P, t):
+    return np.sqrt(np.abs(_cross2(P[t[:, 1]] - P[t[:, 0]], P[t[:, 2]] - P[t[:, 0]])) * 2 / math.sqrt(3))
+
+
+def boundary_graded_size(base_size, pfix, bedges, g=0.2):
+    """Sizes that equal the hole's own edge lengths along its boundary and grade (rate g) to base_size
+    inside, so the new mesh can follow the existing boundary edges."""
+    if len(bedges) == 0:
+        return base_size
+    a, b = pfix[bedges[:, 0]], pfix[bedges[:, 1]]
+    mid = 0.5 * (a + b)
+    Lb = np.hypot(*(b - a).T)
+    tree = cKDTree(mid)
+
+    def size(Q):
+        d, i = tree.query(Q, workers=-1)
+        h = base_size(Q)
+        lb = Lb[i]
+        w = np.clip(1 - g * d / np.maximum(np.abs(h - lb), 1e-9), 0, 1)
+        return h + (lb - h) * w
+    return size
+
+
+def _frame(mesh: Mesh):
+    if mesh.geographic:
+        proj = TransverseMercator.centred_on(mesh.xy[:, 0])
+        return proj, proj.forward(mesh.xy[:, 0], mesh.xy[:, 1])
+    return None, mesh.xy.copy()
+
+
+def _back(proj, P):
+    return proj.inverse(P[:, 0], P[:, 1]) if proj is not None else P
+
+
+def _loops_of(tri):
+    """Ordered boundary loops (node index arrays) of a set of triangles (consistently oriented)."""
+    he = np.concatenate([tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]]])
+    key = np.minimum(he[:, 0], he[:, 1]).astype(np.int64) * (he.max() + 1) + np.maximum(he[:, 0], he[:, 1])
+    u, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
+    b = he[cnt[inv] == 1]
+    nxt = {}
+    for a, c in b.tolist():
+        nxt.setdefault(a, []).append(c)
+    loops, seen = [], set()
+    for a0, c0 in b.tolist():
+        if (a0, c0) in seen:
+            continue
+        seq, a, c = [a0], a0, c0
+        while (a, c) not in seen:
+            seen.add((a, c))
+            seq.append(c)
+            cand = [x for x in nxt.get(c, []) if (c, x) not in seen]
+            if not cand:
+                break
+            a, c = c, cand[0]
+        if seq[-1] == seq[0]:
+            seq = seq[:-1]
+        loops.append(np.array(seq))
+    return loops
+
+
+class PolyRegion:
+    """A planar region: inside the `include` rings and outside the `exclude` rings (each even-odd)."""
+
+    def __init__(self, include, exclude=(), h=1.0):
+        self.inc = ring_edges(include)
+        self.exc = ring_edges(list(exclude))
+        segs = np.concatenate([e for e in (self.inc, self.exc) if len(e)])
+        A, B = segs[:, 0], segs[:, 1]
+        L = np.hypot(*(B - A).T)
+        ok = L > 1e-12
+        A, B, L = A[ok], B[ok], L[ok]
+        M = 0.5 * (A + B)
+        nrm = np.c_[-(B - A)[:, 1], (B - A)[:, 0]] / L[:, None]
+        eps = np.minimum(0.25 * L, 0.01 * h)[:, None]
+        s1, s2 = self.inside(M + eps * nrm), self.inside(M - eps * nrm)
+        on = s1 != s2
+        self.A, self.B = A[on], B[on]
+        self.tree = cKDTree(0.5 * (self.A + self.B))
+
+    def inside(self, P):
+        ins = inpoly(P, self.inc)
+        if len(self.exc):
+            ins &= ~inpoly(P, self.exc)
+        return ins
+
+    def sdf(self, P):
+        from .domain import segment_project
+        _, d = segment_project(P, self.A, self.B, self.tree)
+        return np.where(self.inside(P), -d, d)
+
+    def project(self, P):
+        from .domain import segment_project
+        q, _ = segment_project(P, self.A, self.B, self.tree)
+        return q
+
+
+def fill_region(region: PolyRegion, size, pfix, itmax=60, seed=0, bedges=None, clearance=1.05):
+    """Small DistMesh: a triangulation of `region` with sizes size(P) whose fixed points pfix (the hole's
+    boundary nodes) stay put.  Returns (points, triangles) with pfix first."""
+    rng = np.random.default_rng(seed)
+    lo = np.r_[region.A, region.B].min(axis=0)
+    hi = np.r_[region.A, region.B].max(axis=0)
+    h_min = max(float(np.min(size(pfix))) if len(pfix) else 1.0, 1e-9)
+    # initial points by rejection sampling against the size
+    area = (hi - lo).prod()
+    n_try = int(min(4e6, max(100, 4 * area / (h_min ** 2 * math.sqrt(3) / 2))))
+    P = lo + rng.random((n_try, 2)) * (hi - lo)
+    P = P[region.sdf(P) < -0.3 * h_min]
+    if len(P):
+        h = size(P)
+        P = P[rng.random(len(P)) < (h_min / h) ** 2]
+    if len(pfix) and len(P):
+        dd, _ = cKDTree(pfix).query(P)
+        P = P[dd > 0.6 * size(P)]
+    nfix = len(pfix)
+    p = np.vstack([pfix, P])
+    Fscale, deltat = 1.2, 0.2
+    for it in range(itmax):
+        tri = Delaunay(p)
+        t = tri.simplices
+        t = t[region.inside(p[t].mean(axis=1))]
+        if len(t) == 0:
+            break
+        e = np.sort(np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
+        bars = np.unique(e, axis=0)
+        v = p[bars[:, 0]] - p[bars[:, 1]]
+        L = np.hypot(*v.T)
+        hb = size(0.5 * (p[bars[:, 0]] + p[bars[:, 1]]))
+        L0 = hb * Fscale * math.sqrt(np.sum(L ** 2) / np.sum(hb ** 2))
+        F = np.maximum(L0 - L, 0)
+        Fv = (F / np.maximum(L, 1e-12))[:, None] * v
+        n = len(p)
+        Ft = np.c_[np.bincount(bars[:, 0], Fv[:, 0], n) - np.bincount(bars[:, 1], Fv[:, 0], n),
+                   np.bincount(bars[:, 0], Fv[:, 1], n) - np.bincount(bars[:, 1], Fv[:, 1], n)]
+        Ft[:nfix] = 0
+        p = p + deltat * Ft
+        if n > nfix:
+            free = np.arange(nfix, n)
+            d = region.sdf(p[free])
+            out = free[d > -0.2 * size(p[free])]
+            if len(out):
+                # free points must stay well inside, away from the fixed boundary nodes
+                q = region.project(p[out])
+                nrm = p[out] - q
+                ln = np.maximum(np.hypot(*nrm.T), 1e-12)
+                ins = region.inside(p[out])
+                sgn = np.where(ins, 1.0, -1.0)
+                p[out] = q + (sgn / ln)[:, None] * nrm * 0.25 * size(q)[:, None]
+    if bedges is not None and len(bedges) and len(p) > nfix:
+        # no free point may sit in the diametral circle of a boundary edge (so Delaunay keeps the edge)
+        a, b = p[bedges[:, 0]], p[bedges[:, 1]]
+        mid, rad = 0.5 * (a + b), 0.5 * np.hypot(*(b - a).T)
+        tr = cKDTree(p[nfix:])
+        bad = set()
+        for k, lst in enumerate(tr.query_ball_point(mid, rad * clearance + 1e-12)):
+            bad.update(lst)
+        if bad:
+            keepf = np.ones(len(p) - nfix, bool)
+            keepf[list(bad)] = False
+            p = np.vstack([p[:nfix], p[nfix:][keepf]])
+    tri = Delaunay(p)
+    t = tri.simplices
+    t = t[region.inside(p[t].mean(axis=1))]
+    q = _quality(p, t)
+    t[q < 0] = t[q < 0][:, [0, 2, 1]]
+    return p, t
+
+
+def _missing_edges(t, loops_global):
+    """Boundary edges of the hole (pairs of fixed node indices) not present in triangles t."""
+    e = np.sort(np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
+    have = set(map(tuple, e.tolist()))
+    miss = 0
+    for a, b in loops_global:
+        if (min(a, b), max(a, b)) not in have:
+            miss += 1
+    return miss
+
+
+def _stitch(mesh: Mesh, P_plan, proj, keep_elems, hole_nodes_global, p, t, nfix, name):
+    """Join the fill (p, t) whose first nfix points are hole_nodes_global to the kept part of the mesh."""
+    n_old = mesh.n_nodes
+    new_idx = np.r_[hole_nodes_global, n_old + np.arange(len(p) - nfix)]
+    tri_new = new_idx[t]
+    xy_new = _back(proj, p[nfix:])
+    from .operators import _locate
+    base = Mesh(mesh.xy, mesh.tri[keep_elems], dict(mesh.node_attrs), {k: v[keep_elems] for k, v in mesh.elem_attrs.items()},
+                mesh.boundaries, mesh.fixed, mesh.frozen[keep_elems], mesh.geographic, mesh.projection, mesh.title)
+    # depths of new nodes: barycentric in the old mesh
+    attrs = {}
+    if len(xy_new):
+        el, bc = _locate(mesh, xy_new)
+        for k, v in mesh.node_attrs.items():
+            if k.startswith("_") or v.ndim != 1:
+                attrs[k] = np.full(len(xy_new), np.nan if v.dtype.kind == "f" else 0, dtype=v.dtype)
+                continue
+            val = np.where(el >= 0, (v[mesh.tri[np.maximum(el, 0)]] * bc).sum(1), np.nan)
+            if np.isnan(val).any():
+                _, nn = cKDTree(mesh.xy).query(xy_new[np.isnan(val)])
+                val[np.isnan(val)] = v[nn]
+            attrs[k] = val.astype(v.dtype)
+    out = base.with_added(xy_new, tri_new, attrs, None)
+    from .operators import delete_dangling
+    out = out.compact() if hasattr(out, "compact") else out
+    return out
+
+
+def _hole(mesh, P, elems):
+    """Ordered boundary loops (global node ids) of the union of elements `elems`."""
+    loops = _loops_of(mesh.tri[elems])
+    rings = [P[l] for l in loops]
+    return loops, rings
+
+
+def remesh_patch(mesh: Mesh, polygon_lonlat=None, elements=None, h=None, itmax=60) -> OpResult:
+    """Replace the elements inside a polygon (or the given elements) by a new mesh with size h (metres;
+    None: the sizes of the elements removed, interpolated), joined to the rest edge to edge."""
+    proj, P = _frame(mesh)
+    if elements is None:
+        cen = mesh.xy[mesh.tri].mean(axis=1)
+        elements = np.flatnonzero(points_in_polygon(cen, np.asarray(polygon_lonlat, float)))
+    elements = np.asarray(elements)
+    if len(elements) == 0:
+        return OpResult(mesh, "remesh_patch", 0, {"message": "no elements in the polygon"})
+    loops, rings = _hole(mesh, P, elements)
+    hole_nodes = np.unique(np.concatenate(loops))
+    region = PolyRegion(rings, (), h=float(np.median(np.hypot(*np.diff(P[loops[0]], axis=0).T))) if len(loops[0]) > 1 else 1.0)
+    if h is None:
+        cen = P[mesh.tri[elements]].mean(axis=1)
+        sz = _elem_size(P, mesh.tri[elements])
+        tree = cKDTree(cen)
+        kk = min(4, len(sz))
+        size0 = lambda Q: sz[tree.query(Q, k=kk)[1]].reshape(len(Q), -1).mean(axis=-1)
+    else:
+        size0 = lambda Q: np.full(len(Q), float(h))
+    pairs = np.array([(np.searchsorted(hole_nodes, a), np.searchsorted(hole_nodes, b))
+                      for l in loops for a, b in zip(l, np.roll(l, -1))])
+    size = boundary_graded_size(size0, P[hole_nodes], pairs)
+    for attempt in range(4):                   # another seed and more clearance if an edge was lost
+        p, t = fill_region(region, size, P[hole_nodes], itmax=itmax, bedges=pairs, seed=attempt,
+                           clearance=1.05 + 0.25 * attempt)
+        miss = _missing_edges(t, pairs.tolist())
+        if not miss:
+            break
+    if miss:
+        return OpResult(mesh, "remesh_patch", 0, {"message": f"the new mesh did not follow {miss} edge(s) of the hole; "
+                                                             "try a larger polygon or another size"})
+    keep = np.ones(mesh.n_elems, bool)
+    keep[elements] = False
+    out = _stitch(mesh, P, proj, keep, hole_nodes, p, t, len(hole_nodes), "remesh")
+    out = _keep_bc(out, [mesh])
+    return OpResult(out, "remesh_patch", len(t), {"removed": int(len(elements)), "added": int(len(t)),
+                                                  "message": f"remeshed {len(elements):,} elements as {len(t):,}"})
+
+
+def extract(mesh: Mesh, polygon_lonlat, keep="inside") -> OpResult:
+    """Keep only the elements whose centres are inside (or outside) the polygon."""
+    cen = mesh.xy[mesh.tri].mean(axis=1)
+    ins = points_in_polygon(cen, np.asarray(polygon_lonlat, float))
+    drop = np.flatnonzero(~ins if keep == "inside" else ins)
+    if len(drop) == 0:
+        return OpResult(mesh, "extract", 0, {"message": "nothing to remove"})
+    new, *_ = delete_elements(mesh, drop, remove_dangling=True)
+    new = _keep_bc(new, [mesh])
+    return OpResult(new, "extract", len(drop), {"message": f"kept {new.n_elems:,} elements ({len(drop):,} removed)"})
+
+
+def merge(base: Mesh, insert: Mesh, gap=2.0, itmax=40) -> OpResult:
+    """Merge `insert` into `base` (OceanMesh2D plus): base nodes under the inserted mesh or within `gap`
+    of its element sizes of its boundary are removed, the gap is seeded with points at sizes graded between
+    the two meshes, and the nodes of both are triangulated together; elements are kept where their centre
+    and edge midpoints lie inside either mesh's original footprint.  Boundaries must be remade afterwards."""
+    proj = TransverseMercator.centred_on(np.r_[base.xy[:, 0], insert.xy[:, 0]]) if base.geographic else None
+    fwd = (lambda xy: proj.forward(xy[:, 0], xy[:, 1])) if proj else (lambda xy: xy.copy())
+    Pb, Pi = fwd(base.xy), fwd(insert.xy)
+    bloops, iloops = _loops_of(base.tri), _loops_of(insert.tri)
+    bedges_poly, iedges_poly = ring_edges([Pb[l] for l in bloops]), ring_edges([Pi[l] for l in iloops])
+    ibn = np.unique(np.concatenate(iloops))
+    li = np.hypot(*np.diff(np.vstack([Pi[l] for l in iloops]), axis=0).T)
+    hloc = float(np.median(li)) if len(li) else 1.0
+    d_node, _ = cKDTree(Pi[ibn]).query(Pb, workers=-1)
+    # local base element size at each node: the gap is measured in base elements
+    he = _elem_size(Pb, base.tri)
+    hn = np.bincount(base.tri.ravel(), np.repeat(he, 3), base.n_nodes) / np.maximum(np.bincount(base.tri.ravel(), minlength=base.n_nodes), 1)
+    bad = inpoly(Pb, iedges_poly) | (d_node < gap * np.maximum(hn, hloc))
+    drop = np.flatnonzero(bad[base.tri].any(axis=1))
+    if len(drop) == 0:
+        return OpResult(base, "merge", 0, {"message": "the meshes do not overlap: nothing merged"})
+    keep_el = np.ones(base.n_elems, bool)
+    keep_el[drop] = False
+    used_b = np.zeros(base.n_nodes, bool)
+    used_b[base.tri[keep_el].ravel()] = True
+    # seed the gap (hole minus inserted footprint) with points graded between the two meshes' sizes
+    hloops = _loops_of(base.tri[drop])
+    region = PolyRegion([Pb[l] for l in hloops], [Pi[l] for l in iloops], h=hloc)
+    hb_elem = _elem_size(Pb, base.tri)
+    src = np.vstack([Pb[base.tri[keep_el]].mean(axis=1), Pi[insert.tri].mean(axis=1)])
+    val = np.r_[hb_elem[keep_el], _elem_size(Pi, insert.tri)]
+    tr = cKDTree(src)
+    size = lambda Q: val[tr.query(Q, k=min(4, len(val)))[1]].reshape(len(Q), -1).min(axis=-1)
+    anchors = np.vstack([Pb[used_b], Pi[ibn]])
+    p, _ = fill_region(region, size, anchors, itmax=itmax)
+    gapP = p[len(anchors):]
+    # triangulate everything together
+    Pall = np.vstack([Pb[used_b], Pi, gapP])
+    tri = Delaunay(Pall).simplices
+    cen = Pall[tri].mean(axis=1)
+    inside_fp = lambda Q: inpoly(Q, bedges_poly) | inpoly(Q, iedges_poly)
+    ok = inside_fp(cen)
+    for i, j in ((0, 1), (1, 2), (2, 0)):
+        ok &= inside_fp(0.5 * (Pall[tri[:, i]] + Pall[tri[:, j]]))
+    tri = tri[ok]
+    q = _quality(Pall, tri)
+    tri = tri[np.abs(q) > 1e-6]
+    q = _quality(Pall, tri)
+    tri[q < 0] = tri[q < 0][:, [0, 2, 1]]
+    xy = _back(proj, Pall) if proj else Pall
+    attrs = {}
+    nbk = int(used_b.sum())
+    for k in set(base.node_attrs) & set(insert.node_attrs):
+        a, b = base.node_attrs[k], insert.node_attrs[k]
+        if a.ndim == 1 and b.ndim == 1 and not k.startswith("_"):
+            v = np.r_[a[used_b].astype(float), b.astype(float), np.full(len(gapP), np.nan)]
+            miss = np.isnan(v)
+            if miss.any():
+                known = np.flatnonzero(~miss)
+                _, nn = cKDTree(Pall[known]).query(Pall[miss], k=min(3, len(known)))
+                v[miss] = v[known[nn]].reshape(int(miss.sum()), -1).mean(axis=-1)
+            attrs[k] = v
+    out = Mesh(xy, tri, attrs, {}, [], geographic=base.geographic, title=base.title)
+    from .operators import delete_dangling, fill_holes, keep_largest_piece, make_traversable
+    out = make_traversable(delete_dangling(out.compact()).mesh).mesh
+    out = keep_largest_piece(fill_holes(out).mesh).mesh
+    out = _keep_bc(out, [base, insert])
+    nb = len(out.boundaries)
+    tail = f"; {nb} boundary strings carried over" if nb else ""
+    return OpResult(out, "merge", len(drop), {"removed": int(len(drop)),
+                                             "message": f"merged: {len(drop):,} base elements replaced; "
+                                                        f"{out.n_nodes:,} nodes, {out.n_elems:,} elements{tail}"})
+
+
+# ----------------------------------------------------------------------------- Courant number limit
+def bound_courant(mesh: Mesh, dt: float, cr_max: float = 0.5, max_iter: int = 20, min_quality: float = 0.2,
+                  coast: bool = True, max_turn: float = 25.0) -> OpResult:
+    """Remove nodes on edges whose Courant number dt (sqrt(g h) + sqrt(g / h)) / L exceeds cr_max (as
+    OceanMesh2D CheckTimestep).  An interior edge collapses to its midpoint (or onto its boundary or fixed
+    end).  With coast=True an edge along the boundary may also collapse: one of its ends is removed where the
+    boundary turns by less than max_turn degrees there, so the shoreline moves very little.  Every element
+    stays valid and at least min_quality; boundary strings are carried over; the area around is smoothed."""
+    from .operators import _Edit, _try_collapse, hill_climb_smooth, planar_op
+
+    def turn_ok(m, P):
+        """Boundary nodes that may be removed: two boundary neighbours, small turn, not fixed, not a weir or
+        string end."""
+        bn = m.boundary_nodes
+        be = m.edges[m.edge_count == 1]
+        deg = np.bincount(be.ravel(), minlength=m.n_nodes)
+        nbr = np.full((m.n_nodes, 2), -1)
+        fill = np.zeros(m.n_nodes, int)
+        for a, b in be:
+            for x, y in ((a, b), (b, a)):
+                if fill[x] < 2:
+                    nbr[x, fill[x]] = y
+                fill[x] += 1
+        ok = bn & (deg == 2) & ~m.fixed
+        idx = np.flatnonzero(ok)
+        u = P[idx] - P[nbr[idx, 0]]
+        w = P[nbr[idx, 1]] - P[idx]
+        cosang = (u * w).sum(1) / np.maximum(np.hypot(*u.T) * np.hypot(*w.T), 1e-300)
+        straight = cosang > np.cos(np.radians(max_turn))
+        ok[idx[~straight]] = False
+        for b in m.boundaries:
+            if b.back is not None:
+                ok[b.all_nodes()] = False
+            elif len(b.nodes) and b.nodes[0] != b.nodes[-1]:
+                ok[b.nodes[[0, -1]]] = False                  # ends of open and land strings stay
+        return ok
+
+    @planar_op
+    def run(m: Mesh):
+        total = coastal = 0
+        for _ in range(max_iter):
+            P, t = m.xy, m.tri
+            dep = m.depth if m.depth is not None else np.ones(m.n_nodes)
+            h = np.maximum(dep, 1.0)
+            u = np.sqrt(9.81 * h) + np.sqrt(9.81 / h)
+            e = m.edges
+            L = np.hypot(*(P[e[:, 0]] - P[e[:, 1]]).T)
+            cr = dt * 0.5 * (u[e[:, 0]] + u[e[:, 1]]) / np.maximum(L, 1e-9)
+            bad = np.flatnonzero(cr > cr_max)
+            if len(bad) == 0:
+                break
+            bad = bad[np.argsort(-cr[bad])]
+            lock = m.locked_nodes()
+            removable = turn_ok(m, P) if coast else np.zeros(m.n_nodes, bool)
+            bnd = m.boundary_nodes
+            ed = _Edit(m)
+            adj = m.adjacency
+            for k in bad:
+                a, b = int(e[k, 0]), int(e[k, 1])
+                if lock[a] and lock[b]:
+                    # both locked: along the coast, remove an end where the shoreline is nearly straight
+                    if not (coast and bnd[a] and bnd[b] and (removable[a] or removable[b])):
+                        continue
+                    if not removable[a]:
+                        a, b = b, a
+                    if _try_collapse(m, ed, a, b, P[b], adj, q_floor=min_quality):
+                        total += 1
+                        coastal += 1
+                    continue
+                if lock[a]:
+                    a, b = b, a
+                pos = P[b] if lock[b] else 0.5 * (P[a] + P[b])
+                if _try_collapse(m, ed, a, b, pos, adj, q_floor=min_quality):
+                    total += 1
+            if ed.count == 0:
+                break
+            m = ed.finish()
+        if total:
+            m = hill_climb_smooth(m).mesh
+        return OpResult(m, "bound_courant", total, {"coastal": coastal})
+    res = run(mesh)
+    res.mesh = _keep_bc(res.mesh, [mesh])
+    return res

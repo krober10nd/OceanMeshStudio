@@ -1,0 +1,437 @@
+"""Mesh size functions (OceanMesh2D edgefx and the oceanmesh Python sizing functions), on each nest's grid.
+
+Each option gives a size field in metres; they are combined as in Roberts et al. (2019, eq. 13 onwards):
+
+    h = min(distance or feature size, wavelength, slope, channels, distance from lines and points)
+    nearshore cap max_el_ns;  h >= h0;  max_el (everywhere or by elevation range);  elevation bounds
+    gradation  |grad h| <= g   (g everywhere or by elevation range)
+    Courant number limit for a time step dt (dt = 0: chosen automatically from the distance or feature size)
+
+Options (SizeOptions):
+
+  dis        h = h0 + dis * d, d the distance to the shoreline                       (OceanMesh2D 'dis')
+  fs         h = 2 W / R with W the local width (distance to the shoreline plus distance to the medial
+             axis); R elements across;  fs < 0: R = min(-fs, ceil(W / h0)) (automatic)      ('fs')
+  wl         h = T sqrt(g |b|) / wl, T the M2 period; [[wl, zmin, zmax], ...] by elevation  ('wl')
+  slp        h = (2 pi / slp) |b| / |grad b|; [[slp, zmin, zmax], ...]                         ('slp')
+  fl         bathymetry filter before the slope: 0 none; -f Rossby radius / f (barotropic);
+             ('rossby_baroclinic', f); [lambda] low-pass; [lo, hi] band-pass; [0, lambda] high-pass ('fl')
+  ch         channels: around each thalweg point within tan(angle) * depth, h = depth / ch, at least
+             min_el_ch                                                         ('ch', 'AngOfRe', 'min_el_ch')
+  lines      [(polylines, h, rate, max)]: h + rate * distance                 (oceanmesh, from lines)
+  points     [(points, h, rate, max)]:   h + rate * distance                  (oceanmesh, from points)
+  max_el     scalar, or [[max, zmin, zmax], ...]                                            ('max_el')
+  max_el_ns  largest size within 2/3 h0 of the shoreline                                    ('max_el_ns')
+  bounds     [[min, max, zmin, zmax], ...] sizes kept within [min, max] where zmin <= z < zmax
+             (oceanmesh enforce_mesh_size_bounds_elevation)
+  g          gradation rate, scalar or [[g, zmin, zmax], ...]                                   ('g')
+  dt         time step (s) for the Courant number limit; -1 off; 0 automatic           ('dt')
+  cr         (min, max) Courant number bounds; default (0, 0.5) as OceanMesh2D
+
+Author: Keith Roberts.
+"""
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass, field
+
+import numpy as np
+from scipy import ndimage
+from scipy.spatial import cKDTree
+
+from .grid import (Grid, densify, edt, filt2, limit_gradation, mark_points, rossby_filtered_gradient,
+                   elevation_on_grid)
+from .cancel import check as _stop_check
+
+GRAV = 9.807
+M2 = 12.42 * 3600
+
+
+@dataclass
+class SizeOptions:
+    h0: float | None = None            # None: the nest's h0
+    dis: float = 0.15
+    fs: float = 0.0
+    wl: object = 0.0
+    slp: object = 0.0
+    fl: object = 0.0
+    ch: float = 0.0
+    angle: float = 60.0
+    min_el_ch: float = 100.0
+    period: float = M2
+    lines: list = field(default_factory=list)
+    points: list = field(default_factory=list)
+    max_el: object = math.inf
+    max_el_ns: float = math.inf
+    bounds: list = field(default_factory=list)
+    g: object = 0.20
+    dt: float = -1.0
+    cr: tuple = (0.0, 0.5)
+
+    def needs_dem(self):
+        ranged = lambda v: isinstance(v, (list, tuple, np.ndarray)) and len(v) and np.ndim(v) == 2
+        return bool(_ranges(self.wl) or _ranges(self.slp) or self.ch > 0 or self.dt >= 0 or ranged(self.max_el)
+                    or ranged(self.g) or self.bounds)
+
+
+def _ranges(v):
+    """[(value, zmin, zmax)] from a scalar or a list of triples."""
+    if isinstance(v, (list, tuple, np.ndarray)) and len(v) and np.ndim(v) == 2:
+        return [(float(r[0]), float(r[1]), float(r[2])) for r in v]
+    v = float(np.asarray(v).ravel()[0]) if np.size(v) else 0.0
+    return [(v, -math.inf, math.inf)] if v != 0 else []
+
+
+@dataclass
+class NestSize:
+    grid: Grid
+    H: np.ndarray                     # final size (metres) on the grid
+    parts: dict                       # component fields, for display
+    dt: float | None = None
+    notes: list = field(default_factory=list)
+
+
+def build_nest_size(domain, k, opts: SizeOptions | None = None):
+    """Size field of nest k of a Domain."""
+    D = domain.data[k]
+    n = D.nest
+    o = opts or n.size or SizeOptions()
+    G = D.grid
+    h0 = float(o.h0 or n.h0)
+    notes = []
+    z = D.z
+    if z is None and o.needs_dem():
+        if not n.dems:
+            raise ValueError(f"nest '{n.name}': these size options need an elevation model")
+        z = elevation_on_grid(G, n.dems).astype(np.float32)
+        D.z = z
+    parts = {}
+    # distance to the shoreline (land polygons and open lines of this nest, plus its boundary on land)
+    shore_src = np.zeros(G.shape, bool)
+    lines = list(D.land) + list(D.open_lines)
+    if lines:
+        shore_src |= mark_points(G, densify(lines, G.dx * 0.5, [True] * len(D.land) + [False] * len(D.open_lines)))
+    if n.source == "dem" or (n.floodplain is not None and D.z is not None):
+        m = D.mask
+        shore_src |= (m != np.roll(m, 1, 0)) | (m != np.roll(m, 1, 1))
+    dshore = edt(G, shore_src) if shore_src.any() else np.full(G.shape, np.inf)
+    if o.dis and o.dis > 0:
+        parts["distance"] = h0 + o.dis * dshore
+    if o.fs and o.fs != 0:
+        parts["feature size"], fs_note = _feature_size(G, D.mask, dshore, h0, o.fs)
+        notes.append(fs_note)
+    if z is not None:
+        if _ranges(o.wl):
+            parts["wavelength"] = _wavelength(z, _ranges(o.wl), o.period)
+        if _ranges(o.slp):
+            lat = G.lonlat()[:, 1].reshape(G.shape)
+            parts["slope"] = _slope(G, z, _ranges(o.slp), o.fl, lat)
+        if o.ch > 0 and n.channels:
+            parts["channels"] = _channels(G, z, n.channels, domain, o.ch, o.angle, o.min_el_ch)
+    for spec in list(o.lines) + list(n.features):
+        L, h, rate, mx = (list(spec) + [None, None, None])[:4]
+        h = h or h0
+        rate = 0.15 if rate is None else rate
+        lines_p = [domain.proj.forward(p[:, 0], p[:, 1]) for p in getattr(L, "parts", L)]
+        d = edt(G, mark_points(G, densify(lines_p, G.dx * 0.5)))
+        f = h + rate * d
+        if mx:
+            f = np.minimum(f, mx)
+        parts["lines"] = np.fmin(parts.get("lines", np.inf), f)
+    for spec in o.points:
+        pts, h, rate, mx = (list(spec) + [None, None, None])[:4]
+        P = domain.proj.forward(np.asarray(pts)[:, 0], np.asarray(pts)[:, 1])
+        f = (h or h0) + (0.15 if rate is None else rate) * edt(G, mark_points(G, P))
+        if mx:
+            f = np.minimum(f, mx)
+        parts["points"] = np.fmin(parts.get("points", np.inf), f)
+    # combine
+    if parts:
+        with np.errstate(invalid="ignore"):
+            hh = np.fmin.reduce([np.where(np.isfinite(v), v, np.nan) for v in parts.values()])
+    else:
+        hh = np.full(G.shape, np.nan)
+    if math.isfinite(o.max_el_ns):
+        near = dshore < 2.0 / 3.0 * h0
+        hh = np.where(near & (np.isnan(hh) | (hh > o.max_el_ns)), o.max_el_ns, hh)
+    hh = np.where(hh < h0, h0, hh)
+    max_ranges = [] if (np.ndim(o.max_el) == 0 and math.isinf(float(o.max_el))) else _ranges(o.max_el)
+    for mx, zlo, zhi in max_ranges:
+        sel = (np.isnan(hh) | (hh > mx))
+        if math.isfinite(zlo) or math.isfinite(zhi):
+            sel &= np.isfinite(z) & (z >= zlo) & (z < zhi) if z is not None else False
+        hh = np.where(sel, mx, hh)
+    for lo, hi, zlo, zhi in o.bounds:
+        if z is None:
+            break
+        sel = np.isfinite(z) & (z >= zlo) & (z < zhi)
+        hh = np.where(sel, np.clip(hh, lo, hi), hh)
+    if np.isnan(hh).any():
+        fill = np.nanmax(hh) if np.isfinite(hh).any() else h0
+        fill = min(fill, float(o.max_el)) if np.ndim(o.max_el) == 0 and math.isfinite(float(o.max_el)) else fill
+        hh = np.where(np.isnan(hh), fill, hh)
+    # gradation
+    grr = _ranges(o.g)
+    if grr:
+        gfield = np.zeros(G.shape)
+        for gv, zlo, zhi in grr:
+            if math.isinf(zlo) and math.isinf(zhi):
+                gfield[:] = gv
+            elif z is not None:
+                sel = np.isfinite(z) & (z >= zlo) & (z < zhi)
+                gfield[sel] = gv
+        gfield = np.where(gfield > 0, gfield, max(v for v, *_ in grr))
+        hh = limit_gradation(hh, G.dx, gfield)
+    # Courant number limit
+    dt = None
+    if o.dt is not None and o.dt >= 0:
+        if z is None:
+            raise ValueError("the Courant number limit needs an elevation model")
+        zz = np.where(np.isfinite(z), np.minimum(z, -1.0), -1.0)
+        u = np.sqrt(GRAV * np.abs(zz)) + np.sqrt(GRAV / np.abs(zz))
+        crmin, crmax = (o.cr if o.cr else (0.0, 0.5))
+        crmin = max(crmin, 1e-12)
+        dt = float(o.dt)
+        if dt == 0:
+            base = parts.get("distance", parts.get("feature size"))
+            if base is None:
+                raise ValueError("automatic time step needs the distance or feature size option")
+            sel = D.mask
+            dt = float(np.min((crmax * np.maximum(base, h0) / u)[sel])) if sel.any() else float(np.min(crmax * base / u))
+            notes.append(f"automatic time step {dt:.3g} s")
+        cr = dt * u / hh
+        hh = np.where(cr > crmax, u * dt / crmax, hh)
+        hh = np.where(cr <= crmin, u * dt / crmin, hh)
+        notes.append(f"Courant number held at most {crmax:g} for dt = {dt:.3g} s" if crmin <= 1e-9
+                     else f"Courant number held within {crmin:g} to {crmax:g} for dt = {dt:.3g} s")
+    return NestSize(G, hh.astype(np.float32), parts, dt, notes)
+
+
+def _feature_size(G: Grid, mask, dshore, h0, fs):
+    """OceanMesh2D feature size: medial axis where |grad d| < 0.9 and d < -h0/2, plus cells of one-cell
+    channels; spurious medial points pruned; W = distance to the medial axis + distance to the shoreline."""
+    d = np.where(mask, -dshore, dshore)
+    gy, gx = np.gradient(d, G.dx)
+    grad = np.hypot(gx, gy)
+    med = (grad < 0.9) & (d < -0.5 * h0)
+    # one-cell-wide channels
+    m = mask
+    narrow = np.zeros_like(m)
+    narrow[1:-1, 1:-1] = m[1:-1, 1:-1] & ((~m[:-2, 1:-1] & ~m[2:, 1:-1]) | (~m[1:-1, :-2] & ~m[1:-1, 2:]))
+    med |= narrow
+    ii, jj = np.nonzero(med)
+    note = f"{len(ii):,} medial-axis cells"
+    if len(ii) > 12:
+        pts = np.c_[jj, ii].astype(float) * G.dx
+        dd, _ = cKDTree(pts).query(pts, k=4, workers=-1)
+        co = 2 * math.sqrt(2) * G.dx
+        prune = (dd[:, 1] > co) | (dd[:, 2] > 2 * co) | (dd[:, 3] > 3 * co)
+        med[ii[prune], jj[prune]] = False
+        note += f", {int(prune.sum()):,} isolated ones pruned"
+    if med.sum() <= 12:
+        return h0 + 0.2 * dshore, "no medial axis found: distance used instead"
+    dmed = edt(G, med)
+    W = dmed + np.abs(d)
+    if fs < 0:
+        R = np.minimum(-fs, np.ceil(W / h0))
+        return 2 * W / np.maximum(R, 1), note
+    return 2 * W / fs, note
+
+
+def _wavelength(z, ranges, period):
+    out = np.full(z.shape, np.nan)
+    for wl, zlo, zhi in ranges:
+        h = period * np.sqrt(GRAV * np.maximum(np.abs(z), 1.0)) / wl
+        sel = np.isfinite(z) & (z >= zlo) & (z < zhi)
+        out[sel] = h[sel]
+    return out
+
+
+def _slope(G: Grid, z, ranges, fl, lat):
+    zc = np.where(np.isfinite(z), np.minimum(z, 50.0), np.nan)
+    if isinstance(fl, (tuple, list)) and len(fl) == 2 and isinstance(fl[0], str):
+        bs = rossby_filtered_gradient(G, zc, lat, abs(float(fl[1])), baroclinic=True)
+    elif np.ndim(fl) == 0 and float(fl) < 0:
+        bs = rossby_filtered_gradient(G, zc, lat, abs(float(fl)))
+    else:
+        lams = [] if (np.ndim(fl) == 0 and float(fl) == 0) else ([fl] if np.ndim(fl) == 1 else list(fl)) \
+            if np.ndim(fl) else [[float(fl)]]
+        zf = np.zeros(z.shape) if lams else np.where(np.isfinite(zc), zc, 0)
+        for lam in lams:
+            lam = list(np.atleast_1d(lam))
+            if len(lam) == 1 or lam[1] == 0:
+                zf = zf + filt2(zc, G.dx, lam[0], "lowpass")
+            elif lam[0] == 0:
+                zf = zf + filt2(zc, G.dx, lam[1], "highpass")
+            else:
+                zf = zf + filt2(zc, G.dx, lam, "bandpass")
+        gy, gx = np.gradient(zf, G.dx)
+        bs = np.hypot(gx, gy)
+    out = np.full(z.shape, np.nan)
+    for slp, zlo, zhi in ranges:
+        h = (2 * math.pi / slp) * np.maximum(1.0, -zc) / (bs + 1e-12)
+        sel = np.isfinite(zc) & (zc >= zlo) & (zc < zhi)
+        out[sel] = h[sel]
+    return out
+
+
+def _channels(G: Grid, z, layers, domain, ch, angle, min_el_ch):
+    """OceanMesh2D channel function: around each thalweg point, within tan(angle) * depth, h = depth / ch."""
+    P = densify([domain.proj.forward(p[:, 0], p[:, 1]) for L in layers for p in L.parts], G.dx * 0.5)
+    if len(P) == 0:
+        return np.full(G.shape, np.nan)
+    src = mark_points(G, P)
+    zc = np.where(np.isfinite(z), z, 0.0)
+    # depth at each channel cell sets its radius
+    dist, (ii, jj) = ndimage.distance_transform_edt(~src, sampling=G.dx, return_indices=True)
+    depth_src = np.maximum(1.0, -zc[ii, jj])
+    radius = math.tan(math.radians(angle)) * depth_src
+    sel = dist <= np.maximum(radius, 0.5 * G.dx)
+    out = np.full(G.shape, np.nan)
+    h = np.maximum(np.maximum(1.0, -zc) / ch, min_el_ch)
+    out[sel] = h[sel]
+    return out
+
+
+# ----------------------------------------------------------------------------- multiscale
+@dataclass
+class SizeField:
+    """Sizes of all nests of a Domain, combined; evaluates the size (projected metres) at points."""
+    domain: object
+    nests: list                       # NestSize per nest (coarse to fine)
+    blend: str = "gradation"          # 'gradation' (OceanMesh2D smooth_outer) or 'blend' (oceanmesh)
+    notes: list = field(default_factory=list)
+
+    @property
+    def h0(self):
+        return float(min(np.nanmin(n.H) for n in self.nests))
+
+    def __call__(self, P):
+        g = self.domain.grid_of(P)
+        out = np.empty(len(P))
+        for k, N in enumerate(self.nests):
+            sel = np.flatnonzero(g == k)
+            if len(sel):
+                out[sel] = N.grid.interp(N.H, P[sel])
+        miss = g < 0
+        if miss.any():
+            out[miss] = self.nests[0].grid.interp(self.nests[0].H, P[miss])
+        # sizes are true metres; the projection stretches lengths by its scale factor
+        return out * self.nests[0].grid.scale_factor(P)
+
+    def estimate_nodes(self):
+        """Expected number of nodes: the integral of 1 / (h^2 sqrt(3)/2) over the meshing region."""
+        D = self.domain
+        total = 0.0
+        for k, (Dk, N) in enumerate(zip(D.data, self.nests)):
+            own = Dk.region & Dk.mask
+            if k + 1 < len(D.data):
+                finer = D.nest_of(Dk.grid.points()).reshape(Dk.grid.shape) > k
+                own &= ~finer
+            h = N.H[own].astype(float)
+            total += float(np.sum(1.0 / (h ** 2 * math.sqrt(3) / 2))) * Dk.grid.dx ** 2
+        return int(total)
+
+
+def build_size(domain, blend="gradation", blend_width=None, blend_power=1.0, progress=None):
+    """Size fields of every nest, then the transitions between nests:
+
+    gradation: each coarser grid takes the minimum of its own sizes and the finer nests' sizes inside them,
+               then is graded with its own rate, so sizes grow at most at that rate outward from each nest
+               (OceanMesh2D smooth_outer);
+    blend:     over `blend_width` metres outside each finer nest, the coarser sizes are blended from the
+               finer nest's edge values with weight (distance / width)^power (as oceanmesh's blend)."""
+    say = progress or (lambda m: None)
+    nests = []
+    for k in range(len(domain.data)):
+        say(f"sizes for nest {k + 1}/{len(domain.data)}")
+        _stop_check()
+        nests.append(build_nest_size(domain, k))
+    notes = []
+    # transitions: fine to coarse
+    for k in range(len(nests) - 1, 0, -1):
+        fine = nests[k]
+        Dk = domain.data[k]
+        for p in range(k - 1, -1, -1):
+            coarse = nests[p]
+            Gp = coarse.grid
+            Pp = Gp.points()
+            in_fine = Dk.grid.contains(Pp)
+            if not in_fine.any():
+                continue
+            reg = np.zeros(len(Pp), bool)
+            sub = np.flatnonzero(in_fine)
+            fx, fy = Dk.grid.fractional(Pp[sub])
+            j, i = np.rint(fx).astype(np.int64), np.rint(fy).astype(np.int64)
+            reg[sub] = Dk.region[np.clip(i, 0, Dk.grid.ny - 1), np.clip(j, 0, Dk.grid.nx - 1)]
+            if not reg.any():
+                continue
+            reg = reg.reshape(Gp.shape)
+            hf = np.full(len(Pp), np.nan)
+            hf[sub] = Dk.grid.interp(fine.H, Pp[sub])
+            hf = hf.reshape(Gp.shape)
+            H = coarse.H.astype(float)
+            g = domain.data[p].nest.size.g if domain.data[p].nest.size else 0.2
+            grr = _ranges(g)
+            rate = max(v for v, *_ in grr) if grr else 0.2
+            if blend == "blend":
+                # sizes outside the finer nest move from its edge values to the coarse ones over the blend
+                # width with smooth (C1) weights; with no width given, each place takes the width that the
+                # gradation rate needs to cover its size difference; the rate is enforced afterwards
+                dist, (ii, jj) = ndimage.distance_transform_edt(~reg, sampling=Gp.dx, return_indices=True)
+                edge_val = hf[ii, jj]
+                w = blend_width if blend_width else np.maximum((H - edge_val) / rate, Gp.dx)
+                tt = np.clip(dist / w, 0, 1)
+                wt = (tt * tt * (3 - 2 * tt)) ** blend_power
+                Hb = (1 - wt) * edge_val + wt * H
+                H = np.where(reg, np.fmin(H, hf), np.where(dist < w, np.fmin(H, Hb), H))
+                H = limit_gradation(H, Gp.dx, rate * (1.5 if blend_width else 1.0))
+            else:
+                H = np.where(reg, np.fmin(H, hf), H)
+                H = limit_gradation(H, Gp.dx, rate)
+            coarse.H = H.astype(np.float32)
+        notes.append(f"nest {k + 1} blended into the coarser nests by {blend}")
+    return SizeField(domain, nests, blend, notes)
+
+
+# ----------------------------------------------------------------------------- display bands
+def size_bands(hmin, hmax, step=None, target=10):
+    """Whole-metre colour bands from floor(hmin) to ceil(hmax): a step that divides the range exactly, chosen
+    near `target` bands and preferring round numbers (1, 2, 5, 10, 25, ... m); when no divisor gives 5 to 16
+    bands (a prime range, say), the top is raised to the next multiple of a round step.  Returns (edges, step)."""
+    import math
+    lo, hi = int(math.floor(hmin + 1e-6)), int(math.ceil(hmax - 1e-6))      # 5000.0000001 is 5000
+    if hi <= lo:
+        hi = lo + 1
+    rng = hi - lo
+    if step:
+        step = max(1, int(round(step)))
+        hi = lo + step * math.ceil(rng / step)
+        return list(range(lo, hi + 1, step)), step
+
+    def roundness(s):
+        z = len(str(s)) - len(str(s).rstrip("0"))
+        lead = int(str(s).rstrip("0") or "0")
+        return z * 2 + (2 if lead in (1, 2, 5) else 1 if lead in (25, 3, 4) else 0)
+
+    best = None
+    d = 1
+    while d * d <= rng:
+        if rng % d == 0:
+            for s in (d, rng // d):
+                n = rng // s
+                if 5 <= n <= 16:
+                    score = abs(n - target) - 2.0 * roundness(s)
+                    if best is None or score < best[0]:
+                        best = (score, s)
+        d += 1
+    if best is not None:
+        s = best[1]
+        return list(range(lo, hi + 1, s)), s
+    # no clean divisor: a round step, the top raised to a multiple of it
+    raw = rng / target
+    mag = 10 ** int(math.floor(math.log10(max(raw, 1))))
+    s = min((m * mag for m in (1, 2, 2.5, 5, 10)), key=lambda v: abs(v - raw))
+    s = max(1, int(round(s)))
+    hi = lo + s * math.ceil(rng / s)
+    return list(range(lo, hi + 1, s)), s
