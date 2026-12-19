@@ -222,7 +222,7 @@ were kept without asking, 40 areas had nothing to gain and 7 were set aside for 
 ## 3. Command line
 
 ```
-oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918
+oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918 [--crs "utm 18N"]
 oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
 oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
 oceanmeshstudio apply    fort.14 out.14 direct_smooth --issues --rings 2
@@ -231,6 +231,7 @@ oceanmeshstudio bc       fort.14 out.14 --depth 10
 oceanmeshstudio merge    base.14 insert.14 out.14 --gap 2
 oceanmeshstudio courant  fort.14 out.14 --dt 2 --cr 0.5
 oceanmeshstudio renumber fort.14 out.14
+oceanmeshstudio project  fort.14 out.14 --to EPSG:5070 [--from "utm 18N"]
 oceanmeshstudio list
 ```
 
@@ -312,10 +313,21 @@ row bands to bound memory. Further options:
 Depth is stored positive down, as in ADCIRC. Tests check the cell averages against a brute-force computation
 (agreement to 1e-4 m) and bilinear interpolation against an analytic field.
 
-**Coordinate systems.** Supported: geographic (WGS84, NAD83, NAD83(2011)), UTM (EPSG 326xx, 327xx, 269xx, and
-6330–6348 for NAD83(2011)), Web Mercator, and any transverse Mercator or Lambert conformal conic defined in a
-`.prj` / WKT. The last two cover most US state planes in metres or US survey feet. NAD83 is treated as WGS84;
-they differ by about 1 to 2 metres. A file without a coordinate system is assumed to be longitude/latitude
+**Coordinate systems.** Built in (numpy only): geographic (WGS84, NAD83, NAD83(2011)), UTM (EPSG 326xx, 327xx,
+269xx, and 6330–6348 for NAD83(2011)), Web Mercator, World Mercator (EPSG:3395), the Albers systems for the
+conterminous US, Alaska and Australia (EPSG:5070, 6350, 3338, 6393, 3577, 9473), the polar stereographic
+systems (EPSG:3031, 3413, 3976, 3995, and the universal polar stereographic 32661 and 32761), ADCIRC's CPP
+projection (`cpp lon0 lat0`: x = R (lon - lon0) cos lat0, y = R lat, R = 6378206.4 m), and any transverse
+Mercator, Lambert conformal conic, Albers, polar stereographic or Mercator defined in a `.prj` / WKT. These
+cover most US state planes in metres or US survey feet. The formulas are checked against Snyder's (1987)
+worked examples. When **pyproj** is installed, every other EPSG code or WKT definition works too, through it.
+Without pyproj, NAD83 is treated as WGS84; they differ by about 1 to 2 metres.
+
+**Projecting a mesh.** Under the mesh layer, *Coordinates* shows the system the mesh is in. For a planar mesh
+*Mesh is in* states it (nothing moves; the mesh is placed on the map). *Project to* converts every node to
+another system (connectivity, depths, attributes and boundaries are kept); it can be undone, and saving
+writes the new coordinates. On the command line: `oceanmeshstudio project fort.14 out.14 --to EPSG:5070`
+(add `--from utm 18N` for a planar mesh). A file without a coordinate system is assumed to be longitude/latitude
 only if its coordinates look like longitude/latitude, and the layer says so. Otherwise give the system (for
 example `EPSG:26918`, `utm 18N`, or `file.tif@EPSG:6347` on the command line). The vertical datum is reported
 but not transformed; use `offset`.

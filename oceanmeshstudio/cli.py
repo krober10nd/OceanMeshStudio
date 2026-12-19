@@ -76,7 +76,7 @@ def main(argv=None):
     p.add_argument("--max-patch-elems", type=int, default=50000); common(p); region(p)
     p = sub.add_parser("gui", help="open the viewer (with no mesh: start in the Build stage)"); p.add_argument("mesh", nargs="?"); common(p)
     p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--utm", help="UTM zone of a planar mesh, e.g. 18N, for basemaps"); p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--utm", "--crs", dest="utm", help="coordinate system of a planar mesh, for basemaps: utm 18N, EPSG:5070, cpp -75 38 or a .prj file"); p.add_argument("--no-browser", action="store_true")
     p.add_argument("--layer", action="append", help="line or grid file to show (append @CRS if the file has none)")
     p = sub.add_parser("interp", help="depth from an elevation model"); p.add_argument("mesh"); p.add_argument("dem"); p.add_argument("out")
     p.add_argument("--method", default="ca", choices=["ca", "linear"]); p.add_argument("--N", type=float, default=1.0)
@@ -84,7 +84,7 @@ def main(argv=None):
     p.add_argument("--depths", action="store_true", help="the grid holds depths (positive down) instead of elevations")
     p.add_argument("--min-depth", type=float, default=-np.inf); p.add_argument("--max-depth", type=float, default=np.inf)
     p.add_argument("--ignore-overland", action="store_true"); p.add_argument("--fill", action="store_true")
-    p.add_argument("--dem-crs", help="coordinate system of the grid if the file has none"); p.add_argument("--utm", help="UTM zone of a planar mesh")
+    p.add_argument("--dem-crs", help="coordinate system of the grid if the file has none"); p.add_argument("--utm", "--crs", dest="utm", help="coordinate system of a planar mesh (utm 18N, EPSG code, cpp lon0 lat0, .prj)")
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("renumber", help="reverse Cuthill-McKee renumbering"); p.add_argument("mesh"); p.add_argument("out")
     p.add_argument("--overwrite", action="store_true")
@@ -95,6 +95,11 @@ def main(argv=None):
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("courant", help="remove nodes until the Courant number is at most --cr for time step --dt")
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--dt", type=float, required=True); p.add_argument("--cr", type=float, default=0.5)
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("project", help="convert a mesh to another coordinate system (EPSG code, utm 18N, cpp lon0 lat0, "
+                                       ".prj file, geographic)")
+    p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--to", required=True, help="target coordinate system")
+    p.add_argument("--from", dest="src", help="the mesh's coordinate system (default: geographic when it looks like it)")
     p.add_argument("--overwrite", action="store_true")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)
@@ -107,6 +112,20 @@ def main(argv=None):
         print("Issue categories:")
         for k, (sev, label) in CATEGORY_INFO.items():
             print(f"  {k:22s} {sev:8s} {label}")
+        return 0
+
+    if a.cmd == "project":
+        from .crs import CRS
+        from .meshops import reproject
+        t0 = time.time()
+        mesh = read_mesh(a.mesh)
+        src = CRS.parse(a.src) if a.src else (CRS.geographic() if mesh.geographic else None)
+        if src is None:
+            print("the mesh is planar: give its coordinate system with --from"); return 1
+        dst = CRS.parse(a.to)
+        out = reproject(mesh, src, dst).oriented()
+        write_mesh(a.out, out, overwrite=a.overwrite)
+        print(f"{mesh.n_nodes:,} nodes from {src.label} to {dst.label}; wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
     if a.cmd in ("bc", "merge", "courant"):

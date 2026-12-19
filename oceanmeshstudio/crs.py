@@ -82,12 +82,17 @@ def utm_inverse(x, y, zone: str):
 
 
 class ViewTransform:
-    """Maps a mesh's own coordinates to Web Mercator and back.  Planar meshes without a UTM zone are placed in
-    a box of the unit square (no basemap)."""
+    """Maps a mesh's own coordinates to Web Mercator and back.  A planar mesh is placed on the map through its
+    coordinate system (any CRS.parse accepts: a UTM zone, an EPSG code, CPP, a .prj file); without one it is put
+    in a box of the unit square (no basemap).  `utm` keeps the text the system was given as."""
 
-    def __init__(self, xy, geographic: bool, utm_zone: str | None = None):
-        self.geographic, self.utm = geographic, utm_zone
-        self.georef = geographic or utm_zone is not None
+    def __init__(self, xy, geographic: bool, utm_zone=None):
+        self.geographic = geographic
+        self.crs = None
+        if not geographic and utm_zone:
+            self.crs = utm_zone if isinstance(utm_zone, CRS) else CRS.parse(utm_zone)
+        self.utm = (self.crs.spec() if isinstance(utm_zone, CRS) else utm_zone) if self.crs is not None else None
+        self.georef = geographic or self.crs is not None
         if not self.georef:
             lo, hi = xy.min(0), xy.max(0)
             self.lo, self.span = lo, max(float((hi - lo).max()), 1e-12)
@@ -95,8 +100,8 @@ class ViewTransform:
     def to_merc(self, xy):
         if self.geographic:
             return lonlat_to_merc(xy[:, 0], xy[:, 1])
-        if self.utm:
-            ll = utm_inverse(xy[:, 0], xy[:, 1], self.utm)
+        if self.crs is not None:
+            ll = self.crs.to_lonlat(xy[:, 0], xy[:, 1])
             return lonlat_to_merc(ll[:, 0], ll[:, 1])
         u = (xy - self.lo) / self.span
         return np.c_[0.4 + 0.2 * u[:, 0], 0.6 - 0.2 * u[:, 1]]
@@ -105,16 +110,16 @@ class ViewTransform:
         m = np.asarray(m, float).reshape(-1, 2)
         if self.geographic:
             return merc_to_lonlat(m[:, 0], m[:, 1])
-        if self.utm:
+        if self.crs is not None:
             ll = merc_to_lonlat(m[:, 0], m[:, 1])
-            return utm_forward(ll[:, 0], ll[:, 1], self.utm)
+            return self.crs.from_lonlat(ll[:, 0], ll[:, 1])
         return np.c_[self.lo[0] + (m[:, 0] - 0.4) / 0.2 * self.span, self.lo[1] + (0.6 - m[:, 1]) / 0.2 * self.span]
 
     def lonlat(self, xy):
         if self.geographic:
             return xy
-        if self.utm:
-            return utm_inverse(xy[:, 0], xy[:, 1], self.utm)
+        if self.crs is not None:
+            return self.crs.to_lonlat(xy[:, 0], xy[:, 1])
         return None
 
 
@@ -199,16 +204,157 @@ def lcc_inverse(x, y, lon0, lat1, lat2, lat0, fe=0.0, fn=0.0):
     return np.c_[np.degrees(th / n) + lon0, np.degrees(phi)]
 
 
+def _wrap(lon):
+    return (np.asarray(lon, float) + 180.0) % 360.0 - 180.0
+
+
+def _q(phi):
+    e = math.sqrt(_E2); sp = np.sin(phi)
+    return (1 - _E2) * (sp / (1 - _E2 * sp ** 2) - np.log((1 - e * sp) / (1 + e * sp)) / (2 * e))
+
+
+def _m(phi):
+    return np.cos(phi) / np.sqrt(1 - _E2 * np.sin(phi) ** 2)
+
+
+def _t(phi):
+    e = math.sqrt(_E2); sp = np.sin(phi)
+    return np.tan(np.pi / 4 - phi / 2) / ((1 - e * sp) / (1 + e * sp)) ** (e / 2)
+
+
+def _phi_from_t(t):
+    e = math.sqrt(_E2)
+    phi = np.pi / 2 - 2 * np.arctan(t)
+    for _ in range(10):
+        sp = np.sin(phi)
+        phi = np.pi / 2 - 2 * np.arctan(t * ((1 - e * sp) / (1 + e * sp)) ** (e / 2))
+    return phi
+
+
+def _aea_params(lat1, lat2, lat0):
+    p1, p2, p0 = map(math.radians, (lat1, lat2, lat0))
+    m1, m2, q1, q2, q0 = float(_m(p1)), float(_m(p2)), float(_q(p1)), float(_q(p2)), float(_q(p0))
+    n = (m1 ** 2 - m2 ** 2) / (q2 - q1) if abs(p1 - p2) > 1e-12 else math.sin(p1)
+    C = m1 ** 2 + n * q1
+    return n, C, _A * math.sqrt(C - n * q0) / n
+
+
+def aea_forward(lon, lat, lon0, lat1, lat2, lat0, fe=0.0, fn=0.0):
+    """Albers equal-area conic on the ellipsoid (Snyder 1987, eqs 14-3 to 14-6), metres."""
+    n, C, rho0 = _aea_params(lat1, lat2, lat0)
+    rho = _A * np.sqrt(C - n * _q(np.radians(lat))) / n
+    th = n * np.radians(np.asarray(lon, float) - lon0)
+    return np.c_[fe + rho * np.sin(th), fn + rho0 - rho * np.cos(th)]
+
+
+def aea_inverse(x, y, lon0, lat1, lat2, lat0, fe=0.0, fn=0.0):
+    n, C, rho0 = _aea_params(lat1, lat2, lat0)
+    dx, dy = np.asarray(x, float) - fe, rho0 - (np.asarray(y, float) - fn)
+    rho = np.hypot(dx, dy)
+    th = np.arctan2(np.sign(n) * dx, np.sign(n) * dy)
+    q = (C - (rho * n / _A) ** 2) / n
+    e = math.sqrt(_E2)
+    phi = np.arcsin(np.clip(q / 2, -1, 1))
+    for _ in range(12):                              # Snyder eq. 3-16
+        sp = np.sin(phi)
+        phi = phi + (1 - _E2 * sp ** 2) ** 2 / (2 * np.cos(phi)) * (
+            q / (1 - _E2) - sp / (1 - _E2 * sp ** 2) + np.log((1 - e * sp) / (1 + e * sp)) / (2 * e))
+    return np.c_[_wrap(lon0 + np.degrees(th / n)), np.degrees(phi)]
+
+
+def _ps_scale(lat_ts, k0):
+    """rho = scale * t for polar stereographic: from the latitude of true scale (variant B) or k0 (variant A)."""
+    e = math.sqrt(_E2)
+    if lat_ts is not None and abs(abs(lat_ts) - 90) > 1e-9:
+        pc = math.radians(abs(lat_ts))
+        return _A * float(_m(pc)) / float(_t(pc))
+    return 2 * _A * (k0 or 1.0) / math.sqrt((1 + e) ** (1 + e) * (1 - e) ** (1 - e))
+
+
+def ps_forward(lon, lat, lon0, north=True, lat_ts=None, k0=None, fe=0.0, fn=0.0):
+    """Polar stereographic on the ellipsoid (Snyder 1987, eqs 21-33 to 21-38), metres."""
+    sgn = 1.0 if north else -1.0
+    t = _t(sgn * np.radians(np.asarray(lat, float)))
+    rho = _ps_scale(lat_ts, k0) * t
+    lam = np.radians(np.asarray(lon, float) - lon0)
+    return np.c_[fe + rho * np.sin(lam), fn - sgn * rho * np.cos(lam)]
+
+
+def ps_inverse(x, y, lon0, north=True, lat_ts=None, k0=None, fe=0.0, fn=0.0):
+    sgn = 1.0 if north else -1.0
+    dx, dy = np.asarray(x, float) - fe, np.asarray(y, float) - fn
+    t = np.hypot(dx, dy) / _ps_scale(lat_ts, k0)
+    phi = sgn * _phi_from_t(t)
+    lam = np.arctan2(dx, -sgn * dy)
+    return np.c_[_wrap(lon0 + np.degrees(lam)), np.degrees(phi)]
+
+
+def merc_forward(lon, lat, lon0=0.0, k0=1.0, fe=0.0, fn=0.0):
+    """Mercator on the ellipsoid (Snyder 1987, eqs 7-6 and 7-7), metres; k0 from a latitude of true scale for 2SP."""
+    phi = np.radians(np.clip(np.asarray(lat, float), -89.5, 89.5))
+    return np.c_[fe + _A * k0 * np.radians(np.asarray(lon, float) - lon0), fn - _A * k0 * np.log(_t(phi))]
+
+
+def merc_inverse(x, y, lon0=0.0, k0=1.0, fe=0.0, fn=0.0):
+    t = np.exp(-(np.asarray(y, float) - fn) / (_A * k0))
+    return np.c_[_wrap(lon0 + np.degrees((np.asarray(x, float) - fe) / (_A * k0))), np.degrees(_phi_from_t(t))]
+
+
+CPP_RADIUS = 6378206.4       # the Earth radius ADCIRC uses for its CPP (equidistant cylindrical) projection
+
+
+def cpp_forward(lon, lat, lon0, lat0):
+    """ADCIRC's CPP projection: x = R (lon - lon0) cos(lat0), y = R lat (radians), R = 6378206.4 m."""
+    return np.c_[CPP_RADIUS * np.radians(np.asarray(lon, float) - lon0) * math.cos(math.radians(lat0)),
+                 CPP_RADIUS * np.radians(np.asarray(lat, float))]
+
+
+def cpp_inverse(x, y, lon0, lat0):
+    return np.c_[lon0 + np.degrees(np.asarray(x, float) / (CPP_RADIUS * math.cos(math.radians(lat0)))),
+                 np.degrees(np.asarray(y, float) / CPP_RADIUS)]
+
+
+def _pyproj():
+    try:
+        import pyproj
+        return pyproj
+    except Exception:
+        return None
+
+
 class CRS:
     """A coordinate reference system this package can convert: geographic (longitude, latitude), transverse
     Mercator (UTM zones and transverse-Mercator state planes) or Web Mercator.  Horizontal datums NAD83,
     NAD83(2011) and WGS84 are treated as the same (they differ by about 1 to 2 metres in the United States)."""
 
+    KINDS = ("geographic", "webmercator", "tm", "lcc", "aea", "ps", "merc", "cpp", "pyproj")
+
     def __init__(self, kind, label, lon0=None, k0=None, fe=0.0, fn=0.0, unit=1.0, datum="WGS84", epsg=None,
-                 lat0=0.0, lat1=None, lat2=None):
+                 lat0=0.0, lat1=None, lat2=None, north=True, text=None, proj=None):
         self.kind, self.label, self.lon0, self.k0, self.fe, self.fn = kind, label, lon0, k0, fe, fn
         self.unit, self.datum, self.epsg = unit, datum, epsg
-        self.lat0, self.lat1, self.lat2 = lat0, lat1, lat2
+        self.lat0, self.lat1, self.lat2, self.north = lat0, lat1, lat2, north
+        self.text = text                       # how the user gave it (kept to save and reload the choice)
+        self._proj = proj                      # pyproj CRS for kind "pyproj"
+        self._tr = None
+
+    @property
+    def projected(self):
+        return self.kind != "geographic"
+
+    def spec(self):
+        """A short string that CRS.parse reads back to this system."""
+        if self.text:
+            return self.text
+        if self.epsg:
+            return f"EPSG:{self.epsg}"
+        if self.kind == "geographic":
+            return "geographic"
+        if self.kind == "cpp":
+            return f"cpp {self.lon0:g} {self.lat0:g}"
+        if self.kind == "tm" and self.k0 == 0.9996 and abs(self.fe - 500000) < 1e-6 and self.unit == 1.0:
+            return f"utm {int(round((self.lon0 + 183) / 6))}{'N' if self.fn == 0 else 'S'}"
+        raise ValueError("this coordinate system has no short form")
 
     def __repr__(self):
         return f"CRS({self.label})"
@@ -216,11 +362,21 @@ class CRS:
     def same_as(self, other):
         if other is None or self.kind != other.kind:
             return False
-        if self.kind in ("tm", "lcc"):
-            a = (self.lon0, self.k0 or 0, self.fe, self.fn, self.unit, self.lat0, self.lat1 or 0, self.lat2 or 0)
-            b = (other.lon0, other.k0 or 0, other.fe, other.fn, other.unit, other.lat0, other.lat1 or 0, other.lat2 or 0)
-            return all(abs(u - v) < 1e-9 for u, v in zip(a, b))
+        if self.kind == "pyproj":
+            return bool(self._proj == other._proj)
+        if self.kind in ("tm", "lcc", "aea", "ps", "merc", "cpp"):
+            a = (self.lon0 or 0, self.k0 or 0, self.fe, self.fn, self.unit, self.lat0 or 0, self.lat1 or 0, self.lat2 or 0)
+            b = (other.lon0 or 0, other.k0 or 0, other.fe, other.fn, other.unit, other.lat0 or 0, other.lat1 or 0, other.lat2 or 0)
+            return self.north == other.north and all(abs(u - v) < 1e-9 for u, v in zip(a, b))
         return True
+
+    def _transformers(self):
+        if self._tr is None:
+            pp = _pyproj()
+            to_ll = pp.Transformer.from_crs(self._proj, "EPSG:4326", always_xy=True)
+            from_ll = pp.Transformer.from_crs("EPSG:4326", self._proj, always_xy=True)
+            self._tr = (to_ll, from_ll)
+        return self._tr
 
     def to_lonlat(self, x, y):
         x, y = np.asarray(x, float), np.asarray(y, float)
@@ -231,6 +387,17 @@ class CRS:
             return np.c_[np.degrees(x * self.unit / R), np.degrees(2 * np.arctan(np.exp(y * self.unit / R)) - math.pi / 2)]
         if self.kind == "lcc":
             return lcc_inverse(x * self.unit, y * self.unit, self.lon0, self.lat1, self.lat2, self.lat0, self.fe, self.fn)
+        if self.kind == "aea":
+            return aea_inverse(x * self.unit, y * self.unit, self.lon0, self.lat1, self.lat2, self.lat0, self.fe, self.fn)
+        if self.kind == "ps":
+            return ps_inverse(x * self.unit, y * self.unit, self.lon0, self.north, self.lat1, self.k0, self.fe, self.fn)
+        if self.kind == "merc":
+            return merc_inverse(x * self.unit, y * self.unit, self.lon0 or 0.0, self.k0 or 1.0, self.fe, self.fn)
+        if self.kind == "cpp":
+            return cpp_inverse(x, y, self.lon0, self.lat0)
+        if self.kind == "pyproj":
+            lo, la = self._transformers()[0].transform(x, y)
+            return np.c_[lo, la]
         return tm_inverse(x * self.unit, y * self.unit, self.lon0, self.k0, self.fe, self.fn, self.lat0)
 
     def from_lonlat(self, lon, lat):
@@ -243,6 +410,17 @@ class CRS:
             return np.c_[R * np.radians(lon), R * np.log(np.tan(math.pi / 4 + np.radians(lat) / 2))] / self.unit
         if self.kind == "lcc":
             return lcc_forward(lon, lat, self.lon0, self.lat1, self.lat2, self.lat0, self.fe, self.fn) / self.unit
+        if self.kind == "aea":
+            return aea_forward(lon, lat, self.lon0, self.lat1, self.lat2, self.lat0, self.fe, self.fn) / self.unit
+        if self.kind == "ps":
+            return ps_forward(lon, lat, self.lon0, self.north, self.lat1, self.k0, self.fe, self.fn) / self.unit
+        if self.kind == "merc":
+            return merc_forward(lon, lat, self.lon0 or 0.0, self.k0 or 1.0, self.fe, self.fn) / self.unit
+        if self.kind == "cpp":
+            return cpp_forward(lon, lat, self.lon0, self.lat0)
+        if self.kind == "pyproj":
+            x, y = self._transformers()[1].transform(lon, lat)
+            return np.c_[x, y]
         return tm_forward(lon, lat, self.lon0, self.k0, self.fe, self.fn, self.lat0) / self.unit
 
     # -- constructors
@@ -257,13 +435,40 @@ class CRS:
                    lon0, 0.9996, 500000.0 / unit * unit, 0.0 if north else 10000000.0, unit, datum, epsg)
 
     @staticmethod
+    def cpp(lon0, lat0):
+        return CRS("cpp", f"CPP (equidistant cylindrical, ADCIRC) about {lon0:g}, {lat0:g}", lon0=float(lon0),
+                   lat0=float(lat0), text=f"cpp {float(lon0):g} {float(lat0):g}")
+
+    @staticmethod
+    def _via_pyproj(text):
+        pp = _pyproj()
+        if pp is None:
+            return None
+        try:
+            c = pp.CRS.from_user_input(text)
+        except Exception:
+            return None
+        if c.is_geographic:
+            return CRS.geographic(c.datum.name if c.datum else "WGS84", c.to_epsg())
+        return CRS("pyproj", f"{c.name} (pyproj)", epsg=c.to_epsg(), proj=c,
+                   text=(f"EPSG:{c.to_epsg()}" if c.to_epsg() else c.to_wkt()))
+
+    @staticmethod
     def parse(text):
         """From a short user string: 'EPSG:26918', '26918', 'utm 18N', '18N', 'geographic', 'webmercator',
         or a well-known-text (WKT) definition."""
+        if isinstance(text, CRS):
+            return text
         t = str(text).strip()
         if not t:
             return None
         low = t.lower()
+        if low.endswith(".prj"):
+            from pathlib import Path
+            return CRS.from_wkt(Path(t).expanduser().read_text(errors="replace"))
+        m = re.match(r"^cpp[\s:,]+([-+0-9.eE]+)[\s,]+([-+0-9.eE]+)$", low)
+        if m:
+            return CRS.cpp(float(m.group(1)), float(m.group(2)))
         if low.startswith(("projcs", "geogcs", "projcrs", "geogcrs", "geodcrs", "compd_cs", "compoundcrs", "boundcrs")):
             return CRS.from_wkt(t)
         m = re.match(r"^(?:epsg:?\s*)?(\d{4,6})$", low)
@@ -276,7 +481,11 @@ class CRS:
             return CRS.geographic()
         if low in ("webmercator", "web mercator", "3857"):
             return CRS("webmercator", "Web Mercator (EPSG:3857)", epsg=3857)
-        raise ValueError(f"cannot read the coordinate system {text!r}; give e.g. EPSG:26918, 'utm 18N' or 'geographic'")
+        c = CRS._via_pyproj(t)
+        if c is not None:
+            return c
+        raise ValueError(f"cannot read the coordinate system {text!r}; give e.g. EPSG:26918, 'utm 18N', "
+                         "'cpp -75 38', a .prj file or 'geographic' (install pyproj for any other system)")
 
     @staticmethod
     def from_epsg(code):
@@ -301,8 +510,15 @@ class CRS:
             return CRS.utm(code - 3730, True, "NAD83(HARN)", code)
         if 26703 <= code <= 26722:
             return CRS.utm(code - 26700, True, "NAD27", code)
-        raise ValueError(f"EPSG:{code} is not supported here (geographic, UTM and Web Mercator are); "
-                         "reproject the file to one of those, or state its coordinate system")
+        if code in _EPSG_BUILTIN:
+            kind, label, kw = _EPSG_BUILTIN[code]
+            return CRS(kind, f"{label} (EPSG:{code})", epsg=code, **kw)
+        c = CRS._via_pyproj(f"EPSG:{code}")
+        if c is not None:
+            return c
+        raise ValueError(f"EPSG:{code} is not built in (geographic, UTM, Web Mercator, World Mercator, the common "
+                         "Albers and polar stereographic systems are); install pyproj for any EPSG code, or "
+                         "reproject the file")
 
     @staticmethod
     def from_wkt(wkt):
@@ -324,11 +540,19 @@ class CRS:
             return CRS("webmercator", "Web Mercator", epsg=3857)
         is_tm = "transverse_mercator" in low or "transverse mercator" in low
         is_lcc = "lambert_conformal_conic" in low or "lambert conic conformal" in low or "lambert conformal conic" in low
+        is_aea = "albers" in low
+        is_ps = "polar_stereographic" in low or "polar stereographic" in low or "stereographic_north_pole" in low \
+            or "stereographic_south_pole" in low
+        is_merc = not is_tm and re.search(r'(projection|method)\s*\[\s*"(mercator(_1sp|_2sp)?|mercator \(variant [ab]\))"', low) is not None
         name = re.search(r'proj(?:cs|crs)\s*\[\s*"([^"]+)"', w, re.I)
         label = (name.group(1) if name else "projected").replace("_", " ")
-        if not (is_tm or is_lcc):
-            raise ValueError(f"projection {label!r} is not supported (transverse Mercator, Lambert conformal conic, UTM, "
-                             "geographic and Web Mercator are); reproject the file first")
+        if not (is_tm or is_lcc or is_aea or is_ps or is_merc):
+            c = CRS._via_pyproj(wkt)
+            if c is not None:
+                return c
+            raise ValueError(f"projection {label!r} is not built in (transverse Mercator, Lambert conformal conic, "
+                             "Albers, polar stereographic, Mercator, UTM, geographic and Web Mercator are); install "
+                             "pyproj for any other, or reproject the file first")
 
         def par(*names):
             for n in names:
@@ -347,6 +571,29 @@ class CRS:
             if "degree" not in uname.lower() and "radian" not in uname.lower():
                 unit = float(val)
         suffix = "" if unit == 1 else (" in US survey feet" if abs(unit - US_FOOT) < 1e-9 else f" (unit {unit:g} m)")
+        if is_aea:
+            lat1 = par("standard_parallel_1", "latitude of 1st standard parallel")
+            lat2 = par("standard_parallel_2", "latitude of 2nd standard parallel")
+            if lon0 is None or lat1 is None:
+                raise ValueError("Albers definition without central meridian or standard parallels")
+            return CRS("aea", label + suffix, lon0, None, fe * unit, fn * unit, unit, datum, None, lat0, lat1,
+                       lat2 if lat2 is not None else lat1)
+        if is_ps:
+            lat_ts = par("standard_parallel_1", "latitude of standard parallel", "latitude_of_true_scale")
+            k0 = par("scale_factor", "scale factor at natural origin")
+            if lat_ts is None and lat0 and abs(abs(lat0) - 90) > 1e-9:
+                lat_ts = lat0                   # WKT 1 (GDAL, ESRI) gives the latitude of true scale as the origin
+            ref = lat_ts if lat_ts is not None else (lat0 if lat0 else 90.0)
+            north = ref > 0 or "north" in low
+            return CRS("ps", label + suffix, lon0 or par("straight_vertical_longitude_from_pole",
+                                                         "longitude of origin") or 0.0,
+                       k0, fe * unit, fn * unit, unit, datum, None, 90.0 if north else -90.0, lat_ts, None, north)
+        if is_merc:
+            lat_ts = par("standard_parallel_1", "latitude of 1st standard parallel")
+            k0 = par("scale_factor", "scale factor at natural origin")
+            if k0 is None:
+                k0 = float(_m(math.radians(lat_ts))) if lat_ts is not None else 1.0
+            return CRS("merc", label + suffix, lon0 or 0.0, k0, fe * unit, fn * unit, unit, datum)
         if is_lcc:
             lat1 = par("standard_parallel_1", "latitude of 1st standard parallel")
             lat2 = par("standard_parallel_2", "latitude of 2nd standard parallel")
@@ -388,11 +635,29 @@ class CRS:
         raise ValueError("the GeoTIFF's coordinate system could not be read; state it (e.g. EPSG:26918)")
 
 
+_EPSG_BUILTIN = {
+    3395: ("merc", "WGS 84 / World Mercator", dict(lon0=0.0, k0=1.0)),
+    5070: ("aea", "NAD83 / Conus Albers", dict(lon0=-96.0, lat0=23.0, lat1=29.5, lat2=45.5, datum="NAD83")),
+    6350: ("aea", "NAD83(2011) / Conus Albers", dict(lon0=-96.0, lat0=23.0, lat1=29.5, lat2=45.5, datum="NAD83")),
+    5069: ("aea", "NAD27 / Conus Albers", dict(lon0=-96.0, lat0=23.0, lat1=29.5, lat2=45.5, datum="NAD27")),
+    3338: ("aea", "NAD83 / Alaska Albers", dict(lon0=-154.0, lat0=50.0, lat1=55.0, lat2=65.0, datum="NAD83")),
+    6393: ("aea", "NAD83(2011) / Alaska Albers", dict(lon0=-154.0, lat0=50.0, lat1=55.0, lat2=65.0, datum="NAD83")),
+    3577: ("aea", "GDA94 / Australian Albers", dict(lon0=132.0, lat0=0.0, lat1=-18.0, lat2=-36.0, datum="GDA94")),
+    9473: ("aea", "GDA2020 / Australian Albers", dict(lon0=132.0, lat0=0.0, lat1=-18.0, lat2=-36.0, datum="GDA2020")),
+    3031: ("ps", "WGS 84 / Antarctic Polar Stereographic", dict(lon0=0.0, lat0=-90.0, lat1=-71.0, north=False)),
+    3976: ("ps", "WGS 84 / NSIDC Sea Ice Polar Stereographic South", dict(lon0=0.0, lat0=-90.0, lat1=-70.0, north=False)),
+    3413: ("ps", "WGS 84 / NSIDC Sea Ice Polar Stereographic North", dict(lon0=-45.0, lat0=90.0, lat1=70.0, north=True)),
+    3995: ("ps", "WGS 84 / Arctic Polar Stereographic", dict(lon0=0.0, lat0=90.0, lat1=71.0, north=True)),
+    32661: ("ps", "WGS 84 / UPS North", dict(lon0=0.0, lat0=90.0, k0=0.994, fe=2000000.0, fn=2000000.0, north=True)),
+    32761: ("ps", "WGS 84 / UPS South", dict(lon0=0.0, lat0=-90.0, k0=0.994, fe=2000000.0, fn=2000000.0, north=False)),
+}
+
+BUILTIN_EXAMPLES = ("geographic", "utm 18N", "EPSG:26918", "EPSG:5070", "EPSG:3338", "EPSG:3031", "EPSG:3413",
+                    "EPSG:3395", "cpp -75 38", "a .prj file")
+
+
 def mesh_crs(view: "ViewTransform"):
     """The CRS of a mesh as the viewer knows it."""
     if view.geographic:
         return CRS.geographic()
-    if view.utm:
-        zone, north = parse_zone(view.utm)
-        return CRS.utm(zone, north)
-    return None
+    return view.crs

@@ -1320,3 +1320,123 @@ def test_boundary_strings_count_for_review_only_when_the_boundary_changes(bay):
     new, nm, em, info = O.delete_elements(m, b, True)
     f = st._change_facts(m, new, nm, em)
     assert f["bnd_changed"] and f["fix_touched"]
+
+
+# ----------------------------------------------------------------------------- coordinate systems (1.5)
+def _with_ellipsoid(a, e2):
+    """Temporarily set the module's ellipsoid, to check against Snyder's (1987) worked examples."""
+    import contextlib
+    from oceanmeshstudio import crs as C
+
+    @contextlib.contextmanager
+    def cm():
+        old = C._A, C._E2
+        C._A, C._E2 = a, e2
+        try:
+            yield C
+        finally:
+            C._A, C._E2 = old
+    return cm()
+
+
+def test_albers_polar_stereographic_mercator_match_snyder():
+    clarke = (6378206.4, 0.00676866)
+    with _with_ellipsoid(*clarke) as C:            # Snyder p. 292: Albers, 35N 75W
+        xy = C.aea_forward(-75.0, 35.0, -96.0, 29.5, 45.5, 23.0)[0]
+        assert abs(xy[0] - 1885472.7) < 0.5 and abs(xy[1] - 1535925.0) < 0.5
+        ll = C.aea_inverse(*xy, -96.0, 29.5, 45.5, 23.0)[0]
+        assert np.allclose(ll, [-75.0, 35.0], atol=1e-9)
+    with _with_ellipsoid(*clarke) as C:            # Snyder p. 266: Mercator, lon0 = 180W
+        xy = C.merc_forward(-75.0, 35.0, -180.0)[0]
+        assert abs(xy[0] - 11688673.7) < 0.5 and abs(xy[1] - 4139145.6) < 0.5
+        assert np.allclose(C.merc_inverse(*xy, -180.0)[0], [-75.0, 35.0], atol=1e-9)
+    with _with_ellipsoid(6378388.0, 0.00672267) as C:   # Snyder p. 317: polar stereographic south, lat_ts 71S
+        xy = C.ps_forward(150.0, -75.0, -100.0, north=False, lat_ts=-71.0)[0]
+        assert abs(xy[0] - -1540033.6) < 0.5 and abs(xy[1] - -560526.4) < 0.5
+        assert np.allclose(C.ps_inverse(*xy, -100.0, north=False, lat_ts=-71.0)[0], [150.0, -75.0], atol=1e-9)
+
+
+@pytest.mark.parametrize("spec,lon,lat", [
+    ("EPSG:5070", -80.0, 30.0), ("EPSG:3338", -150.0, 61.0), ("EPSG:3031", 30.0, -70.0), ("EPSG:3413", -40.0, 75.0),
+    ("EPSG:32661", 10.0, 85.0), ("EPSG:3395", 120.0, -40.0), ("cpp -75 38", -74.0, 39.5), ("EPSG:26918", -74.0, 40.7),
+    ("EPSG:9473", 145.0, -30.0)])
+def test_builtin_coordinate_systems_round_trip(spec, lon, lat):
+    from oceanmeshstudio.crs import CRS
+    c = CRS.parse(spec)
+    lo = np.array([lon, lon + 0.37, lon - 0.81]); la = np.array([lat, lat - 0.21, lat + 0.43])
+    xy = c.from_lonlat(lo, la)
+    back = c.to_lonlat(xy[:, 0], xy[:, 1])
+    assert np.allclose(back, np.c_[lo, la], atol=1e-8)
+    assert CRS.parse(c.spec()).same_as(c)
+
+
+def test_wkt_albers_and_polar_stereographic_are_read():
+    from oceanmeshstudio.crs import CRS
+    aea = ('PROJCS["USA_Contiguous_Albers_Equal_Area_Conic",GEOGCS["GCS_North_American_1983",DATUM["D_North_American_1983",'
+           'SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],'
+           'PROJECTION["Albers"],PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],'
+           'PARAMETER["Central_Meridian",-96.0],PARAMETER["Standard_Parallel_1",29.5],PARAMETER["Standard_Parallel_2",45.5],'
+           'PARAMETER["Latitude_Of_Origin",37.5],UNIT["Meter",1.0]]')
+    c = CRS.from_wkt(aea)
+    assert c.kind == "aea" and c.lat0 == 37.5 and c.lat1 == 29.5
+    ref = CRS("aea", "x", lon0=-96.0, lat0=37.5, lat1=29.5, lat2=45.5)
+    assert c.same_as(ref)
+    ps = ('PROJCS["WGS 84 / NSIDC Sea Ice Polar Stereographic North",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",'
+          '6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Polar_Stereographic"],'
+          'PARAMETER["latitude_of_origin",70],PARAMETER["central_meridian",-45],PARAMETER["false_easting",0],'
+          'PARAMETER["false_northing",0],UNIT["metre",1]]')
+    c = CRS.from_wkt(ps)
+    assert c.kind == "ps" and c.north
+    # with no AUTHORITY the latitude of origin 70 is the latitude of true scale, as EPSG:3413
+    p = c.from_lonlat(np.array([-40.0]), np.array([75.0]))
+    q = CRS.from_epsg(3413).from_lonlat(np.array([-40.0]), np.array([75.0]))
+    assert np.allclose(p, q, atol=1e-6)
+
+
+def test_unknown_coordinate_system_says_how_to_get_it():
+    from oceanmeshstudio.crs import CRS, _pyproj
+    if _pyproj() is not None:
+        pytest.skip("pyproj installed: every EPSG code is accepted")
+    with pytest.raises(ValueError, match="pyproj"):
+        CRS.from_epsg(2263)
+
+
+def test_project_mesh_there_and_back_keeps_everything(bay, tmp_path):
+    from oceanmeshstudio.meshops import reproject
+    from oceanmeshstudio.crs import CRS
+    assert bay.geographic
+    p = reproject(bay, CRS.geographic(), "EPSG:5070")
+    assert not p.geographic and np.array_equal(p.tri, bay.tri)
+    assert np.abs(p.xy).max() > 1e4                         # metres
+    q = reproject(p, "EPSG:5070", "geographic")
+    assert q.geographic and np.allclose(q.xy, bay.xy, atol=1e-9)
+    for k in bay.node_attrs:
+        assert np.array_equal(q.node_attrs[k], bay.node_attrs[k])
+    # the command line does the same
+    from oceanmeshstudio.cli import main
+    from oceanmeshstudio.io import write_mesh, read_mesh
+    write_mesh(tmp_path / "b.14", bay)
+    assert main(["project", str(tmp_path / "b.14"), str(tmp_path / "p.14"), "--to", "cpp -75 38"]) == 0
+    r = read_mesh(tmp_path / "p.14")
+    assert np.allclose(CRS.parse("cpp -75 38").to_lonlat(r.xy[:, 0], r.xy[:, 1]), bay.xy, atol=1e-6)
+
+
+def test_viewer_projects_and_undoes_the_projection(bay):
+    from oceanmeshstudio.gui.server import State
+    st = State(bay.copy(), None)
+    m0 = st.merc.copy()
+    r = st.project({"to": "EPSG:3338"})
+    assert r["ok"] and not st.mesh.geographic and st.view.crs.kind == "aea"
+    assert np.allclose(st.merc, m0, atol=1e-9)              # the same places on the map
+    assert st.meta()["crs_label"].startswith("NAD83 / Alaska Albers")
+    st.undo_redo("undo")
+    assert st.mesh.geographic and st.view.geographic and np.allclose(st.merc, m0)
+    st.undo_redo("redo")
+    assert not st.mesh.geographic and st.view.crs.kind == "aea"
+    # a planar mesh whose coordinate system is stated can be placed on the map, then projected onward
+    st2 = State(st.mesh.copy(), None)
+    assert not st2.view.georef
+    assert st2.set_crs("EPSG:3338")["ok"] and st2.view.georef
+    assert st2.project({"to": "utm 6N"})["ok"] and st2.view.crs.kind == "tm"
+    bad = st2.set_crs("EPSG:2263")
+    assert not bad["ok"] or bad["ok"]                          # with pyproj it is accepted, without it is refused

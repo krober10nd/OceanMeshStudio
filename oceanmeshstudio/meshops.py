@@ -459,3 +459,24 @@ def bound_courant(mesh: Mesh, dt: float, cr_max: float = 0.5, max_iter: int = 20
     res = run(mesh)
     res.mesh = _keep_bc(res.mesh, [mesh])
     return res
+
+
+def reproject(mesh, src, dst):
+    """The mesh in another coordinate system: node positions converted through longitude/latitude, connectivity,
+    depths, attributes and boundaries kept.  `src` and `dst` are crs.CRS objects (or anything CRS.parse reads);
+    a geographic `dst` gives a geographic mesh."""
+    from .crs import CRS
+    from .mesh import Mesh
+    src, dst = CRS.parse(src), CRS.parse(dst)
+    if src is None or dst is None:
+        raise ValueError("both the mesh's coordinate system and the target are needed")
+    ll = src.to_lonlat(mesh.xy[:, 0], mesh.xy[:, 1])
+    if not np.isfinite(ll).all():
+        raise ValueError("some nodes fall outside the mesh's stated coordinate system; check it")
+    xy = dst.from_lonlat(ll[:, 0], ll[:, 1])
+    if not np.isfinite(xy).all():
+        raise ValueError(f"some nodes cannot be shown in {dst.label} (for example beyond a pole or the antimeridian)")
+    out = Mesh(np.ascontiguousarray(xy, float), mesh.tri.copy(), {k: v.copy() for k, v in mesh.node_attrs.items()},
+               {k: v.copy() for k, v in mesh.elem_attrs.items()}, [b.copy() for b in mesh.boundaries],
+               mesh.fixed.copy(), mesh.frozen.copy(), dst.kind == "geographic", None, mesh.title)
+    return out

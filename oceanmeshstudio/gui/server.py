@@ -347,6 +347,7 @@ class State:
             "title": m.title, "path": str(self.path), "nodes": m.n_nodes, "elements": m.n_elems, "version": self.version,
             "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries),
             "geographic": bool(m.geographic), "georeferenced": bool(self.view.georef), "utm": self.view.utm,
+            "crs_label": ("geographic longitude/latitude" if m.geographic else (self.view.crs.label if self.view.crs else None)),
             "has_depth": m.depth is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
             "chunks": [{"id": i, "count": int(len(e)), "box": self.chunk_box[i], "version": self.chunk_version[i],
                         "origin": self.chunk_box[i][:2]} for i, e in enumerate(self.chunk_elems)],
@@ -794,12 +795,54 @@ class State:
                                               f"flipped edge {info['a'] + 1}-{info['b'] + 1}: worst quality {q0:.3f} -> {q1:.3f}", t0)
 
     def set_crs(self, utm):
+        """State the coordinate system a planar mesh is in (a UTM zone, EPSG code, 'cpp lon0 lat0', .prj file...):
+        nothing moves, the mesh is only placed on the map."""
         with self.lock:
-            self.utm = utm or None
-            self.view = ViewTransform(self.mesh.xy, self.mesh.geographic, utm or None)
+            spec = (utm or "").strip() or None
+            try:
+                view = ViewTransform(self.mesh.xy, self.mesh.geographic, spec)
+            except (ValueError, OSError) as e:
+                return {"ok": False, "message": str(e)}
+            self.utm, self.view = view.utm, view
+            self.mesh.crs_text = self.utm
             self._full_prepare(first=True)
             self.version += 1
-            return {"ok": True, "message": f"Map projection set to UTM zone {utm}" if utm else "Map projection cleared"}
+            return {"ok": True, "message": f"The mesh's coordinates are in {view.crs.label}" if view.crs else
+                    "Coordinate system cleared"}
+
+    def crs_info(self):
+        from ..crs import BUILTIN_EXAMPLES, _pyproj
+        v = self.view
+        return {"ok": True, "geographic": bool(self.mesh is not None and self.mesh.geographic),
+                "label": ("geographic longitude/latitude" if v.geographic else (v.crs.label if v.crs else None)),
+                "spec": ("geographic" if v.geographic else v.utm), "examples": list(BUILTIN_EXAMPLES),
+                "pyproj": _pyproj() is not None}
+
+    def project(self, req):
+        """Convert the mesh's node positions to another coordinate system (undoable)."""
+        from ..crs import CRS
+        from ..meshops import reproject
+        with self.lock:
+            if self.mesh is None:
+                return {"ok": False, "message": "No mesh."}
+            src = CRS.geographic() if self.mesh.geographic else self.view.crs
+            if src is None:
+                return {"ok": False, "message": "First state the coordinate system the mesh is in now."}
+            try:
+                dst = CRS.parse(req.get("to", ""))
+                if dst is None:
+                    return {"ok": False, "message": "Give the coordinate system to project to."}
+                t0 = time.time()
+                new = reproject(self.mesh, src, dst)
+            except (ValueError, OSError) as e:
+                return {"ok": False, "message": str(e)}
+            self.mesh.crs_text = None if self.mesh.geographic else self.utm
+            new.crs_text = None if dst.kind == "geographic" else dst.spec()
+            self.utm = new.crs_text
+            self.view = ViewTransform(new.xy, new.geographic, self.utm)
+            name = "geographic longitude/latitude" if dst.kind == "geographic" else dst.label
+            return self._replace_mesh(new, f"projected the mesh from {'geographic longitude/latitude' if src.kind == 'geographic' else src.label} "
+                                           f"to {name} ({time.time() - t0:.1f} s)")
 
 
     # -- data layers
@@ -2453,6 +2496,10 @@ class State:
                 return {"ok": False, "message": f"Nothing to {which}."}
             dst.append((self.mesh, self.report))
             self.mesh, self.report = src.pop()
+            if hasattr(self.mesh, "crs_text") and (self.mesh.geographic != self.view.geographic or
+                                                     (not self.mesh.geographic and self.mesh.crs_text != self.utm)):
+                self.utm = self.mesh.crs_text               # undoing or redoing a projection
+                self.view = ViewTransform(self.mesh.xy, self.mesh.geographic, self.utm)
             self.version += 1
             self.fields.pop("elevation", None)          # the depths may differ between the two meshes
             self._full_prepare()
@@ -2583,7 +2630,8 @@ def list_dir(d, kind="data"):
 
 MESH_PATHS = {"/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
-              "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs"}
+              "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
+              "/api/crs_info"}
 
 
 def make_handler(state: State):
@@ -2759,6 +2807,10 @@ def make_handler(state: State):
                     return self._json(state.flip(req))
                 if path == "/api/crs":
                     return self._json(state.set_crs(req.get("utm")))
+                if path == "/api/crs_info":
+                    return self._json(state.crs_info())
+                if path == "/api/reproject":
+                    return self._json(state.project(req))
                 if path == "/api/move":
                     return self._json(state.move_node(req))
                 if path == "/api/run":

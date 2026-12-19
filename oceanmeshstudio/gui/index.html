@@ -288,7 +288,13 @@
       <label>Values inside elements <select id="labels"><option value="quality">element quality</option><option value="field">the colouring field</option><option value="off">off</option></select></label>
       <label class="row"><input type="checkbox" id="edgelen" checked> edge lengths along the edges when zoomed in</label>
       <label class="row"><input type="checkbox" id="hoveron" checked> ids, qualities and edge lengths on hover</label>
-      <div class="row" id="utmrow" style="display:none">UTM zone <input type="text" id="utm" style="width:56px" placeholder="18N"><button id="setutm">Set</button></div>
+      <div id="crsbox" style="display:none;border-top:1px solid #eee;margin-top:4px;padding-top:4px">
+        <div class="small">Coordinates: <b id="crslabel">?</b></div>
+        <div class="row" id="utmrow" style="display:none" title="Say which coordinate system the numbers in the file are in; nothing moves">Mesh is in <input type="text" id="utm" list="crslist" style="width:120px" placeholder="utm 18N"><button id="setutm">Set</button></div>
+        <div class="row" title="Convert the node positions to another coordinate system (undoable); save afterwards to keep it">Project to <input type="text" id="projto" list="crslist" style="width:120px" placeholder="EPSG:5070"><button id="doproj">Project</button></div>
+        <datalist id="crslist"><option value="geographic"><option value="utm 18N"><option value="EPSG:26918"><option value="EPSG:5070"><option value="EPSG:3338"><option value="EPSG:3031"><option value="EPSG:3413"><option value="EPSG:3395"><option value="cpp -75 38"></datalist>
+        <div class="small" id="crshelp">A UTM zone (utm 18N), an EPSG code, cpp lon0 lat0 (ADCIRC's CPP projection) or the path of a .prj file.</div>
+      </div>
     </div>
   </div>
   <div class="lyr" id="ly-recipe" style="display:none">
@@ -2371,8 +2377,11 @@ function updateMeta() {
     b.style.display = "block";
     { const off = new Set(catOffSaved()); for (const [k] of errs) if (!off.has(k)) S.shown.add(k); }
   } else b.style.display = "none";
+  $("crsbox").style.display = m.has_mesh ? "block" : "none";
   $("utmrow").style.display = m.has_mesh && !m.geographic ? "flex" : "none";
-  if (m.has_mesh && !m.georeferenced) $("bmnote").innerHTML = "<span class='sev-warning'>Planar coordinates: set the UTM (Universal Transverse Mercator) zone under the mesh layer to show a basemap.</span>";
+  $("crslabel").textContent = m.crs_label || "planar, coordinate system not stated";
+  if (m.has_mesh && !m.geographic && m.utm && !$("utm").value) $("utm").value = m.utm;
+  if (m.has_mesh && !m.georeferenced) $("bmnote").innerHTML = "<span class='sev-warning'>Planar coordinates: say which coordinate system the mesh is in (under the mesh layer: Mesh is in...) to show a basemap.</span>";
 }
 let bannerStep = 0;
 $("banner").onclick = () => {
@@ -4277,8 +4286,15 @@ function buildControls() {
   $("labels").onchange = () => { scheduleLabels(); redraw(); };
   $("hoveron").onchange = () => { if (!$("hoveron").checked) { S.hover = null; $("tip").style.display = "none"; redraw(); } };
   $("setutm").onclick = async () => {
-    busy(true, "Reprojecting..."); const r = await post("/api/crs", { utm: $("utm").value.trim() }); busy(false); logLine(r.message);
+    busy(true, "Placing the mesh..."); const r = await post("/api/crs", { utm: $("utm").value.trim() }); busy(false); logLine(r.message);
+    if (!r.ok) { toast(r.message, "err"); return; }
     await reloadMesh(true);
+  };
+  $("doproj").onclick = async () => {
+    const to = $("projto").value.trim(); if (!to) { toast("Type the coordinate system to project to, e.g. EPSG:5070.", "err"); return; }
+    busy(true, "Projecting the mesh..."); const r = await post("/api/reproject", { to }); busy(false); logLine(r.message);
+    if (!r.ok) { toast(r.message, "err"); return; }
+    $("utm").value = ""; await reloadMesh(false);
   };
 }
 async function setRangeDefault() {
