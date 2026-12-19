@@ -1,0 +1,30 @@
+# OceanMeshStudio: notes for coding agents (same as CLAUDE.md)
+
+Start here, then read `openspec/project.md` (context and conventions) and `openspec/AGENTS.md` (workflow).
+What the software does now is in `openspec/specs/*/spec.md`; finished changes are in
+`openspec/changes/archive/`. Each new feature or fix is a change in `openspec/changes/<id>/`, ideally one chat
+per change.
+
+## Rules that do not bend
+- Dependencies: numpy and scipy only. Anything else (pyproj, rasterio) is optional and detected at run time.
+- Everything the tool does is reachable in the viewer; command line and Python mirror it.
+- Attribution in the software: "Keith Roberts" only (no DRAFT marks, no company name).
+- User-facing text: plain words, few acronyms, expanded when used.
+- Every change ships with tests (library and `State` server tests), guide text (`docs/GUIDE.md`) and, for
+  viewer work, a headless-browser check with no page errors.
+
+## Working on it
+- Tests: `python -m pytest -q` (130 tests, about 50 s).
+- Run: `python -m oceanmeshstudio gui [mesh] --port 8765 --no-browser`, then open http://127.0.0.1:8765/.
+- Browser checks: Playwright with Chrome (`--use-gl=angle --use-angle=swiftshader`); wait for
+  `window.__ready === true`; the page exposes `S` (state), `$` (getElementById), `post`, `openSection`,
+  `setStage`, `fitTo`, `llToMerc`, `toScreen`. Example: `docs/tools/ecgc_screenshots.js`.
+- Code map: `gui/server.py` (State, all `/api/...` routes), `gui/index.html` (viewer), `mesh.py`, `io.py`,
+  `crs.py`, `geodata.py`, `domain.py`, `edgefx.py`, `meshgen.py`, `operators.py`, `issues.py`, `vectors.py`,
+  `nodal.py`, `tides.py`, `fort15.py`, `boundary.py`, `meshops.py`, `h5lite.py`, `tiff.py`.
+
+## Git
+- Branch: `dev-v1.5` (pull request #1 into `main`, open). `main` needs a pull request approved by
+  @krober10nd (ruleset; he bypasses as admin).
+- Commit as `Keith Roberts <krober10nd@users.noreply.github.com>`; push with `git -c push.negotiate=true push`.
+- Releases are published by Keith on GitHub (sessions cannot create releases or tags).

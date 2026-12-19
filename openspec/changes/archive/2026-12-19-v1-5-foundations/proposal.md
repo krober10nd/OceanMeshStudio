@@ -1,4 +1,4 @@
-# OceanMeshStudio 1.5: plan
+# Change: OceanMeshStudio 1.5 foundations (archived plan)
 
 Status: all six parts are on `dev-v1.5`, tested and documented in the guide. Internal tide friction and
 sponge layers can be set by value or polygon; calculating them from data is left for a later version.
