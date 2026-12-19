@@ -738,6 +738,10 @@ def test_viewer_without_mesh_build_and_files(tmp_path, build_inputs):
     s = st.quick_summary(); assert s["has_mesh"] and s["errors"] == 0 and s["q_mean"] > 0.85
     assert any(b.kind == "open" for b in st.mesh.boundaries)
     assert st._bc_layers()
+    # a page reload lists the layers again: the boundary and meshing-boundary layers must still say they were made here
+    listed = {l["name"]: l for l in st.layer_list()}
+    assert listed["open boundaries"]["role"] == "bc" and listed["open boundaries"]["generated"] and listed["open boundaries"]["colour"] == "cyan"
+    assert listed["domain boundary"]["generated"]
     write_mesh(tmp_path / "g.14", st.mesh)
     assert st.open_mesh(f'"{tmp_path / "g.14"}"')["ok"] and st.meta()["nodes"] == st.mesh.n_nodes
 
@@ -1287,3 +1291,32 @@ def test_change_facts_tell_interior_changes_from_boundary_ones(bay):
     new, nm, em, info = O.delete_elements(m, b, True)
     f = st._change_facts(m, new, nm, em)
     assert f["gone"] >= 5 and f["bnd_changed"] and f["area_change"] > 0.5
+
+
+def test_boundary_strings_count_for_review_only_when_the_boundary_changes(bay):
+    """Every coast of a mesh with boundary conditions is on a boundary string; a change that keeps the boundary
+    edges keeps the strings, so it must not be marked as involving them (that made every coastal change 'high')."""
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio import operators as O
+    from oceanmeshstudio.boundary import make_bc
+    m, _ = make_bc(bay.copy(), method="depth", depth=5.0)
+    assert m.boundaries
+    st = State(m, None)
+    m = st.mesh
+    # disturb a node one ring in from the boundary, then smooth the elements around it (they touch boundary nodes)
+    bn = np.flatnonzero(m.boundary_nodes)
+    ring1 = np.setdiff1d(np.unique(m.tri[m.ring_elements(bn[len(bn) // 2:len(bn) // 2 + 1], 1)]), bn)
+    n0 = int(ring1[0])
+    m2 = m.copy(); m2.xy = m2.xy.copy(); m2.xy[n0] += (m.xy[bn[len(bn) // 2]] - m.xy[n0]) * 0.3
+    st2 = State(m2, None)
+    mask = np.zeros(m.n_elems, bool); mask[m.ring_elements(np.array([n0]), 1)] = True
+    from oceanmeshstudio.pipeline import apply_on_region
+    new, changed, nm, em = apply_on_region(st2.mesh, "direct_smooth", mask, dict(O.OPERATORS["direct_smooth"][2]), return_maps=True)
+    assert changed
+    f = st2._change_facts(st2.mesh, new, nm, em)
+    assert f["on_boundary"] and not f["bnd_changed"] and not f["fix_touched"]
+    # deleting boundary elements changes the boundary, and its strings count
+    b = np.flatnonzero(m.boundary_nodes[m.tri].any(axis=1))[:5]
+    new, nm, em, info = O.delete_elements(m, b, True)
+    f = st._change_facts(m, new, nm, em)
+    assert f["bnd_changed"] and f["fix_touched"]

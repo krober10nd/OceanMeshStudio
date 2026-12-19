@@ -1,31 +1,69 @@
-# OceanMeshStudio
+<p align="center"><img src="docs/logo/oceanmeshstudio_logo.png" alt="OceanMeshStudio" width="640"></p>
 
-Build, check and improve coastal ocean meshes in your browser.
+**Build, check and fix coastal ocean meshes in your web browser.** OceanMeshStudio makes multiscale
+triangular meshes with the OceanMesh2D sizing functions, then walks you through every problem area and
+fixes the obvious ones for you. It runs on your own computer and needs only Python, numpy and scipy.
 
-Draw a domain, add shorelines and elevation data, build a multiscale mesh with OceanMesh2D-style sizing
-functions, then walk through its problem areas and fix them. Everything runs on your own computer; the
-only requirements are Python, numpy and scipy.
+![The US East Coast and Gulf of Mexico example: a 1 km to 50 km mesh with a 30 m New York inset, shaded by topography and bathymetry](docs/hero.png)
 
-![Building a mesh](docs/build_nests.png)
+## What it does
 
-## Install
+- **Build a mesh**: shorelines, a domain you draw (boxes you can rotate, edges you can bow into arcs) and
+  nested finer regions; distance, feature size, wavelength, slope and channel sizing; gradation and a
+  Courant number limit; lines kept as mesh edges; boundary conditions made for you.
+- **Fix it with the automated walkthrough**: problem areas are visited worst first, each change is shown
+  before and after, and changes that are clearly safe can be kept automatically (see below).
+- **Finish it**: interpolate topography and bathymetry, set boundaries by clicking, remesh, extract or
+  merge regions, and save as ADCIRC (Advanced Circulation model) `fort.14` or SMS (Surface-water Modeling
+  System) `.2dm`.
 
-Python 3.9 or newer is needed. From a copy of this repository:
+## The automated walkthrough
+
+Press **N** to go to the worst problem area and **R** to improve it. Each change is shown before and after
+with an estimate of how likely it needs your review (lower when it is in the interior and every measure got
+better). **Fix the obvious ones** runs through every area, keeps the changes under the level you choose
+and sets the rest aside for you to look at.
+
+![Reviewing one change: before and after, and how likely it needs a look](docs/walk_review.png)
+
+![After Fix the obvious ones: 69 changes kept automatically, 7 set aside for review](docs/walk_auto.png)
+
+## Dependencies
+
+| Needed | For |
+|---|---|
+| Python 3.9 or newer | everything |
+| numpy 1.23 or newer, scipy 1.12 or newer | everything (installed for you by `pip`) |
+| A current web browser with WebGL2 (Chrome, Edge, Firefox or Safari) | the viewer |
+| *Optional:* rasterio | GeoTIFF compressions the built-in reader does not handle (JPEG, ZSTD) |
+| *Optional:* pytest | running the tests |
+| *Optional:* internet access | basemap tiles only; everything else works offline |
+
+No GDAL, CGAL, MATLAB or compiler is needed. netCDF-4 grids such as SRTM15+ and GEBCO are read with numpy alone.
+
+## Install and run
 
 ```
 pip install .
-```
-
-## Run
-
-```
 oceanmeshstudio
 ```
 
-Your browser opens the viewer. Open a mesh (`fort.14`, `.grd`, `.gr3`, `.2dm`) from **File**, or start
-building one with **Add data**. Press **?** in the viewer for the keyboard shortcuts.
+Your browser opens the viewer. Open a mesh from **File**, or start one with **Add data** or
+**File ▾ Example region: ECGC**. Press **?** for the keyboard shortcuts. To start with a mesh:
+`oceanmeshstudio gui fort.14`.
 
-To start with a mesh: `oceanmeshstudio gui fort.14`.
+## The example in these pictures
+
+The pictures show OceanMesh2D's Example 3, the US East Coast and Gulf of Mexico (ECGC), set up from
+**File ▾ Example region: ECGC** with the GSHHS (Global Self-consistent, Hierarchical, High-resolution
+Geography) full-resolution shoreline and SRTM15+ (Shuttle Radar Topography Mission, 15 arc-second
+topography and bathymetry). On a 2-core machine the domain builds in about 9 s, the size function in about 13 s
+and the 81,657-node mesh in about 42 s.
+
+## Coming next
+
+More support for WAVEWATCH III (WW3) and SCHISM (Semi-implicit Cross-scale Hydroscience Integrated System
+Model) meshes in future releases.
 
 ## Learn more
 

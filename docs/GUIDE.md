@@ -1,10 +1,12 @@
+<p align="center"><img src="logo/oceanmeshstudio_logo.png" alt="OceanMeshStudio" width="560"></p>
+
 # OceanMeshStudio: the full guide
 
 **OceanMeshStudio** &middot; Keith Roberts
 
-*OceanMesh2D went 2C: written by a coastal modeller and Claude together.*
-
-Coastal ocean mesh generation and mesh improvement in one browser viewer, using numpy and scipy only.
+Coastal ocean mesh generation and mesh improvement in one browser viewer, using numpy and scipy only. The
+pictures in this guide follow one example from start to finish: OceanMesh2D's Example 3, the US East Coast
+and Gulf of Mexico (ECGC), with a New York inset (section 2, *Global elevation models and the ECGC example*).
 
 1. **Build a mesh** as OceanMesh2D and oceanmesh do: shorelines (vector files or an elevation contour),
    floodplains, nested regions with their own resolution (multiscale), every sizing function from both
@@ -18,33 +20,35 @@ Everything is done in the viewer, which handles meshes of several million nodes,
 issue markers and a floating quality panel showing what each edit changed. The same functions are available
 from Python and the command line.
 
-* **Dependencies:** Python 3.9 or later, **numpy** and **scipy**. No CGAL, GDAL or compiler. The page is one
-  self-contained file using WebGL2 (current Chrome, Edge, Firefox and Safari).
+* **Dependencies:** Python 3.9 or later, **numpy** (1.23 or later) and **scipy** (1.12 or later). No CGAL, GDAL,
+  MATLAB or compiler. The page is one self-contained file using WebGL2 (current Chrome, Edge, Firefox and
+  Safari). Optional: **rasterio**, used automatically for GeoTIFF compressions the built-in reader does not
+  handle (JPEG, ZSTD); **pytest** for the tests; internet access for basemap tiles only.
 * **Platforms:** Windows and macOS (and Linux).
 * **Mesh formats:** ADCIRC (Advanced Circulation model) `fort.14` / `.grd` / `.gr3` with open, land, island and
-  weir boundaries, and SMS (Surface-water Modeling System) `.2dm`.
+  weir boundaries, and SMS (Surface-water Modeling System) `.2dm`. More support for WAVEWATCH III (WW3) and
+  SCHISM (Semi-implicit Cross-scale Hydroscience Integrated System Model) is planned for future releases.
 * **Licence:** GNU General Public License, version 3 or later (as OceanMesh2D and oceanmesh).
 
-![Nests: an outer domain at h0 = 2 km and a nest at 150 m, with the meshing region shaded](build_nests.png)
+![The ECGC example: the outer domain at h0 = 1 km and the New York inset at 30 m, with the meshing region shaded](hero.png)
 
 ---
 
 ## 1. Install and start
 
 ```
-cd oceanmesh
-python -m pip install .          # adds the "oceanmesh" command; installs numpy and scipy if missing
-oceanmeshstudio gui                    # start empty: build a mesh, or open one from the page
+cd OceanMeshStudio
+python -m pip install .          # adds the "oceanmeshstudio" command; installs numpy and scipy if missing
+oceanmeshstudio                  # start empty: build a mesh, or open one from the page
 oceanmeshstudio gui fort.14 --dt 2 --layer shoreline.shp --layer dem.tif
 ```
 
 Or run it in place: `python -m oceanmeshstudio ...` from this folder. On Windows double-click
 `start_viewer_windows.bat`; on macOS double-click `start_viewer_mac.command` (the first time, right-click it and
 choose Open). The page opens at `http://127.0.0.1:8765/` and only your own computer can reach it. Files are
-chosen with the page's file browser (**Open mesh&hellip;**, **Add data&hellip;**, **Save mesh&hellip;**).
+chosen with the page's file browser (**File &#9662; Open mesh&hellip;**, **Add data&hellip;**, **Save as&hellip;**).
 
-This release replaces the CGAL-based oceanmesh 1.x. Its import name is the same, so uninstall 1.x first
-(`pip uninstall oceanmesh`) if it is installed.
+The import name is `oceanmeshstudio`, so it installs alongside the CGAL-based `oceanmesh` package.
 
 ## 2. The viewer
 
@@ -161,8 +165,10 @@ cut runs outside the nest), then clips, filters, smooths and resamples them, com
 | 4 Generate mesh | Force-balance generation (section 4) with progress; optional cleaning and automatic boundaries. **Constraints (high-fidelity meshing)**: line layers with the role constraint are resampled by the size function into fixed points (a 1-D mesh of each feature), cleaned (points within half a size of the boundary, points within the *collar* of another constraint or crossing it, and pieces too short are dropped, the shorter constraint giving way) and kept as element edges; **Preview** draws the resampled constraints with their collars and the dropped points before meshing. |
 | 5 Next steps | Interpolate bathymetry, check the boundaries, go to stage 2. |
 
-![Size functions of two nests: distance outside, feature size, wavelength and slope inside](build_edgefx.png)
-![The generated multiscale mesh with its boundaries](build_generated.png)
+![Nests and domain: the ECGC outer domain and the New York inset, with the meshing region shaded](build_nests.png)
+![The size function in whole-metre bands, from 30 m in the New York inset to 50 km offshore](build_edgefx.png)
+![The shape editor: a box over Chesapeake Bay turned 24 degrees, with one edge bowed outwards as an arc](shape_editor.png)
+![The generated ECGC mesh (81,657 nodes) with its open, mainland and island boundaries](build_generated.png)
 
 ### Global elevation models and the ECGC example
 
@@ -184,15 +190,20 @@ M2 wavelength, gradation 0.35 and an automatic time step, with the GSHHS full-re
 SRTM15+, which it looks for near the viewer's folder (or browse to them). The New York inset (30 m to 1 km,
 240 m nearshore) can be added as nest 2; Example 3 meshes it with the PostSandyNCEI data, which are not included.
 With GSHHS_f_L1 (180,000 polygons, 9.3 million points; shown at every 5th point, all used for meshing) the domain
-of the outer nest and the New York inset builds in about 7 s (it was 17 s: the North American polygon alone has
+of the outer nest and the New York inset builds in about 9 s (it was 17 s: the North American polygon alone has
 1.16 million points, and the area of the meshing region was found by testing every grid cell against every nest
-outline), and the size function in about 4 s. The domain notes end with where the time went.
+outline), the size function in about 13 s and the mesh (81,657 nodes, 141,434 elements, mean quality 0.947) in
+about 42 s on 2 cores. The domain notes end with where the time went. The pictures in this guide use an SRTM15+
+window cut around the region and saved as a GeoTIFF; the whole global file gives the same result.
+
+![File &#9662; Example region: ECGC](ecgc_example.png)
+![The New York inset after bathymetry from SRTM15+, shaded by topobathymetry](ny_topobathy.png)
 
 ### Stage 2: improve a mesh
 
 | Section | What it does |
 |---|---|
-| Fix the issues, worst first | The problems of the mesh grouped into areas (issues on the same or neighbouring elements), areas with errors first, then by a weighted count. **N** / **Shift+N** go to the next or previous area (zoomed, its flagged elements outlined), with the counts, the worst quality and a suggested fix; **Improve here** (R) runs the hill climb on it; after each change the view goes to the worst area left. With *show each change before keeping it* (on by default), a change made from the walkthrough (Improve here, Delete flagged) waits for review: a card compares the area before and after (flagged elements, worst and mean quality, smallest angle, element count, elements changed), the map draws the new edges in green and the removed ones dashed red, **V** switches to the mesh as it was, and **Enter** keeps the change (then moves on) while **Backspace** undoes it. Each change also gets an estimate of **how likely it needs your review**, with its reasons, from what the server records about it: the elements it replaced and added, the area they cover (a change means a hole or deleted elements), whether the mesh boundary along them moved, how many node rings the new elements are from the boundary, whether fixed, constraint or boundary-string nodes are involved, whether any measure got worse, and its size. A change in the interior where every measure is as good or better is about 2%; touching the boundary without moving its edges about 20%; moving the boundary or deleting elements 50% or more. **Keep automatically** keeps changes at or under the chosen level without showing them (*obvious*, 12%: interior changes; *routine*, 30%: also those touching the boundary), with a note in Messages; Ctrl/&#8984;+Z undoes them. **Fix the obvious ones** goes through the areas worst first, improving each, keeping those under the level, and stops at the first that needs review, or, with *set aside*, undoes it, lists it and goes on (on the bay test mesh: 130 changes kept, 175 set aside, flagged items 2,728 to 2,216). Stop or **Esc** ends the run. A badge in the task bar shows whether every **checked** kind of issue is clear (with depths a time step is needed so the Courant number is checked too), and Save asks before writing a mesh that is not ready. **One tick per kind of issue**: ticking a kind in the issue-marker list (layer list, Mesh) or under *Checked before simulating* (the same ticks) draws its markers, has the walkthrough visit it and counts it for the badge; unticking it accepts it as it is, so it is neither drawn nor suggested for fixing (all are ticked to start; the choice is remembered). Kinds unticked while they still have issues are listed under the badge, and errors among them are named when saving. A **marker legend** on the map (top right, in this stage) shows each kind's marker shape and colour with its count (click a row to step to the next one); the walkthrough's area card and both lists use the same symbols. |
+| Fix the issues, worst first | The problems of the mesh grouped into areas (issues on the same or neighbouring elements), areas with errors first, then by a weighted count. **N** / **Shift+N** go to the next or previous area (zoomed, its flagged elements outlined), with the counts, the worst quality and a suggested fix; **Improve here** (R) runs the hill climb on it; after each change the view goes to the worst area left. With *show each change before keeping it* (on by default), a change made from the walkthrough (Improve here, Delete flagged) waits for review: a card compares the area before and after (flagged elements, worst and mean quality, smallest angle, element count, elements changed), the map draws the new edges in green and the removed ones dashed red, **V** switches to the mesh as it was, and **Enter** keeps the change (then moves on) while **Backspace** undoes it. Each change also gets an estimate of **how likely it needs your review**, with its reasons, from what the server records about it: the elements it replaced and added, the area they cover (a change means a hole or deleted elements), whether the mesh boundary along them moved, how many node rings the new elements are from the boundary, whether fixed, constraint or weir nodes are involved (and the boundary strings, when the boundary itself changes), whether any measure got worse, and its size. A change in the interior where every measure is as good or better is about 2%; touching the boundary without moving its edges about 20%; moving the boundary or deleting elements 50% or more. **Keep automatically** keeps changes at or under the chosen level without showing them (*obvious*, 12%: interior changes; *routine*, 30%: also those touching the boundary), with a note in Messages; Ctrl/&#8984;+Z undoes them. **Fix the obvious ones** goes through the areas worst first, improving each, keeping those under the level, and stops at the first that needs review, or, with *set aside*, undoes it, lists it and goes on (on the bay test mesh: 130 changes kept, 175 set aside, flagged items 2,728 to 2,216). Stop or **Esc** ends the run. A badge in the task bar shows whether every **checked** kind of issue is clear (with depths a time step is needed so the Courant number is checked too), and Save asks before writing a mesh that is not ready. **One tick per kind of issue**: ticking a kind in the issue-marker list (layer list, Mesh) or under *Checked before simulating* (the same ticks) draws its markers, has the walkthrough visit it and counts it for the badge; unticking it accepts it as it is, so it is neither drawn nor suggested for fixing (all are ticked to start; the choice is remembered). Kinds unticked while they still have issues are listed under the badge, and errors among them are named when saving. A **marker legend** on the map (top right, in this stage) shows each kind's marker shape and colour with its count (click a row to step to the next one); the walkthrough's area card and both lists use the same symbols. |
 | Select an area | Draw a polygon or box; tools can then work on it. |
 | Edit by hand | **Move nodes** (live quality in every element around the node; moves that lower quality can be refused), **flip edges** (both qualities before and after), **create elements**, **delete** by clicking or the drawn area. |
 | Automatic improvement | Hill climb or one operator on the drawn area, the issues in view, all issues, the view or the whole mesh; renumber nodes (reverse Cuthill&ndash;McKee). |
@@ -201,7 +212,12 @@ outline), and the size function in about 4 s. The domain notes end with where th
 | Mesh operations | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge), **extract** (keep or remove the drawn area; a cut through water becomes open boundary), **merge** another mesh (the other wins; the gap is filled with graded elements, as OceanMesh2D plus), **Courant number limit** (remove nodes on edges that are too short for the time step, as CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
 | Checks and thresholds, Detailed statistics | Courant check for a time step, issue thresholds, the OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
 
-![Mesh operations](improve_operations.png)
+On the ECGC mesh, **Fix the obvious ones** with *routine* changes kept automatically visited all 85 areas: 69 changes
+were kept without asking, 40 areas had nothing to gain and 7 were set aside for review (flagged items 418 to 386).
+
+![The walkthrough's review card: the area before and after, and how likely the change needs a look](walk_review.png)
+![After Fix the obvious ones: the run's summary, with the changes set aside for review listed as links](walk_auto.png)
+![Stage 2: mesh operations, with the issue-marker legend on the map](improve_operations.png)
 
 ## 3. Command line
 
@@ -396,8 +412,8 @@ elements:
   them (deflate and shuffle, chunk indexes of B-tree version 1, single chunk, implicit or fixed array). szip and
   other filters, and extensible-array or B-tree version 2 indexes (unlimited dimensions), need converting
   (`gdal_translate` to GeoTIFF, or `nccopy -d1`).
-* **Next:** ADCIRC input files (fort.13 nodal attributes, fort.15 tides and others), global meshes, and
-  anisotropic elements.
+* **Next:** more support for WAVEWATCH III (WW3) and SCHISM meshes, ADCIRC input files (fort.13 nodal attributes,
+  fort.15 tides and others), global meshes, and anisotropic elements.
 
 ## 9. Files
 
@@ -408,7 +424,8 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
             crs.py  tiff.py  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)  cancel.py (Stop)  cli.py  synthetic.py  gui/server.py  gui/index.html
-tests/      python -m pytest -q   (77 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (78 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+docs/       this guide, its pictures, and logo/ (the logo, the icon and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```
 

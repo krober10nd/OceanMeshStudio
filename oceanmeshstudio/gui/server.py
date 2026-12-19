@@ -1303,7 +1303,7 @@ class State:
         L = G.LineLayer("domain boundary", "", G.CRS.geographic(), lines, [bool(len(l) > 2 and np.allclose(l[0], l[-1])) for l in lines],
                         ["the boundary used for meshing: outlines and shorelines after clipping, filtering, smoothing and resampling"])
         info = self._register_layer(L, role="prepared")
-        info["generated"] = True
+        info["generated"] = L.info["generated"] = True          # kept on the stored info too, for a page reload
         L.generated = "prepared"
         A, B = D.A, D.B
         mid = 0.5 * (A + B)
@@ -1775,13 +1775,20 @@ class State:
             pos = np.searchsorted(near, added)
             min_ring = int(ring[pos].min())
         def special(m, E):
+            # fixed and constraint nodes, and weir nodes, always count; the nodes of open, mainland and island strings
+            # only when the boundary itself changed (otherwise every change along a coast would count, since a mesh
+            # with boundaries has strings all along it, and keeping its boundary edges keeps the strings as they were)
             if not len(E):
                 return False
             sp = np.zeros(m.n_nodes, bool)
             if m.fixed is not None:
                 sp |= np.asarray(m.fixed, bool)
             for b in m.boundaries or []:
-                sp[np.asarray(b.nodes, np.int64)] = True
+                if b.back is not None:
+                    sp[np.asarray(b.nodes, np.int64)] = True
+                    sp[np.asarray(b.back, np.int64)] = True
+                elif bnd_changed:
+                    sp[np.asarray(b.nodes, np.int64)] = True
             return bool(sp[m.tri[E]].any())
         return {"gone": int(len(gone)), "added": int(len(added)),
                 "area_change": (abs(aA - aG) / aG) if aG > 0 else (1.0 if aA > 0 else 0.0),
@@ -2234,8 +2241,8 @@ class State:
                 continue
             L = G.LineLayer(name, "", G.CRS.geographic(), parts, [False] * len(parts), [f"{len(parts)} string(s)"])
             info = self._register_layer(L, role="bc")
-            info["generated"] = True
-            info["colour"] = colours[name]
+            info["generated"] = L.info["generated"] = True      # kept on the stored info too, for a page reload
+            info["colour"] = L.info["colour"] = colours[name]
             L.generated = "bc"
             out.append(info)
         return out
