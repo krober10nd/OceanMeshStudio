@@ -34,7 +34,7 @@ from .meshgen import generate
 from .boundary import assign_boundary, boundary_path, fill_unlabelled, make_bc
 from .meshops import bound_courant, extract, merge, remesh_patch
 
-__version__ = "1.0.0"
+__version__ = "1.5.0"
 __all__ = ["Mesh", "BoundaryString", "read_mesh", "write_mesh", "find_issues", "Thresholds", "OPERATORS", "apply",
            "hill_climb", "improve", "apply_on_region", "Objective", "DEFAULT_SEQUENCE", "extract_patch", "reinsert",
            "select_elements", "load_layer", "interp_depth", "Domain", "Nest", "SizeOptions", "build_size", "generate",

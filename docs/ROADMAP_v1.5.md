@@ -1,5 +1,8 @@
 # OceanMeshStudio 1.5: plan
 
+Status: all six parts are on `dev-v1.5`, tested and documented in the guide. Internal tide friction and
+sponge layers can be set by value or polygon; calculating them from data is left for a later version.
+
 Work happens on the `dev-v1.5` branch and reaches `main` by a pull request. Every feature comes with the
 viewer controls, the command line and Python calls where they make sense, tests and a section in the guide.
 Dependencies stay numpy and scipy; anything else is optional.

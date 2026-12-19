@@ -2937,7 +2937,9 @@ class State:
             self.version += 1
             return {"ok": True}
 
-    def save(self, path, overwrite=False, renumber=False):
+    def save(self, path, overwrite=False, renumber=False, fmt=None):
+        """Save the mesh: by extension (.14/.grd/.gr3 ADCIRC, .2dm SMS, .msh WAVEWATCH III), or fmt 'schism'
+        (hgrid.gr3 in the mesh's coordinates, plus hgrid.ll in longitude/latitude when it is projected)."""
         with self.lock:
             p = Path(path).expanduser()
             if p.exists() and not overwrite:
@@ -2946,9 +2948,22 @@ class State:
             if renumber:
                 r = self.renumber()
                 extra = f" ({r['message']})"
-            write_mesh(p, self.mesh, overwrite=overwrite)
-            self.log.append(f"saved {p}")
-            return {"ok": True, "message": f"Saved {p}{extra}", "renumbered": bool(renumber)}
+            if fmt == "schism" or p.suffix.lower() == ".msh":
+                ll = self.mesh.xy if self.mesh.geographic else self.view.lonlat(self.mesh.xy)
+                if p.suffix.lower() == ".msh" and ll is None:
+                    return {"ok": False, "message": "WAVEWATCH III needs longitude/latitude: say which coordinate system the mesh is in first."}
+            if fmt == "schism":
+                files, notes = write_mesh(p, self.mesh, fmt="schism", overwrite=True,
+                                          lonlat=None if self.mesh.geographic else ll)
+                msg = "Saved SCHISM " + " and ".join(str(f) for f in files) + ("; " + "; ".join(notes) if notes else "")
+            elif p.suffix.lower() == ".msh":
+                write_mesh(p, self.mesh, overwrite=overwrite, lonlat=ll)
+                msg = f"Saved WAVEWATCH III grid {p} (Gmsh, longitude/latitude, open boundary nodes as points)"
+            else:
+                write_mesh(p, self.mesh, overwrite=overwrite)
+                msg = f"Saved {p}"
+            self.log.append(msg)
+            return {"ok": True, "message": msg + extra, "renumbered": bool(renumber)}
 
 
 def _ranges_text(txt, n=3):
@@ -3018,7 +3033,7 @@ def clean_path(path):
     return str(Path(p).expanduser())
 
 
-FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".2dm"), "project": (".om2c",), "vector": (".shp", ".geojson", ".json"),
+FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".ll", ".2dm", ".msh"), "project": (".om2c",), "vector": (".shp", ".geojson", ".json"),
               "f13": (".13",), "table": (".txt", ".csv", ".table"), "f15": (".15",), "tides": (".nc",),
               "data": (".shp", ".geojson", ".json", ".kml", ".wkt", ".txt", ".csv", ".xy", ".dat", ".tif", ".tiff", ".asc", ".nc")}
 
@@ -3263,7 +3278,7 @@ def make_handler(state: State):
                 if path == "/api/thresholds":
                     return self._json(state.set_thresholds(req))
                 if path == "/api/save":
-                    return self._json(state.save(req["path"], bool(req.get("overwrite")), bool(req.get("renumber"))))
+                    return self._json(state.save(req["path"], bool(req.get("overwrite")), bool(req.get("renumber")), req.get("format")))
                 if path == "/api/layer/add":
                     return self._json(state.add_layer(req["path"], req.get("crs")))
                 if path == "/api/layer/remove":

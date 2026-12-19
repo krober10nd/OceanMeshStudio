@@ -13,9 +13,15 @@ fixes the obvious ones for you. It runs on your own computer and needs only Pyth
   Courant number limit; lines kept as mesh edges; boundary conditions made for you.
 - **Fix it with the automated walkthrough**: problem areas are visited worst first, each change is shown
   before and after, and changes that are clearly safe can be kept automatically (see below).
+- **Estimate it first**: how many nodes a design will have, in seconds, before building it.
+- **Check your data**: shorelines and outlines checked for meshing (crossings, gaps, spikes, specks), fixed
+  copies, point editing, and saving as shapefile or GeoJSON.
 - **Finish it**: interpolate topography and bathymetry, set boundaries by clicking, remesh, extract or
-  merge regions, and save as ADCIRC (Advanced Circulation model) `fort.14` or SMS (Surface-water Modeling
-  System) `.2dm`.
+  merge regions, project to any coordinate system, and save as ADCIRC (Advanced Circulation model)
+  `fort.14`, SCHISM `hgrid.gr3`, WAVEWATCH III `.msh` or SMS (Surface-water Modeling System) `.2dm`.
+- **Set up the run**: ADCIRC nodal attributes (fort.13) from defaults, polygons, rasters or land cover
+  (Manning's n, canopy, directional wind roughness; NLCD, C-CAP, ESA WorldCover or your own table), and
+  run control (fort.15) with tides from TPXO.
 
 ## The automated walkthrough
 
@@ -36,6 +42,7 @@ and sets the rest aside for you to look at.
 | numpy 1.23 or newer, scipy 1.12 or newer | everything (installed for you by `pip`) |
 | A current web browser with WebGL2 (Chrome, Edge, Firefox or Safari) | the viewer |
 | *Optional:* rasterio | GeoTIFF compressions the built-in reader does not handle (JPEG, ZSTD) |
+| *Optional:* pyproj | coordinate systems beyond the built-in ones (UTM, Albers, polar stereographic, Mercator, Lambert, CPP...) |
 | *Optional:* pytest | running the tests |
 | *Optional:* internet access | basemap tiles only; everything else works offline |
 
@@ -62,8 +69,8 @@ and the 81,657-node mesh in about 42 s.
 
 ## Coming next
 
-More support for WAVEWATCH III (WW3) and SCHISM (Semi-implicit Cross-scale Hydroscience Integrated System
-Model) meshes in future releases.
+Internal tide friction and sponge layers calculated from data, NOAA station lists in fort.15, SCHISM
+vertical grids and boundary forcing files, and global meshes.
 
 ## Learn more
 

@@ -1774,3 +1774,39 @@ def test_viewer_writes_fort15(bay, tmp_path):
     assert r["ok"] and "tidal potential for 3" in r["message"]
     txt = (tmp_path / "fort.15").read_text()
     assert "mannings_n_at_sea_floor" in txt and "1.5  \t \t ! DTDP" in txt and "10   \t \t ! RNDY" in txt
+
+
+# ----------------------------------------------------------------------------- formats (1.5)
+def test_schism_and_ww3_round_trips(bay, tmp_path):
+    from oceanmeshstudio.boundary import make_bc
+    from oceanmeshstudio.io import read_mesh, write_mesh
+    m, _ = make_bc(bay.copy(), method="depth", depth=5.0)
+    files, notes = write_mesh(tmp_path / "hgrid.gr3", m, fmt="schism", lonlat=m.xy)
+    assert [f.name for f in files] == ["hgrid.gr3", "hgrid.ll"]
+    s = read_mesh(files[0])
+    assert np.allclose(s.xy, m.xy) and np.array_equal(s.tri, m.tri) and np.allclose(s.depth, m.depth, atol=1e-6)
+    kinds = sorted((b.kind, b.ibtype) for b in s.boundaries)
+    assert all(it in (None, 0, 1) for _, it in kinds)
+    assert sum(b.kind == "open" for b in s.boundaries) == sum(b.kind == "open" for b in m.boundaries)
+    islands = sum(1 for b in m.boundaries if b.kind == "land" and (b.ibtype or 0) % 10 == 1)
+    assert sum(1 for b in s.boundaries if b.kind == "land" and b.ibtype == 1) == islands
+    w = write_mesh(tmp_path / "ww3.msh", m)
+    g = read_mesh(w)
+    assert np.allclose(g.xy, m.xy, atol=1e-7) and np.array_equal(g.tri, m.tri) and np.allclose(g.depth, m.depth, atol=1e-5)
+    ob = np.concatenate([b.nodes for b in m.boundaries if b.kind == "open"])
+    assert len(g.boundaries) == 1 and np.array_equal(g.boundaries[0].nodes, ob)
+
+
+def test_viewer_saves_schism_and_ww3(bay, tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.boundary import make_bc
+    from oceanmeshstudio.io import read_mesh
+    m, _ = make_bc(bay.copy(), method="depth", depth=5.0)
+    st = State(m, None)
+    assert st.project({"to": "utm 18N"})["ok"]
+    r = st.save(str(tmp_path / "hgrid.gr3"), fmt="schism")
+    assert r["ok"] and "hgrid.ll" in r["message"]
+    ll = read_mesh(tmp_path / "hgrid.ll")
+    assert ll.geographic and np.allclose(ll.xy, bay.xy, atol=1e-7)
+    r = st.save(str(tmp_path / "grid.msh"))
+    assert r["ok"] and np.allclose(read_mesh(tmp_path / "grid.msh").xy, bay.xy, atol=1e-7)

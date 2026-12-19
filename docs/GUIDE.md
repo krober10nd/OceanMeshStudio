@@ -26,8 +26,11 @@ from Python and the command line.
   handle (JPEG, ZSTD); **pytest** for the tests; internet access for basemap tiles only.
 * **Platforms:** Windows and macOS (and Linux).
 * **Mesh formats:** ADCIRC (Advanced Circulation model) `fort.14` / `.grd` / `.gr3` with open, land, island and
-  weir boundaries, and SMS (Surface-water Modeling System) `.2dm`. More support for WAVEWATCH III (WW3) and
-  SCHISM (Semi-implicit Cross-scale Hydroscience Integrated System Model) is planned for future releases.
+  weir boundaries, SMS (Surface-water Modeling System) `.2dm`, SCHISM (Semi-implicit Cross-scale Hydroscience
+  Integrated System Model) `hgrid.gr3` with land (0) and island (1) boundaries and `hgrid.ll` beside it for a
+  projected mesh, and WAVEWATCH III (WW3) unstructured grids in Gmsh `.msh` (longitude/latitude, open
+  boundary nodes as points), read and written. ADCIRC fort.13 nodal attributes and fort.15 run control are
+  written too (sections below).
 * **Licence:** GNU General Public License, version 3 or later (as OceanMesh2D and oceanmesh).
 
 ![The ECGC example: the outer domain at h0 = 1 km and the New York inset at 30 m, with the meshing region shaded](hero.png)
@@ -479,8 +482,8 @@ elements:
   them (deflate and shuffle, chunk indexes of B-tree version 1, single chunk, implicit or fixed array). szip and
   other filters, and extensible-array or B-tree version 2 indexes (unlimited dimensions), need converting
   (`gdal_translate` to GeoTIFF, or `nccopy -d1`).
-* **Next:** more support for WAVEWATCH III (WW3) and SCHISM meshes, ADCIRC input files (fort.13 nodal attributes,
-  fort.15 tides and others), global meshes, and anisotropic elements.
+* **Next:** internal tide friction and sponge layers calculated (they can be set by value or polygon now),
+  stations from NOAA databases in fort.15, SCHISM vgrid and bctides, global meshes, and anisotropic elements.
 
 ## 9. Files
 

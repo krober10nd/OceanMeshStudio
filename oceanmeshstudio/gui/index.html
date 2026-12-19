@@ -4421,11 +4421,11 @@ $("pjclear").onclick = () => clearMesh(false); $("pjnew").onclick = () => clearM
 $("nestsave").onclick = saveDomainsDialog;
 
 S.save = null;            // {path, renumber} of the last save
-async function saveTo(path, overwrite, renumber) {
+async function saveTo(path, overwrite, renumber, format) {
   busy(true, "Saving...");
-  let r; try { r = await post("/api/save", { path, overwrite, renumber }); } catch (e) { r = { ok: false, message: String(e) }; }
+  let r; try { r = await post("/api/save", { path, overwrite, renumber, format }); } catch (e) { r = { ok: false, message: String(e) }; }
   busy(false); logLine(r.message); toast(r.message, r.ok === false ? "err" : "ok");
-  if (r.ok !== false) { S.save = { path, renumber }; S.savedVersion = S.meta.version; markUnsaved(); }
+  if (r.ok !== false) { S.save = { path, renumber, format }; S.savedVersion = S.meta.version; markUnsaved(); }
   if (r.renumbered) { await refresh(null); S.savedVersion = S.meta.version; markUnsaved(); }
   return r;
 }
@@ -4437,14 +4437,15 @@ async function saveAs() {
   const name = S.save ? base : (dot > 0 ? base.slice(0, dot) + "_improved" + base.slice(dot) : base + "_improved.14");
   openBrowser({ kind: "mesh", mode: "save", title: "Save the mesh as", okLabel: "Save", dir: dir || null, name,
     extra: `<label class="row"><input type="checkbox" id="saverenum" ${!S.save || S.save.renumber ? "checked" : ""}> renumber nodes to minimise the bandwidth (reverse Cuthill&ndash;McKee)</label>
-      <label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">.14 / .grd: ADCIRC fort.14; .2dm: SMS. Later, <b>Save</b> (Ctrl+S) writes to this file again.</div>`,
-    onOk: async (path) => { await saveTo(path, $("overwrite").checked, $("saverenum").checked); } });
+      <div class="row">Format <select id="savefmt"><option value="">by the extension</option><option value="schism" ${S.save && S.save.format === "schism" ? "selected" : ""}>SCHISM hgrid.gr3 (+ hgrid.ll)</option></select></div>
+      <label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">.14 / .grd / .gr3: ADCIRC fort.14; .2dm: SMS; .msh: WAVEWATCH III (Gmsh, longitude/latitude). SCHISM: hgrid.gr3 with land (0) and island (1) boundaries, and hgrid.ll beside it when the mesh is projected. Later, <b>Save</b> (Ctrl+S) writes to this file again.</div>`,
+    onOk: async (path) => { await saveTo(path, $("overwrite").checked, $("saverenum").checked, $("savefmt").value || null); } });
 }
 async function quickSave() {
   if (!S.meta.has_mesh) { toast("There is no mesh to save yet.", "err"); return; }
   if (!(await confirmReadyToSave())) return;
   if (!S.save) { saveAs(); return; }
-  saveTo(S.save.path, true, S.save.renumber);
+  saveTo(S.save.path, true, S.save.renumber, S.save.format);
 }
 function fitAll() {
   if (S.meta && S.meta.has_mesh && S.meta.bbox) { fitTo(S.meta.bbox); return; }
