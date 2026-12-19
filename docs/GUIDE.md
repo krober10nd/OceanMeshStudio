@@ -365,7 +365,8 @@ nodal factor and correction averaged over the run, the astronomical argument at 
 TideFac (Z. Cobell) to 0.001 degrees. Given a TPXO file, the open boundaries are forced with each
 constituent's amplitude and phase, interpolated from the model's wet points near the boundary (a single file
 with every constituent, or atlas files named with `**` for the constituent, as in OceanMesh2D). Anything else
-(winds, stations, output intervals) is edited in the file.
+(winds, stations, output intervals) is edited in the file. Tidal forcing requires a geographic mesh; project
+the mesh to longitude/latitude before writing its fort.14 and fort.15.
 
 **Checking and fixing vector data.** Every shoreline, outline or line layer has *Check for meshing* in its
 details (&#8943;). At a given h0 it finds, in the view or the whole layer: lines that cross themselves or each

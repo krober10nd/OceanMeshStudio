@@ -73,14 +73,17 @@ class F15:
 def make_f15(mesh, start, end, dt, constituents=(), tidal_database=None, attr_names=(), lonlat=None, title=None):
     """The OceanMesh2D Make_f15 set-up for a mesh: start and end as datetimes or ISO text, dt in seconds,
     constituents (e.g. ['major8'] or ['M2', 'K1']), a TPXO file for the open boundaries, and the names of the
-    nodal attributes in the fort.13.  lonlat: node longitude/latitude (needed for a projected mesh)."""
+    nodal attributes in the fort.13.  Auxiliary lonlat coordinates do not change the coordinate system of
+    the mesh written to fort.14; tidal forcing therefore requires a geographic mesh."""
     from . import tides
     P = F15()
     ll = mesh.xy if lonlat is None else np.asarray(lonlat, float)
     P.rundes = title or mesh.title or "OceanMeshStudio"
-    geo = lonlat is not None or bool(mesh.geographic)
+    geo = bool(mesh.geographic)
+    if not geo and (constituents or tidal_database):
+        raise ValueError("tidal forcing requires a geographic mesh; auxiliary lonlat coordinates do not change the fort.14 coordinates")
     P.ics, P.ncor = (2, 1) if geo else (1, 0)
-    P.slam = (float(np.mean(ll[:, 0])), float(np.mean(ll[:, 1])))
+    P.slam = (float(np.mean(mesh.xy[:, 0])), float(np.mean(mesh.xy[:, 1])))
     s = _dt.datetime.fromisoformat(str(start)) if not isinstance(start, _dt.datetime) else start
     e = _dt.datetime.fromisoformat(str(end)) if not isinstance(end, _dt.datetime) else end
     if e <= s:

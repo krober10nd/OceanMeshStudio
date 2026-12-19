@@ -298,9 +298,13 @@ def _remove_self_loops(q, c, max_rounds=50):
         x = X[0]
         lat = x[1] / M_PER_DEG
         xll = np.array([x[0] / (M_PER_DEG * math.cos(math.radians(lat))), lat])
-        inner = b - a                                  # points a+1..b form one loop
-        outer = len(r) - inner
-        if not c or inner <= outer:
+        if c:
+            inner_loop = np.vstack([x, m[a + 1:b + 1]]) - x
+            outer_loop = np.vstack([x, m[b + 1:], m[:a + 1]]) - x
+            keep_inner = abs(_area(inner_loop)) > abs(_area(outer_loop))
+        else:
+            keep_inner = False
+        if not c or not keep_inner:
             r = np.vstack([r[:a + 1], xll[None], r[b + 1:]])
         else:                                          # keep the loop a+1..b, closed through the crossing
             r = np.vstack([xll[None], r[a + 1:b + 1]])
@@ -312,7 +316,7 @@ def fix_lines(parts, closed, h0=1000.0, kinds=None, gap=None, simplify=None):
     """A corrected copy of the parts: each fixable kind of problem in `kinds` (default: all that have a fix) is
     repaired; `simplify` (metres) also thins every part with the Douglas-Peucker rule.  Returns
     (parts, closed, counts of what was done)."""
-    kinds = set(kinds or [k for k, v in CHECKS.items() if v[2]])
+    kinds = set([k for k, v in CHECKS.items() if v[2]] if kinds is None else kinds)
     gap = h0 if gap is None else float(gap)
     parts = [np.asarray(q, float)[:, :2].copy() for q in parts]
     closed = [bool(c) for c in closed]

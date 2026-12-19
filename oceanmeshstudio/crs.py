@@ -291,7 +291,8 @@ def ps_inverse(x, y, lon0, north=True, lat_ts=None, k0=None, fe=0.0, fn=0.0):
 
 def merc_forward(lon, lat, lon0=0.0, k0=1.0, fe=0.0, fn=0.0):
     """Mercator on the ellipsoid (Snyder 1987, eqs 7-6 and 7-7), metres; k0 from a latitude of true scale for 2SP."""
-    phi = np.radians(np.clip(np.asarray(lat, float), -89.5, 89.5))
+    lat = np.asarray(lat, float)
+    phi = np.radians(np.where((lat > -90.0) & (lat < 90.0), lat, np.nan))
     return np.c_[fe + _A * k0 * np.radians(np.asarray(lon, float) - lon0), fn - _A * k0 * np.log(_t(phi))]
 
 
@@ -584,7 +585,7 @@ class CRS:
             if lat_ts is None and lat0 and abs(abs(lat0) - 90) > 1e-9:
                 lat_ts = lat0                   # WKT 1 (GDAL, ESRI) gives the latitude of true scale as the origin
             ref = lat_ts if lat_ts is not None else (lat0 if lat0 else 90.0)
-            north = ref > 0 or "north" in low
+            north = ref > 0
             return CRS("ps", label + suffix, lon0 or par("straight_vertical_longitude_from_pole",
                                                          "longitude of origin") or 0.0,
                        k0, fe * unit, fn * unit, unit, datum, None, 90.0 if north else -90.0, lat_ts, None, north)
@@ -639,7 +640,6 @@ _EPSG_BUILTIN = {
     3395: ("merc", "WGS 84 / World Mercator", dict(lon0=0.0, k0=1.0)),
     5070: ("aea", "NAD83 / Conus Albers", dict(lon0=-96.0, lat0=23.0, lat1=29.5, lat2=45.5, datum="NAD83")),
     6350: ("aea", "NAD83(2011) / Conus Albers", dict(lon0=-96.0, lat0=23.0, lat1=29.5, lat2=45.5, datum="NAD83")),
-    5069: ("aea", "NAD27 / Conus Albers", dict(lon0=-96.0, lat0=23.0, lat1=29.5, lat2=45.5, datum="NAD27")),
     3338: ("aea", "NAD83 / Alaska Albers", dict(lon0=-154.0, lat0=50.0, lat1=55.0, lat2=65.0, datum="NAD83")),
     6393: ("aea", "NAD83(2011) / Alaska Albers", dict(lon0=-154.0, lat0=50.0, lat1=55.0, lat2=65.0, datum="NAD83")),
     3577: ("aea", "GDA94 / Australian Albers", dict(lon0=132.0, lat0=0.0, lat1=-18.0, lat2=-36.0, datum="GDA94")),

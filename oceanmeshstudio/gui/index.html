@@ -1369,9 +1369,10 @@ S.vedit = null; S.vdrag = null; S.vmarks = null;
 let vpartsTimer = null;
 function scheduleEditParts() { if (!S.vedit) return; clearTimeout(vpartsTimer); vpartsTimer = setTimeout(loadEditParts, 250); }
 async function loadEditParts() {
-  if (!S.vedit) return;
-  const r = await post("/api/vector/parts", { id: S.vedit.id, bbox_merc: viewBox(), limit: 30000 });
-  if (!S.vedit) return;
+  const edit = S.vedit;
+  if (!edit) return;
+  const r = await post("/api/vector/parts", { id: edit.id, bbox_merc: viewBox(), limit: 30000 });
+  if (S.vedit !== edit) return;
   if (r.too_many) { S.vedit.parts = []; if (!S.vedit.warned) toast(`${r.too_many.toLocaleString()} points in view: zoom in to edit them.`, "err"); S.vedit.warned = true; }
   else { S.vedit.parts = r.parts || []; S.vedit.warned = false; }
   redrawOverlay();

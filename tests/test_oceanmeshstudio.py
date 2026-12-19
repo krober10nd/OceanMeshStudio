@@ -1386,6 +1386,49 @@ def test_albers_antimeridian_round_trip(spec, lon, lat):
     assert np.allclose(back[:, 1], lat, rtol=0, atol=1e-8)
 
 
+def test_mercator_polar_latitudes(bay):
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.meshops import reproject
+    c = CRS.from_epsg(3395)
+    lat = np.array([-89.8, -89.5, 0.0, 89.5, 89.8])
+    xy = c.from_lonlat(np.zeros_like(lat), lat)
+    assert np.isfinite(xy).all()
+    assert np.allclose(c.to_lonlat(xy[:, 0], xy[:, 1])[:, 1], lat, rtol=0, atol=1e-9)
+    xy = c.from_lonlat(np.zeros(6), np.array([-91.0, -90.0, 90.0, 91.0, np.nan, np.inf]))
+    assert not np.isfinite(xy[:, 1]).any()
+    mesh = bay.copy()
+    mesh.xy[0, 1] = 90.0
+    with pytest.raises(ValueError, match="cannot be shown"):
+        reproject(mesh, CRS.geographic(), c)
+
+
+def test_southern_polar_stereographic_wkt():
+    from oceanmeshstudio.crs import CRS
+    for parameter, latitude in (("latitude_of_origin", -71), ("standard_parallel_1", -71),
+                                ("latitude_of_origin", -90)):
+        wkt = ('PROJCS["South Pole",PROJECTION["Polar_Stereographic"],'
+               f'PARAMETER["{parameter}",{latitude}],PARAMETER["false_northing",0],'
+               'PARAMETER["central_meridian",0],UNIT["metre",1]]')
+        c = CRS.from_wkt(wkt)
+        assert c.kind == "ps" and not c.north
+        p = c.from_lonlat(np.array([30.0]), np.array([-75.0]))
+        ref = CRS("ps", "south", lon0=0.0, lat0=-90.0,
+                  lat1=-71.0 if latitude == -71 else None, north=False)
+        assert np.allclose(p, ref.from_lonlat(np.array([30.0]), np.array([-75.0])), rtol=0, atol=1e-6)
+
+
+def test_nad27_albers_uses_pyproj_fallback(monkeypatch):
+    from oceanmeshstudio.crs import CRS
+    sentinel = object()
+    calls = []
+    monkeypatch.setattr(CRS, "_via_pyproj", staticmethod(lambda spec: calls.append(spec) or sentinel))
+    assert CRS.from_epsg(5069) is sentinel
+    assert calls == ["EPSG:5069"]
+    monkeypatch.setattr(CRS, "_via_pyproj", staticmethod(lambda spec: None))
+    with pytest.raises(ValueError, match="install pyproj"):
+        CRS.from_epsg(5069)
+
+
 def test_wkt_albers_and_polar_stereographic_are_read():
     from oceanmeshstudio.crs import CRS
     aea = ('PROJCS["USA_Contiguous_Albers_Equal_Area_Conic",GEOGCS["GCS_North_American_1983",DATUM["D_North_American_1983",'

@@ -1073,8 +1073,8 @@ class State:
     PROJECT_FORMAT = "OceanMeshStudio project"
 
     def save_project(self, req):
-        """Write a project file (JSON): the data layers (by path, relative to the project as well; drawn lines
-        are kept in the file), the page's settings (nests, sizes, generation and boundary options, view), and
+        """Write a project file (JSON): the data layers (by path, relative to the project as well; drawn and
+        derived lines are kept in the file), the page's settings (nests, sizes, generation and boundary options, view), and
         the mesh, written next to the project as <name>_mesh.14 so that it keeps its edits and boundaries."""
         from .. import __version__
         with self.lock:
@@ -1566,9 +1566,11 @@ class State:
                     mc = mesh_crs(self.view)
                     K, v = G.grid_data(new, R, mc, method="linear")
                     cur = N.ensure(new, nm, meta=self.f13_meta).copy()
-                    cur[K] = np.asarray(v, float)[:, None]
+                    v = np.asarray(v, float)
+                    finite = np.isfinite(v)
+                    cur[K[finite]] = v[finite, None]
                     N.set_values(new, nm, cur, self.f13_meta)
-                    msg = f"{a.label}: {len(K):,} nodes from {R.name}"
+                    msg = f"{a.label}: {int(finite.sum()):,} nodes from {R.name}"
                 elif mode == "tau0":
                     ll = self.view.lonlat(new.xy) if new.geographic else None
                     v = N.calc_tau0(new, ll, float(req.get("depth") or 10.0), float(req.get("distance") or 2.0))
@@ -1744,7 +1746,7 @@ class State:
             closed = [L.closed[k] for k in rest] + fc
             what = ", ".join(f"{n:,} {k.replace('_', ' ')}" for k, n in done.items()) or "nothing needed fixing"
             name = L.info["name"] + " (fixed)"
-            NL = G.LineLayer(name, L.path, L.crs, parts, closed, [f"fixed copy of {L.info['name']} at h0 {h0:g} m: {what}"])
+            NL = G.LineLayer(name, "", L.crs, parts, closed, [f"fixed copy of {L.info['name']} at h0 {h0:g} m: {what}"])
             info = self._register_layer(NL, role=req.get("role") or L.info.get("role"))
             msg = f"{name}: {what}"
             self.log.append(msg)
