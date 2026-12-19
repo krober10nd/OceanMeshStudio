@@ -1370,6 +1370,22 @@ def test_builtin_coordinate_systems_round_trip(spec, lon, lat):
     assert CRS.parse(c.spec()).same_as(c)
 
 
+@pytest.mark.parametrize("spec,lon,lat", [
+    ("EPSG:3338", [179.0, 180.0, -180.0, -179.0], 55.0),
+    ("EPSG:3577", [-179.0, -180.0, 180.0, 179.0], -30.0),
+])
+def test_albers_antimeridian_round_trip(spec, lon, lat):
+    from oceanmeshstudio.crs import CRS
+    c = CRS.parse(spec)
+    lon = np.array(lon)
+    xy = c.from_lonlat(lon, np.full_like(lon, lat))
+    assert np.allclose(xy, c.from_lonlat(lon + 360, np.full_like(lon, lat)), rtol=0, atol=1e-6)
+    assert np.allclose(xy[1], xy[2], rtol=0, atol=1e-6)
+    back = c.to_lonlat(xy[:, 0], xy[:, 1])
+    assert np.allclose((back[:, 0] - lon + 180) % 360 - 180, 0, atol=1e-8)
+    assert np.allclose(back[:, 1], lat, rtol=0, atol=1e-8)
+
+
 def test_wkt_albers_and_polar_stereographic_are_read():
     from oceanmeshstudio.crs import CRS
     aea = ('PROJCS["USA_Contiguous_Albers_Equal_Area_Conic",GEOGCS["GCS_North_American_1983",DATUM["D_North_American_1983",'

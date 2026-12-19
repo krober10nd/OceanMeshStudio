@@ -243,7 +243,7 @@ def aea_forward(lon, lat, lon0, lat1, lat2, lat0, fe=0.0, fn=0.0):
     """Albers equal-area conic on the ellipsoid (Snyder 1987, eqs 14-3 to 14-6), metres."""
     n, C, rho0 = _aea_params(lat1, lat2, lat0)
     rho = _A * np.sqrt(C - n * _q(np.radians(lat))) / n
-    th = n * np.radians(np.asarray(lon, float) - lon0)
+    th = n * np.radians(_wrap(np.asarray(lon, float) - lon0))
     return np.c_[fe + rho * np.sin(th), fn + rho0 - rho * np.cos(th)]
 
 
