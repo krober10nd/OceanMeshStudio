@@ -1637,6 +1637,33 @@ class State:
             self.log.append(msg)
             return {"ok": True, "message": msg}
 
+    def f15_write(self, req):
+        """Write a fort.15 for the mesh (OceanMesh2D Make_f15): run times, time step, tides, and the nodal
+        attributes the mesh holds as the fort.13 names."""
+        from .. import nodal as N
+        from ..fort15 import make_f15, write_fort15
+        with self.lock:
+            if self.mesh is None:
+                return {"ok": False, "message": "Open or make a mesh first."}
+            t0 = time.time()
+            try:
+                ll = self.view.lonlat(self.mesh.xy) if not self.mesh.geographic else None
+                if ll is None and not self.mesh.geographic:
+                    return {"ok": False, "message": "Say which coordinate system the mesh is in first (tides need longitude/latitude)."}
+                cons = [c for c in str(req.get("constituents") or "").replace(",", " ").split() if c]
+                db = (req.get("database") or "").strip() or None
+                P = make_f15(self.mesh, req["start"], req["end"], float(req.get("dt") or 1.0), cons,
+                             clean_path(db) if db else None,
+                             attr_names=req.get("attributes", N.present(self.mesh)), lonlat=ll, title=req.get("title"))
+                if req.get("runid"):
+                    P.runid = str(req["runid"])
+                out = write_fort15(Path(clean_path(req["path"])), P, overwrite=bool(req.get("overwrite")))
+            except (ValueError, KeyError, OSError) as e:
+                return {"ok": False, "message": str(e).strip("'\"")}
+            msg = f"wrote {out} ({time.time() - t0:.1f} s): " + "; ".join(P.notes or ["no tides"])
+            self.log.append(msg)
+            return {"ok": True, "message": msg}
+
     # -- vector data: check, fix, edit, save
     def _line_layer(self, lid):
         L = self.layers.get(int(lid))
@@ -2992,7 +3019,7 @@ def clean_path(path):
 
 
 FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".2dm"), "project": (".om2c",), "vector": (".shp", ".geojson", ".json"),
-              "f13": (".13",), "table": (".txt", ".csv", ".table"),
+              "f13": (".13",), "table": (".txt", ".csv", ".table"), "f15": (".15",), "tides": (".nc",),
               "data": (".shp", ".geojson", ".json", ".kml", ".wkt", ".txt", ".csv", ".xy", ".dat", ".tif", ".tiff", ".asc", ".nc")}
 
 
@@ -3181,6 +3208,8 @@ def make_handler(state: State):
                     return self._json(state.f13_set(req))
                 if path == "/api/f13/io":
                     return self._json(state.f13_io(req))
+                if path == "/api/f15/write":
+                    return self._json(state.f15_write(req))
                 if path == "/api/vector/check":
                     return self._json(state.vector_check(req))
                 if path == "/api/vector/fix":

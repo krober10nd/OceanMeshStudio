@@ -1707,3 +1707,70 @@ def test_viewer_sets_shows_and_writes_nodal_attributes(tmp_path):
     assert N.get(st.mesh, "advection_state") is None
     assert st.f13_io({"op": "read", "path": str(out)})["ok"]
     assert (N.get(st.mesh, "advection_state") == -2).any()
+
+
+# ----------------------------------------------------------------------------- tides and fort.15 (1.5)
+def test_tidal_factors_match_tidefac():
+    """Nodal factors and equilibrium arguments at an instant against TideFac's (Z. Cobell) own test values."""
+    import datetime as dt
+    from oceanmeshstudio import tides as T
+    lind = T.constituent_index(list(T.MAJOR8))
+    F, U, V = T.fuv([T._datenum(dt.datetime(2011, 11, 1))], lind, 29.7046)
+    eq = np.mod((U[0] + V[0]) * 360, 360)
+    ref_eq = [241.82802987977877, 359.88858705269575, 166.2219210330479, 97.65123191473414, 318.8245122078793,
+              278.40076786446616, 202.89697390456098, 50.63607437499934]
+    assert np.allclose(eq, ref_eq, atol=1e-3)
+    assert np.allclose(F[0, :2], [1.0088910309243924, 0.9994881350641318], atol=1e-6)
+
+
+def _tpxo_file(path, lon, lat, cons, amp, phase):
+    """A small TPXO-like single file (netCDF-3): hRe, hIm in metres, (nc, nx, ny)."""
+    from scipy.io import netcdf_file
+    f = netcdf_file(str(path), "w")
+    f.createDimension("nc", len(cons)); f.createDimension("nx", len(lon)); f.createDimension("ny", len(lat))
+    f.createDimension("nct", 4)
+    c = f.createVariable("con", "c", ("nc", "nct")); c[:] = np.array([list(n.lower().ljust(4)) for n in cons], "S1")
+    LO, LA = np.meshgrid(lon, lat, indexing="ij")
+    f.createVariable("lon_z", "d", ("nx", "ny"))[:] = LO
+    f.createVariable("lat_z", "d", ("nx", "ny"))[:] = LA
+    Z = amp[:, None, None] * np.exp(-1j * np.radians(phase[:, None, None] + 0.0 * LO[None]))
+    f.createVariable("hRe", "d", ("nc", "nx", "ny"))[:] = Z.real
+    f.createVariable("hIm", "d", ("nc", "nx", "ny"))[:] = Z.imag              # TPXO: phase = atan2(-hIm, hRe)
+    f.close()
+
+
+def test_fort15_with_tidal_boundary(bay, tmp_path):
+    from oceanmeshstudio.boundary import make_bc
+    from oceanmeshstudio.fort15 import make_f15, write_fort15
+    m, _ = make_bc(bay.copy(), method="depth", depth=5.0)
+    opn = [b for b in m.boundaries if b.kind == "open"]
+    assert opn
+    lo, hi = m.xy.min(0), m.xy.max(0)
+    db = tmp_path / "tpxo.nc"
+    _tpxo_file(db, np.linspace(lo[0] - 1, hi[0] + 1, 30), np.linspace(lo[1] - 1, hi[1] + 1, 25), ["m2", "k1"],
+               np.array([0.5, 0.2]), np.array([100.0, 250.0]))
+    P = make_f15(m, "2026-01-01T00:00", "2026-01-31T00:00", 2.0, ["M2", "K1"], str(db),
+                 attr_names=["mannings_n_at_sea_floor", "primitive_weighting_in_continuity_equation"])
+    assert P.tau0 == -3 and P.rndy == 30 and len(P.potential) == 2 and [r["name"] for r in P.boundary] == ["K1", "M2"]
+    amp, ph = P.boundary_values["M2"]
+    assert np.allclose(amp, 0.5, atol=1e-9) and np.allclose(ph, 100.0, atol=1e-6)
+    out = write_fort15(tmp_path / "fort.15", P)
+    txt = out.read_text().splitlines()
+    nb = sum(len(b.nodes) for b in opn)
+    assert "2        \t ! NWP " in txt and "-3   \t \t ! TAU0 " in txt
+    i = txt.index("2   \t \t ! NBFR ")
+    assert txt[i + 1].strip() == "K1" and len(txt[i + 5:i + 5 + nb + 1 + nb + 1]) == 2 * nb + 2
+    assert any("NFREQ" in l and l.startswith("2") for l in txt)
+
+
+def test_viewer_writes_fort15(bay, tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.boundary import make_bc
+    m, _ = make_bc(bay.copy(), method="depth", depth=5.0)
+    st = State(m, None)
+    assert st.f13_set({"name": "mannings_n_at_sea_floor", "mode": "default"})["ok"]
+    r = st.f15_write({"path": str(tmp_path / "fort.15"), "start": "2026-01-01T00:00", "end": "2026-01-11T00:00",
+                      "dt": 1.5, "constituents": "M2 S2 K1"})
+    assert r["ok"] and "tidal potential for 3" in r["message"]
+    txt = (tmp_path / "fort.15").read_text()
+    assert "mannings_n_at_sea_floor" in txt and "1.5  \t \t ! DTDP" in txt and "10   \t \t ! RNDY" in txt

@@ -519,6 +519,17 @@
       <div class="row"><button id="f13go" class="primary">Apply</button></div>
       <div class="row"><button id="f13read">Read fort.13&hellip;</button><button id="f13write">Write fort.13&hellip;</button></div>
     </div></details>
+    <details class="acc" id="i-f15"><summary>Run control (fort.15)</summary><div class="body">
+      <div class="hint">An ADCIRC fort.15 as OceanMesh2D's Make_f15 writes it: the run's start, end and time step; tidal potential and harmonic analysis for the constituents; tidal elevations on the open boundaries from TPXO (needs open boundaries: see Boundaries); and the names of the nodal attributes on the mesh (tau0 from the fort.13 when it holds one). Edit the file for anything else.</div>
+      <div class="grid2">
+        <label>start</label><input type="datetime-local" id="f15s" value="2026-01-01T00:00">
+        <label>end</label><input type="datetime-local" id="f15e" value="2026-02-01T00:00">
+        <label>time step (s)</label><input type="number" id="f15dt" value="2" step="any">
+        <label>constituents</label><input type="text" id="f15c" value="major8" title="major8 (M2 S2 N2 K2 K1 O1 Q1 P1), or names: M2 S2 K1 O1 ...">
+      </div>
+      <div class="row" title="TPXO: one file with every constituent (h_tpxo9.v*.nc), or atlas files with ** for the constituent (h_**_tpxo9_atlas_30.nc). Empty: no boundary forcing.">TPXO <input type="text" id="f15db" placeholder="none (tidal potential only)" style="width:150px"><button class="ic" id="f15dbb">&#8943;</button></div>
+      <div class="row"><button id="f15go" class="primary">Write fort.15&hellip;</button></div>
+    </div></details>
     <details class="acc" id="i-bc"><summary>Boundaries</summary><div class="body">
       <div class="hint">As OceanMesh2D's make_bc: each boundary loop is split into ocean runs (open boundaries) and land runs (mainland, type 20; islands, type 21). Weir pairs (type 24) are kept. Draw an area and mark it to override.</div>
       <div class="row">ocean where <select id="bcm"><option value="depth">deeper than</option><option value="domain">on an outline (meshes built here)</option></select> <input type="number" id="bcd" value="10" step="any" style="width:56px"> m</div>
@@ -4047,6 +4058,19 @@ $("f13write").onclick = () => openBrowser({ kind: "f13", mode: "save", title: "W
   extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">Every attribute on the mesh is written; each attribute's most common value is its default, so only the other nodes are listed.</div>`,
   onOk: async (path) => { busy(true, "Writing fort.13..."); let r; try { r = await post("/api/f13/io", { op: "write", path, overwrite: $("overwrite").checked }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
     logLine(r.message); toast(r.message, r.ok ? "ok" : "err"); } });
+
+$("f15dbb").onclick = () => openBrowser({ kind: "tides", mode: "open", title: "TPXO tide model (netCDF)", okLabel: "Use", onOk: (p) => { $("f15db").value = p; } });
+$("f15go").onclick = () => {
+  if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }
+  openBrowser({ kind: "f15", mode: "save", title: "Write fort.15", okLabel: "Write", name: "fort.15",
+    extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label>`,
+    onOk: async (path) => {
+      busy(true, "Writing fort.15...");
+      let r; try { r = await post("/api/f15/write", { path, overwrite: $("overwrite").checked, start: $("f15s").value, end: $("f15e").value,
+        dt: +$("f15dt").value, constituents: $("f15c").value, database: $("f15db").value }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+      logLine(r.message); toast(r.message, r.ok ? "ok" : "err");
+    } });
+};
 
 // ---------------------------------------------------------------- boundaries and whole-mesh operations
 async function afterWholeMeshEdit(r) {

@@ -23,4 +23,4 @@ packages = ["oceanmeshstudio", "oceanmeshstudio.gui"]
 
 [tool.setuptools.package-data]
 "oceanmeshstudio.gui" = ["index.html"]
-"oceanmeshstudio" = ["landcover/*.txt"]
+"oceanmeshstudio" = ["landcover/*.txt", "data/*.npz"]

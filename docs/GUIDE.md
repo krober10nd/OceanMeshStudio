@@ -353,6 +353,17 @@ canopy (0 or 1), roughness z0 in metres and a name, plus a `default` row. Attrib
 every edit and can be undone; *show* colours the mesh by one. *Read fort.13* puts a file's attributes on the
 mesh; *Write fort.13* writes them all, each with its most common value as the default.
 
+**Run control (fort.15).** *Run control* in Improve mesh writes a fort.15 the way OceanMesh2D's Make_f15 and
+writefort15 do: Make_f15's defaults, the run's start, end (RNDAY) and time step, the nodal attributes on the
+mesh as the NWP names (TAU0 = -3 when tau0 is one of them), and for the chosen constituents (`major8`, or names
+such as `M2 S2 K1 O1`) the tidal potential and the harmonic analysis. Nodal factors and equilibrium arguments
+follow UTide (Codiga 2011, from t_tide) with UTide's constituent constants, as OceanMesh2D's tide_fac: the
+nodal factor and correction averaged over the run, the astronomical argument at its start; they agree with
+TideFac (Z. Cobell) to 0.001 degrees. Given a TPXO file, the open boundaries are forced with each
+constituent's amplitude and phase, interpolated from the model's wet points near the boundary (a single file
+with every constituent, or atlas files named with `**` for the constituent, as in OceanMesh2D). Anything else
+(winds, stations, output intervals) is edited in the file.
+
 **Checking and fixing vector data.** Every shoreline, outline or line layer has *Check for meshing* in its
 details (&#8943;). At a given h0 it finds, in the view or the whole layer: lines that cross themselves or each
 other, repeated parts, rings that are nearly closed but open, gaps between line ends that nearly meet (within
