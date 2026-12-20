@@ -94,10 +94,21 @@ layers with one tick (a group with nothing in it is unticked: on an empty viewer
 issue-marker rows cannot be ticked until there is a mesh, and a row ticks itself when its first content arrives): **Mesh** (issue markers, the mesh, *Made from*, and its open, mainland, island and weir
 boundaries), **Mesh inputs** (what the next build uses, in four sections: *Domain* — shorelines and nest outlines;
 *Elevation* — the elevation models the nests read; *Refinement* — attractors and channels; *Kept as mesh edges* —
-constraints and weirs), **Built** (the meshing boundary, meshing region and size function made by Build mesh),
+constraints and weirs), **By mesh** (described below),
 **Other data** (layers set to *not used* or *contours (display)*) and **Imagery** (the basemap). Under each layer's
 name is a picker for its role, so a layer moves to its section as soon as its use changes (an elevation model's
 picker chooses all nests or none; each nest's card can choose nest by nest); Build › 1 Inputs lists the layers under the same headings.
+
+**By mesh** keeps the inputs a flat list and groups what was made from them by mesh, each layer listed once. The
+mesh in view has a branch that lists, in the order they were made, its meshing boundary and region, its size
+function and its constraint sets (each with its tick and settings), then the generation with its settings, then
+every later step (bathymetry and the elevation models it came from, boundaries, improvements, hand edits counted
+together, renumbering). Each step names the inputs it used ("from domain, coarse"). Built layers that no mesh has
+used yet are the **Current build**; when a mesh is generated from them they move into its branch, and a step
+replaced by a newer build stays in the older branch as a faded line. A mesh replaced by a new one (generated again,
+or another file opened) is kept as a folded **Earlier mesh** with its history. Clicking an input's name highlights
+every step that used it, in every branch, and opens those branches; clicking it again clears the highlight. Project
+files keep the branches.
 
 A generated mesh remembers what it was **made from**: the layers with their roles and settings (attractor min, max
 and rate, weir crest and width), the nests and the nest options. The *Made from* row under the mesh lists them with

@@ -145,6 +145,13 @@
   .rtab select { width:118px; }
   #log { white-space:pre-wrap; font:11px/1.3 Consolas, monospace; background:#fff; border:1px solid var(--line); padding:6px; max-height:260px; overflow:auto; }
   .bar { height:8px; background:#e5e3dc; border-radius:4px; overflow:hidden; margin:4px 0; }
+  .branch { margin:2px 0 4px; } .branch > .bh { padding:3px 8px 3px 10px; cursor:pointer; background:#f1efe8; border-radius:3px; }
+  .branch > .bh .tw { display:inline-block; width:12px; color:#777; } .branch > .bh .small { margin-left:4px; }
+  .branch.hl > .bh { background:#fff3c4; }
+  .bstep { display:flex; gap:4px; padding:2px 0 2px 6px; border-left:2px solid #e3e1da; margin-left:14px; }
+  .bstep > .bn { flex:0 0 16px; color:#888; font-size:11px; padding-top:4px; text-align:right; }
+  .bstep > .bc { flex:1; min-width:0; } .bstep.hl { background:#fff3c4; border-left-color:#e0a800; } .bstep.faded, .faded { color:#999; }
+  .bfrom { color:#6a6a6a; margin:0 0 2px 20px; } .lyr.hlin { outline:2px solid #e0a800; outline-offset:-2px; }
   .cstab { width:100%; border-collapse:collapse; margin-top:4px; } .cstab td { border-top:1px solid #e3e1da; padding:3px 2px; vertical-align:top; }
   .csstale { color:#b3261e; font-size:11px; } .csok { color:#1a7f37; }
   #csedit .modes button.on { background:var(--accent); color:#fff; }
@@ -353,7 +360,7 @@
   </div>
   <div id="layers-mesh"></div></div></div>
   <div class="grp" id="g-in"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" title="Show or hide the group"><b>Mesh inputs</b><span class="gc"></span><span class="gd">what the next build uses</span></div><div class="gb"><div id="layers-in"></div></div></div>
-  <div class="grp" id="g-built"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" title="Show or hide the group"><b>Built</b><span class="gc"></span><span class="gd">meshing boundary, size function</span></div><div class="gb"><div id="layers-built"></div></div></div>
+  <div class="grp" id="g-built"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" title="Show or hide the group"><b>By mesh</b><span class="gc"></span><span class="gd">what each mesh was made from, in order</span></div><div class="gb"><div id="layers-built"></div></div></div>
   <div class="grp" id="g-oth"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" title="Show or hide the group"><b>Other data</b><span class="gc"></span><span class="gd">not used for the mesh</span></div><div class="gb"><div id="layers-oth"></div></div></div>
   <div class="grp" id="g-img"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" checked title="Show or hide the group"><b>Imagery</b><span class="gc"></span><span class="gd">basemap tiles</span></div><div class="gb">
   <div class="lyr" id="ly-base">
@@ -1562,16 +1569,75 @@ function renderLayerList() {
     const cb = h.querySelector("input"); cb.indeterminate = vis.some(v => v) && !vis.every(v => v);
     cb.onchange = () => { for (const [, L] of items) L.visible = cb.checked; renderLayerList(); redraw(); };
     boxes.in.appendChild(h);
-    for (const [id, L] of items) boxes.in.appendChild(layerRow(id, L));
+    for (const [id, L] of items) { const r = layerRow(id, L); if (+S.hlInput === +id) r.classList.add("hlin");
+      r.querySelector(".lname2, .lname").addEventListener("click", () => { S.hlInput = +S.hlInput === +id ? null : id; renderLayerList(); });
+      boxes.in.appendChild(r); }
   }
   if (!ins.length) boxes.in.innerHTML = `<div class="small" style="padding:4px 14px 6px">None yet. <b>Add data&hellip;</b> (shorelines, outlines, lines, points, elevation models), then pick what each layer is for in its row.</div>`;
-  for (const [id, L] of all.filter(([, L]) => layerGroup(L) === "built")) boxes.built.appendChild(layerRow(id, L));
-  if (!boxes.built.children.length) boxes.built.innerHTML = `<div class="small" style="padding:4px 14px 6px">Made by Build mesh: the meshing boundary after <i>Build domain</i>, the size function after <i>Build size function</i>.</div>`;
+  renderBranches(boxes.built, all.filter(([, L]) => layerGroup(L) === "built"));
+  if (!boxes.built.children.length) boxes.built.innerHTML = `<div class="small" style="padding:4px 14px 6px">Each mesh is listed here with what it was made from, in order: the meshing boundary (<i>Build domain</i>), the size function, the constraint sets, the generation and every later step.</div>`;
   for (const [id, L] of all.filter(([, L]) => layerGroup(L) === "oth")) boxes.oth.appendChild(layerRow(id, L));
   if (!boxes.oth.children.length) boxes.oth.innerHTML = `<div class="small" style="padding:4px 14px 6px">Layers set to <i>not used</i> or <i>contours (display)</i> appear here; give one a role to use it.</div>`;
   renderGroupHeads(); renderRecipe();
 }
 function groupMembers(g) { return [...S.layerGL.values()].filter(L => layerGroup(L) === g); }
+// ---- the layer tree grouped by mesh: each mesh's branch lists, in build order, what it was made from and what was
+// done to it; built layers not used by a mesh yet are the current build; each layer appears once
+const BUILD_ROLES = ["prepared", "region", "edgefx"];
+S.branchOpen = {}; S.hlInput = null;
+function layerName(id, names) { const L = S.layerGL.get(+id); return L ? L.info.name : (names && names[String(id)]) || "a removed layer"; }
+function fromText(ids, names) { return ids && ids.length ? "from " + ids.map(i => escHtml(layerName(i, names))).join(", ") : ""; }
+function stepUses(ids) { return S.hlInput != null && (ids || []).map(Number).includes(+S.hlInput); }
+function renderBranches(box, rows) {
+  const m = S.meta || {}, hist = m.has_mesh ? (m.history || []) : [];
+  const gen = hist.find(s => s.step === "generated");
+  const used = new Set(gen ? gen.layers.map(Number) : []);
+  const build = rows.filter(([, L]) => BUILD_ROLES.includes(L.role)), others = rows.filter(([, L]) => !BUILD_ROLES.includes(L.role));
+  const order = (a, b) => BUILD_ROLES.indexOf(a[1].role) - BUILD_ROLES.indexOf(b[1].role);
+  const sets = (S.hf && S.hf.sets) || [];
+  const branch = (key, title, sub, openDefault, items) => {
+    const hl = items.some(it => it.hl), open = hl || (S.branchOpen[key] ?? openDefault);
+    const b = document.createElement("div"); b.className = "branch" + (hl ? " hl" : ""); b.dataset.key = key;
+    b.innerHTML = `<div class="bh"><span class="tw">${open ? "&#9662;" : "&#9656;"}</span><b>${title}</b><span class="small">${sub}</span></div><div class="bb" style="display:${open ? "block" : "none"}"></div>`;
+    b.querySelector(".bh").onclick = () => { S.branchOpen[key] = !open; renderLayerList(); };
+    const bb = b.querySelector(".bb");
+    items.forEach((it, k) => {
+      const s = document.createElement("div"); s.className = "bstep" + (it.hl ? " hl" : "") + (it.faded ? " faded" : "");
+      s.innerHTML = `<span class="bn">${k + 1}</span><div class="bc"></div>`;
+      const c = s.querySelector(".bc");
+      if (it.row) c.appendChild(it.row); else c.innerHTML = it.html;
+      if (it.from) c.insertAdjacentHTML("beforeend", `<div class="small bfrom">${it.from}</div>`);
+      bb.appendChild(s);
+    });
+    box.appendChild(b);
+  };
+  const setLine = (nests) => nests.map(k => { const s = sets.find(x => x.nest === k);
+    return { html: `<label class="row" style="margin:0"><input type="checkbox" class="hfvis" ${S.hfHidden ? "" : "checked"} title="Show or hide the constraint sets on the map"><span class="chip" style="background:${HF_STYLE.kept.colour}"></span><b>constraints, nest ${k + 1}</b></label>` +
+      `<div class="small">${s ? `${s.points.toLocaleString()} nodes, ${s.segments.toLocaleString()} edges${s.edited ? ", edited" : ""}${s.stale ? " &middot; out of date" : ""}` : "set no longer in view"}</div>`, from: "", hl: false }; });
+  if (m.has_mesh) {
+    const items = [];
+    if (gen) {
+      for (const id of gen.layers) { const L = S.layerGL.get(+id);
+        if (L) items.push({ row: layerRow(+id, L), from: fromText(L.info.made_from, gen.names), hl: stepUses(L.info.made_from) });
+        else items.push({ html: `<span class="faded">${escHtml(layerName(id, gen.names))}</span> <span class="small">(replaced by a newer build)</span>`, faded: true }); }
+      for (const it of setLine(gen.sets || [])) items.push(it);
+    }
+    for (const s of hist) items.push({ html: escHtml(s.label) + (s.time ? ` <span class="small">${escHtml(s.time)}</span>` : ""), from: fromText(s.inputs, gen && gen.names),
+      hl: stepUses(s.inputs) });
+    branch("mesh", `Mesh '${escHtml(m.title || "mesh")}'`, ` ${(m.nodes || 0).toLocaleString()} nodes`, true, items);
+  }
+  const fresh = build.filter(([id]) => !used.has(+id)).sort(order);
+  const freshSets = sets.filter(s => !(gen && (gen.sets || []).includes(s.nest)) || !m.has_mesh).map(s => s.nest);
+  if (fresh.length || freshSets.length) {
+    const items = fresh.map(([id, L]) => ({ row: layerRow(id, L), from: fromText(L.info.made_from), hl: stepUses(L.info.made_from) }));
+    for (const it of setLine(freshSets)) items.push(it);
+    branch("current", "Current build", " no mesh from it yet", true, items);
+  }
+  (m.earlier || []).forEach((e, k) => branch("earlier" + k, `Earlier mesh '${escHtml(e.title || "mesh")}'`, ` ${(e.nodes || 0).toLocaleString()} nodes`, false,
+    (e.history || []).map(s => ({ html: escHtml(s.label) + (s.time ? ` <span class="small">${escHtml(s.time)}</span>` : ""), from: fromText(s.inputs, s.names), hl: stepUses(s.inputs) }))));
+  if (others.length) branch("other", "Other layers made here", "", true, others.map(([id, L]) => ({ row: layerRow(id, L), from: fromText(L.info.made_from), hl: stepUses(L.info.made_from) })));
+  for (const c of box.querySelectorAll(".hfvis")) c.onchange = () => { S.hfHidden = !c.checked; renderLayerList(); redraw(); };
+}
 // with no mesh, the mesh and issue-marker rows are unticked and cannot be ticked (there is nothing to draw); they
 // take back the choice made before (ticked to start) when a mesh arrives
 function syncEmptyRows() {
@@ -3550,7 +3616,7 @@ function renderHfInfo() {
 }
 function hideConstraintLayer(L) { return !!S.hf && S.stage === 1 && !$("hforig").checked && (L.role === "constraint" || (L.role === "feature" && L.both)); }
 function drawHf() {
-  const H = S.hf; if (!H || !H.points || S.stage !== 1) return;
+  const H = S.hf; if (!H || !H.points || S.stage !== 1 || S.hfHidden) return;
   const sc = scale(), vb = viewBox(), [x0, y0, x1, y1] = vb;
   const path = (pts, closed) => { ov.beginPath(); pts.forEach((p, j) => { const [sx, sy] = toScreen(p[0], p[1]); j ? ov.lineTo(sx, sy) : ov.moveTo(sx, sy); }); if (closed) ov.closePath(); };
   // collars: a circle of radius collar x h at each kept point, where they are large enough to see

@@ -53,11 +53,11 @@
 - [x] Guide text and pictures (ECGC with a constraint)
 
 ## Part F: layer tree grouped by mesh
-- [ ] `made_from` and `made_by` on layers; `mesh_history`; kept in projects
-- [ ] Layers panel: flat inputs; one branch per mesh with its history in build order; "Current build (no mesh yet)";
+- [x] `made_from` and `made_by` on layers; `mesh_history`; kept in projects
+- [x] Layers panel: flat inputs; one branch per mesh with its history in build order; "Current build (no mesh yet)";
       clicking an input highlights the steps that used it; reused layers shown once
-- [ ] Tests: lineage after an ECGC build; project round trip; browser check `layer_tree.js`
-- [ ] Guide text and pictures
+- [x] Tests: lineage after an ECGC build; project round trip; browser check `layer_tree.js`
+- [x] Guide text and pictures
 
 ## Finish
 - [ ] `python -m pytest -q` passes; no page errors in any browser check

@@ -247,3 +247,7 @@ def test_constraint_step():
 
 def test_constraint_edit():
     run_part("constraint_edit", _constraint_state())
+
+
+def test_layer_tree():
+    run_part("layer_tree", _constraint_state())

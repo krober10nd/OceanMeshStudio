@@ -143,6 +143,8 @@ class State:
         self.fields = {}
         self.layers, self._layer_seq = {}, 0
         self.build = {"domain": None, "efx": None, "invert": False}
+        self.mesh_history = []              # what was done to the mesh in view, in order (Layers: its branch)
+        self.earlier_meshes = []            # earlier meshes of this session or project: {title, nodes, history}
         self.job = None
         self.mesh = None
         self.report = None
@@ -152,9 +154,15 @@ class State:
         if mesh is not None:
             self.set_mesh(mesh, path)
 
-    def set_mesh(self, mesh, path=None):
-        """Show a (new) mesh: loading, opening another file, or the result of mesh generation."""
+    def set_mesh(self, mesh, path=None, history=None):
+        """Show a (new) mesh: loading, opening another file, or the result of mesh generation.  The mesh it
+        replaces keeps its history as an earlier mesh; `history` starts the new one's."""
         with self.lock:
+            if self.mesh is not None and getattr(self, "mesh_history", None):
+                self.earlier_meshes = ([{"title": self.mesh.title, "nodes": int(self.mesh.n_nodes),
+                                         "history": list(self.mesh_history)}] + list(getattr(self, "earlier_meshes", [])))[:6]
+            self.mesh_history = list(history) if history else [{"step": "opened", "label": f"opened {Path(path).name}" if path else "opened",
+                                                                   "time": time.strftime("%Y-%m-%d %H:%M")}]
             self.mesh = mesh.oriented()
             if path:
                 self.path = Path(path)
@@ -247,6 +255,40 @@ class State:
         if self.undo and self.mesh is not None and self.undo[-1][0] is self.mesh:
             self.undo.pop()
         self.log.append("stopped by the user")
+
+    HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/meshop": "mesh operation",
+               "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit",
+               "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
+               "/api/mesh/title": "renamed"}
+
+    def note_history(self, path, req, res):
+        """Add a step to the mesh's history after an action that changed it (hand edits are counted together)."""
+        step = self.HISTORY.get(path)
+        if step is None or self.mesh is None or not res.get("ok") or res.get("changed", 1) == 0:
+            return
+        H = self.mesh_history
+        when = time.strftime("%Y-%m-%d %H:%M")
+        if step == "edit":
+            if H and H[-1]["step"] == "edits":
+                H[-1]["count"] += 1
+                H[-1]["label"] = f"{H[-1]['count']} hand edits"
+                H[-1]["time"] = when
+            else:
+                H.append({"step": "edits", "count": 1, "label": "1 hand edit", "time": when})
+            return
+        inputs = []
+        if step == "bathymetry":
+            ids = req.get("layers") if req.get("layers") is not None else ([req.get("layer")] if req.get("layer") not in (None, "stack") else
+                                                                          [i for i, L in self.layers.items() if L.kind == "raster" and not L.info.get("generated")])
+            inputs = [int(i) for i in ids or [] if str(i).lstrip("-").isdigit() and int(i) in self.layers]
+            label = "bathymetry from " + (", ".join(self.layers[i].name for i in inputs) or "the elevation models")
+        elif step == "boundaries":
+            label = "boundaries made"
+        else:
+            msg = str(res.get("message") or step)
+            label = msg.split(";")[0][:120]
+        H.append({"step": step, "label": label, "inputs": inputs, "time": when})
+        del H[:-200]
 
     def _push_undo(self):
         self.mesh.drop_caches()                  # memory: rebuilt on demand if the edit is undone
@@ -404,6 +446,7 @@ class State:
             "default_sequence": list(DEFAULT_SEQUENCE), "thresholds": asdict(self.thresholds),
             "can_undo": bool(self.undo), "can_redo": bool(self.redo), "log": self.log[-30:],
             "n_constraints": int(len(m.constraints)) if m is not None else 0,
+            "history": self.mesh_history if m is not None else [], "earlier": self.earlier_meshes,
             "start_dir": str(self.path.parent) if self.path else str(Path.home()),
             "build": _build(),
         }
@@ -1323,6 +1366,7 @@ class State:
                    "commit": build_info()["commit"],
                    "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh,
                    "state": req.get("state") or {}, "constraint_sets": csets,
+                   "mesh_history": self.mesh_history if self.mesh is not None else [], "earlier_meshes": self.earlier_meshes,
                    "constraint_settings": {k: (self.build.get("csets") or {}).get(k) for k in ("collar", "clean")}}
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(json.dumps(doc, indent=1))
@@ -1358,6 +1402,9 @@ class State:
                 mp = find(m)
                 if mp:
                     self.set_mesh(read_mesh(mp), mp)
+                    if doc.get("mesh_history"):
+                        self.mesh_history = list(doc["mesh_history"])
+                    self.earlier_meshes = list(doc.get("earlier_meshes") or [])
                     self.path = Path(m["source"]) if m.get("source") else Path(mp)
                     self.save_target = mp
                 else:
@@ -1404,6 +1451,14 @@ class State:
                     out_layers.append({"info": info, "ui": e.get("ui") or {}, "old_id": e["id"]})
                 except Exception as ex:                    # one bad layer should not stop the rest
                     missing.append(f"{e.get('path') or e.get('name')} ({ex})")
+            def remap(steps):                              # layer ids are new in this session
+                for s in steps or []:
+                    for k in ("inputs", "layers"):
+                        if s.get(k):
+                            s[k] = [idmap[str(i)] for i in s[k] if str(i) in idmap]
+            remap(self.mesh_history)
+            for e in self.earlier_meshes:
+                remap(e.get("history"))
             self.project_path = p
             msg = f"Opened project {p.name}: {len(out_layers)} layer{'s' if len(out_layers) != 1 else ''}" + \
                   (f", mesh of {self.mesh.n_nodes:,} nodes" if self.mesh is not None else "") + \
@@ -1550,12 +1605,44 @@ class State:
             layers.append(self._mask_layer(D))
             tm["region image"] = time.time() - t1
             self.build.update(domain=D, efx=None, invert=D.invert, nests=req.get("nests"))
+            self._made_from(layers, self._req_inputs(req, ("outline", "shorelines", "dems")), "domain")
             notes = [f"nest {k + 1} ({d.nest.name}): " + "; ".join(d.notes) for k, d in enumerate(D.data)] + D.notes
             total = time.time() - t0
             notes.append("build time " + f"{total:.1f} s: " + ", ".join(f"{k} {v:.1f} s" for k, v in tm.items()))
             return {"ok": True, "notes": notes, "area_km2": area, "seconds": total, "timing": tm,
                     "nests": [{"name": d.nest.name, "h0": d.nest.h0, "cell": d.grid.dx, "cells": [d.grid.nx, d.grid.ny]} for d in D.data],
                     "layers": layers}
+
+    def _req_inputs(self, req, kinds):
+        """Layer ids a build request uses, of the given kinds (outline, shorelines, dems, constraints, features, channels)."""
+        ids = []
+        for s in req.get("nests") or []:
+            if "outline" in kinds and s.get("outline") not in (None, ""):
+                ids.append(s["outline"])
+            for k in ("shorelines", "dems", "constraints"):
+                if k in kinds:
+                    ids += list(s.get(k) or [])
+        if "features" in kinds:
+            ids += [f.get("id") for f in req.get("features") or []]
+        if "channels" in kinds:
+            ids += list(req.get("channels") or [])
+        out = []
+        for i in ids:
+            try:
+                i = int(i)
+            except (TypeError, ValueError):
+                continue
+            if i in self.layers and i not in out:
+                out.append(i)
+        return out
+
+    def _made_from(self, infos, inputs, step):
+        """Record which input layers a built layer came from (Layers: each mesh's branch names them)."""
+        for info in infos:
+            L = self.layers.get(int(info["id"]))
+            for d in (info, getattr(L, "info", None) or {}):
+                d["made_from"] = list(inputs)
+                d["made_by"] = {"step": step, "time": time.strftime("%Y-%m-%d %H:%M")}
 
     def _prepared_layer(self, D):
         """The domain boundary as it will be meshed, with points coloured by spacing relative to h0/2."""
@@ -1683,6 +1770,7 @@ class State:
             note = f"smoothed ({ {'spline': 'cubic spline through the corners', 'chaikin': f'{it} passes of corner cutting', 'none': 'not smoothed'}[method] })" + (f", resampled every {sp:g} m" if sp else "") + f" from {L.info['name']}"
             NL = G.LineLayer(name, "", G.CRS.geographic(), parts, closed, [note])
             info = self._register_layer(NL, role=req.get("role") or L.info.get("role"))
+            self._made_from([info], [int(L.info["id"])], "derived")
             return {**info, "message": f"{name}: {n0:,} points became {n1:,}"}
 
     # -- nodal attributes (fort.13)
@@ -2074,6 +2162,7 @@ class State:
             name = L.info["name"] + " (fixed)"
             NL = G.LineLayer(name, "", L.crs, parts, closed, [f"fixed copy of {L.info['name']} at h0 {h0:g} m: {what}"])
             info = self._register_layer(NL, role=req.get("role") or L.info.get("role"))
+            self._made_from([info], [int(L.info["id"])], "derived")
             msg = f"{name}: {what}"
             self.log.append(msg)
             return {**info, "message": msg, "done": done}
@@ -2276,6 +2365,7 @@ class State:
                             [f"isocontours of {R.name} at {txt} m (elevation, positive up){where}, read every {step} cell{'s' if step > 1 else ''}"])
             L.contour_labels = labels
             info = self._register_layer(L, role="contour")
+            self._made_from([info], [int(R.info["id"])], "contours")
             info["contour_labels"] = labels
             info["levels"] = levels
             L.info["levels"] = levels
@@ -2375,6 +2465,7 @@ class State:
             self._drop_generated(("edgefx",))
             est = S.estimate_nodes()
             info = self._efx_layer(D, S)
+            self._made_from([info], self._req_inputs(req, ("dems", "features", "channels")), "size function")
             hmin = float(min(np.nanmin(n.H) for n in S.nests))
             hmax = float(max(np.nanmax(n.H) for n in S.nests))
             notes = [f"nest {k + 1}: functions used: {', '.join(n.parts) or 'none'}" + (f"; {'; '.join(n.notes)}" if n.notes else "")
@@ -3126,7 +3217,17 @@ class State:
                 if bc and bc != "none":
                     mesh, cnt = BC.make_bc(mesh, method="domain", domain=D)
                     job["log"].append("boundaries: " + ", ".join(f"{v} {k}" for k, v in cnt.items() if v))
-                self.set_mesh(mesh, (self.path.parent if self.path else Path.home()) / "generated.14")
+                hist = [{"step": "generated", "time": time.strftime("%Y-%m-%d %H:%M"), "nodes": int(mesh.n_nodes),
+                         "label": f"generated: {mesh.n_nodes:,} nodes (stop at {qual:g}, up to {itmax} iterations"
+                                  + (", cleaned" if clean else "") + (", boundaries made" if bc and bc != "none" else "") + ")",
+                         "layers": [i for i, L in self.layers.items() if L.info.get("generated") and L.info.get("role") in ("prepared", "region", "edgefx")],
+                         "inputs": sorted({j for i, L in self.layers.items() if L.info.get("generated") and L.info.get("role") in ("prepared", "region", "edgefx")
+                                           for j in L.info.get("made_from", [])} | {i for d in D.data for L2 in d.nest.constraints
+                                                                                    for i, L in self.layers.items() if L is L2}),
+                         "names": {str(i): L.name for i, L in self.layers.items()},
+                         "sets": [int(k) for k in (req.get("sets") if req.get("sets") is not None else
+                                                   [r["nest"] for r in (self.build.get("csets") or {}).get("sets", []) if not self._cset_stale(r)])]}]
+                self.set_mesh(mesh, (self.path.parent if self.path else Path.home()) / "generated.14", history=hist)
                 self.generated_from = D
                 self.log.append(job["log"][-1])
                 job["done"] = True
@@ -3881,6 +3982,13 @@ def make_handler(state: State):
             self.wfile.write(body)
 
         def _json(self, obj, code=200):
+            path = getattr(self, "_post_path", None)
+            if code == 200 and path in State.HISTORY and isinstance(obj, dict):
+                try:
+                    with state.lock:
+                        state.note_history(path, getattr(self, "_post_req", {}) or {}, obj)
+                except Exception:                     # the history never stops an action's answer
+                    traceback.print_exc()
             self._send(code, json.dumps(obj, allow_nan=False, default=_jsonable).encode(), "application/json")
 
         def do_GET(self):
@@ -3955,6 +4063,7 @@ def make_handler(state: State):
                 n = int(self.headers.get("Content-Length", 0))
                 req = json.loads(self.rfile.read(n) or b"{}")
                 path = urlparse(self.path).path
+                self._post_path, self._post_req = path, req
                 if path == "/api/cancel":                   # answered at once: the action itself is on another thread
                     CANCEL.request()
                     running = bool(state.job and state.job.get("running"))
