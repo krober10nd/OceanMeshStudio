@@ -251,3 +251,23 @@ def test_constraint_edit():
 
 def test_layer_tree():
     run_part("layer_tree", _constraint_state())
+
+
+def test_debug_report(tmp_path, monkeypatch):
+    import json
+    import zipfile
+    from oceanmeshstudio import debuglog
+    from oceanmeshstudio.gui.server import State
+    monkeypatch.setenv("OCEANMESHSTUDIO_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(debuglog, "_file", None)
+    monkeypatch.setattr(debuglog, "_file_path", None)
+    rep = tmp_path / "rep.zip"
+    run_part("debug_report", State(None, None), {"REPORT": str(rep)})
+    with zipfile.ZipFile(rep) as z:
+        txt = z.read("report.txt").decode()
+        page = json.loads(z.read("page.json"))
+    assert "added a shapefile that is not there" in txt
+    kinds = {(e.get("kind"), e.get("message", "")[:30]) for e in page["events"]}
+    assert ("console error", "test: a drawing call failed") in kinds
+    assert any(k == "failed" and m.startswith("Could not load file.shp") for k, m in kinds)
+    assert "/api/layer/add" in txt

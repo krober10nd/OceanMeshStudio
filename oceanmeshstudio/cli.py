@@ -41,6 +41,23 @@ def _params(items):
 
 
 def main(argv=None):
+    """Run a command; an error is recorded in the session log (for `oceanmeshstudio report`) and raised again."""
+    try:
+        return _main(argv)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as exc:
+        from . import debuglog
+        import sys
+        debuglog.error("command line: " + " ".join(sys.argv[1:] if argv is None else list(argv)), exc)
+        log = debuglog.session_log()
+        print(f"\nSomething went wrong: {type(exc).__name__}: {exc}\n"
+              f"`oceanmeshstudio report` packs a debug report to send with a description of what you were doing"
+              + (f" (session log: {log})" if log else "") + ".", file=sys.stderr)
+        raise
+
+
+def _main(argv=None):
     from . import operators as O
     from .io import read_mesh, write_mesh
     from .issues import Thresholds, find_issues
@@ -113,8 +130,20 @@ def main(argv=None):
     p = sub.add_parser("fastcopy", help="make a fast copy of a slow GeoTIFF elevation model in the cache (Deflate tiles "
                                         "with overviews), used from then on whenever the file is read")
     p.add_argument("raster")
+    p = sub.add_parser("report", help="pack a debug report from the recent session logs (for when something went wrong, "
+                                      "also when the viewer will not start), to send with a note of what you were doing")
+    p.add_argument("--out", help="where to write the zip (default: the cache folder's reports/)")
+    p.add_argument("--sessions", type=int, default=3, help="how many recent sessions to include")
+    p.add_argument("--note", default="", help="what you were doing when it went wrong")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)
+
+    if a.cmd == "report":
+        from . import debuglog
+        out = debuglog.report_from_logs(a.out, a.sessions, a.note)
+        print(f"Debug report written to {out}\n(it holds the session logs: actions, settings, layer names, file paths, messages "
+              "and errors; no data files and no mesh)")
+        return 0
 
     if a.cmd == "fastcopy":
         from . import geodata as G

@@ -201,6 +201,7 @@
   #drawhint { position:absolute; left:50%; top:12px; transform:translateX(-50%); background:#1d1d1b; color:#fff; padding:6px 12px; border-radius:3px; display:none; z-index:4; font-size:12px; }
   #drawhint b { color:#ffd27a; }
   #banner { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); background:#fff3f2; border:1px solid var(--err); color:var(--err); padding:4px 10px; font-weight:bold; display:none; cursor:pointer; z-index:4; }
+  #toast .toastrep { margin-left:8px; background:#fff; color:#b3261e; border:0; border-radius:3px; padding:2px 8px; cursor:pointer; font-weight:bold; }
   #toast { position:absolute; left:50%; bottom:52px; transform:translateX(-50%); max-width:70%; padding:8px 14px; border-radius:4px; background:#1d1d1b; color:#fff; display:none; z-index:7; box-shadow:0 2px 8px rgba(0,0,0,.25); }
   #toast.err { background:#b3261e; } #toast.ok { background:#1a7f37; }
   #attrib { position:absolute; left:6px; bottom:4px; font-size:10px; color:#333; background:rgba(255,255,255,.7); padding:1px 4px; }
@@ -308,6 +309,8 @@
         <div class="msep"></div>
         <button id="pjclear" title="Remove the mesh; the data layers, nests and size function stay, and the view fits what is left">Clear the mesh</button>
         <button id="pjnew" title="Remove the mesh, every layer and everything built; the view goes back to the whole world">Start over (clear everything)</button>
+        <div class="msep"></div>
+        <button id="pjdebug" title="When something went wrong: a file with what happened in this session (actions, settings, errors; no data) to send with your question">Save a debug report&hellip;</button>
         <div class="msep"></div>
         <div class="small" id="pjname" style="padding:2px 8px">No project file yet.</div>
       </div></span>
@@ -674,7 +677,7 @@
       <div id="stats"></div>
     </div></details>
   </div>
-  <details class="acc" id="msgs"><summary>Messages</summary><div class="body"><div id="log"></div></div></details>
+  <details class="acc" id="msgs"><summary>Messages</summary><div class="body"><div class="row"><button id="msgdebug" title="When something went wrong: a file with what happened in this session (actions, settings, errors; no data) to send with your question">Save a debug report&hellip;</button></div><div id="log"></div></div></details>
 </div>
 <div id="status"><span id="stat"></span><span id="lastmsg"></span></div>
 
@@ -2784,11 +2787,46 @@ async function stopAction() {
   logLine("Stop asked for: the action ends at its next step and changes nothing.");
 }
 $("busystop").onclick = stopAction;
+$("pjdebug").onclick = () => { $("projmenu").classList.remove("open"); debugReportDialog(""); };
+$("msgdebug").onclick = () => debugReportDialog("");
 $("genstop").onclick = stopAction;
 async function post(url, body) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  return r.json();
+  const j = await r.json();
+  if (r.status >= 500 || (j && j.error)) debugNote({ kind: "server error", url, message: j && j.message });
+  return j;
 }
+// ---- debug record: the page's own errors and failed actions go to the server's session log; a debug report packs
+// that log, the system and the session's state into one file to send
+S.debugEvents = [];
+let debugQueue = [], debugTimer = null;
+function debugNote(ev) {
+  ev = { t: new Date().toISOString(), stage: S.stage, ...ev };
+  S.debugEvents.push(ev); if (S.debugEvents.length > 300) S.debugEvents.shift();
+  debugQueue.push(ev); clearTimeout(debugTimer);
+  debugTimer = setTimeout(() => { const q = debugQueue; debugQueue = []; fetch("/api/debug/client", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ events: q }) }).catch(() => {}); }, 800);
+}
+window.addEventListener("error", (e) => debugNote({ kind: "page error", message: String(e.message || e.error), where: `${e.filename || ""}:${e.lineno || ""}:${e.colno || ""}`, stack: e.error && e.error.stack ? String(e.error.stack).slice(0, 4000) : "" }));
+window.addEventListener("unhandledrejection", (e) => debugNote({ kind: "page error", message: "unhandled: " + String(e.reason && e.reason.message || e.reason), stack: e.reason && e.reason.stack ? String(e.reason.stack).slice(0, 4000) : "" }));
+{ const ce = console.error.bind(console); console.error = (...a) => { try { debugNote({ kind: "console error", message: a.map(String).join(" ").slice(0, 1000) }); } catch (err) { } ce(...a); }; }
+function debugClientState() {
+  return { userAgent: navigator.userAgent, screen: [window.innerWidth, window.innerHeight, window.devicePixelRatio], stage: S.stage,
+    view: { cx: S.cx, cy: S.cy, zoom: S.zoom }, nests: S.nests, build: S.build, fill: S.field, layers: [...S.layerGL.values()].map(L => ({ id: L.info.id, name: L.info.name, role: L.role, visible: L.visible })),
+    events: S.debugEvents.slice(-150), messages: $("log").textContent.slice(0, 8000) };
+}
+function debugReportDialog(what) {
+  const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, "0")}${String(d.getDate()).padStart(2, "0")}-${String(d.getHours()).padStart(2, "0")}${String(d.getMinutes()).padStart(2, "0")}`;
+  openBrowser({ kind: "report", mode: "save", title: "Save a debug report", okLabel: "Save report", name: `oceanmeshstudio-report-${stamp}.zip`,
+    extra: `<div class="small" style="margin-bottom:4px">A zip with what happened in this session: the actions and their settings, how they ended, the errors with their details, the system (versions, cores) and a summary of the mesh, layers (names, files) and nests. <b>No data files and no mesh.</b> Read it if you like, then send it with your question.</div>
+      ${what ? `<div class="small" style="color:#b3261e;margin-bottom:4px">Last problem: ${escHtml(what)}</div>` : ""}
+      <label class="small">What were you doing when it went wrong? (goes into the report)</label>
+      <textarea id="dbgnote" rows="3" style="width:100%;box-sizing:border-box" placeholder="e.g. built the size function for nest 2 after changing h0"></textarea>`,
+    onOk: async (path) => {
+      let r; try { r = await post("/api/debug/report", { path, note: ($("dbgnote") || {}).value || "", client: debugClientState() }); } catch (e) { r = { ok: false, message: String(e) }; }
+      logLine(r.message || "Could not save the debug report."); toast(r.ok ? r.message : "Could not save the debug report: " + r.message, r.ok ? "ok" : "");
+    } });
+}
+
 // progress of the action in hand: stage, bar, elapsed time and time left, read from /api/progress (no state lock)
 function clockText(s) { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; }
 function showProgress(p, text) {
@@ -2828,6 +2866,13 @@ let toastTimer = null;
 function toast(msg, kind) {
   if (String(msg).includes("Stopped: nothing was changed")) { msg = "Stopped: nothing was changed."; kind = "ok"; }
   const t = $("toast"); t.textContent = msg; t.className = kind || ""; t.style.display = "block";
+  if (kind === "err") {                 // something went wrong: remember it, and offer a debug report
+    debugNote({ kind: "failed", message: String(msg).slice(0, 500) });
+    const b = document.createElement("button"); b.className = "toastrep"; b.textContent = "Save a debug report\u2026";
+    b.title = "Pack what happened (actions, settings, errors; no data) into a file to send, so this can be fixed";
+    b.onclick = (e) => { e.stopPropagation(); t.style.display = "none"; debugReportDialog(String(msg)); };
+    t.appendChild(document.createTextNode(" ")); t.appendChild(b);
+  }
   clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = "none"; }, kind === "err" ? 12000 : 5000);
 }
 $("toast").onclick = () => { $("toast").style.display = "none"; };
@@ -5216,7 +5261,7 @@ function fbPath() {
 function openBrowser({ kind, mode, title, okLabel, extra, name, dir, onOk }) {
   Object.assign(FB, { kind, mode, onOk });
   $("ftitle").textContent = title; $("fok").textContent = okLabel; $("fextra").innerHTML = extra || ""; $("fname").value = name || "";
-  $("ffilter").textContent = { mesh: "mesh files: .14 .grd .gr3 .2dm", project: "OceanMeshStudio projects: .om2c", vector: "shapefile .shp or GeoJSON .geojson" }[kind] || "data: .shp .geojson .kml .wkt .txt .csv .tif .asc .nc";
+  $("ffilter").textContent = { mesh: "mesh files: .14 .grd .gr3 .2dm", project: "OceanMeshStudio projects: .om2c", vector: "shapefile .shp or GeoJSON .geojson", report: "debug reports: .zip" }[kind] || "data: .shp .geojson .kml .wkt .txt .csv .tif .asc .nc";
   $("fdlg").style.display = "block";
   fbList(dir || lastDir(kind) || S.meta.start_dir);
   setTimeout(() => $("fname").focus(), 50);

@@ -99,6 +99,7 @@ class ChunkTree:
 
 from .. import cancel as CANCEL
 from .. import progress as PROGRESS
+from .. import debuglog as DEBUG
 from .. import wind as W
 
 
@@ -116,6 +117,7 @@ def _build():
 
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
+               "/api/debug/client", "/api/debug/report",
                "/api/bc/hover", "/api/files", "/api/examples/find"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
@@ -255,6 +257,28 @@ class State:
         if self.undo and self.mesh is not None and self.undo[-1][0] is self.mesh:
             self.undo.pop()
         self.log.append("stopped by the user")
+
+    def debug_summary(self):
+        """What the session holds, for a debug report: the mesh's counts, the layers (names, kinds, roles, files,
+        sizes), the nests and what is built, the constraint sets, the job, the settings.  No data."""
+        m = self.mesh
+        out = {"mesh": None if m is None else {"title": m.title, "nodes": int(m.n_nodes), "elements": int(m.n_elems),
+                                                "geographic": bool(m.geographic), "boundaries": len(m.boundaries),
+                                                "constraint edges": int(len(m.constraints)), "file": str(self.path or ""),
+                                                "attributes": sorted(m.node_attrs)},
+               "issues": self.report.counts() if self.report is not None else None,
+               "layers": [{k: L.info.get(k) for k in ("id", "kind", "name", "role", "path", "crs", "cells", "cell_size", "vertices",
+                                                       "parts", "resolution_text", "generated", "fast_copy", "made_from")}
+                          for L in self.layers.values()],
+               "build": {"domain": self.build.get("domain") is not None, "size function": self.build.get("efx") is not None,
+                         "nests": self.build.get("nests")},
+               "constraint sets": [{"nest": r["nest"], "nodes": len(r["ll"]), "edges": len(r["segs"]), "edited": r.get("edited", 0),
+                                    "out of date": self._cset_stale(r)} for r in (self.build.get("csets") or {}).get("sets", [])],
+               "job": None if not self.job else {k: self.job.get(k) for k in ("running", "done", "error", "progress")} | {"log": (self.job.get("log") or [])[-20:]},
+               "history": self.mesh_history, "undo steps": len(self.undo), "utm": self.utm,
+               "project": str(getattr(self, "project_path", "") or ""), "thresholds": asdict(self.thresholds),
+               "progress": PROGRESS.snapshot(), "log": self.log[-40:]}
+        return out
 
     HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/meshop": "mesh operation",
                "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit",
@@ -3236,6 +3260,7 @@ class State:
                 job["cancelled"] = True
             except Exception as exc:
                 traceback.print_exc()
+                DEBUG.error("mesh generation", exc, params=req)
                 job["error"] = f"{type(exc).__name__}: {exc}"
             finally:
                 job["running"] = False
@@ -3926,7 +3951,7 @@ def clean_path(path):
     return str(Path(p).expanduser())
 
 
-FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".ll", ".2dm", ".msh"), "project": (".om2c",), "vector": (".shp", ".geojson", ".json"),
+FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".ll", ".2dm", ".msh"), "project": (".om2c",), "report": (".zip",), "vector": (".shp", ".geojson", ".json"),
               "f13": (".13",), "table": (".txt", ".csv", ".table"), "f15": (".15",), "tides": (".nc",),
               "track": (".dat", ".txt", ".csv", ".22", ".atcf"), "owi": (".win", ".pre", ".221", ".222", ".txt", ".dat"),
               "data": (".shp", ".geojson", ".json", ".kml", ".wkt", ".txt", ".csv", ".xy", ".dat", ".tif", ".tiff", ".asc", ".nc")}
@@ -3982,6 +4007,7 @@ def make_handler(state: State):
             self.wfile.write(body)
 
         def _json(self, obj, code=200):
+            self._last_result = obj
             path = getattr(self, "_post_path", None)
             if code == 200 and path in State.HISTORY and isinstance(obj, dict):
                 try:
@@ -4047,16 +4073,24 @@ def make_handler(state: State):
                 self._send(404, b"not found", "text/plain")
             except Exception as exc:
                 traceback.print_exc()
-                self._json({"ok": False, "message": str(exc)}, 500)
+                DEBUG.error("GET " + urlparse(self.path).path, exc)
+                self._json({"ok": False, "message": str(exc), "error": True}, 500)
 
         def do_POST(self):
             path = urlparse(self.path).path
             token = PROGRESS.start(path) if path not in QUICK_PATHS else None
+            t0 = time.time()
+            self._last_result, self._post_req = None, None
             try:
                 self._do_post()
             finally:
                 if token is not None:
                     PROGRESS.finish(token)
+                if path not in QUICK_PATHS and not path.startswith("/api/debug/"):
+                    r = self._last_result if isinstance(self._last_result, dict) else {}
+                    DEBUG.record("action", path=path, params=self._post_req or {}, seconds=round(time.time() - t0, 2),
+                                 result="stopped" if r.get("cancelled") else ("ok" if r.get("ok", True) else "failed"),
+                                 message=str(r.get("message", ""))[:300])
 
         def _do_post(self):
             try:
@@ -4080,6 +4114,17 @@ def make_handler(state: State):
                     return self._json(state.contour_layer(req))
                 if path == "/api/size_check":
                     return self._json(state.size_check(req))
+                if path == "/api/debug/client":                # the page's own errors and failed actions
+                    for ev in (req.get("events") or [])[:200]:
+                        if isinstance(ev, dict):
+                            DEBUG.record("page", **{str(k): v for k, v in ev.items() if k not in ("t", "kind")})
+                    return self._json({"ok": True})
+                if path == "/api/debug/report":
+                    p = DEBUG.report(clean_path(req["path"]) if req.get("path") else None, state, req.get("note") or "",
+                                     req.get("client"))
+                    n = len(DEBUG.events("error")) + len(DEBUG.events("page"))
+                    return self._json({"ok": True, "path": str(p), "errors": n,
+                                       "message": f"Debug report saved: {p} ({n} error{'s' if n != 1 else ''} recorded this session)"})
                 if path == "/api/layer/fastcopy":
                     return self._json(state.fast_copy_layer(req))
                 if path == "/api/layer/smooth":
@@ -4258,7 +4303,8 @@ def make_handler(state: State):
                 self._json({"ok": False, "cancelled": True, "message": "Stopped: nothing was changed."})
             except Exception as exc:
                 traceback.print_exc()
-                self._json({"ok": False, "message": f"{type(exc).__name__}: {exc}"}, 500)
+                DEBUG.error("POST " + urlparse(self.path).path, exc, params=getattr(self, "_post_req", None) or {})
+                self._json({"ok": False, "error": True, "message": f"{type(exc).__name__}: {exc}"}, 500)
 
     return Handler
 
@@ -4322,6 +4368,9 @@ def serve(path=None, port=8765, host="127.0.0.1", utm=None, dt=None, open_browse
     port = p
     url = f"http://{host}:{port}/"
     print(f"Viewer at {url}  (Ctrl+C to stop)", flush=True)
+    DEBUG.record("note", message=f"viewer started at {url}", mesh=str(path or ""), system=DEBUG.system_info())
+    if DEBUG.session_log():
+        print(f"  session log: {DEBUG.session_log()}", flush=True)
     if open_browser:
         import webbrowser
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

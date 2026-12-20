@@ -89,6 +89,15 @@ and, once a few seconds and a few percent have passed, **about how long is left*
 nothing: results are only put in place when an action finishes (a raster stopped while it is added is not
 added).
 
+**When something goes wrong: a debug report.** Every action is recorded as it happens (its settings in short, how
+long it took, how it ended), with every error and its details and the page's own errors, in a session log in the
+cache folder (`~/.cache/oceanmeshstudio/logs`, the last 20 sessions; the terminal prints its path at start). Every
+error message has a **Save a debug report&hellip;** button (also under **File** and in **Messages**): it asks what you
+were doing and saves one zip with that note, the system (versions, cores, optional packages), the last actions and
+errors in full, a summary of the mesh, layers (names and files), nests and constraint sets, and the log. It holds
+no data files and no mesh; it is a plain zip, so you can read it before sending it with your question. If the
+viewer itself will not start, `oceanmeshstudio report` packs the recent session logs the same way.
+
 The **layer list** is grouped by what each layer is for, and each group folds away and shows or hides all of its
 layers with one tick (a group with nothing in it is unticked: on an empty viewer nothing is ticked, the mesh and
 issue-marker rows cannot be ticked until there is a mesh, and a row ticks itself when its first content arrives): **Mesh** (issue markers, the mesh, *Made from*, and its open, mainland, island and weir
@@ -350,6 +359,7 @@ oceanmeshstudio courant  fort.14 out.14 --dt 2 --cr 0.5
 oceanmeshstudio renumber fort.14 out.14
 oceanmeshstudio project  fort.14 out.14 --to EPSG:5070 [--from "utm 18N"]
 oceanmeshstudio fastcopy dem.tif          # a fast copy of a slow GeoTIFF in the cache, used from then on
+oceanmeshstudio report [--note "what I was doing"] [--out report.zip]    # a debug report from the recent sessions
 oceanmeshstudio list
 ```
 
@@ -655,7 +665,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
-            cancel.py (Stop)  progress.py (progress, elapsed time, time left)  cli.py  synthetic.py  gui/server.py  gui/index.html
+            cancel.py (Stop)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
 tests/      python -m pytest -q   (78 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
