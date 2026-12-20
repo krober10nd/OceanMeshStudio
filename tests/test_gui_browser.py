@@ -285,3 +285,7 @@ def test_layer_remove(tmp_path):
     spare.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
                      "geometry": {"type": "LineString", "coordinates": [[-75.6, 38.3], [-75.5, 38.35]]}}]}))
     run_part("layer_remove", st, {"SPARE": str(spare)})
+
+
+def test_constraint_set_delete():
+    run_part("cset_delete", _constraint_state())

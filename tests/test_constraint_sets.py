@@ -158,3 +158,42 @@ def test_state_import_export_and_project_round_trip(two_nests, tmp_path):
     assert r["ok"] and r["constraint_sets"] == 2
     pay = st2._cset_payload()
     assert [s["segments"] for s in pay["sets"]] == n0 and all(s["stale"] for s in pay["sets"])
+
+
+# ----------------------------------------------------------------------------- deleting sets (change add-patches-shoreline-edits-and-cleanup, part E)
+def test_delete_one_set_asks_for_hand_edits_and_undo_brings_it_back(two_nests):
+    st, req = two_nests
+    r = st.constraints_build({})
+    s1 = r["sets"][1]
+    x, y = s1["xy"][2]
+    for k in range(3):
+        st.constraints_edit({"nest": 1, "op": "move", "i": 2, "x": x + (k + 1) * 1e-6, "y": y})
+    q = st.constraints_delete({"nest": 1})
+    assert not q["ok"] and q["confirm"] and q["message"] == "Delete the set for nest 2 and its 3 hand edits?"
+    d = st.constraints_delete({"nest": 1, "confirm": True})
+    assert d["ok"] and [s["nest"] for s in d["sets"]] == [0] and d["can_restore"] and not d["none"]
+    back = st.constraints_restore({})
+    assert [s["nest"] for s in back["sets"]] == [0, 1] and back["sets"][1]["edited"] == 3 and not back["can_restore"]
+    assert np.allclose(back["sets"][1]["xy"][2], [x + 3e-6, y])
+    assert not st.constraints_restore({})["ok"]
+
+
+def test_generation_after_deleting_every_set_keeps_no_constraints(two_nests, tmp_path):
+    st, req = two_nests
+    st.constraints_build({})
+    _gen(st)
+    n_before = len(st.mesh.constraints)
+    assert n_before > 0
+    d = st.constraints_delete({"all": True})
+    assert d["ok"] and d["sets"] == [] and d["none"] and d["dropped"] == [] and "no constraints" in d["message"]
+    assert len(st.mesh.constraints) == n_before                 # the mesh already generated keeps its constraint edges
+    _gen(st)
+    assert len(st.mesh.constraints) == 0 and any("constraints: none" in t for t in st.job["log"])
+    # kept in a project: reopened, generation still enforces none
+    p = tmp_path / "p.om2c"
+    assert st.save_project({"path": str(p), "state": {}})["ok"]
+    st2 = type(st)(None, None)
+    assert st2.load_project({"path": str(p)})["ok"] and st2._csets()["none"]
+    # building sets again ends it
+    st.constraints_build({})
+    assert not st._csets()["none"]

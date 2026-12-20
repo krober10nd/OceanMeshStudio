@@ -51,14 +51,14 @@
 - [ ] Guide text
 
 ## Part E: delete constraint sets
-- [ ] `/api/constraints/delete` (one nest or all), undoable; question for hand edits
-- [ ] Layer row cross, "Delete set" and "Delete all sets" in step 4; Generate mesh list and badges updated
-- [ ] Tests:
-  - [ ] delete and undo
-  - [ ] generation after deletion enforces no constraints for that nest
-  - [ ] an existing mesh keeps its constraint edges
-  - [ ] browser check `cset_delete.js`
-- [ ] Guide text
+- [x] `/api/constraints/delete` (one nest or all), undoable; question for hand edits
+- [x] Layer row cross, "Delete set" and "Delete all sets" in step 4; Generate mesh list and badges updated
+- [x] Tests:
+  - [x] delete and undo
+  - [x] generation after deletion enforces no constraints for that nest
+  - [x] an existing mesh keeps its constraint edges
+  - [x] browser check `cset_delete.js`
+- [x] Guide text
 
 ## Finish
 - [ ] `python -m pytest -q` passes; no page errors in any browser check

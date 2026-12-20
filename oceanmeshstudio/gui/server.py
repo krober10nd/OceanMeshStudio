@@ -1494,7 +1494,7 @@ class State:
                    "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh,
                    "state": req.get("state") or {}, "constraint_sets": csets,
                    "mesh_history": self.mesh_history if self.mesh is not None else [], "earlier_meshes": self.earlier_meshes,
-                   "constraint_settings": {k: (self.build.get("csets") or {}).get(k) for k in ("collar", "clean")}}
+                   "constraint_settings": {k: (self.build.get("csets") or {}).get(k) for k in ("collar", "clean", "none")}}
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(json.dumps(doc, indent=1))
             os.replace(tmp, p)
@@ -1546,6 +1546,8 @@ class State:
             self.generated_from = None
             self.layers.clear()
             self.build = {"domain": None, "efx": None, "invert": False}
+            if (doc.get("constraint_settings") or {}).get("none") and not doc.get("constraint_sets"):
+                self._csets()["none"] = True              # every set had been deleted: still no constraints
             if doc.get("constraint_sets"):                 # kept as they were; out of date until rebuilt or used as they are
                 cst = doc.get("constraint_settings") or {}
                 C = self._csets()
@@ -2936,7 +2938,8 @@ class State:
         st.update(points=int(sum(s["points"] for s in sets)), segments=int(sum(s["segments"] for s in sets)), chains=len(chains))
         return {"ok": True, "message": message, "sets": sets, "stats": st, "chains": chains, "closed": closed,
                 "points": points, "h": hh, "conflicts": C.get("conflicts", []), "collar": C["collar"],
-                "dropped": C.get("pieces", []), "per_layer": C.get("per_layer", [])}
+                "dropped": C.get("pieces", []), "per_layer": C.get("per_layer", []),
+                "can_restore": bool(C.get("deleted")), "none": bool(C.get("none"))}
 
     def constraints_build(self, req):
         """Resample and clean the constraint layers with the size function (high-fidelity meshing) and keep the
@@ -2956,7 +2959,7 @@ class State:
             clean = bool(req.get("clean", True))
             cs = build_constraints(D, S, collar=collar, clean=clean)
             st = cs.stats
-            C.update(collar=collar, clean=clean, stats=dict(st), per_layer=cs.per_layer)
+            C.update(collar=collar, clean=clean, stats=dict(st), per_layer=cs.per_layer, none=False)
             cl = D.to_lonlat(cs.conflicts) if len(cs.conflicts) else np.zeros((0, 2))
             C["conflicts"] = lonlat_to_merc(cl[:, 0], cl[:, 1]).round(10).tolist() if len(cl) else []
             pieces = []
@@ -3044,6 +3047,51 @@ class State:
             rec["ll"], rec["segs"], rec["h"], rec["edited"] = src.pop()
             return self._cset_payload(("Redone" if redo else "Undone") + f": constraint set, nest {rec['nest'] + 1}")
 
+    def constraints_delete(self, req):
+        """Delete one nest's constraint set (nest=k) or all of them (all=true).  A set with hand edits needs
+        confirm=true (the answer says how many edits).  Undoable with constraints_restore; generation then
+        enforces no constraints for those nests until a set is built again.  A mesh already generated keeps its
+        constraint edges."""
+        with self.lock:
+            C = self._csets()
+            gone = list(C["sets"]) if req.get("all") else [r for r in C["sets"] if r["nest"] == int(req.get("nest", -1))]
+            if not gone:
+                return {"ok": False, "message": "No such constraint set."}
+            edits = sum(int(r.get("edited", 0)) for r in gone)
+            what = "every constraint set" if req.get("all") and len(gone) > 1 else f"the set for nest {gone[0]['nest'] + 1}" \
+                if len(gone) == 1 else f"{len(gone)} constraint sets"
+            if edits and not req.get("confirm"):
+                return {"ok": False, "confirm": True, "edits": edits,
+                        "message": f"Delete {what} and its {edits:,} hand edit{'s' if edits != 1 else ''}?"}
+            C.setdefault("deleted", []).append({"sets": gone, "none": bool(C.get("none")),
+                                                "drawn": {k: C.get(k) for k in ("pieces", "conflicts", "per_layer", "stats")}})
+            del C["deleted"][:-20]
+            C["sets"] = [r for r in C["sets"] if not any(r is g for g in gone)]
+            if not C["sets"]:
+                C["none"] = True                     # generation enforces nothing (rather than building sets itself)
+                C.update(pieces=[], conflicts=[], per_layer=[], stats={})   # nothing left to draw from the last build
+            msg = f"Deleted {what}" + (f" ({edits:,} hand edits)" if edits else "") + (
+                "; generation now enforces no constraints until sets are built again" if not C["sets"] else "")
+            self.log.append(msg)
+            return self._cset_payload(msg)
+
+    def constraints_restore(self, req):
+        """Undo the last constraint set deletion."""
+        with self.lock:
+            C = self._csets()
+            if not C.get("deleted"):
+                return {"ok": False, "message": "No deleted constraint set to bring back."}
+            d = C["deleted"].pop()
+            have = {r["nest"] for r in C["sets"]}
+            C["sets"] = sorted(C["sets"] + [r for r in d["sets"] if r["nest"] not in have], key=lambda r: r["nest"])
+            C["none"] = d["none"] if not C["sets"] else False
+            if d.get("drawn") and not C.get("pieces") and not C.get("per_layer"):
+                C.update({k: v for k, v in d["drawn"].items() if v is not None})
+            msg = "Brought back the constraint set" + ("s" if len(d["sets"]) > 1 else "") + " of nest " + \
+                  ", ".join(str(r["nest"] + 1) for r in d["sets"])
+            self.log.append(msg)
+            return self._cset_payload(msg)
+
     def constraints_export(self, req):
         from ..constraints import write_set
         with self.lock:
@@ -3088,6 +3136,10 @@ class State:
         merged; with no sets built, they are built now (as before this step existed)."""
         from ..constraints import build_constraints, merge_sets
         C = self.build.get("csets")
+        if C and not C["sets"] and C.get("none"):           # every set was deleted: no constraints
+            if log is not None:
+                log.append("constraints: none (the constraint sets were deleted)")
+            return merge_sets([], collar)
         if not C or not C["sets"]:
             cs = build_constraints(D, S, collar=collar, clean=clean)
             return cs
@@ -4248,6 +4300,10 @@ def make_handler(state: State):
                     return self._json(state.constraints_undo(req))
                 if path == "/api/constraints/redo":
                     return self._json(state.constraints_undo(req, redo=True))
+                if path == "/api/constraints/delete":
+                    return self._json(state.constraints_delete(req))
+                if path == "/api/constraints/restore":
+                    return self._json(state.constraints_restore(req))
                 if path == "/api/constraints/export":
                     return self._json(state.constraints_export(req))
                 if path == "/api/constraints/import":

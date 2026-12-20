@@ -1659,7 +1659,7 @@ function renderBranches(box, rows) {
     box.appendChild(b);
   };
   const setLine = (nests) => nests.map(k => { const s = sets.find(x => x.nest === k);
-    return { html: `<label class="row" style="margin:0"><input type="checkbox" class="hfvis" ${S.hfHidden ? "" : "checked"} title="Show or hide the constraint sets on the map"><span class="chip" style="background:${HF_STYLE.kept.colour}"></span><b>constraints, nest ${k + 1}</b></label>` +
+    return { html: `<label class="row" style="margin:0"><input type="checkbox" class="hfvis" ${S.hfHidden ? "" : "checked"} title="Show or hide the constraint sets on the map"><span class="chip" style="background:${HF_STYLE.kept.colour}"></span><b>constraints, nest ${k + 1}</b></label>` + (s ? `<button class="ic csrm" data-nest="${k}" title="Delete this constraint set (undoable)" style="float:right">&#10005;</button>` : "") +
       `<div class="small">${s ? `${s.points.toLocaleString()} nodes, ${s.segments.toLocaleString()} edges${s.edited ? ", edited" : ""}${s.stale ? " &middot; out of date" : ""}` : "set no longer in view"}</div>`, from: "", hl: false }; });
   if (m.has_mesh) {
     const items = [];
@@ -3582,34 +3582,53 @@ function setHf(r) {
 }
 async function refreshConstraintSets() {
   let r; try { r = await post("/api/constraints/sets", {}); } catch (e) { return; }
-  if (r && r.ok && r.sets && r.sets.length) setHf(r); else { renderGenSets(); renderSteps(); }
+  if (r && r.ok && ((r.sets && r.sets.length) || r.can_restore || r.none || (S.hf && S.hf.sets && S.hf.sets.length))) setHf(r); else { renderGenSets(); renderSteps(); }
 }
 // ---- the sets: one per nest, listed with their checks; edited by hand with the tools below
 const CS_FLAG = { cross: { colour: "#d32f2f", label: "crossing another edge" }, dense: { colour: "#e67e00", label: "closer than half the local size" },
   sparse: { colour: "#1565c0", label: "longer than 1.5 times the local size" }, near: { colour: "#e67e00", label: "node within half a size of the boundary" } };
 function renderCsets() {
   const box = $("csetlist"); const sets = (S.hf && S.hf.sets) || [];
-  if (!sets.length) { box.innerHTML = ""; return; }
+  const undoBtn = S.hf && S.hf.can_restore ? `<button id="csrestore" title="Bring back the constraint set(s) deleted last">Undo delete</button>` : "";
+  if (!sets.length) { box.innerHTML = undoBtn ? `<div class="row">${S.hf.none ? '<span class="small">No constraint sets: generation keeps no constraint edges.</span>' : ""} ${undoBtn}</div>` : "";
+    if ($("csrestore")) $("csrestore").onclick = restoreCsets; return; }
   box.innerHTML = `<table class="cstab">` + sets.map(s => {
     const fl = Object.entries(s.flags || {}).filter(([k, v]) => v.length).map(([k, v]) => `<span style="color:${CS_FLAG[k].colour}" title="${CS_FLAG[k].label}">${v.length.toLocaleString()} ${k === "near" ? "near the boundary" : k}</span>`).join(" &middot; ");
     const st = s.stale ? `<span class="csstale" title="Built from an earlier domain or size function: rebuild it, or use it as it is">&#10005; out of date</span>` : `<span class="csok">&#10003;</span>`;
     return `<tr data-nest="${s.nest}"><td><b>${escHtml(s.name)}</b> ${st}<div class="small">${s.points.toLocaleString()} nodes, ${s.segments.toLocaleString()} edges${s.edited ? ` &middot; ${s.edited} hand edit${s.edited > 1 ? "s" : ""}` : ""}${fl ? "<br>" + fl : ""}</div></td>
-      <td style="white-space:nowrap"><button class="csed" title="Edit this set's nodes and edges on the map">${S.cedit && S.cedit.nest === s.nest ? "Editing" : "Edit"}</button><button class="cssave" title="Save this set as a shapefile or GeoJSON of lines (its vertices are the nodes)">Save&hellip;</button></td></tr>`;
-  }).join("") + `</table>`;
+      <td style="white-space:nowrap"><button class="csed" title="Edit this set's nodes and edges on the map">${S.cedit && S.cedit.nest === s.nest ? "Editing" : "Edit"}</button><button class="cssave" title="Save this set as a shapefile or GeoJSON of lines (its vertices are the nodes)">Save&hellip;</button><button class="csdel" title="Delete this constraint set (undoable): generation then keeps no constraint edges in this nest until a set is built again">Delete set</button></td></tr>`;
+  }).join("") + `</table>` + `<div class="row">${sets.length > 1 ? `<button id="csdelall" title="Delete every constraint set (undoable)">Delete all sets</button>` : ""}${undoBtn}</div>`;
+  if ($("csdelall")) $("csdelall").onclick = () => deleteCsets({ all: true });
+  if ($("csrestore")) $("csrestore").onclick = restoreCsets;
   for (const tr of box.querySelectorAll("tr[data-nest]")) {
     const k = +tr.dataset.nest;
     tr.querySelector(".csed").onclick = () => { if (S.cedit && S.cedit.nest === k) stopCsEdit(); else startCsEdit(k); };
+    tr.querySelector(".csdel").onclick = () => deleteCsets({ nest: k });
     tr.querySelector(".cssave").onclick = () => openBrowser({ kind: "vector", mode: "save", title: "Save the constraint set as", okLabel: "Save", name: `constraints_nest${k + 1}.shp`,
       extra: `<label class="row"><input type="checkbox" id="csow"> overwrite an existing file</label><div class="small">.shp: ESRI shapefile (lines; with .shx, .dbf and .prj); .geojson: GeoJSON. Longitude/latitude; each line's vertices are the set's nodes.</div>`,
       onOk: async (path) => { const r = await post("/api/constraints/export", { nest: k, path, overwrite: $("csow").checked }); logLine(r.message); toast(r.message, r.ok ? "ok" : "err"); } });
   }
 }
+// deleting constraint sets: one nest's (the cross on its row, Delete set) or all; asks when there are hand edits
+async function deleteCsets(req) {
+  let r = await post("/api/constraints/delete", req);
+  if (!r.ok && r.confirm) { if (!confirm(r.message)) return; r = await post("/api/constraints/delete", { ...req, confirm: true }); }
+  if (!r.ok) { toast(r.message, "err"); return; }
+  if (S.cedit && !(r.sets || []).some(s => s.nest === S.cedit.nest)) stopCsEdit();
+  S.genSets = null; setHf(r); renderLayerList(); toast(r.message, "ok"); logLine(r.message);
+}
+async function restoreCsets() {
+  const r = await post("/api/constraints/restore", {});
+  if (!r.ok) { toast(r.message, "err"); return; }
+  S.genSets = null; setHf(r); renderLayerList(); toast(r.message, "ok"); logLine(r.message);
+}
+document.addEventListener("click", (e) => { const b = e.target.closest && e.target.closest(".csrm"); if (b) { e.stopPropagation(); deleteCsets({ nest: +b.dataset.nest }); } });
 function renderGenSets() {
   const box = $("gensets"); if (!box) return;
   const sets = (S.hf && S.hf.sets) || [];
   if (!sets.length) {
     const n = inputLines().filter(L => L.role === "constraint" || (L.role === "feature" && L.both)).length;
-    box.innerHTML = n ? "No constraint sets built yet: the constraint layers are resampled when the mesh is generated (step 4 shows them and lets you edit them first)." : "None: no line layer has the role constraint.";
+    box.innerHTML = S.hf && S.hf.none ? "None: the constraint sets were deleted (build them again in step 4 to keep constraint edges)." : n ? "No constraint sets built yet: the constraint layers are resampled when the mesh is generated (step 4 shows them and lets you edit them first)." : "None: no line layer has the role constraint.";
     S.genSets = null; return;
   }
   if (!S.genSets || S.genSets.sig !== sets.map(s => s.nest + (s.stale ? "s" : "")).join(",")) S.genSets = { sig: sets.map(s => s.nest + (s.stale ? "s" : "")).join(","), on: new Set(sets.filter(s => !s.stale).map(s => s.nest)) };
@@ -3687,6 +3706,7 @@ $("csimport").onclick = () => {
 };
 function renderHfInfo() {
   const H = S.hf; if (!H) { $("hfinfo").innerHTML = ""; $("hftable").innerHTML = ""; return; }
+  if (H.sets && !H.sets.length) { $("hfinfo").innerHTML = H.none ? "No constraint sets (deleted)." : ""; $("hftable").innerHTML = ""; return; }
   const st = H.stats || {}, f = (n) => (n || 0).toLocaleString();
   const sw = (k) => `<span class="hfsw" style="border-top:3px ${HF_STYLE[k].dash.length ? "dashed" : "solid"} ${HF_STYLE[k].colour}"></span>`;
   const SHORT = { kept: "kept (element edges)", near_boundary: "near the boundary", conflict: "conflict or crossing", short: "too short" };
