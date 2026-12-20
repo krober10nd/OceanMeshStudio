@@ -28,11 +28,11 @@ page errors. All parts are built in one chat, in the order A, B, C, D, E, F.
 - [x] C.4 Tests: edited table used by Apply and round-trips through a file; hover values for depth, an f13 attribute, quality; browser script
 
 ## D. Elevation model stacks [6]
-- [ ] D.1 `geodata.RasterStack`; last-wins `elevation_on_grid`, `grid_data`, `interp_depth` over a stack; windowed reads per member
-- [ ] D.2 Default order coarsest to finest; nests' `dems` read in that order (behaviour change noted in the guide)
-- [ ] D.3 Elevation models window: reorder, include, sort, footprints; stack offered in nest cards, bathymetry and nodal "from a raster"
-- [ ] D.4 Stack saved in project files (VRT files deferred)
-- [ ] D.5 Tests: overlap precedence (fine over coarse, then reordered); holes in the fine model filled by the coarse; memory bound (no full read); ECGC numbers unchanged with one model
+- [x] D.1 `geodata.RasterStack`; last-wins `elevation_on_grid`, `grid_data`, `interp_depth` over a stack; windowed reads per member
+- [x] D.2 Default order coarsest to finest; nests' `dems` read in that order (behaviour change noted in the guide)
+- [x] D.3 Elevation models window: reorder, include, sort, footprints; stack offered in nest cards, bathymetry and nodal "from a raster"
+- [x] D.4 Stack saved in project files (VRT files deferred)
+- [x] D.5 Tests: overlap precedence (fine over coarse, then reordered); holes in the fine model filled by the coarse; memory bound (no full read); ECGC numbers unchanged with one model
 
 ## E. Wind forcing [7]
 - [ ] E.1 `wind.py`: ATCF best-track reader; fort.22 writer clipped to the run

@@ -214,3 +214,107 @@ def test_inspect_values(small):
     w = st.inspect({"x": c[0], "y": c[1], "field": "f13:surface_directional_effective_roughness_length:max"})
     assert w["kind"] == "node" and np.allclose(w["node_values"], t) and len(w["all_values"][0]) == 12
     assert not st.inspect({"x": 99.0, "y": 99.0, "field": "quality"})["ok"]
+
+
+# ----------------------------------------------------------------------------- D: elevation model stacks
+def _dem(name, x0, y0, nx, ny, d, value, holes=None, reads=None):
+    """A geographic elevation model filled with `value` (NaN where holes is True); `reads` records every window read."""
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    z = np.full((ny, nx), value, np.float32)
+    if holes is not None:
+        z[holes(np.arange(ny)[:, None], np.arange(nx)[None, :])] = np.nan
+    def reader(r0, r1, c0, c1, s):
+        if reads is not None:
+            reads.append((r1 - r0) * (c1 - c0) // max(s, 1) ** 2)
+        return z[r0:r1:s, c0:c1:s]
+    return G.RasterLayer(name, "", CRS.geographic(), nx, ny, x0, y0, d, -d, reader)
+
+
+def test_stack_order_finest_wins_holes_filled_and_reorder(small):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    m = small
+    lo, hi = m.xy.min(0), m.xy.max(0)
+    coarse = _dem("coarse", lo[0] - 1, hi[1] + 1, 60, 60, 1 / 15, -100.0)           # 4 arc-minutes, covers all
+    cx = 0.5 * (lo[0] + hi[0])
+    fine = _dem("fine", cx, hi[1] + 0.01, 400, 400, 1 / 1200, -5.0,                  # 3 arc-seconds, east half
+                holes=lambda r, c: (r < 120) & (c < 120))
+    assert [L.name for L in G.coarse_to_fine([fine, coarse])] == ["coarse", "fine"]
+    st = G.RasterStack.coarse_to_fine([fine, coarse])
+    out, info = G.interp_depth(m, st, CRS.geographic(), method="linear")
+    d = out.depth
+    ll = m.xy
+    on_fine = (ll[:, 0] > cx + 0.01) & (ll[:, 0] < cx + 400 / 1200 - 0.01) & (ll[:, 1] < hi[1] - 0.01 - 120 / 1200) & (ll[:, 1] > hi[1] + 0.01 - 400 / 1200 + 0.01)
+    off_fine = ll[:, 0] < cx - 0.01
+    assert on_fine.sum() > 20 and off_fine.sum() > 20
+    assert np.allclose(d[on_fine], 5.0) and np.allclose(d[off_fine], 100.0)
+    hole = (ll[:, 0] > cx + 0.01) & (ll[:, 0] < cx + 120 / 1200 - 0.01) & (ll[:, 1] > hi[1] + 0.01 - 120 / 1200 + 0.01)
+    if hole.any():
+        assert np.allclose(d[hole], 100.0)                       # the fine model's hole is filled by the coarse one
+    rev, _ = G.interp_depth(m, G.RasterStack("rev", [fine, coarse]), CRS.geographic(), method="linear")
+    assert np.allclose(rev.depth[on_fine], 100.0)                # reordered: the coarse model now wins everywhere
+    # cell averaging works member by member too
+    ca, info = G.interp_depth(m, st, CRS.geographic(), method="ca")
+    assert np.allclose(ca.depth[on_fine], 5.0) and info["set"] == m.n_nodes
+
+
+def test_elevation_on_grid_is_last_wins():
+    from oceanmeshstudio.grid import Grid, elevation_on_grid
+    from oceanmeshstudio.mesh import TransverseMercator
+    from oceanmeshstudio import geodata as G
+    coarse = _dem("coarse", -76.5, 39.0, 40, 40, 1 / 20, -100.0)
+    fine = _dem("fine", -76.0, 38.6, 200, 200, 1 / 1000, -5.0)
+    tm = TransverseMercator.centred_on(np.array([-76.2, -75.8]))
+    x0, y0 = tm.forward(np.array([-76.1]), np.array([38.45]))[0]
+    g = Grid(tm, x0, y0, 500.0, 60, 40)
+    z1 = elevation_on_grid(g, [coarse, fine])
+    z2 = elevation_on_grid(g, [fine, coarse])
+    assert np.isclose(z1, -5.0).any() and np.isclose(z1, -100.0).any()   # the fine one wins on its footprint
+    assert np.allclose(z2, -100.0)                               # listed first, it only fills; the coarse covers all
+    z3 = elevation_on_grid(g, G.RasterStack("s", [coarse, fine]))
+    assert np.array_equal(z1, z3, equal_nan=True)
+
+
+def test_stack_reads_only_windows(small):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    reads = []
+    lo, hi = small.xy.min(0), small.xy.max(0)
+    big = _dem("global", -180.0, 90.0, 21600, 10800, 1 / 60, -50.0, reads=reads)   # 233 million cells, never read whole
+    near = _dem("local", lo[0], hi[1], 100, 100, 0.001, -1.0)
+    out, info = G.interp_depth(small, G.RasterStack("s", [big, near]), CRS.geographic(), method="ca")
+    assert info["set"] == small.n_nodes and reads
+    assert max(reads) < 0.01 * 21600 * 10800
+
+
+def test_state_dem_stack(small):
+    from oceanmeshstudio.gui.server import State
+    st = State(small.copy(), None)
+    lo, hi = st.mesh.xy.min(0), st.mesh.xy.max(0)
+    a = st._register_layer(_dem("coarse", lo[0] - 1, hi[1] + 1, 60, 60, 1 / 15, -100.0))["id"]
+    b = st._register_layer(_dem("fine", lo[0] - 0.01, hi[1] + 0.01, 1300, 1300, 1 / 1000, -5.0))["id"]
+    # default: coarsest first, so the fine one wins
+    assert [L.name for L in st._dem_stack()] == ["coarse", "fine"]
+    r = st.interp({"layer": "stack", "method": "linear"})
+    assert r["ok"] and "later ones taking precedence" in r["message"] and np.allclose(st.mesh.depth, 5.0)
+    assert st.set_dem_order({"order": [b, a]})["ok"]
+    assert [L.name for L in st._dem_stack()] == ["fine", "coarse"]
+    st.interp({"layers": [b, a], "method": "linear"})
+    assert np.allclose(st.mesh.depth, 100.0)
+    assert not st.set_dem_order({"order": [999]})["ok"]
+    # nodal values from the stack
+    st.set_dem_order({"order": [a, b]})
+    r = st.f13_set({"name": "sea_surface_height_above_geoid", "mode": "raster", "layer": "stack", "layers": [a, b]})
+    from oceanmeshstudio import nodal as N
+    assert r["ok"] and np.allclose(N.get(st.mesh, "sea_surface_height_above_geoid"), -5.0)
+    # colouring without depths follows the stack: the fine model first
+    assert [L.name for L in st._topobathy_layers()] == ["fine", "coarse"]
+
+
+def test_nest_extent_from_all_its_elevation_models():
+    from oceanmeshstudio.domain import Domain, Nest
+    a = _dem("a", -76.0, 39.0, 10, 10, 0.1, -10.0)
+    b = _dem("b", -75.5, 39.5, 10, 10, 0.1, -10.0)
+    pts = Domain._extent_points(Nest("n", dems=[a, b], h0=1000))
+    assert pts[0, 0] < -75.9 and pts[1, 0] > -74.7 and pts[1, 1] > 39.4 and pts[0, 1] < 38.2

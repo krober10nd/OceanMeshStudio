@@ -326,9 +326,12 @@ class _Decimated:
 
 
 def elevation_on_grid(grid: Grid, layers, stride=1):
-    """Elevation from a list of raster layers in priority order (later layers fill where earlier have none)."""
+    """Elevation from a stack of raster layers (or a RasterStack): later layers take precedence wherever they have
+    data, as OceanMesh2D msh.interp with a cell array, so the usual order is coarsest to finest.  The finest is read
+    first and each earlier layer only fills what is still missing, so a fully covered grid reads nothing more."""
+    layers = list(getattr(layers, "members", layers))
     z = np.full(grid.ny * grid.nx if stride == 1 else len(grid.points(stride)), np.nan)
-    for L in layers:
+    for L in reversed(layers):
         miss = ~np.isfinite(z)
         if not miss.any():
             break

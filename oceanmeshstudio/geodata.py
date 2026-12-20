@@ -802,6 +802,59 @@ def grid_data(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca",
     return K, out
 
 
+def cell_size_m(layer):
+    """A raster's cell size in metres (east-west at its middle latitude for degrees)."""
+    d = abs(float(layer.dx))
+    if layer.crs.projected:
+        return d * float(layer.crs.unit or 1.0)
+    bb = layer.lonlat_bbox()
+    return d * M_PER_DEG_LON * max(math.cos(math.radians(0.5 * (bb[1] + bb[3]))), 0.05)
+
+
+def coarse_to_fine(layers):
+    """Elevation models in the default stack order: coarsest first, so the finest takes precedence (ties keep
+    their order)."""
+    return sorted(layers, key=lambda L: -cell_size_m(L))
+
+
+@dataclass
+class RasterStack:
+    """Elevation models used together (the idea of a GDAL VRT, without a mosaic): later members take precedence
+    wherever they have data, as OceanMesh2D msh.interp with a cell array of geodata.  Nothing is merged: each look-up
+    reads only the windows it needs from each member, finest first, and earlier members only fill what is missing."""
+    name: str
+    members: list
+    kind: str = "stack"
+
+    @classmethod
+    def coarse_to_fine(cls, layers, name="elevation models"):
+        return cls(name, coarse_to_fine(layers))
+
+    def lonlat_bbox(self):
+        bb = np.array([L.lonlat_bbox() for L in self.members])
+        return [float(bb[:, 0].min()), float(bb[:, 1].min()), float(bb[:, 2].max()), float(bb[:, 3].max())]
+
+
+def _stack_values(mesh, stack, mesh_crs, nodes, getter):
+    """Run `getter(layer, nodes) -> (K, z)` over a stack's members, highest precedence first, each only on the nodes
+    still without a value.  Returns (K, z) for all the asked nodes (NaN where no member has data)."""
+    K = np.arange(mesh.n_nodes) if nodes is None else np.asarray(nodes, np.int64)
+    z = np.full(len(K), np.nan)
+    pos = {int(k): j for j, k in enumerate(K)} if nodes is not None else None
+    for L in reversed(list(stack.members)):
+        miss = np.flatnonzero(~np.isfinite(z))
+        if not len(miss):
+            break
+        k, v = getter(L, K[miss])
+        if len(k) == 0:
+            continue
+        v = np.asarray(v, float)
+        slots = np.asarray(k, np.int64) if pos is None else np.fromiter((pos[int(i)] for i in k), np.int64, len(k))
+        fill = np.isfinite(v) & ~np.isfinite(z[slots])
+        z[slots[fill]] = v[fill]
+    return K, z
+
+
 def interp_depth(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca", N=1.0, elevation=True,
                  offset=0.0, min_depth=-np.inf, max_depth=np.inf, ignore_overland=False, fill="ignore"):
     """New mesh with depth (positive down) from the grid at the given nodes (all by default).
@@ -813,8 +866,12 @@ def interp_depth(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="c
     that has one, as OceanMesh2D's 'fillinside' does.  Nodes outside the grid keep their depth.
     Returns (new mesh, info).
     """
-    K, z = grid_data(mesh, raster, mesh_crs, nodes, method, N) if not ignore_overland else \
-        _grid_data_ignore_overland(mesh, raster, mesh_crs, nodes, method, N, elevation, offset)
+    one = (lambda L, nd: grid_data(mesh, L, mesh_crs, nd, method, N)) if not ignore_overland else \
+        (lambda L, nd: _grid_data_ignore_overland(mesh, L, mesh_crs, nd, method, N, elevation, offset))
+    if getattr(raster, "kind", None) == "stack":     # each member at its own cell size, finest wins
+        K, z = _stack_values(mesh, raster, mesh_crs, nodes, one)
+    else:
+        K, z = one(raster, nodes)
     if not ignore_overland:
         z = z + offset
     d = -z if elevation else z
@@ -937,9 +994,11 @@ def resolution_text(r):
     if r["kind"] == "cells":
         if r["units"] == "degrees":
             a = r["arcsec"]
-            head = f"{a:.3g} arc-second cells" if a < 60 else f"{num(r['dx'])} degree cells"
             dxy = num(r["dx"]) if abs(r["dx"] - r["dy"]) < 1e-12 else f"{num(r['dx'])} x {num(r['dy'])}"
-            return f"{head} ({dxy} degrees; about {m(r['dy_m'])} north-south, {m(r['dx_m'])} east-west)"
+            about = f"about {m(r['dy_m'])} north-south, {m(r['dx_m'])} east-west"
+            if a < 60:
+                return f"{a:.3g} arc-second cells ({dxy} degrees; {about})"
+            return f"{dxy} degree cells ({a / 60:.3g} arc-minutes; {about})"
         dxy = num(r["dx"]) if abs(r["dx"] - r["dy"]) < 1e-9 else f"{num(r['dx'])} x {num(r['dy'])}"
         return f"{dxy} {r['units']} cells" + ("" if r["units"] == "m" else f" (about {m(r['dx_m'])})")
     if r.get("median") is None:

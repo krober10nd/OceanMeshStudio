@@ -181,6 +181,13 @@
   #efxlegend .ticks { position:relative; height:13px; font-size:9.5px; color:#444; }
   #efxlegend .ticks span { position:absolute; transform:translateX(-50%); white-space:nowrap; }
   #efxlegend .mm { display:flex; justify-content:space-between; font-weight:bold; }
+  #demwin { position:absolute; left:12px; bottom:40px; width:400px; max-height:70%; overflow:auto; background:rgba(255,255,255,.98); border:1px solid #b9b7af; border-radius:6px; box-shadow:0 4px 18px rgba(0,0,0,.22); z-index:6; font-size:12px; }
+  #demwin .kh { display:flex; align-items:center; gap:6px; padding:6px 8px; border-bottom:1px solid #eee; } #demwin .kh .small { flex:1; }
+  #demwin .pad { padding:4px 8px; }
+  #demwin .drow { display:flex; align-items:center; gap:6px; padding:4px 8px; border-top:1px solid #f0efe9; background:#fff; }
+  #demwin .drow.off { opacity:.5; } #demwin .drow.dover { box-shadow:inset 0 2px 0 var(--accent); } #demwin .drow.dragging { opacity:.4; }
+  #demwin .dh { cursor:grab; color:#999; letter-spacing:-3px; } #demwin .dn { width:14px; color:#777; }
+  #demwin .dsw { width:12px; height:12px; border:2px dashed; flex:none; } #demwin .dname { flex:1; display:flex; flex-direction:column; }
   #keys { position:fixed; right:14px; top:54px; width:720px; max-width:calc(100vw - 28px); max-height:calc(100vh - 80px); overflow-y:scroll; scrollbar-gutter:stable; background:rgba(255,255,255,.98); border:1px solid #b9b7af; border-radius:6px; box-shadow:0 4px 18px rgba(0,0,0,.22); z-index:40; font-size:12px; }
   #keys::-webkit-scrollbar { width:11px; } #keys::-webkit-scrollbar-track { background:#f0efea; border-radius:6px; }
   #keys::-webkit-scrollbar-thumb { background:#a9b2ba; border-radius:6px; border:2px solid #f0efea; } #keys::-webkit-scrollbar-thumb:hover { background:#7f8b96; }
@@ -347,6 +354,10 @@
   <canvas id="ov"></canvas>
   <div id="shapecard" style="display:none"></div>
 <div id="efxlegend" style="display:none"></div>
+  <div id="demwin" style="display:none"><div class="kh"><b>Elevation models</b><span class="small" id="demsum"></span><button class="ic" id="demwinclose" title="Close">&#10005;</button></div>
+    <div class="small pad">Models are applied top to bottom: each later row takes precedence wherever it has data, and earlier rows fill the rest (OceanMesh2D's <i>interp</i> with several models). The usual order is coarsest to finest. Nothing is merged: each look-up reads only what it needs from each model. Untick a model to leave it out of the stack (bathymetry, colouring and nodal values); each nest's card chooses its own models, in this order.</div>
+    <div id="demrows"></div>
+    <div class="row pad"><button id="demsort">Sort coarsest to finest</button></div></div>
   <div id="keys" style="display:none"><div class="kh"><b>Shortcuts</b><span class="small" id="kplat"></span><button class="ic" id="keysclose" title="Close (Esc or ?)">&#10005;</button></div><div class="kb" id="keysbody"></div></div>
   <div id="island"><div class="ih" title="Drag to move"><b>Mesh quality</b><span class="small" id="islandsub"></span><button class="ic" id="islandmin" title="Minimize">&#8211;</button></div><div class="ib" id="islandbody"></div></div>
   <div id="topright"><div id="marklegend" style="display:none"></div><div id="info"></div></div>
@@ -494,7 +505,7 @@
     </div></details>
     <details class="acc" id="i-bathy"><summary>Bathymetry from an elevation model</summary><div class="body">
       <div class="hint">Interpolate topobathymetry from an elevation model layer (add one with <b>Add data&hellip;</b>). Cell averaging follows OceanMesh2D's GridData: each node gets the mean of the grid cells in a box sized by its elements (times N).</div>
-      <label>Elevation model <select id="idem"></select></label>
+      <div class="row"><label style="flex:1">Elevation model <select id="idem"></select></label><button id="idemwin" title="Order the elevation models of the stack">Order&hellip;</button></div>
       <label>Method <select id="im"><option value="ca">cell averaging (OceanMesh2D GridData)</option><option value="linear">bilinear</option></select></label>
       <div class="grid2">
         <label>stencil factor N</label><input type="text" id="iN" value="1">
@@ -1197,9 +1208,10 @@ async function refreshFields() {
   updateFillButtons(); legend(); redraw();
 }
 function afterLayersChanged() {
+  syncDemOrder();
   const sig = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated).map(L => L.info.id).join(",");
   if (sig !== S.demSig) { const first = S.demSig === undefined; S.demSig = sig; if (!first || sig) refreshFields(); }
-  renderLayerList(); renderRoles(); renderDemList(); renderAttractors(); renderHfCount(); $("empty").style.display = S.meta.has_mesh || S.layerGL.size ? "none" : "block"; redraw(); }
+  renderLayerList(); renderRoles(); renderDemList(); renderAttractors(); renderHfCount(); renderDemWin(); $("empty").style.display = S.meta.has_mesh || S.layerGL.size ? "none" : "block"; redraw(); }
 function crsRes(i) { return `<div class="small lres" title="Coordinate system and horizontal resolution in the layer's own units">${i.crs || "?"}${i.resolution_text ? " &middot; " + i.resolution_text : ""}</div>`; }
 function layerSize(i) {
   if (i.kind === "raster") return i.cells ? `${i.cells[0].toLocaleString()} x ${i.cells[1].toLocaleString()} cells` : `${i.width} x ${i.height} px`;
@@ -1738,6 +1750,7 @@ function drawOverlay() {
   if (S.picked) {
     path(S.picked.merc, true); ov.lineWidth = 3; ov.strokeStyle = "#000"; ov.stroke(); ov.lineWidth = 1.5; ov.strokeStyle = "#fff"; ov.stroke();
   }
+  drawDemFootprints();
   if (S.flash) {
     const age = (performance.now() - S.flash.t) / 1000;
     if (age < 1.2) { const [sx, sy] = toScreen(S.flash.x, S.flash.y); ov.beginPath(); ov.arc(sx, sy, 10 + 30 * age, 0, 2 * Math.PI); ov.strokeStyle = `rgba(179,38,30,${1 - age / 1.2})`; ov.lineWidth = 3; ov.stroke(); redrawOverlay(); }
@@ -2889,7 +2902,89 @@ S.curNest = 0;
 const ROLES = { shoreline: "shoreline", domain: "outline", feature: "feature", channel: "channel", constraint: "constraint", weir: "weir", contour: "contours (display)", ignore: "not used" };
 Object.assign(ROLE_COLOUR, { channel: "red", constraint: "white", weir: "magenta" });
 function inputLines() { return [...S.layerGL.values()].filter(L => L.info.kind === "lines" && !L.info.generated); }
-function demLayers() { return [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated); }
+// ---------------------------------------------------------------- elevation model stack (later rows take precedence)
+S.demOrder = [];          // every elevation model's id, coarsest first by default
+S.demOff = new Set();     // left out of the stack (bathymetry, colouring and nodal values from the stack)
+function demCellM(i) { const r = i.resolution; return r && r.dx_m ? Math.max(r.dx_m, r.dy_m || 0) : (i.cell_size ? +i.cell_size[0] : 0); }
+function demLayers() {
+  const all = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated);
+  const rank = new Map(S.demOrder.map((id, k) => [+id, k]));
+  return all.sort((a, b) => (rank.get(+a.info.id) ?? 1e9) - (rank.get(+b.info.id) ?? 1e9));
+}
+function stackLayers() { return demLayers().filter(L => !S.demOff.has(+L.info.id)); }
+function stackOrder(ids) { const set = new Set((ids || []).map(Number)); return demLayers().map(L => +L.info.id).filter(i => set.has(i)); }
+function syncDemOrder() {
+  const all = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated);
+  const have = new Set(all.map(L => +L.info.id));
+  let order = S.demOrder.map(Number).filter(i => have.has(i));
+  for (const L of all) {                       // a new model goes in by its cell size: after every coarser one
+    const id = +L.info.id; if (order.includes(id)) continue;
+    const c = demCellM(L.info); let k = 0;
+    while (k < order.length && demCellM(S.layerGL.get(order[k]).info) >= c) k++;
+    order.splice(k, 0, id);
+  }
+  for (const id of [...S.demOff]) if (!have.has(id)) S.demOff.delete(id);
+  S.demOrder = order; sendDemOrder();
+}
+let demSent = null;
+function sendDemOrder() {
+  const inc = stackLayers().map(L => +L.info.id), sig = inc.join(",");
+  if (sig === demSent) return; demSent = sig;
+  post("/api/dems/order", { order: inc }).then(() => { if (S.field === "elevation" && S.meta.has_mesh && !S.meta.has_depth) refreshFields(); });
+}
+function sortDemsCoarseToFine() {
+  S.demOrder = demLayers().map(L => +L.info.id).sort((a, b) => demCellM(S.layerGL.get(b).info) - demCellM(S.layerGL.get(a).info));
+  afterDemOrder();
+}
+function moveDem(id, to) {
+  const o = demLayers().map(L => +L.info.id), k = o.indexOf(+id); if (k < 0) return;
+  o.splice(k, 1); o.splice(Math.max(0, Math.min(o.length, to)), 0, +id); S.demOrder = o; afterDemOrder();
+}
+function afterDemOrder() { sendDemOrder(); staleDomain(); renderDemWin(); renderNests(); afterLayersChanged(); markUnsaved(); }
+const DEM_COLOURS = ["#1f77b4", "#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b", "#e377c2"];
+function renderDemWin() {
+  const box = $("demwin"); if (!box || box.style.display === "none") return;
+  const ds = demLayers();
+  let h = ds.length ? "" : `<div class="small pad">No elevation models yet: add them with <b>Add data&hellip;</b>.</div>`;
+  ds.forEach((L, k) => {
+    const i = L.info, off = S.demOff.has(+i.id), col = DEM_COLOURS[k % DEM_COLOURS.length];
+    h += `<div class="drow${off ? " off" : ""}" draggable="true" data-id="${i.id}">
+      <span class="dh" title="Drag to reorder">&#8942;&#8942;</span><span class="dn">${k + 1}</span>
+      <input type="checkbox" class="din" ${off ? "" : "checked"} title="Use it in the stack">
+      <span class="dsw" style="border-color:${col}"></span>
+      <span class="dname"><b>${escHtml(i.name)}</b><span class="small">${escHtml(i.resolution_text || "")}<br>${escHtml(i.crs || "")}</span></span>
+      <span class="dbtn"><button class="ic dup" title="Earlier (lower precedence)" ${k === 0 ? "disabled" : ""}>&#9650;</button><button class="ic ddown" title="Later (takes precedence)" ${k === ds.length - 1 ? "disabled" : ""}>&#9660;</button></span></div>`;
+  });
+  $("demrows").innerHTML = h;
+  for (const row of $("demrows").querySelectorAll(".drow")) {
+    const id = +row.dataset.id, k = demLayers().findIndex(L => +L.info.id === id);
+    row.querySelector(".din").onchange = (e) => { if (e.target.checked) S.demOff.delete(id); else S.demOff.add(id); afterDemOrder(); };
+    row.querySelector(".dup").onclick = () => moveDem(id, k - 1); row.querySelector(".ddown").onclick = () => moveDem(id, k + 1);
+    row.addEventListener("dragstart", (e) => { e.dataTransfer.setData("text/plain", String(id)); row.classList.add("dragging"); });
+    row.addEventListener("dragend", () => row.classList.remove("dragging"));
+    row.addEventListener("dragover", (e) => { e.preventDefault(); row.classList.add("dover"); });
+    row.addEventListener("dragleave", () => row.classList.remove("dover"));
+    row.addEventListener("drop", (e) => { e.preventDefault(); row.classList.remove("dover"); const from = +e.dataTransfer.getData("text/plain"); if (from && from !== id) moveDem(from, k); });
+  }
+  const n = stackLayers().length;
+  $("demsum").textContent = n ? `${n} model${n > 1 ? "s" : ""} in the stack; where several have data, the lowest row wins` : "no model in the stack";
+  redrawOverlay();
+}
+function toggleDemWin(show) {
+  const w = $("demwin"), on = show !== undefined ? show : w.style.display === "none";
+  w.style.display = on ? "block" : "none"; S.demWin = on; if (on) renderDemWin(); redrawOverlay();
+}
+function drawDemFootprints() {
+  if (!S.demWin) return;
+  demLayers().forEach((L, k) => {
+    const b = L.info.bbox; if (!b || S.demOff.has(+L.info.id)) return;
+    const a = toScreen(...llToMerc(b[0], b[1])), c = toScreen(...llToMerc(b[2], b[3]));
+    ov.save(); ov.strokeStyle = DEM_COLOURS[k % DEM_COLOURS.length]; ov.lineWidth = 2; ov.setLineDash([6, 4]);
+    ov.strokeRect(Math.min(a[0], c[0]), Math.min(a[1], c[1]), Math.abs(c[0] - a[0]), Math.abs(c[1] - a[1]));
+    ov.setLineDash([]); ov.font = "bold 12px sans-serif"; ov.fillStyle = ov.strokeStyle;
+    ov.fillText(`${k + 1} ${L.info.name}`, Math.min(a[0], c[0]) + 4, Math.min(a[1], c[1]) + 14 + 14 * (k % 3)); ov.restore();
+  });
+}
 function defaultSize(h0) {
   return { use_dis: true, dis: 0.15, use_fs: false, fs: 3, fs_auto: false, use_wl: false, wl: 30, period: 12.42, use_slp: false, slp: 15,
            fl: "none", flarg: "", use_ch: false, ch: 0.5, angle: 60, min_el_ch: 100, max_el: "", max_el_ns: "", g: 0.2, bounds: "",
@@ -2922,7 +3017,8 @@ function renderRoles() {
   if (!sorted.includes("__dems__") && dems.length) sorted.unshift("__dems__");
   for (const L of sorted) {
     if (L === "__dems__") {
-      const h = document.createElement("tr"); h.className = "rsec"; h.innerHTML = `<td colspan="2">Elevation</td>`; t.appendChild(h);
+      const h = document.createElement("tr"); h.className = "rsec"; h.innerHTML = `<td colspan="2">Elevation <span class="small" style="font-weight:normal">(later rows take precedence)</span> <button class="ic" style="float:right" title="Order the elevation models">Order&hellip;</button></td>`; t.appendChild(h);
+      h.querySelector("button").onclick = () => toggleDemWin(true);
       for (const D of dems) {
         const tr = document.createElement("tr"), k = demNests(D); tr.dataset.id = D.info.id;
         tr.innerHTML = `<td>${D.info.name}<div class="small">${layerSize(D.info)}</div>${crsRes(D.info)}</td><td class="small">${!S.nests.length ? "all nests" : k.length ? "nest " + k.join(", ") : "<i>not used</i> (choose in a nest's card)"}</td>`;
@@ -2975,7 +3071,7 @@ function renderNests() {
           <div class="row">point every <input type="number" class="sms" min="0" step="any" style="width:70px" value="${n.h0}"> m <span class="small">(about h0)</span></div>
           <div class="row"><button class="primary sma">Use the smoothed outline</button><button class="smc">Cancel</button></div>
           <div class="small smi2"></div></div></div>
-      <div class="small">elevation models: ${dems.length ? dems.map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="dm" value="${L.info.id}" ${n.dems.includes(L.info.id) ? "checked" : ""}> ${L.info.name}</label>`).join("") : "none loaded"}</div>`;
+      <div class="small">elevation models${dems.length > 1 ? ' <span title="Later ones take precedence where they have data; change the order with Order&hellip;">(in stack order, later wins)</span> <a href="#" class="dmorder">Order&hellip;</a>' : ""}: ${dems.length ? dems.map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="dm" value="${L.info.id}" ${n.dems.map(Number).includes(+L.info.id) ? "checked" : ""}> ${L.info.name}</label>`).join("") : "none loaded"}</div>`;
     const q = (c) => d.querySelector(c);
     q(".en").onchange = (e) => { n.enabled = e.target.checked; staleDomain(); };
     q(".nm").onchange = (e) => { n.name = e.target.value; renderEfxNestSelect(); redraw(); };
@@ -2985,6 +3081,7 @@ function renderNests() {
     q(".lv").onchange = (e) => { if (n.source === "dem") n.level = e.target.value === "" ? 0 : +e.target.value; else n.floodplain = e.target.value; staleDomain(); };
     q(".win").onchange = (e) => { n.window = +e.target.value; staleDomain(); };
     q(".ma").onchange = (e) => { n.min_area = e.target.value; staleDomain(); };
+    for (const a of d.querySelectorAll(".dmorder")) a.onclick = (e) => { e.preventDefault(); toggleDemWin(true); };
     for (const c of d.querySelectorAll(".dm")) c.onchange = () => { n.dems = [...d.querySelectorAll(".dm:checked")].map(x => +x.value); staleDomain(); renderLayerList(); renderRoles(); };
     q(".up").onclick = () => { if (k > 0) { [S.nests[k - 1], S.nests[k]] = [S.nests[k], S.nests[k - 1]]; staleDomain(); renderNests(); } };
     q(".dn").onclick = () => { if (k < S.nests.length - 1) { [S.nests[k + 1], S.nests[k]] = [S.nests[k], S.nests[k + 1]]; staleDomain(); renderNests(); } };
@@ -3623,7 +3720,7 @@ function buildRequest() {
   const ids = (r) => lines.filter(L => L.role === r).map(L => L.info.id);
   return {
     nests: S.nests.map(n => ({ name: n.name, outline: n.outline, h0: n.h0, source: n.source, level: n.level, floodplain: n.source === "dem" ? "" : n.floodplain,
-      window: n.window, min_area: n.min_area, dems: n.dems.filter(i => S.layerGL.has(i)), shorelines: n.source === "dem" ? [] : ids("shoreline"),
+      window: n.window, min_area: n.min_area, dems: stackOrder(n.dems.filter(i => S.layerGL.has(i))), shorelines: n.source === "dem" ? [] : ids("shoreline"),
       enabled: n.enabled, size: sizePayload(n.size) })),
     features: lines.filter(L => L.role === "feature" || (L.role === "constraint" && L.both)).map(L => ({ id: L.info.id, h: L.fh || null, rate: L.fr ?? 0.15, max: L.fmax || null })),
     channels: ids("channel"), constraints: lines.filter(L => L.role === "constraint" || (L.role === "feature" && L.both)).map(L => L.info.id),
@@ -4104,18 +4201,24 @@ document.querySelectorAll(".sizetiff").forEach(b => b.onclick = () => {
 // ---------------------------------------------------------------- bathymetry from an elevation model
 function renderDemList() {
   const sel = $("idem"), keep = sel.value; sel.innerHTML = "";
+  const st = stackLayers();
+  if (st.length > 1) sel.add(new Option(`the stack (${st.length} models, later ones win)`, "stack"));
   for (const L of demLayers()) sel.add(new Option(L.info.name, L.info.id));
   if (!sel.options.length) sel.add(new Option("(add an elevation model with Add data\u2026)", ""));
   if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
 }
+$("idemwin").onclick = () => toggleDemWin(true);
+$("demwinclose").onclick = () => toggleDemWin(false);
+$("demsort").onclick = sortDemsCoarseToFine;
+for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("demwin").addEventListener(ev, (e) => e.stopPropagation());
 $("irun").onclick = async () => {
   if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }
-  const id = +$("idem").value; if (!id) { toast("Add an elevation model first (Add data\u2026).", "err"); return; }
+  const id = $("idem").value === "stack" ? "stack" : +$("idem").value; if (!id) { toast("Add an elevation model first (Add data\u2026).", "err"); return; }
   const where = $("iwhere").value;
   if (where === "selection" && !S.sel) { toast("Draw a polygon or box first (Select an area).", "err"); return; }
   busy(true, "Interpolating depth...");
   try {
-    const r = await post("/api/interp", { layer: id, method: $("im").value, N: $("iN").value, offset: $("ioff").value,
+    const r = await post("/api/interp", { layer: id, layers: id === "stack" ? stackLayers().map(L => +L.info.id) : undefined, method: $("im").value, N: $("iN").value, offset: $("ioff").value,
       min_depth: $("imin").value, max_depth: $("imax").value, elevation: $("ielev").checked, ignore_overland: $("iol").checked,
       fill: $("ifill").checked, region: where === "selection" ? S.sel : { type: "all" } });
     logLine(r.message || JSON.stringify(r)); toast(r.message || "done", r.ok === false ? "err" : "ok");
@@ -4158,7 +4261,7 @@ function f13Panes() {
   $("f13tabrow").style.display = $("f13tab").value === "file" ? "flex" : "none";
   $("f13wres").style.display = $("f13name").value === "surface_directional_effective_roughness_length" ? "flex" : "none";
   const rasters = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated);
-  for (const id of ["f13lc", "f13ras"]) { const s = $(id), k = s.value; s.innerHTML = ""; for (const L of rasters) s.add(new Option(L.info.name, L.info.id)); if (!s.options.length) s.add(new Option("(add one with Add data\u2026)", "")); if ([...s.options].some(o => o.value === k)) s.value = k; }
+  for (const id of ["f13lc", "f13ras"]) { const s = $(id), k = s.value; s.innerHTML = ""; if (id === "f13ras" && stackLayers().length > 1) s.add(new Option(`the elevation model stack (${stackLayers().length})`, "stack")); for (const L of rasters) s.add(new Option(L.info.name, L.info.id)); if (!s.options.length) s.add(new Option("(add one with Add data\u2026)", "")); if ([...s.options].some(o => o.value === k)) s.value = k; }
   const ps = $("f13poly"), pk = ps.value; ps.innerHTML = "";
   if (S.sel) ps.add(new Option("the selected area (Select an area)", "sel"));
   for (const L of S.layerGL.values()) if (L.info.kind !== "raster" && !L.info.generated) ps.add(new Option(L.info.name, L.info.id));
@@ -4215,7 +4318,7 @@ $("f13go").onclick = async () => {
     if (v === "sel") req.ring = S.sel.coords; else req.layer = +v; req.inside = $("f13in").value === "inside"; req.value = $("f13pval").value; }
   if (mode === "landcover") { req.layer = +$("f13lc").value; req.table = $("f13tab").value === "file" ? $("f13tabpath").value : $("f13tab").value; req.work_res = +$("f13res").value || 90;
     if (S.lc && S.lc.edited) { req.table_rows = S.lc.rows; req.table_default = S.lc.default; } }
-  if (mode === "raster") req.layer = +$("f13ras").value;
+  if (mode === "raster") { req.layer = $("f13ras").value === "stack" ? "stack" : +$("f13ras").value; if (req.layer === "stack") req.layers = stackLayers().map(L => +L.info.id); }
   if (mode === "tau0") { req.depth = +$("f13dc").value; req.distance = +$("f13dist").value; }
   busy(true, "Setting " + (($("f13name").selectedOptions[0] || {}).text || "the attribute") + "...");
   let r; try { r = await post("/api/f13/set", req); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
@@ -4467,7 +4570,7 @@ function projectPayload() {
   for (const [id, L] of S.layerGL) if (!L.info.generated) ui[id] = { role: L.role, both: L.both, fh: L.fh, fr: L.fr, fmax: L.fmax, crest: L.crest, weirWidth: L.weirWidth, width: L.width, visible: L.visible, alpha: L.alpha, colour: L.colour };
   return {
     ui_layers: ui,
-    state: { nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest,
+    state: { nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest, dem_order: demLayers().map(L => +L.info.id), dem_off: [...S.demOff],
              built: { domain: !!S.build.domain, efx: !!S.build.efx },
              forms: { build: formValues(FORM_IDS.build), improve: formValues(FORM_IDS.improve), display: formValues(FORM_IDS.display) },
              bc_type: S.bcType, view: { cx: S.cx, cy: S.cy, zoom: S.zoom, basemap: S.basemap, stage: S.stage, field: S.field, fill_off: !!S.fillOff },
@@ -4514,6 +4617,7 @@ async function openProject(path) {
       for (const k of ["both", "fh", "fr", "fmax", "crest", "weirWidth", "width", "visible", "alpha", "colour"]) if (l.ui[k] !== undefined && l.ui[k] !== null) L[k] = l.ui[k];
     }
     S.nests = (st.nests || []).map(n => ({ ...n, outline: map(n.outline) ?? "extent", dems: (n.dems || []).map(map).filter(v => v !== null && v !== "extent") }));
+    if (st.dem_order) { S.demOrder = st.dem_order.map(map).filter(v => v !== null && v !== "extent").map(Number); S.demOff = new Set((st.dem_off || []).map(map).filter(v => v !== null && v !== "extent").map(Number)); demSent = null; syncDemOrder(); }
     S.curNest = Math.min(st.cur_nest || 0, Math.max(0, S.nests.length - 1));
     const f = st.forms || {}; setFormValues(f.build); setFormValues(f.improve); setFormValues(f.display);
     $("nblend").onchange && $("nblend").onchange();

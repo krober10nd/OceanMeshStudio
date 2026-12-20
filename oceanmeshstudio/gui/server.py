@@ -122,6 +122,7 @@ class State:
         self.utm = utm
         self.f13_meta = {}                       # nodal attributes read from a fort.13 that are not built in
         self.f13_default_set = set()             # attributes whose default the user set (written as the fort.13 default)
+        self.dem_order = None                    # the elevation model stack: layer ids, coarsest first (later wins)
         self.thresholds = thresholds or Thresholds()
         self.undo, self.redo = [], []
         self.undo_depth = undo_depth
@@ -281,13 +282,32 @@ class State:
             code[hit] = ISSUE_ORDER.index(k) + 1
         return code
 
+    def _dem_stack(self, ids=None):
+        """The elevation models of the stack in order (coarsest first by default; later ones take precedence):
+        the given layer ids, else the stack as last set by the viewer, else every elevation model coarsest first."""
+        R = {i: L for i, L in self.layers.items() if L.kind == "raster" and not getattr(L, "generated", None)}
+        if ids is not None:
+            return [R[int(i)] for i in ids if int(i) in R]
+        if self.dem_order is not None:
+            return [R[i] for i in self.dem_order if i in R]
+        return G.coarse_to_fine(list(R.values()))
+
+    def set_dem_order(self, req):
+        """The elevation model stack as arranged in the viewer: included layer ids, coarsest first."""
+        ids = [int(i) for i in req.get("order") or []]
+        with self.lock:
+            bad = [i for i in ids if i not in self.layers or self.layers[i].kind != "raster"]
+            if bad:
+                return {"ok": False, "message": f"layer(s) {bad} are not elevation models"}
+            if ids != self.dem_order:
+                self.dem_order = ids
+                self.fields.pop("elevation", None)
+            return {"ok": True, "order": ids}
+
     def _topobathy_layers(self):
-        """Elevation models that can colour the mesh, finest first (later ones fill where earlier have none)."""
-        R = [L for L in self.layers.values() if L.kind == "raster" and not getattr(L, "generated", None)]
-        def cell_m(L):
-            d = abs(L.dx)
-            return d * 111_320 if L.crs.kind == "geographic" else d
-        return sorted(R, key=cell_m)
+        """Elevation models that can colour the mesh, highest precedence first (later ones in the stack win, so
+        each one here only fills where those before it have no data)."""
+        return list(reversed(self._dem_stack()))
 
     @staticmethod
     def _real_depth(mesh):
@@ -1046,8 +1066,14 @@ class State:
     def interp(self, req):
         with self.lock:
             t0 = time.time()
-            layer = self.layers.get(int(req["layer"]))
-            if layer is None or layer.kind != "raster":
+            if req.get("layers") is not None or req.get("layer") in ("stack", None):
+                members = self._dem_stack(req.get("layers"))
+                if not members:
+                    return {"ok": False, "message": "Add an elevation model first (Add data\u2026)."}
+                layer = G.RasterStack("the elevation model stack", members) if len(members) > 1 else members[0]
+            else:
+                layer = self.layers.get(int(req["layer"]))
+            if layer is None or layer.kind not in ("raster", "stack"):
                 return {"ok": False, "message": "Choose an elevation model layer."}
             mc = mesh_crs(self.view)
             if mc is None:
@@ -1073,7 +1099,8 @@ class State:
             self.report.issues.update(find_issues(new, th).issues)
             self.version += 1
             after = self.report.counts()
-            msg = (f"depth from {layer.name} by {info['method']} at {info['set']:,} of {info['nodes']:,} nodes"
+            src = layer.name if layer.kind != "stack" else "the stack (" + ", then ".join(L.name for L in layer.members) + ", later ones taking precedence)"
+            msg = (f"depth from {src} by {info['method']} at {info['set']:,} of {info['nodes']:,} nodes"
                    f" ({info['outside_or_missing']:,} outside the model or without data"
                    + (f", {info['filled']:,} filled from the nearest node" if info["filled"] else "")
                    + f"); depth range {info['min']:.2f} to {info['max']:.2f} m; {time.time() - t0:.1f} s")
@@ -1673,11 +1700,18 @@ class State:
                     k = N.set_where(new, nm, mask, val, self.f13_meta)
                     msg = f"{a.label}: {k:,} nodes {'inside' if req.get('inside', True) not in (False, 'false', 'outside') else 'outside'} the polygons set to {' '.join(f'{x:g}' for x in val)}"
                 elif mode == "raster":
-                    R = self.layers.get(int(req["layer"]))
-                    if R is None or R.kind != "raster":
-                        return {"ok": False, "message": "Choose a raster layer."}
                     mc = mesh_crs(self.view)
-                    K, v = G.grid_data(new, R, mc, method="linear")
+                    if req.get("layer") == "stack":
+                        members = self._dem_stack(req.get("layers"))
+                        if not members:
+                            return {"ok": False, "message": "There are no elevation models in the stack."}
+                        R = G.RasterStack("the elevation model stack", members)
+                        K, v = G._stack_values(new, R, mc, None, lambda L, nd: G.grid_data(new, L, mc, nd, method="linear"))
+                    else:
+                        R = self.layers.get(int(req["layer"]))
+                        if R is None or R.kind != "raster":
+                            return {"ok": False, "message": "Choose a raster layer."}
+                        K, v = G.grid_data(new, R, mc, method="linear")
                     cur = N.ensure(new, nm, meta=self.f13_meta).copy()
                     v = np.asarray(v, float)
                     finite = np.isfinite(v)
@@ -3388,6 +3422,8 @@ def make_handler(state: State):
                     return self._json(state.build_edgefx(req))
                 if path == "/api/build/estimate":
                     return self._json(state.build_estimate(req))
+                if path == "/api/dems/order":
+                    return self._json(state.set_dem_order(req))
                 if path == "/api/landcover/table":
                     return self._json(state.landcover_table(req))
                 if path == "/api/landcover/save_table":

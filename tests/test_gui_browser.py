@@ -66,3 +66,21 @@ def test_part_b_layers_and_mesh_layer(state_with_layers):
 
 def test_part_c_table_and_inspect(state_with_layers):
     run_part("part_c", state_with_layers)
+
+
+@pytest.fixture
+def state_with_dems(mesh_state):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    lo, hi = mesh_state.mesh.xy.min(0), mesh_state.mesh.xy.max(0)
+    fine = np.full((1300, 1300), -5.0, np.float32)
+    coarse = np.full((60, 60), -100.0, np.float32)
+    mesh_state._register_layer(G.RasterLayer("fine", "", CRS.geographic(), 1300, 1300, lo[0] - 0.01, hi[1] + 0.01, 1 / 1000, -1 / 1000,
+                                             lambda r0, r1, c0, c1, s: fine[r0:r1:s, c0:c1:s]))
+    mesh_state._register_layer(G.RasterLayer("coarse", "", CRS.geographic(), 60, 60, lo[0] - 1, hi[1] + 1, 1 / 15, -1 / 15,
+                                             lambda r0, r1, c0, c1, s: coarse[r0:r1:s, c0:c1:s]))
+    return mesh_state
+
+
+def test_part_d_elevation_stack(state_with_dems):
+    run_part("part_d", state_with_dems)

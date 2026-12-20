@@ -28,8 +28,8 @@ const ONLY_TO = process.argv[2] || 'all';
   await page.evaluate(() => { $('exny').checked = true; $('exny').onchange(); });
   await shot('ecgc_example');
   await page.evaluate(() => $('exok').click()); await page.waitForTimeout(1500); await idle(); await page.waitForTimeout(800);
-  // finer elevation model for the New York inset
-  await page.evaluate(async () => { const i = await addLayerPath(NYDEM, null, 'auto'); S.nests[1].dems = [+i.id, ...S.nests[1].dems]; renderNests(); staleDomain(); afterLayersChanged(); });
+  // finer elevation model for the New York inset (the stack puts it after SRTM15+, so it takes precedence)
+  await page.evaluate(async () => { const i = await addLayerPath(NYDEM, null, 'auto'); S.nests[1].dems = [...S.nests[1].dems, +i.id]; renderNests(); staleDomain(); afterLayersChanged(); });
   await idle();
   // ---- 2. nests and domain
   t = T(); await page.evaluate(async () => { await buildDomain(); }); console.log('domain', (T() - t) / 1000);

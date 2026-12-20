@@ -141,8 +141,23 @@ elevation, positive up with the vertical datum (0 m) as the shoreline: blues bel
 to dark at depth, and greens, tans and browns above it, to near white at the highest ground. Water fills the lower
 half of the colour bar and land the upper half, each on a square-root scale of its own range (so shallow water and
 low ground keep detail), with a sharp step at 0 m. Elevations come from the mesh's depths when it has them (not
-all zero), otherwise from the loaded elevation models sampled at the nodes, the finest first; elements beyond
-them are grey. The range is set from the 1st and 99th percentiles and can be typed in under the mesh layer.
+all zero), otherwise from the elevation model stack sampled at the nodes (later models first, see below); elements
+beyond them are grey. The range is set from the 1st and 99th percentiles and can be typed in under the mesh layer.
+
+**Several elevation models: the stack.** When two or more elevation models are loaded they form a stack, as
+OceanMesh2D's `interp` with a list of models: they are applied in order and **each later model takes precedence
+wherever it has data**, the earlier ones filling the rest (holes and cells without data in a fine survey are filled
+from the coarser models below it). A new model goes in by its cell size, so the default order is **coarsest to
+finest**. *Order&hellip;* (under Build &rsaquo; 1 Inputs, in the bathymetry panel, or in a nest's card) opens the
+**Elevation models** window: one row per model with its cell size and coordinate system, a tick to leave it out of
+the stack, &#9650;/&#9660; (or drag a row) to reorder, and *Sort coarsest to finest*; while it is open each model's
+footprint is drawn on the map, numbered and coloured as its row. Nothing is merged or copied (the idea of a GDAL
+virtual raster): every look-up reads only the windows it needs from each model, the highest-precedence model first,
+and stops once every point has a value, so a global grid and a 3 m survey work together without memory trouble. The
+stack serves bathymetry (*the stack* in the model list, each model cell-averaged at its own cell size), the
+topobathymetry colouring of a mesh without depths, nodal attributes *from a raster*, and each nest (its card ticks
+which models it reads; they are used in stack order). The order and the ticks are kept in project files. Before
+1.5, where models overlapped in a nest the first one loaded won; now the finest does unless you reorder them.
 
 **The mesh layer** (its &#8943;) has the mesh's **name**, also reached by double-clicking the name in the layer
 list; it is the title line written in fort.14, SCHISM hgrid and 2dm files and is kept by projects, and a rename

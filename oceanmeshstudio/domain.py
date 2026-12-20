@@ -250,7 +250,7 @@ class Nest:
     name: str = "domain"
     outline: list | None = None            # closed rings (n, 2) lon/lat; None: the extent of the data
     shorelines: list = field(default_factory=list)     # LineLayers (closed parts are land polygons)
-    dems: list = field(default_factory=list)           # RasterLayers in priority order
+    dems: list = field(default_factory=list)           # RasterLayers, later ones take precedence (coarsest to finest)
     h0: float = 1000.0
     min_area: float | None = None          # m^2; default (4 h0)^2
     window: int = 5                        # moving average of shoreline vertices (OceanMesh2D 'window')
@@ -333,8 +333,8 @@ class Domain:
         if pts:
             return np.vstack(pts)
         if n.dems:
-            b = n.dems[0].lonlat_bbox()
-            return np.array([[b[0], b[1]], [b[2], b[3]]])
+            bb = np.array([L.lonlat_bbox() for L in n.dems])           # all of the stack
+            return np.array([[bb[:, 0].min(), bb[:, 1].min()], [bb[:, 2].max(), bb[:, 3].max()]])
         raise ValueError(f"nest '{n.name}' has no outline, shoreline or elevation model")
 
     def _prepare(self, n: Nest, max_cells, need_dem):
