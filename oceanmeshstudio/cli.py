@@ -6,6 +6,8 @@
   python -m oceanmeshstudio gui     [mesh.14] [--port 8765] [--utm 18N] [--dt 2] [--layer shoreline.shp] [--layer dem.tif@EPSG:26918]
   python -m oceanmeshstudio interp  mesh.14 dem.tif out.14 [--method ca|linear] [--N 1] [--offset 0] [--utm 18N]
   python -m oceanmeshstudio renumber mesh.14 out.14
+  python -m oceanmeshstudio merge   parent.14 nest1.14 [nest2.14 ...] out.14 [--zone 3 | --zone-m 2000] [--lock 2 | --lock-m 5000] [--grade 0.15] [--smooth 6]
+  python -m oceanmeshstudio patch   mesh.14 out.14 --polygon poly.csv [--mode fill|remesh|both] [--size 200] [--allow-large]
   python -m oceanmeshstudio list
 
 Polygons are CSV or whitespace files of x y (or lon lat) rows in the mesh's own coordinates.
@@ -40,6 +42,23 @@ def _params(items):
 
 
 def main(argv=None):
+    """Run a command; an error is recorded in the session log (for `oceanmeshstudio report`) and raised again."""
+    try:
+        return _main(argv)
+    except (KeyboardInterrupt, SystemExit):
+        raise
+    except Exception as exc:
+        from . import debuglog
+        import sys
+        debuglog.error("command line: " + " ".join(sys.argv[1:] if argv is None else list(argv)), exc)
+        log = debuglog.session_log()
+        print(f"\nSomething went wrong: {type(exc).__name__}: {exc}\n"
+              f"`oceanmeshstudio report` packs a debug report to send with a description of what you were doing"
+              + (f" (session log: {log})" if log else "") + ".", file=sys.stderr)
+        raise
+
+
+def _main(argv=None):
     from . import operators as O
     from .io import read_mesh, write_mesh
     from .issues import Thresholds, find_issues
@@ -50,6 +69,8 @@ def main(argv=None):
     if not argv:                                          # plain "oceanmeshstudio": open the viewer
         argv = ["gui"]
     ap = argparse.ArgumentParser(prog="oceanmeshstudio", description="Build, check and improve coastal ocean meshes (with no command: open the viewer)")
+    from . import version_text
+    ap.add_argument("--version", action="version", version=f"OceanMeshStudio {version_text()}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p):
@@ -76,7 +97,7 @@ def main(argv=None):
     p.add_argument("--max-patch-elems", type=int, default=50000); common(p); region(p)
     p = sub.add_parser("gui", help="open the viewer (with no mesh: start in the Build stage)"); p.add_argument("mesh", nargs="?"); common(p)
     p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")
-    p.add_argument("--utm", help="UTM zone of a planar mesh, e.g. 18N, for basemaps"); p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--utm", "--crs", dest="utm", help="coordinate system of a planar mesh, for basemaps: utm 18N, EPSG:5070, cpp -75 38 or a .prj file"); p.add_argument("--no-browser", action="store_true")
     p.add_argument("--layer", action="append", help="line or grid file to show (append @CRS if the file has none)")
     p = sub.add_parser("interp", help="depth from an elevation model"); p.add_argument("mesh"); p.add_argument("dem"); p.add_argument("out")
     p.add_argument("--method", default="ca", choices=["ca", "linear"]); p.add_argument("--N", type=float, default=1.0)
@@ -84,20 +105,88 @@ def main(argv=None):
     p.add_argument("--depths", action="store_true", help="the grid holds depths (positive down) instead of elevations")
     p.add_argument("--min-depth", type=float, default=-np.inf); p.add_argument("--max-depth", type=float, default=np.inf)
     p.add_argument("--ignore-overland", action="store_true"); p.add_argument("--fill", action="store_true")
-    p.add_argument("--dem-crs", help="coordinate system of the grid if the file has none"); p.add_argument("--utm", help="UTM zone of a planar mesh")
+    p.add_argument("--dem-crs", help="coordinate system of the grid if the file has none"); p.add_argument("--utm", "--crs", dest="utm", help="coordinate system of a planar mesh (utm 18N, EPSG code, cpp lon0 lat0, .prj)")
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("renumber", help="reverse Cuthill-McKee renumbering"); p.add_argument("mesh"); p.add_argument("out")
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("bc", help="make open, mainland and island boundaries (ocean where deeper than --depth)")
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--depth", type=float, default=10.0); p.add_argument("--overwrite", action="store_true")
-    p = sub.add_parser("merge", help="merge a second mesh into the first (the second wins where they overlap)")
-    p.add_argument("mesh"); p.add_argument("insert"); p.add_argument("out"); p.add_argument("--gap", type=float, default=2.0)
+    p = sub.add_parser("merge", help="merge nest meshes into a parent in order, each on top (OceanMesh2D plus, with blend zones)")
+    p.add_argument("mesh", help="the parent mesh"); p.add_argument("files", nargs="+", help="nest meshes, then the output file")
+    p.add_argument("--zone", "--gap", dest="zone", type=float, default=3.0, help="blend zone width in parent elements (default 3)")
+    p.add_argument("--zone-m", type=float, help="blend zone width in metres (instead of --zone)")
+    p.add_argument("--lock", type=float, default=2.0, help="lock distance as a multiple of the nest's largest boundary edge (default 2)")
+    p.add_argument("--lock-m", type=float, help="lock distance in metres (instead of --lock)")
+    p.add_argument("--grade", type=float, default=0.15, help="size gradation across the gap (default 0.15)")
+    p.add_argument("--smooth", type=int, default=6, help="smoothing passes in the lock distance (default 6; 0: none)")
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("patch", help="fill empty space and/or remesh the elements in a polygon (Edit by hand, Patch); "
+                                     "sizes from --size or the neighbouring elements")
+    p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--polygon", required=True, help="x y (or lon lat) rows")
+    p.add_argument("--mode", choices=("fill", "remesh", "both"), default="both")
+    p.add_argument("--size", type=float, help="element size in metres (default: like the neighbouring elements)")
+    p.add_argument("--allow-large", action="store_true", help="allow a patch of more than 20,000 elements")
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("courant", help="remove nodes until the Courant number is at most --cr for time step --dt")
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--dt", type=float, required=True); p.add_argument("--cr", type=float, default=0.5)
     p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("project", help="convert a mesh to another coordinate system (EPSG code, utm 18N, cpp lon0 lat0, "
+                                       ".prj file, geographic)")
+    p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--to", required=True, help="target coordinate system")
+    p.add_argument("--from", dest="src", help="the mesh's coordinate system (default: geographic when it looks like it)")
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("fastcopy", help="make a fast copy of a slow GeoTIFF elevation model in the cache (Deflate tiles "
+                                        "with overviews), used from then on whenever the file is read")
+    p.add_argument("raster")
+    p = sub.add_parser("report", help="pack a debug report from the recent session logs (for when something went wrong, "
+                                      "also when the viewer will not start), to send with a note of what you were doing")
+    p.add_argument("--out", help="where to write the zip (default: the cache folder's reports/)")
+    p.add_argument("--sessions", type=int, default=3, help="how many recent sessions to include")
+    p.add_argument("--note", default="", help="what you were doing when it went wrong")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)
+
+    if a.cmd == "report":
+        from . import debuglog
+        out = debuglog.report_from_logs(a.out, a.sessions, a.note)
+        print(f"Debug report written to {out}\n(it holds the session logs: actions, settings, layer names, file paths, messages "
+              "and errors; no data files and no mesh)")
+        return 0
+
+    if a.cmd == "fastcopy":
+        from . import geodata as G
+        from . import progress
+        t0 = time.time()
+        L = G.load_layer(a.raster)
+        if getattr(L, "_fast", None):
+            print(f"{a.raster} already has a fast copy: {L._fast}"); return 0
+        if getattr(L, "_tiff", None) is None:
+            print("a fast copy can be made of a GeoTIFF read by the built-in reader only"); return 1
+        need, free = G.fast_copy_estimate(L)
+        print(f"{L.width:,} x {L.height:,} cells; the copy needs about {need / 1e9:.1f} GB"
+              + (f" ({free / 1e9:.1f} GB free)" if free is not None else ""))
+        if free is not None and free < need * 1.1:
+            print("not enough disk space in the cache folder (set OCEANMESHSTUDIO_CACHE to use another)"); return 1
+        import threading
+        stop = threading.Event()
+
+        def report():
+            while not stop.wait(5.0):
+                s = progress.snapshot()
+                eta = f", about {progress.clock(s['eta_s'])} left" if s["eta_s"] is not None else ""
+                print(f"  {s['stage']}: {s['done']:,} of {s['total'] or 0:,} ({progress.clock(time.time() - t0)} elapsed{eta})",
+                      flush=True)
+        th = threading.Thread(target=report, daemon=True)
+        token = progress.start("fastcopy")
+        th.start()
+        try:
+            dest = G.fast_copy(L)
+        finally:
+            stop.set()
+            progress.finish(token)
+        import os
+        print(f"wrote {dest} ({os.path.getsize(dest) / 1e9:.2f} GB) in {progress.clock(time.time() - t0)}")
+        return 0
 
     if a.cmd == "list":
         from .issues import CATEGORY_INFO
@@ -109,6 +198,33 @@ def main(argv=None):
             print(f"  {k:22s} {sev:8s} {label}")
         return 0
 
+    if a.cmd == "project":
+        from .crs import CRS
+        from .meshops import reproject
+        t0 = time.time()
+        mesh = read_mesh(a.mesh)
+        src = CRS.parse(a.src) if a.src else (CRS.geographic() if mesh.geographic else None)
+        if src is None:
+            print("the mesh is planar: give its coordinate system with --from"); return 1
+        dst = CRS.parse(a.to)
+        out = reproject(mesh, src, dst).oriented()
+        write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
+        print(f"{mesh.n_nodes:,} nodes from {src.label} to {dst.label}; wrote {a.out} ({time.time() - t0:.1f} s)")
+        return 0
+
+    if a.cmd == "patch":
+        from .meshops import patch
+        t0 = time.time()
+        mesh = read_mesh(a.mesh).oriented()
+        r = patch(mesh, _poly(a.polygon), mode=a.mode, size=a.size, allow_large=a.allow_large)
+        if r.info.get("large"):
+            print(f"this patch is large (about {r.info['large']:,} elements): add --allow-large, or use generation or a nest"); return 1
+        if not r.changed:
+            print(r.info.get("message") or "nothing changed"); return 1
+        write_mesh(a.out, r.mesh, overwrite=a.overwrite, constraints=True)
+        print(f"{r.info.get('message')}; wrote {a.out} ({time.time() - t0:.1f} s)")
+        return 0
+
     if a.cmd in ("bc", "merge", "courant"):
         t0 = time.time()
         mesh = read_mesh(a.mesh).oriented()
@@ -117,14 +233,19 @@ def main(argv=None):
             out, cnt = make_bc(mesh, depth=a.depth)
             print(", ".join(f"{v} {k}" for k, v in cnt.items()))
         elif a.cmd == "merge":
-            from .meshops import merge
-            r = merge(mesh, read_mesh(a.insert).oriented(), gap=a.gap)
-            print(r.info.get("message")); out = r.mesh
+            from .meshops import merge_all
+            if len(a.files) < 2:
+                print("give at least one nest mesh and the output file"); return 2
+            a.out = a.files[-1]
+            opts = {"gap": a.zone, "width_m": a.zone_m, "lock": a.lock, "lock_m": a.lock_m, "grade": a.grade, "smooth": a.smooth}
+            out, steps = merge_all(mesh, [(read_mesh(f).oriented(), opts) for f in a.files[:-1]])
+            for f, s in zip(a.files[:-1], steps):
+                print(f"{f}: {s.get('message')}")
         else:
             from .meshops import bound_courant
             r = bound_courant(mesh, a.dt, a.cr)
             print(f"{r.changed:,} edges collapsed: {mesh.n_nodes:,} -> {r.mesh.n_nodes:,} nodes"); out = r.mesh
-        write_mesh(a.out, out, overwrite=a.overwrite)
+        write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
         print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
@@ -145,7 +266,7 @@ def main(argv=None):
             out, info = interp_depth(mesh, dem, mc, None, a.method, a.N, not a.depths, a.offset, a.min_depth, a.max_depth,
                                      a.ignore_overland, "inside" if a.fill else "ignore")
             print(info)
-        write_mesh(a.out, out, overwrite=a.overwrite)
+        write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
         print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
@@ -194,7 +315,7 @@ def main(argv=None):
                       max_patch_elems=a.max_patch_elems, log=print, **kw)
         print(res.summary())
         out = res.mesh
-    write_mesh(a.out, out, overwrite=a.overwrite)
+    write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
     print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
     return 0
 

@@ -133,7 +133,8 @@ def extract_patch(mesh: Mesh, core, halo: int = 1) -> Patch:
     attrs[INTERFACE_ATTR] = interface
     source = Mesh(mesh.xy[nidx], ren[mesh.tri[eidx]], attrs,
                   {k: v[eidx] for k, v in mesh.elem_attrs.items()}, _sub_boundaries(mesh, ren),
-                  mesh.fixed[nidx], ~is_core, mesh.geographic, None, mesh.title)
+                  mesh.fixed[nidx], ~is_core, mesh.geographic, None, mesh.title,
+                  ren[mesh.constraints][(ren[mesh.constraints] >= 0).all(axis=1)] if len(mesh.constraints) else None)
     return Patch(source.planar(), source, eidx, nidx)
 
 
@@ -195,7 +196,7 @@ def reinsert(mesh: Mesh, patches, results, return_maps=False):
     elem_attrs = {k: np.concatenate([mesh.elem_attrs[k][keep]] + new_eattr[k]) for k in mesh.elem_attrs}
     fixed = np.r_[mesh.fixed, np.zeros(n_next - n0, bool)]
     out = Mesh(xy, tri, node_attrs, elem_attrs, [b.copy() for b in mesh.boundaries], fixed, None,
-               mesh.geographic, None, mesh.title)
+               mesh.geographic, None, mesh.title, mesh.constraints)
     if not return_maps:
         return out.compact()
     used = out.used_nodes

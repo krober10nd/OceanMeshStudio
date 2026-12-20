@@ -31,6 +31,7 @@ from .contour import contour_segments, link_segments
 from .grid import Grid, edt, elevation_on_grid, rasterize_rings, ring_edges
 from .mesh import TransverseMercator
 from .cancel import check as _stop_check
+from . import progress as _progress
 
 
 # ----------------------------------------------------------------------------- polygon helpers (planar)
@@ -250,10 +251,11 @@ class Nest:
     name: str = "domain"
     outline: list | None = None            # closed rings (n, 2) lon/lat; None: the extent of the data
     shorelines: list = field(default_factory=list)     # LineLayers (closed parts are land polygons)
-    dems: list = field(default_factory=list)           # RasterLayers in priority order
+    dems: list = field(default_factory=list)           # RasterLayers, later ones take precedence (coarsest to finest)
     h0: float = 1000.0
     min_area: float | None = None          # m^2; default (4 h0)^2
-    window: int = 5                        # moving average of shoreline vertices (OceanMesh2D 'window')
+    window: int = 0                        # moving average of shoreline vertices (OceanMesh2D 'window'); off by default
+                                           # because it moves the meshing boundary off the shoreline
     source: str = "vector"                 # 'vector' | 'dem' (shoreline = contour of the elevation model)
     level: float = 0.0                     # contour level for source='dem' (metres, positive up)
     floodplain: float | None = None        # also mesh ground below this elevation (vector source)
@@ -285,10 +287,18 @@ class Domain:
 
     def __init__(self, nests, invert=False, progress=None, max_cells=12_000_000, need_dem=False):
         t0 = time.time()
-        say = progress or (lambda msg: None)
+        say_cb = progress or (lambda msg: None)
         nests = [n for n in nests if n.enabled]
         if not nests:
             raise ValueError("no nests to mesh")
+        _progress.stage("Building the domain", 2 * len(nests) + 1)
+
+        def say(msg):
+            say_cb(msg)
+            if msg.startswith("nest") or msg.startswith("boundary"):
+                _progress.note("Building the domain: " + msg)
+                if not msg.endswith("preparing shoreline and grid") or not msg.startswith("nest 1/"):
+                    _progress.advance()
         self.invert = bool(invert)
         self.notes = []
         # projection centred on the outermost nest
@@ -333,8 +343,8 @@ class Domain:
         if pts:
             return np.vstack(pts)
         if n.dems:
-            b = n.dems[0].lonlat_bbox()
-            return np.array([[b[0], b[1]], [b[2], b[3]]])
+            bb = np.array([L.lonlat_bbox() for L in n.dems])           # all of the stack
+            return np.array([[bb[:, 0].min(), bb[:, 1].min()], [bb[:, 2].max(), bb[:, 3].max()]])
         raise ValueError(f"nest '{n.name}' has no outline, shoreline or elevation model")
 
     def _prepare(self, n: Nest, max_cells, need_dem):

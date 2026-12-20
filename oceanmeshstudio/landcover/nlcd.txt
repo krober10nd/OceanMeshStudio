@@ -1,0 +1,36 @@
+# NLCD (National Land Cover Database, United States) lookup table for OceanMeshStudio
+# columns: class  mannings_n  canopy  z0_m  name
+# mannings_n and canopy: OceanMesh2D datasets/nlcd.mat (nlcd_mannings, nlcd_canopy; canopy 0 = wind blocked)
+# z0_m (effective roughness length for directional wind reduction): the NLCD table of SMS's Directional
+#   Roughness Tool (Aquaveo), as used for ADCIRC surface_directional_effective_roughness_length
+# default: the row used for classes not listed and for no data
+default  0.020  1  0.001  (classes not listed)
+11  0.020  1  0.001  Open water
+12  0.010  1  0.012  Perennial ice/snow
+21  0.020  1  0.100  Developed, open space
+22  0.050  1  0.300  Developed, low intensity
+23  0.100  1  0.400  Developed, medium intensity
+24  0.150  1  0.550  Developed, high intensity
+31  0.090  1  0.040  Barren land
+32  0.040  1  0.030  Unconsolidated shore
+41  0.100  0  0.650  Deciduous forest
+42  0.110  0  0.720  Evergreen forest
+43  0.100  0  0.710  Mixed forest
+51  0.040  1  0.100  Dwarf scrub
+52  0.050  1  0.120  Shrub/scrub
+71  0.034  1  0.040  Grassland/herbaceous
+72  0.030  1  0.030  Sedge/herbaceous
+73  0.027  1  0.025  Lichens
+74  0.025  1  0.020  Moss
+81  0.033  1  0.060  Pasture/hay
+82  0.037  1  0.060  Cultivated crops
+90  0.100  0  0.550  Woody wetlands
+91  0.100  0  0.550  Palustrine forested wetland
+92  0.048  0  0.120  Palustrine scrub/shrub wetland
+93  0.100  0  0.550  Estuarine forested wetland
+94  0.048  1  0.120  Estuarine scrub/shrub wetland
+95  0.045  1  0.110  Emergent herbaceous wetlands
+96  0.045  1  0.110  Palustrine emergent wetland (persistent)
+97  0.045  1  0.110  Estuarine emergent wetland
+98  0.015  1  0.030  Palustrine aquatic bed
+99  0.015  1  0.030  Estuarine aquatic bed

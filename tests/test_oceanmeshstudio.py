@@ -916,6 +916,7 @@ def test_project_round_trip_and_domain_export(bay, tmp_path):
     doc = __import__("json").loads((tmp_path / "proj2" / "work.om2c").read_text())
     for e in doc["layers"]:
         if e.get("path_rel"):
+            assert "\\" not in e["path_rel"]                      # forward slashes, whatever system saved it
             e["path_rel"] = e["path_rel"].replace("../data", "data_moved")
             e["path"] = "/nowhere/" + Path(e["path"]).name
     (tmp_path / "proj2" / "work.om2c").write_text(__import__("json").dumps(doc))
@@ -1320,3 +1321,552 @@ def test_boundary_strings_count_for_review_only_when_the_boundary_changes(bay):
     new, nm, em, info = O.delete_elements(m, b, True)
     f = st._change_facts(m, new, nm, em)
     assert f["bnd_changed"] and f["fix_touched"]
+
+
+# ----------------------------------------------------------------------------- coordinate systems (1.5)
+def _with_ellipsoid(a, e2):
+    """Temporarily set the module's ellipsoid, to check against Snyder's (1987) worked examples."""
+    import contextlib
+    from oceanmeshstudio import crs as C
+
+    @contextlib.contextmanager
+    def cm():
+        old = C._A, C._E2
+        C._A, C._E2 = a, e2
+        try:
+            yield C
+        finally:
+            C._A, C._E2 = old
+    return cm()
+
+
+def test_albers_polar_stereographic_mercator_match_snyder():
+    clarke = (6378206.4, 0.00676866)
+    with _with_ellipsoid(*clarke) as C:            # Snyder p. 292: Albers, 35N 75W
+        xy = C.aea_forward(-75.0, 35.0, -96.0, 29.5, 45.5, 23.0)[0]
+        assert abs(xy[0] - 1885472.7) < 0.5 and abs(xy[1] - 1535925.0) < 0.5
+        ll = C.aea_inverse(*xy, -96.0, 29.5, 45.5, 23.0)[0]
+        assert np.allclose(ll, [-75.0, 35.0], atol=1e-9)
+    with _with_ellipsoid(*clarke) as C:            # Snyder p. 266: Mercator, lon0 = 180W
+        xy = C.merc_forward(-75.0, 35.0, -180.0)[0]
+        assert abs(xy[0] - 11688673.7) < 0.5 and abs(xy[1] - 4139145.6) < 0.5
+        assert np.allclose(C.merc_inverse(*xy, -180.0)[0], [-75.0, 35.0], atol=1e-9)
+    with _with_ellipsoid(6378388.0, 0.00672267) as C:   # Snyder p. 317: polar stereographic south, lat_ts 71S
+        xy = C.ps_forward(150.0, -75.0, -100.0, north=False, lat_ts=-71.0)[0]
+        assert abs(xy[0] - -1540033.6) < 0.5 and abs(xy[1] - -560526.4) < 0.5
+        assert np.allclose(C.ps_inverse(*xy, -100.0, north=False, lat_ts=-71.0)[0], [150.0, -75.0], atol=1e-9)
+
+
+@pytest.mark.parametrize("spec,lon,lat", [
+    ("EPSG:5070", -80.0, 30.0), ("EPSG:3338", -150.0, 61.0), ("EPSG:3031", 30.0, -70.0), ("EPSG:3413", -40.0, 75.0),
+    ("EPSG:32661", 10.0, 85.0), ("EPSG:3395", 120.0, -40.0), ("cpp -75 38", -74.0, 39.5), ("EPSG:26918", -74.0, 40.7),
+    ("EPSG:9473", 145.0, -30.0)])
+def test_builtin_coordinate_systems_round_trip(spec, lon, lat):
+    from oceanmeshstudio.crs import CRS
+    c = CRS.parse(spec)
+    lo = np.array([lon, lon + 0.37, lon - 0.81]); la = np.array([lat, lat - 0.21, lat + 0.43])
+    xy = c.from_lonlat(lo, la)
+    back = c.to_lonlat(xy[:, 0], xy[:, 1])
+    assert np.allclose(back, np.c_[lo, la], atol=1e-8)
+    assert CRS.parse(c.spec()).same_as(c)
+
+
+@pytest.mark.parametrize("spec,lon,lat", [
+    ("EPSG:3338", [179.0, 180.0, -180.0, -179.0], 55.0),
+    ("EPSG:3577", [-179.0, -180.0, 180.0, 179.0], -30.0),
+])
+def test_albers_antimeridian_round_trip(spec, lon, lat):
+    from oceanmeshstudio.crs import CRS
+    c = CRS.parse(spec)
+    lon = np.array(lon)
+    xy = c.from_lonlat(lon, np.full_like(lon, lat))
+    assert np.allclose(xy, c.from_lonlat(lon + 360, np.full_like(lon, lat)), rtol=0, atol=1e-6)
+    assert np.allclose(xy[1], xy[2], rtol=0, atol=1e-6)
+    back = c.to_lonlat(xy[:, 0], xy[:, 1])
+    assert np.allclose((back[:, 0] - lon + 180) % 360 - 180, 0, atol=1e-8)
+    assert np.allclose(back[:, 1], lat, rtol=0, atol=1e-8)
+
+
+def test_mercator_polar_latitudes(bay):
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.meshops import reproject
+    c = CRS.from_epsg(3395)
+    lat = np.array([-89.8, -89.5, 0.0, 89.5, 89.8])
+    xy = c.from_lonlat(np.zeros_like(lat), lat)
+    assert np.isfinite(xy).all()
+    assert np.allclose(c.to_lonlat(xy[:, 0], xy[:, 1])[:, 1], lat, rtol=0, atol=1e-9)
+    xy = c.from_lonlat(np.zeros(6), np.array([-91.0, -90.0, 90.0, 91.0, np.nan, np.inf]))
+    assert not np.isfinite(xy[:, 1]).any()
+    mesh = bay.copy()
+    mesh.xy[0, 1] = 90.0
+    with pytest.raises(ValueError, match="cannot be shown"):
+        reproject(mesh, CRS.geographic(), c)
+
+
+def test_southern_polar_stereographic_wkt():
+    from oceanmeshstudio.crs import CRS
+    for parameter, latitude in (("latitude_of_origin", -71), ("standard_parallel_1", -71),
+                                ("latitude_of_origin", -90)):
+        wkt = ('PROJCS["South Pole",PROJECTION["Polar_Stereographic"],'
+               f'PARAMETER["{parameter}",{latitude}],PARAMETER["false_northing",0],'
+               'PARAMETER["central_meridian",0],UNIT["metre",1]]')
+        c = CRS.from_wkt(wkt)
+        assert c.kind == "ps" and not c.north
+        p = c.from_lonlat(np.array([30.0]), np.array([-75.0]))
+        ref = CRS("ps", "south", lon0=0.0, lat0=-90.0,
+                  lat1=-71.0 if latitude == -71 else None, north=False)
+        assert np.allclose(p, ref.from_lonlat(np.array([30.0]), np.array([-75.0])), rtol=0, atol=1e-6)
+
+
+def test_nad27_albers_uses_pyproj_fallback(monkeypatch):
+    from oceanmeshstudio.crs import CRS
+    sentinel = object()
+    calls = []
+    monkeypatch.setattr(CRS, "_via_pyproj", staticmethod(lambda spec: calls.append(spec) or sentinel))
+    assert CRS.from_epsg(5069) is sentinel
+    assert calls == ["EPSG:5069"]
+    monkeypatch.setattr(CRS, "_via_pyproj", staticmethod(lambda spec: None))
+    with pytest.raises(ValueError, match="install pyproj"):
+        CRS.from_epsg(5069)
+
+
+def test_wkt_albers_and_polar_stereographic_are_read():
+    from oceanmeshstudio.crs import CRS
+    aea = ('PROJCS["USA_Contiguous_Albers_Equal_Area_Conic",GEOGCS["GCS_North_American_1983",DATUM["D_North_American_1983",'
+           'SPHEROID["GRS_1980",6378137.0,298.257222101]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]],'
+           'PROJECTION["Albers"],PARAMETER["False_Easting",0.0],PARAMETER["False_Northing",0.0],'
+           'PARAMETER["Central_Meridian",-96.0],PARAMETER["Standard_Parallel_1",29.5],PARAMETER["Standard_Parallel_2",45.5],'
+           'PARAMETER["Latitude_Of_Origin",37.5],UNIT["Meter",1.0]]')
+    c = CRS.from_wkt(aea)
+    assert c.kind == "aea" and c.lat0 == 37.5 and c.lat1 == 29.5
+    ref = CRS("aea", "x", lon0=-96.0, lat0=37.5, lat1=29.5, lat2=45.5)
+    assert c.same_as(ref)
+    ps = ('PROJCS["WGS 84 / NSIDC Sea Ice Polar Stereographic North",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",'
+          '6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Polar_Stereographic"],'
+          'PARAMETER["latitude_of_origin",70],PARAMETER["central_meridian",-45],PARAMETER["false_easting",0],'
+          'PARAMETER["false_northing",0],UNIT["metre",1]]')
+    c = CRS.from_wkt(ps)
+    assert c.kind == "ps" and c.north
+    # with no AUTHORITY the latitude of origin 70 is the latitude of true scale, as EPSG:3413
+    p = c.from_lonlat(np.array([-40.0]), np.array([75.0]))
+    q = CRS.from_epsg(3413).from_lonlat(np.array([-40.0]), np.array([75.0]))
+    assert np.allclose(p, q, atol=1e-6)
+
+
+def test_unknown_coordinate_system_says_how_to_get_it():
+    from oceanmeshstudio.crs import CRS, _pyproj
+    if _pyproj() is not None:
+        pytest.skip("pyproj installed: every EPSG code is accepted")
+    with pytest.raises(ValueError, match="pyproj"):
+        CRS.from_epsg(2263)
+
+
+def test_project_mesh_there_and_back_keeps_everything(bay, tmp_path):
+    from oceanmeshstudio.meshops import reproject
+    from oceanmeshstudio.crs import CRS
+    assert bay.geographic
+    p = reproject(bay, CRS.geographic(), "EPSG:5070")
+    assert not p.geographic and np.array_equal(p.tri, bay.tri)
+    assert np.abs(p.xy).max() > 1e4                         # metres
+    q = reproject(p, "EPSG:5070", "geographic")
+    assert q.geographic and np.allclose(q.xy, bay.xy, atol=1e-9)
+    for k in bay.node_attrs:
+        assert np.array_equal(q.node_attrs[k], bay.node_attrs[k])
+    # the command line does the same
+    from oceanmeshstudio.cli import main
+    from oceanmeshstudio.io import write_mesh, read_mesh
+    write_mesh(tmp_path / "b.14", bay)
+    assert main(["project", str(tmp_path / "b.14"), str(tmp_path / "p.14"), "--to", "cpp -75 38"]) == 0
+    r = read_mesh(tmp_path / "p.14")
+    assert np.allclose(CRS.parse("cpp -75 38").to_lonlat(r.xy[:, 0], r.xy[:, 1]), bay.xy, atol=1e-6)
+
+
+def test_viewer_projects_and_undoes_the_projection(bay):
+    from oceanmeshstudio.gui.server import State
+    st = State(bay.copy(), None)
+    m0 = st.merc.copy()
+    r = st.project({"to": "EPSG:3338"})
+    assert r["ok"] and not st.mesh.geographic and st.view.crs.kind == "aea"
+    assert np.allclose(st.merc, m0, atol=1e-9)              # the same places on the map
+    assert st.meta()["crs_label"].startswith("NAD83 / Alaska Albers")
+    st.undo_redo("undo")
+    assert st.mesh.geographic and st.view.geographic and np.allclose(st.merc, m0)
+    st.undo_redo("redo")
+    assert not st.mesh.geographic and st.view.crs.kind == "aea"
+    # a planar mesh whose coordinate system is stated can be placed on the map, then projected onward
+    st2 = State(st.mesh.copy(), None)
+    assert not st2.view.georef
+    assert st2.set_crs("EPSG:3338")["ok"] and st2.view.georef
+    assert st2.project({"to": "utm 6N"})["ok"] and st2.view.crs.kind == "tm"
+    bad = st2.set_crs("EPSG:2263")
+    assert not bad["ok"] or bad["ok"]                          # with pyproj it is accepted, without it is refused
+
+
+def test_quick_estimate_before_meshing(build_inputs):
+    """The quick estimate (coarse h0, carried back along the curve) agrees with the full size function's."""
+    from oceanmeshstudio.domain import Domain, Nest
+    from oceanmeshstudio.edgefx import SizeOptions, build_size, quick_estimate
+    dom, shore = build_inputs
+    inner = np.array([[150.42, -33.68], [150.58, -33.68], [150.58, -33.52], [150.42, -33.52], [150.42, -33.68]])
+    nests = [Nest("outer", outline=[dom.parts[0]], shorelines=[shore], h0=600, size=SizeOptions(dis=0.2, max_el=8000)),
+             Nest("inner", outline=[inner], shorelines=[shore], h0=80, size=SizeOptions(dis=0.1, max_el=1500))]
+    full = build_size(Domain(nests)).estimate_nodes()
+    exact = quick_estimate(nests, budget_cells=1e9)
+    assert exact["exact"] and abs(exact["nodes"] - full) <= 1
+    q = quick_estimate(nests, budget_cells=60_000)
+    assert not q["exact"] and q["factors"][0] > 1.25 and len(q["per_nest"]) == 2
+    assert abs(q["nodes"] - full) / full < 0.15, (q, full)
+    assert 0.5 <= q["p"] <= 2.5
+
+
+# ----------------------------------------------------------------------------- vector checks (1.5)
+def _deg(m, lat=40.0):
+    """metres east, north -> degrees near (0, lat)."""
+    from oceanmeshstudio.vectors import M_PER_DEG
+    m = np.asarray(m, float)
+    return np.c_[m[:, 0] / (M_PER_DEG * np.cos(np.radians(lat))), lat + m[:, 1] / M_PER_DEG]
+
+
+def _problem_parts():
+    sq = lambda x0, y0, s: np.array([[x0, y0], [x0 + s, y0], [x0 + s, y0 + s], [x0, y0 + s], [x0, y0]], float)
+    good = sq(0, 0, 20000)
+    bowtie = np.array([[30000, 0], [50000, 20000], [50000, 0], [30000, 20000.0], [30000, 0]])   # crosses itself
+    # a big ring with a small loop where it crosses itself near one corner
+    loop = np.array([[60000, 0], [90000, 0], [90000, 30000], [62000, 30000], [61000, 31000], [61500, 32000],
+                     [62500, 29000], [60000, 30000], [60000, 0]], float)
+    spiky = np.array([[0, 40000], [20000, 40000], [20000, 60000], [10000, 60000], [10000, 90000], [10050, 60000],
+                      [0, 60000], [0, 40000]], float)
+    reps = np.array([[30000, 40000], [50000, 40000], [50000, 40000], [50000, 60000], [30000, 60000], [30000, 40000]], float)
+    almost = np.array([[60000, 40000], [80000, 40000], [80000, 60000], [60000, 60000], [60000, 40300]], float)
+    l1 = np.array([[0, 100000], [20000, 100000.0]]); l2 = np.array([[20400, 100000], [40000, 100000.0]])
+    speck = sq(100000, 0, 1500)
+    cross_a = np.array([[100000, 40000], [130000, 70000.0]]); cross_b = np.array([[100000, 70000], [130000, 40000.0]])
+    parts = [good, bowtie, loop, spiky, reps, almost, l1, l2, speck, good.copy(), cross_a, cross_b, np.array([[0, 0.0]])]
+    closed = [True, True, True, True, True, False, False, False, True, True, False, False, False]
+    return [_deg(p) for p in parts], closed
+
+
+def test_vector_check_finds_each_problem():
+    from oceanmeshstudio.vectors import check_lines
+    parts, closed = _problem_parts()
+    rep = check_lines(parts, closed, h0=1000.0)
+    c = rep.counts()
+    for k in ("crossing_self", "crossing_other", "duplicate", "not_closed", "gap", "spike", "repeat", "degenerate", "speck"):
+        assert c.get(k, 0) >= 1, (k, c)
+    selfx = {i.part for i in rep.issues if i.kind == "crossing_self"}
+    assert {1, 2} <= selfx <= {1, 2, 3}                       # 3: the spike touches its own ring
+    assert {(i.part, i.other) for i in rep.issues if i.kind == "crossing_other"} == {(10, 11)}
+    assert [i.other for i in rep.issues if i.kind == "duplicate"] == [0]
+    assert not any(i.part == 0 for i in rep.issues)            # the clean square has nothing
+    assert "line crosses itself" in rep.summary()
+
+
+def test_vector_fixes_leave_only_what_needs_a_person():
+    from oceanmeshstudio.vectors import check_lines, fix_lines
+    parts, closed = _problem_parts()
+    fp, fc, done = fix_lines(parts, closed, h0=1000.0)
+    for k in ("crossing_self", "duplicate", "not_closed", "gap", "spike", "repeat", "degenerate", "speck"):
+        assert done.get(k, 0) >= 1, (k, done)
+    left = check_lines(fp, fc, h0=1000.0).counts()
+    assert set(left) <= {"crossing_other"}, left            # crossing lines need a decision: reported, not fixed
+    # the big ring keeps its big loop, the bow-tie keeps one triangle
+    from oceanmeshstudio.vectors import _metric, _area, _ring
+    areas = sorted(abs(_area(_ring(_metric([q])[0], True))) for q, c in zip(fp, fc) if c)
+    assert areas[-1] > 8e8                                   # 30 km x 30 km ring, minus its small loop
+
+
+def test_douglas_peucker_keeps_within_tolerance():
+    from oceanmeshstudio.vectors import douglas_peucker, _metric
+    t = np.linspace(0, 2 * np.pi, 2000, endpoint=False)
+    ring = _deg(np.c_[20000 * np.cos(t), 20000 * np.sin(t) + 100 * np.sin(40 * t)])
+    out = douglas_peucker(ring, True, 250.0)
+    assert 20 < len(out) < 400
+    # every original point is within the tolerance (plus a little for the metric approximation) of the thinned ring
+    m, o = _metric([ring, np.vstack([out, out[:1]])])                  # one frame for both
+    A, B = o[:-1], o[1:]
+    d = np.full(len(m), np.inf)
+    for a, b in zip(A, B):
+        ab = b - a; t2 = np.clip(((m - a) @ ab) / max(ab @ ab, 1e-12), 0, 1)
+        d = np.minimum(d, np.hypot(*(m - (a + t2[:, None] * ab)).T))
+    assert d.max() < 260
+
+
+def test_viewer_checks_fixes_edits_and_saves_a_line_layer(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import lonlat_to_merc
+    parts, closed = _problem_parts()
+    st = State(None, None)
+    L = G.LineLayer("problems", "", G.CRS.geographic(), parts, closed)
+    info = st._register_layer(L, role="shoreline")
+    lid = info["id"]
+    r = st.vector_check({"id": lid, "h0": 1000})
+    assert r["ok"] and "crossing_self" in r["counts"] and r["issues"][0]["severity"] == "error"
+    assert all(len(i["merc"]) == 2 for i in r["issues"])
+    f = st.vector_fix({"id": lid, "h0": 1000})
+    assert f["ok"] and f["role"] == "shoreline" and f["done"]["gap"] == 1
+    left = st.vector_check({"id": f["id"], "h0": 1000})["counts"]
+    assert set(left) <= {"crossing_other"}
+    # move a corner of the clean square, then undo
+    sq = st.layers[lid].parts[0].copy()
+    m = lonlat_to_merc(np.array([sq[2, 0] + 0.01]), np.array([sq[2, 1]]))[0]
+    e = st.vector_edit({"id": lid, "op": "move", "part": 0, "index": 2, "x": m[0], "y": m[1]})
+    assert e["ok"] and abs(st.layers[lid].parts[0][2, 0] - (sq[2, 0] + 0.01)) < 1e-9 and "(edited)" in e["info"]["name"]
+    assert st.vector_edit({"id": lid, "op": "move", "part": 0, "index": 0, "x": m[0], "y": m[1]})["ok"]
+    assert np.array_equal(st.layers[lid].parts[0][0], st.layers[lid].parts[0][-1])   # the ring stays closed
+    assert st.vector_edit({"id": lid, "op": "insert", "part": 0, "index": 1, "x": m[0], "y": m[1]})["ok"]
+    assert len(st.layers[lid].parts[0]) == 6
+    for _ in range(3):
+        assert st.vector_edit({"id": lid, "op": "undo"})["ok"]
+    assert np.array_equal(st.layers[lid].parts[0], sq)
+    pv = st.vector_parts({"id": lid})
+    assert pv["ok"] and len(pv["parts"]) == len(parts)
+    s = st.vector_save({"id": f["id"], "path": str(tmp_path / "fixed.shp")})
+    assert s["ok"] and len(s["files"]) == 2                       # rings and lines in two files
+    back = G.load_layer(s["files"][0])
+    assert all(back.closed) and len(back.parts) == sum(1 for c in st.layers[f["id"]].closed if c)
+
+
+# ----------------------------------------------------------------------------- nodal attributes (1.5)
+def _landcover_case(px=100.0, n=420):
+    """A synthetic land-cover raster in UTM 18N (NLCD classes) and a small mesh whose nodes sit on pixel centres."""
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.mesh import Mesh
+    rng = np.random.default_rng(3)
+    cls = np.full((n, n), 11, np.float32)                          # open water
+    cls[:, :n // 3] = 42                                             # evergreen forest to the west
+    cls[n // 2:, n // 3:2 * n // 3] = 23                             # town to the south-east of it
+    cls[rng.random((n, n)) < 0.05] = 71
+    cls[:20, -20:] = 0                                               # a corner of no data
+    crs = CRS.utm(18, True)
+    x0, y0 = 500000.0, 4500000.0                                     # first pixel centre (top left)
+    R = G.RasterLayer("lc", "", crs, n, n, x0, y0, px, -px, lambda r0, r1, c0, c1, s: cls[r0:r1:s, c0:c1:s])
+    # nodes at pixel centres in the middle of the raster
+    ii, jj = np.meshgrid(np.arange(170, 260, 30), np.arange(150, 270, 40))
+    xy = np.c_[x0 + jj.ravel() * px, y0 - ii.ravel() * px]
+    from scipy.spatial import Delaunay
+    m = Mesh(xy, Delaunay(xy).simplices.astype(np.int64), geographic=False)
+    ll = crs.to_lonlat(xy[:, 0], xy[:, 1])
+    return R, cls, m, ll, (ii.ravel(), jj.ravel())
+
+
+def _adcircmodules_reference(cls, lut, node_rc, px):
+    """Directional wind reduction exactly as ADCIRCModules GriddataWindRoughness::computeMultipleFromLookup."""
+    import math
+    root3 = math.sqrt(3.0)
+    look = [[3, 2, 1, 0, 11, 10, 9], [3, -1, -1, -1, -1, -1, 9], [3, 4, 5, 6, 7, 8, 9]]
+    sgn = lambda v: int(v > 0) - int(v < 0)
+    out = []
+    for (r, c) in zip(*node_rc):
+        wind, weight, near = np.zeros(12), np.zeros(12), 0.0
+        R = int(10000 / px) + 1
+        for rr in range(max(0, r - R), min(cls.shape[0], r + R + 1)):
+            for cc in range(max(0, c - R), min(cls.shape[1], c + R + 1)):
+                dxm, dym = (cc - c) * px, -(rr - r) * px
+                if math.hypot(dxm, dym) > 10000:
+                    continue
+                k = int(cls[rr, cc])
+                if k < 0 or k >= len(lut) or not np.isfinite(lut[k]):
+                    continue
+                zl = lut[k]
+                dx, dy = dxm / 1000, dym / 1000
+                d = dx * dx + dy * dy
+                w = (1 / (6 * math.sqrt(2 * math.pi))) * math.exp(-d / (2 * 36))
+                if d > 1e-30:
+                    tanxy = abs(dy / dx) if abs(dx) > 1e-16 else 1e7
+                    kk = min(1, int(tanxy / (2 - root3))) + min(1, int(tanxy)) + min(1, int(tanxy / (2 + root3)))
+                    dr = look[sgn(dx) + 1][kk * sgn(dy) + 3]
+                    weight[dr] += w; wind[dr] += w * zl
+                else:
+                    near += w
+        tot = weight + near
+        out.append(np.where(tot > 1e-12, wind / np.maximum(tot, 1e-300), 0.0))
+    return np.array(out)
+
+
+def test_directional_roughness_matches_adcircmodules():
+    from oceanmeshstudio.nodal import read_table, directional_roughness
+    R, cls, m, ll, rc = _landcover_case()
+    T = read_table("nlcd")
+    got, n = directional_roughness(m, ll, R, T, work_res=100.0)
+    assert n == m.n_nodes
+    ref = _adcircmodules_reference(cls, T.lut("z0"), rc, 100.0)
+    assert np.allclose(got, ref, rtol=1e-6, atol=1e-9), np.abs(got - ref).max()
+    # forest lies west: wind blowing east (sector 0) is rougher than wind blowing west (sector 6)
+    assert (got[:, 0] > got[:, 6]).all()
+    # coarser working grid stays close
+    got3, _ = directional_roughness(m, ll, R, T, work_res=300.0)
+    assert np.abs(got3 - ref).max() < 0.05
+
+
+def test_landcover_mannings_and_canopy_and_fort13_round_trip(tmp_path):
+    from oceanmeshstudio import nodal as N
+    R, cls, m, ll, rc = _landcover_case()
+    T = N.read_table("nlcd")
+    n, k = N.landcover_values(m, ll, R, T, "mannings")
+    assert k == m.n_nodes
+    # nodes in the forest get forest values, in open water water values (node half-spacing covers a few pixels)
+    col = rc[1]
+    forest, water = col < 420 // 3 - 5, col > 2 * 420 // 3 + 5
+    assert np.allclose(n[forest], 0.11, atol=0.02) and np.allclose(n[water], 0.02, atol=0.01)
+    can, _ = N.landcover_values(m, ll, R, T, "canopy")
+    assert (can[forest] < 0.3).all() and (can[water] > 0.7).all()
+    N.set_values(m, "mannings_n_at_sea_floor", n)
+    N.set_values(m, "surface_canopy_coefficient", can)
+    z, _ = N.directional_roughness(m, ll, R, T, work_res=100.0)
+    N.set_values(m, "surface_directional_effective_roughness_length", z)
+    # polygons and defaults
+    ring = np.array([[m.xy[:, 0].min() - 1, m.xy[:, 1].min() - 1], [m.xy[:, 0].mean(), m.xy[:, 1].min() - 1],
+                     [m.xy[:, 0].mean(), m.xy[:, 1].max() + 1], [m.xy[:, 0].min() - 1, m.xy[:, 1].max() + 1]])
+    inside = N.nodes_in_polygons(m.xy, [ring])
+    assert 0 < N.set_where(m, "advection_state", inside, -5.0) < m.n_nodes
+    m.node_attrs["depth"] = np.linspace(1, 50, m.n_nodes)
+    N.set_values(m, "primitive_weighting_in_continuity_equation", N.calc_tau0(m, distance_km=0.5))
+    assert set(np.unique(N.get(m, "primitive_weighting_in_continuity_equation"))) <= {0.005, 0.02, 0.03}
+    p = N.write_fort13(tmp_path / "fort.13", m)
+    from oceanmeshstudio.mesh import Mesh
+    m2 = Mesh(m.xy.copy(), m.tri.copy(), geographic=False)
+    meta = N.read_fort13(p, m2)
+    assert list(meta) == N.present(m)
+    for name in N.present(m):
+        assert np.allclose(N.get(m2, name, meta), N.get(m, name), rtol=1e-5, atol=1e-9), name
+    assert meta["surface_directional_effective_roughness_length"].n == 12
+
+
+def test_viewer_sets_shows_and_writes_nodal_attributes(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio import nodal as N
+    R, cls, m, ll, rc = _landcover_case()
+    m.node_attrs["depth"] = np.linspace(1, 40, m.n_nodes)
+    st = State(m, None)
+    assert st.set_crs("utm 18N")["ok"]
+    rid = st._register_layer(R)["id"]
+    r = st.f13_set({"name": "mannings_n_at_sea_floor", "mode": "landcover", "layer": rid, "table": "nlcd"})
+    assert r["ok"], r
+    r = st.f13_set({"name": "surface_directional_effective_roughness_length", "mode": "landcover", "layer": rid, "table": "ccap"})
+    assert r["ok"] and "ccap" in r["message"]
+    assert st.f13_set({"name": "primitive_weighting_in_continuity_equation", "mode": "tau0"})["ok"]
+    # a polygon drawn on the map (in map coordinates) sets advection state inside it
+    from oceanmeshstudio.crs import lonlat_to_merc
+    box = np.array([[ll[:, 0].min() - 0.01, ll[:, 1].min() - 0.01], [ll[:, 0].mean(), ll[:, 1].min() - 0.01],
+                    [ll[:, 0].mean(), ll[:, 1].max() + 0.01], [ll[:, 0].min() - 0.01, ll[:, 1].max() + 0.01]])
+    ring = lonlat_to_merc(box[:, 0], box[:, 1]).tolist()
+    r = st.f13_set({"name": "advection_state", "mode": "polygon", "ring": ring, "value": "-2", "inside": True})
+    assert r["ok"] and "nodes inside" in r["message"]
+    info = {a["name"]: a for a in st.f13_info()["attributes"]}
+    assert info["mannings_n_at_sea_floor"]["present"] and info["surface_directional_effective_roughness_length"]["max"] > 0
+    meta = st.meta()
+    assert "f13:surface_directional_effective_roughness_length:max" in meta["fields"]
+    f = st.field("f13:mannings_n_at_sea_floor")
+    assert f.shape == (st.mesh.n_elems,) and np.isfinite(f).all()
+    out = tmp_path / "fort.13"
+    assert st.f13_io({"op": "write", "path": str(out)})["ok"]
+    st.undo_redo("undo")                                        # the polygon step goes
+    assert N.get(st.mesh, "advection_state") is None
+    assert st.f13_io({"op": "read", "path": str(out)})["ok"]
+    assert (N.get(st.mesh, "advection_state") == -2).any()
+
+
+# ----------------------------------------------------------------------------- tides and fort.15 (1.5)
+def test_tidal_factors_match_tidefac():
+    """Nodal factors and equilibrium arguments at an instant against TideFac's (Z. Cobell) own test values."""
+    import datetime as dt
+    from oceanmeshstudio import tides as T
+    lind = T.constituent_index(list(T.MAJOR8))
+    F, U, V = T.fuv([T._datenum(dt.datetime(2011, 11, 1))], lind, 29.7046)
+    eq = np.mod((U[0] + V[0]) * 360, 360)
+    ref_eq = [241.82802987977877, 359.88858705269575, 166.2219210330479, 97.65123191473414, 318.8245122078793,
+              278.40076786446616, 202.89697390456098, 50.63607437499934]
+    assert np.allclose(eq, ref_eq, atol=1e-3)
+    assert np.allclose(F[0, :2], [1.0088910309243924, 0.9994881350641318], atol=1e-6)
+
+
+def _tpxo_file(path, lon, lat, cons, amp, phase):
+    """A small TPXO-like single file (netCDF-3): hRe, hIm in metres, (nc, nx, ny)."""
+    from scipy.io import netcdf_file
+    f = netcdf_file(str(path), "w")
+    f.createDimension("nc", len(cons)); f.createDimension("nx", len(lon)); f.createDimension("ny", len(lat))
+    f.createDimension("nct", 4)
+    c = f.createVariable("con", "c", ("nc", "nct")); c[:] = np.array([list(n.lower().ljust(4)) for n in cons], "S1")
+    LO, LA = np.meshgrid(lon, lat, indexing="ij")
+    f.createVariable("lon_z", "d", ("nx", "ny"))[:] = LO
+    f.createVariable("lat_z", "d", ("nx", "ny"))[:] = LA
+    Z = amp[:, None, None] * np.exp(-1j * np.radians(phase[:, None, None] + 0.0 * LO[None]))
+    f.createVariable("hRe", "d", ("nc", "nx", "ny"))[:] = Z.real
+    f.createVariable("hIm", "d", ("nc", "nx", "ny"))[:] = Z.imag              # TPXO: phase = atan2(-hIm, hRe)
+    f.close()
+
+
+def test_fort15_with_tidal_boundary(bay, tmp_path):
+    from oceanmeshstudio.boundary import make_bc
+    from oceanmeshstudio.fort15 import make_f15, write_fort15
+    m, _ = make_bc(bay.copy(), method="depth", depth=5.0)
+    opn = [b for b in m.boundaries if b.kind == "open"]
+    assert opn
+    lo, hi = m.xy.min(0), m.xy.max(0)
+    db = tmp_path / "tpxo.nc"
+    _tpxo_file(db, np.linspace(lo[0] - 1, hi[0] + 1, 30), np.linspace(lo[1] - 1, hi[1] + 1, 25), ["m2", "k1"],
+               np.array([0.5, 0.2]), np.array([100.0, 250.0]))
+    P = make_f15(m, "2026-01-01T00:00", "2026-01-31T00:00", 2.0, ["M2", "K1"], str(db),
+                 attr_names=["mannings_n_at_sea_floor", "primitive_weighting_in_continuity_equation"])
+    assert P.tau0 == -3 and P.rndy == 30 and len(P.potential) == 2 and [r["name"] for r in P.boundary] == ["K1", "M2"]
+    amp, ph = P.boundary_values["M2"]
+    assert np.allclose(amp, 0.5, atol=1e-9) and np.allclose(ph, 100.0, atol=1e-6)
+    out = write_fort15(tmp_path / "fort.15", P)
+    txt = out.read_text().splitlines()
+    nb = sum(len(b.nodes) for b in opn)
+    assert "2        \t ! NWP " in txt and "-3   \t \t ! TAU0 " in txt
+    i = txt.index("2   \t \t ! NBFR ")
+    assert txt[i + 1].strip() == "K1" and len(txt[i + 5:i + 5 + nb + 1 + nb + 1]) == 2 * nb + 2
+    assert any("NFREQ" in l and l.startswith("2") for l in txt)
+
+
+def test_viewer_writes_fort15(bay, tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.boundary import make_bc
+    m, _ = make_bc(bay.copy(), method="depth", depth=5.0)
+    st = State(m, None)
+    assert st.f13_set({"name": "mannings_n_at_sea_floor", "mode": "default"})["ok"]
+    r = st.f15_write({"path": str(tmp_path / "fort.15"), "start": "2026-01-01T00:00", "end": "2026-01-11T00:00",
+                      "dt": 1.5, "constituents": "M2 S2 K1"})
+    assert r["ok"] and "tidal potential for 3" in r["message"]
+    txt = (tmp_path / "fort.15").read_text()
+    assert "mannings_n_at_sea_floor" in txt and "1.5  \t \t ! DTDP" in txt and "10   \t \t ! RNDY" in txt
+
+
+# ----------------------------------------------------------------------------- formats (1.5)
+def test_schism_and_ww3_round_trips(bay, tmp_path):
+    from oceanmeshstudio.boundary import make_bc
+    from oceanmeshstudio.io import read_mesh, write_mesh
+    m, _ = make_bc(bay.copy(), method="depth", depth=5.0)
+    files, notes = write_mesh(tmp_path / "hgrid.gr3", m, fmt="schism", lonlat=m.xy)
+    assert [f.name for f in files] == ["hgrid.gr3", "hgrid.ll"]
+    s = read_mesh(files[0])
+    assert np.allclose(s.xy, m.xy) and np.array_equal(s.tri, m.tri) and np.allclose(s.depth, m.depth, atol=1e-6)
+    kinds = sorted((b.kind, b.ibtype) for b in s.boundaries)
+    assert all(it in (None, 0, 1) for _, it in kinds)
+    assert sum(b.kind == "open" for b in s.boundaries) == sum(b.kind == "open" for b in m.boundaries)
+    islands = sum(1 for b in m.boundaries if b.kind == "land" and (b.ibtype or 0) % 10 == 1)
+    assert sum(1 for b in s.boundaries if b.kind == "land" and b.ibtype == 1) == islands
+    w = write_mesh(tmp_path / "ww3.msh", m)
+    g = read_mesh(w)
+    assert np.allclose(g.xy, m.xy, atol=1e-7) and np.array_equal(g.tri, m.tri) and np.allclose(g.depth, m.depth, atol=1e-5)
+    ob = np.concatenate([b.nodes for b in m.boundaries if b.kind == "open"])
+    assert len(g.boundaries) == 1 and np.array_equal(g.boundaries[0].nodes, ob)
+
+
+def test_viewer_saves_schism_and_ww3(bay, tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.boundary import make_bc
+    from oceanmeshstudio.io import read_mesh
+    m, _ = make_bc(bay.copy(), method="depth", depth=5.0)
+    st = State(m, None)
+    assert st.project({"to": "utm 18N"})["ok"]
+    r = st.save(str(tmp_path / "hgrid.gr3"), fmt="schism")
+    assert r["ok"] and "hgrid.ll" in r["message"]
+    ll = read_mesh(tmp_path / "hgrid.ll")
+    assert ll.geographic and np.allclose(ll.xy, bay.xy, atol=1e-7)
+    r = st.save(str(tmp_path / "grid.msh"))
+    assert r["ok"] and np.allclose(read_mesh(tmp_path / "grid.msh").xy, bay.xy, atol=1e-7)

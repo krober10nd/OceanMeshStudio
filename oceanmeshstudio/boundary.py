@@ -131,7 +131,7 @@ def make_bc(mesh: Mesh, method="depth", depth=10.0, domain=None, min_open=2, kee
             bounds = [b if b.back is not None else _without(b, wn) for b in bounds]
             bounds = [b for b in bounds if b is not None]
     out = Mesh(mesh.xy, mesh.tri, dict(mesh.node_attrs), dict(mesh.elem_attrs), bounds, mesh.fixed, mesh.frozen,
-               mesh.geographic, mesh.projection, mesh.title)
+               mesh.geographic, mesh.projection, mesh.title, mesh.constraints)
     return out, counts
 
 
@@ -235,7 +235,7 @@ def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None):
                 ex = [x for x, o in zip(extra, ok) if o] if extra is not None else None
                 weirs.append(BoundaryString("land", jf[ok], ibt, ex, jb[ok]))
     tmp = Mesh(new.xy, new.tri, dict(new.node_attrs), dict(new.elem_attrs), weirs, new.fixed, new.frozen,
-               new.geographic, new.projection, new.title)
+               new.geographic, new.projection, new.title, new.constraints)
     return make_bc(tmp, node_open=node_k == 1, node_ibtype=node_ib)
 
 
@@ -271,7 +271,7 @@ def weirs_from_tags(mesh: Mesh, weir_specs):
         out.append(BoundaryString("land", a, 24, extra, b))
         made += 1
     res = Mesh(mesh.xy, mesh.tri, dict(mesh.node_attrs), dict(mesh.elem_attrs), out, mesh.fixed, mesh.frozen,
-               mesh.geographic, mesh.projection, mesh.title)
+               mesh.geographic, mesh.projection, mesh.title, mesh.constraints)
     return res, made
 
 
@@ -395,7 +395,7 @@ def strings_from_codes(mesh: Mesh, loops, codes):
         wn = np.unique(np.concatenate([w.all_nodes() for w in weirs]))
         bounds = [x for x in (_without(b, wn) for b in bounds) if x is not None]
     out = Mesh(mesh.xy, mesh.tri, dict(mesh.node_attrs), dict(mesh.elem_attrs), bounds + keep, mesh.fixed,
-               mesh.frozen, mesh.geographic, mesh.projection, mesh.title)
+               mesh.frozen, mesh.geographic, mesh.projection, mesh.title, mesh.constraints)
     for k in mesh.TOPOLOGY_KEYS:                       # same nodes and elements: keep the derived topology
         if k in mesh._cache and k != "locked":
             out._cache[k] = mesh._cache[k]

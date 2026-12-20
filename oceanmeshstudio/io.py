@@ -1,4 +1,5 @@
-"""Reading and writing ADCIRC fort.14 (also .grd and .gr3) and SMS 2dm meshes.
+"""Reading and writing ADCIRC fort.14 (also .grd and .gr3), SCHISM hgrid.gr3 / hgrid.ll, Gmsh .msh as used by
+WAVEWATCH III, and SMS 2dm meshes.
 
 Readers are vectorized so that meshes of several million nodes load in seconds.  ADCIRC open and land boundary
 strings, including weir node pairs and barrier heights, and SMS node strings are kept as `BoundaryString`s.
@@ -29,18 +30,83 @@ def _numbers(lines, ncol):
     return a.reshape(len(lines), ncol)
 
 
+CONSTRAINTS_SUFFIX = ".constraints.txt"
+
+
+def constraints_path(path):
+    """The file beside a mesh file that keeps its constraint edges: <file>.constraints.txt."""
+    p = Path(path)
+    return p.with_name(p.name + CONSTRAINTS_SUFFIX)
+
+
+def write_constraints(path, mesh: Mesh):
+    """Write the mesh's constraint edges beside the mesh file, as pairs of node numbers (1-based, as in fort.14 and
+    2dm files written here).  Returns the path, or None when the mesh has none."""
+    if not len(mesh.constraints):
+        return None
+    c = constraints_path(path)
+    with open(c, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(f"# OceanMeshStudio constraint edges of {Path(path).name}: node pairs that must stay element edges\n")
+        fh.write(f"{len(mesh.constraints)}\n")
+        np.savetxt(fh, mesh.constraints + 1, fmt="%d")
+    return c
+
+
+def read_constraints(path, mesh: Mesh) -> Mesh:
+    """The mesh with the constraint edges from <file>.constraints.txt, if that file exists (its nodes are fixed)."""
+    c = constraints_path(path)
+    if not c.exists():
+        return mesh
+    rows = [ln.split() for ln in c.read_text(encoding="utf-8", errors="replace").splitlines()
+            if ln.strip() and not ln.lstrip().startswith("#")]
+    pairs = np.array([[int(a), int(b)] for r in rows if len(r) >= 2 for a, b in [r[:2]]], np.int64).reshape(-1, 2)
+    if not len(pairs):
+        return mesh
+    ids = getattr(mesh, "node_ids", None)
+    if ids is not None and len(ids) == mesh.n_nodes:
+        lookup = np.full(max(int(ids.max()), int(pairs.max())) + 1, -1, np.int64)
+        lookup[ids] = np.arange(mesh.n_nodes)
+        idx = lookup[np.clip(pairs, 0, len(lookup) - 1)]
+    else:
+        idx = pairs - 1
+    idx = idx[(idx >= 0).all(axis=1) & (idx < mesh.n_nodes).all(axis=1)]
+    mesh.constraints = np.unique(np.sort(idx, axis=1), axis=0) if len(idx) else np.zeros((0, 2), np.int64)
+    fx = mesh.fixed.copy()
+    fx[np.unique(mesh.constraints)] = True
+    mesh.fixed = fx
+    mesh._cache.pop("locked", None)
+    return mesh
+
+
 def read_mesh(path, **kw) -> Mesh:
     p = Path(path)
     if p.suffix.lower() == ".2dm":
-        return read_2dm(p, **kw)
-    return read_fort14(p, **kw)
+        return read_constraints(p, read_2dm(p, **kw))
+    if p.suffix.lower() == ".msh":
+        return read_gmsh(p, **kw)
+    return read_constraints(p, read_fort14(p, **kw))          # .14, .grd, .gr3 (ADCIRC and SCHISM), .ll
 
 
-def write_mesh(path, mesh: Mesh, **kw):
+def write_mesh(path, mesh: Mesh, fmt=None, constraints=False, **kw):
+    """Write by extension (.2dm, .msh: WAVEWATCH III Gmsh, else fort.14), or fmt 'schism' for hgrid.gr3
+    (with hgrid.ll when given lonlat=...).  constraints=True also writes the mesh's constraint edges to
+    <file>.constraints.txt (fort.14 and 2dm); without them, a constraints file left from an earlier save of
+    the same file is removed, since it would no longer match."""
     p = Path(path)
+    if fmt == "schism":
+        return write_schism(p, mesh, **kw)
+    if p.suffix.lower() == ".msh":
+        return write_ww3(p, mesh, **kw)
     if p.suffix.lower() == ".2dm":
-        return write_2dm(p, mesh, **kw)
-    return write_fort14(p, mesh, **kw)
+        out = write_2dm(p, mesh, **kw)
+    else:
+        kw.pop("lonlat", None)
+        out = write_fort14(p, mesh, **kw)
+    if constraints and len(mesh.constraints):
+        write_constraints(p, mesh)
+    elif constraints_path(p).exists():
+        constraints_path(p).unlink()
+    return out
 
 
 # ----------------------------------------------------------------------------- ADCIRC fort.14
@@ -174,3 +240,95 @@ def write_2dm(path, mesh: Mesh, overwrite=False):
             ids[-1] = -ids[-1]
             for k in range(0, len(ids), 10):
                 fh.write("NS " + " ".join(map(str, ids[k:k + 10])) + "\n")
+
+
+# ----------------------------------------------------------------------------- SCHISM
+def write_schism(path, mesh: Mesh, title=None, overwrite=False, lonlat=None, depth_fmt="%.6f", xy_fmt="%.10f"):
+    """SCHISM hgrid.gr3: the fort.14 layout, with land boundaries typed 0 (land) or 1 (island) and depth
+    positive down.  Weirs (paired boundaries) have no SCHISM form: their front faces are written as land.
+    With lonlat (node longitude/latitude), hgrid.ll is written beside it, the same file in longitude/latitude."""
+    path = Path(path)
+    if lonlat is not None:
+        ll = path.with_name("hgrid.ll") if path.name == "hgrid.gr3" else path.with_suffix(".ll")
+        for f in (path, ll):
+            if f.exists() and not overwrite:
+                raise FileExistsError(f"{f} exists; pass overwrite=True")
+    bnd = []
+    notes = []
+    for b in mesh.boundaries:
+        if b.kind == "open":
+            bnd.append(BoundaryString("open", b.nodes, None))
+        elif b.kind == "land":
+            it = b.ibtype if b.ibtype is not None else 0
+            if b.back is not None:
+                notes.append("weir boundaries written as land (SCHISM has no paired weir boundaries)")
+            island = it % 10 == 1 or it in (1, 11, 21)
+            bnd.append(BoundaryString("land", b.nodes, 1 if island else 0))
+    m2 = Mesh(mesh.xy, mesh.tri, mesh.node_attrs, {}, bnd, None, None, mesh.geographic, None, mesh.title)
+    write_fort14(path, m2, title=title, overwrite=overwrite, depth_fmt=depth_fmt, xy_fmt=xy_fmt)
+    out = [path]
+    if lonlat is not None:
+        ll = path.with_name("hgrid.ll") if path.name == "hgrid.gr3" else path.with_suffix(".ll")
+        m3 = Mesh(np.asarray(lonlat, float), mesh.tri, mesh.node_attrs, {}, bnd, None, None, True, None, mesh.title)
+        write_fort14(ll, m3, title=title, overwrite=overwrite, depth_fmt=depth_fmt, xy_fmt=xy_fmt)
+        out.append(ll)
+    return out, sorted(set(notes))
+
+
+# ----------------------------------------------------------------------------- Gmsh 2 (WAVEWATCH III)
+def write_ww3(path, mesh: Mesh, title=None, overwrite=False, lonlat=None):
+    """WAVEWATCH III unstructured grid: Gmsh 2.0 ASCII with nodes (longitude, latitude, depth positive down),
+    the open boundary nodes as points (type 15) and the triangles (type 2), as OceanMesh2D's writeww3."""
+    path = Path(path)
+    if path.exists() and not overwrite:
+        raise FileExistsError(f"{path} exists; pass overwrite=True")
+    if lonlat is None and not mesh.geographic:
+        raise ValueError("WAVEWATCH III grids are in longitude/latitude: give the nodes' longitude/latitude (lonlat=...) "
+                         "or project the mesh to longitude/latitude first")
+    xy = mesh.xy if lonlat is None else np.asarray(lonlat, float)
+    n, m = mesh.n_nodes, mesh.n_elems
+    z = mesh.depth if mesh.depth is not None else np.zeros(n)
+    ob = np.concatenate([b.nodes for b in mesh.boundaries if b.kind == "open"] or [np.zeros(0, np.int64)])
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write("$MeshFormat\n2 0 8\n$EndMeshFormat\n$Nodes\n%d\n" % n)
+        np.savetxt(fh, np.c_[np.arange(1, n + 1), xy, z], fmt=["%d", "%.8f", "%.8f", "%.5f"])
+        fh.write("$EndNodes\n$Elements\n%d\n" % (m + len(ob)))
+        if len(ob):
+            np.savetxt(fh, np.c_[np.arange(1, len(ob) + 1), np.full(len(ob), 15), np.full(len(ob), 2),
+                                 np.zeros(len(ob)), np.zeros(len(ob)), ob + 1], fmt="%d")
+        k0 = len(ob)
+        np.savetxt(fh, np.c_[np.arange(k0 + 1, k0 + m + 1), np.full(m, 2), np.full(m, 3), np.zeros(m),
+                             np.arange(1, m + 1), np.zeros(m), mesh.tri + 1], fmt="%d")
+        fh.write("$EndElements\n")
+    return path
+
+
+def read_gmsh(path, geographic=None) -> Mesh:
+    """Gmsh 2 ASCII (WAVEWATCH III grids, or any triangle mesh): nodes x, y, z (z as depth), triangles, and
+    point elements as one open boundary (in WAVEWATCH III these are the open boundary nodes)."""
+    path = Path(path)
+    lines = path.read_text(errors="replace").splitlines()
+    def block(tag):
+        i = next(k for k, l in enumerate(lines) if l.strip() == tag)
+        cnt = int(lines[i + 1].split()[0])
+        return lines[i + 2:i + 2 + cnt]
+    nodes = block("$Nodes")
+    a = _numbers(nodes, 4)
+    ids = a[:, 0].astype(np.int64)
+    lookup = np.full(ids.max() + 1, -1, np.int64)
+    lookup[ids] = np.arange(len(ids))
+    xy, z = a[:, 1:3].copy(), a[:, 3].copy()
+    tris, pts = [], []
+    for ln in block("$Elements"):
+        t = ln.split()
+        et, ntag = int(t[1]), int(t[2])
+        v = [int(x) for x in t[3 + ntag:]]
+        if et == 2:
+            tris.append(v[:3])
+        elif et == 15:
+            pts.append(v[0])
+    tri = lookup[np.asarray(tris, np.int64)]
+    mesh = Mesh(xy, tri, {"depth": z}, title=path.stem, geographic=geographic)
+    if pts:
+        mesh.boundaries.append(BoundaryString("open", lookup[np.asarray(pts, np.int64)], None))
+    return mesh

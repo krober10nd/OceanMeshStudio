@@ -1,0 +1,335 @@
+"""Viewer checks in headless Chrome (Playwright): one script per part in tests/browser/.  Skipped where node,
+Playwright or Chrome is missing (set PLAYWRIGHT and CHROME to point at them)."""
+import os
+import shutil
+import subprocess
+import threading
+from http.server import ThreadingHTTPServer
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+HERE = Path(__file__).resolve().parent
+NODE = shutil.which("node")
+PLAYWRIGHT = os.environ.get("PLAYWRIGHT") or "/opt/npm-tools/node_modules/playwright"
+CHROME = os.environ.get("CHROME") or "/usr/bin/google-chrome"
+READY = bool(NODE) and Path(PLAYWRIGHT).exists() and Path(CHROME).exists()
+pytestmark = pytest.mark.skipif(not READY, reason="needs node, Playwright and Chrome")
+
+
+def run_part(name, state, env=None):
+    from oceanmeshstudio.gui.server import make_handler
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(state))
+    th = threading.Thread(target=httpd.serve_forever, daemon=True)
+    th.start()
+    try:
+        url = f"http://127.0.0.1:{httpd.server_address[1]}/"
+        r = subprocess.run([NODE, str(HERE / "browser" / "harness.js"), url, str(HERE / "browser" / f"{name}.js")],
+                           capture_output=True, text=True, timeout=600,
+                           env={**os.environ, "PLAYWRIGHT": PLAYWRIGHT, "CHROME": CHROME, **(env or {})})
+        print(r.stdout)
+        assert r.returncode == 0, r.stdout + r.stderr
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        from oceanmeshstudio import cancel
+        cancel.clear()                        # a Stop pressed in the page must not reach the next test
+
+
+@pytest.fixture
+def mesh_state():
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.synthetic import coastal_mesh
+    m = coastal_mesh(3000, seed=4, defects=False)
+    return State(m, None)
+
+
+def test_part_a_viewer_fixes(mesh_state):
+    run_part("part_a", mesh_state)
+
+
+@pytest.fixture
+def state_with_layers(mesh_state):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    z = -np.linspace(0, 50, 100 * 100, dtype=np.float32).reshape(100, 100)
+    R = G.RasterLayer("dem", "", CRS.geographic(), 100, 100, -76.2, 38.8, 1 / 240, -1 / 240,
+                      lambda r0, r1, c0, c1, s: z[r0:r1:s, c0:c1:s])
+    mesh_state._register_layer(R)
+    L = G.LineLayer("coast", "", CRS.geographic(), [np.c_[np.linspace(-76.1, -75.6, 60), np.full(60, 38.6)]], [False])
+    mesh_state._register_layer(L, role="shoreline")
+    return mesh_state
+
+
+def test_part_b_layers_and_mesh_layer(state_with_layers):
+    run_part("part_b", state_with_layers)
+
+
+def test_part_c_table_and_inspect(state_with_layers):
+    run_part("part_c", state_with_layers)
+
+
+@pytest.fixture
+def state_with_dems(mesh_state):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    lo, hi = mesh_state.mesh.xy.min(0), mesh_state.mesh.xy.max(0)
+    fine = np.full((1300, 1300), -5.0, np.float32)
+    coarse = np.full((60, 60), -100.0, np.float32)
+    mesh_state._register_layer(G.RasterLayer("fine", "", CRS.geographic(), 1300, 1300, lo[0] - 0.01, hi[1] + 0.01, 1 / 1000, -1 / 1000,
+                                             lambda r0, r1, c0, c1, s: fine[r0:r1:s, c0:c1:s]))
+    mesh_state._register_layer(G.RasterLayer("coarse", "", CRS.geographic(), 60, 60, lo[0] - 1, hi[1] + 1, 1 / 15, -1 / 15,
+                                             lambda r0, r1, c0, c1, s: coarse[r0:r1:s, c0:c1:s]))
+    return mesh_state
+
+
+def test_part_d_elevation_stack(state_with_dems):
+    run_part("part_d", state_with_dems)
+
+
+def test_part_e_wind(mesh_state, tmp_path):
+    from test_workflows import _track_file
+    trk = _track_file(tmp_path)
+    run_part("part_e", mesh_state, {"TRACK": str(trk), "OUTDIR": str(tmp_path)})
+    assert (tmp_path / "fort.22").exists() and "WTIMINC" in (tmp_path / "fort.15").read_text()
+
+
+def test_part_f_nest_meshes(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.io import write_mesh
+    from oceanmeshstudio.meshops import extract, remesh_patch
+    from oceanmeshstudio.synthetic import coastal_mesh
+    base = coastal_mesh(4000, seed=7, defects=False)
+    lo, hi = base.xy.min(0), base.xy.max(0)
+    c, span = (lo + hi) / 2, (hi - lo).min()
+    def nest(w, h, src):
+        cx, cy = c[0], c[1] - 0.05 * span
+        poly = np.array([[cx - w, cy - w], [cx + w, cy - w], [cx + w, cy + w], [cx - w, cy + w], [cx - w, cy - w]])
+        e = extract(src, poly).mesh
+        return remesh_patch(e, None, elements=np.arange(e.n_elems), h=h).mesh
+    n1 = nest(0.12 * span, 300.0, base)
+    n2 = nest(0.05 * span, 150.0, n1)
+    write_mesh(tmp_path / "n1.14", n1); write_mesh(tmp_path / "n2.14", n2)
+    run_part("part_f", State(base, None), {"NEST1": str(tmp_path / "n1.14"), "NEST2": str(tmp_path / "n2.14")})
+
+
+def test_smoke_empty_viewer():
+    from oceanmeshstudio.gui.server import State
+    run_part("smoke", State(None, None))
+
+
+def test_project_round_trip(mesh_state, tmp_path):
+    from oceanmeshstudio.io import write_mesh
+    from oceanmeshstudio.meshops import extract
+    from oceanmeshstudio.tiff import write_tiff
+    st = mesh_state
+    m = st.mesh
+    lo, hi = m.xy.min(0), m.xy.max(0)
+    write_tiff(tmp_path / "fine.tif", np.full((400, 400), -5.0, np.float32), lo[0] - 0.01, hi[1] + 0.01, 1 / 300, 1 / 300, geographic=True)
+    write_tiff(tmp_path / "coarse.tif", np.full((60, 60), -100.0, np.float32), lo[0] - 1, hi[1] + 1, 1 / 15, 1 / 15, geographic=True)
+    st.add_layer(str(tmp_path / "fine.tif")); st.add_layer(str(tmp_path / "coarse.tif"))
+    state_with_dems = st
+    lo, hi = m.xy.min(0), m.xy.max(0)
+    c, w = (lo + hi) / 2, (hi - lo).min() * 0.1
+    poly = np.array([[c[0] - w, c[1] - w], [c[0] + w, c[1] - w], [c[0] + w, c[1] + w], [c[0] - w, c[1] + w], [c[0] - w, c[1] - w]])
+    write_mesh(tmp_path / "nest.14", extract(m, poly).mesh)
+    run_part("project", st, {"NEST1": str(tmp_path / "nest.14"), "PROJ": str(tmp_path / "p.om2c")})
+
+
+def test_nest_shorelines(tmp_path):
+    import json
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, INNER, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(lines("nest outline", INNER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    fine = tmp_path / "fine.geojson"
+    ring = [[-75.25, 38.4], [-75.15, 38.4], [-75.15, 38.6], [-75.25, 38.6], [-75.25, 38.4]]
+    fine.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
+                    "geometry": {"type": "Polygon", "coordinates": [ring]}}]}))
+    run_part("nest_shorelines", st, {"FINE": str(fine)})
+
+
+def test_constraints_view():
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    t = np.linspace(0, 1, 40)
+    st._register_layer(G.LineLayer("roads_and_levees_us_medium_shoreline_polygon", "", CRS.geographic(), [np.c_[-75.9 + 0.8 * t, np.full(40, 38.5)],
+                                                                    np.c_[np.full(40, -75.7), 38.3 + 0.4 * t]], [False, False]), role="constraint")
+    run_part("constraints_view", st)
+
+
+def test_constraints_only_in_their_nest():
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, INNER, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(lines("nest outline", INNER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    t = np.linspace(0, 1, 80)
+    st._register_layer(G.LineLayer("levee", "", CRS.geographic(), [np.c_[-75.7 + 0.45 * t, 38.5 + 0.0 * t]], [False]), role="constraint")
+    run_part("constraints_nest", st)
+
+
+def test_build_step_focus():
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    run_part("build_focus", st)
+
+
+def test_progress_box_and_stop(tmp_path, monkeypatch):
+    from oceanmeshstudio import tiff
+    from oceanmeshstudio.gui.server import State
+    z = np.cumsum(np.random.default_rng(0).normal(size=(512, 512)), axis=1).astype(np.float32)
+    p = tmp_path / "slow.tif"
+    tiff.write_tiff(p, z, -76, 39, 0.001, 0.001, epsg=4326, geographic=True, compression="deflate", tile=16)
+    real = tiff._decode_block
+
+    def slow(*a, **k):                        # about 3 s for the 1,024 blocks: time to see the box
+        import time
+        time.sleep(0.003)
+        return real(*a, **k)
+    monkeypatch.setattr(tiff, "_decode_block", slow)
+    monkeypatch.setenv("OCEANMESHSTUDIO_WORKERS", "1")
+    run_part("progress", State(None, None), {"SLOW_TIF": str(p)})
+
+
+def test_empty_start(tmp_path):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.io import write_mesh
+    from oceanmeshstudio.synthetic import coastal_mesh
+    shore = tmp_path / "shore.geojson"
+    G.write_features(str(shore), [([np.c_[np.linspace(-76, -75, 30), np.full(30, 38.5)]], {"name": "s"})], polygons=False)
+    mesh = tmp_path / "m.14"
+    write_mesh(str(mesh), coastal_mesh(800, seed=2, defects=False))
+    run_part("empty_start", State(None, None), {"SHORE": str(shore), "MESH": str(mesh)})
+
+
+def test_size_conflicts():
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    run_part("size_conflicts", st)
+
+
+def _constraint_state():
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    t = np.linspace(0, 1, 60)
+    st._register_layer(G.LineLayer("levee", "", CRS.geographic(), [np.c_[-75.9 + 0.45 * t, 38.55 + 0.08 * np.sin(4 * t)]], [False]),
+                       role="constraint")
+    return st
+
+
+def test_constraint_step():
+    run_part("constraint_step", _constraint_state())
+
+
+def test_constraint_edit():
+    run_part("constraint_edit", _constraint_state())
+
+
+def test_layer_tree():
+    run_part("layer_tree", _constraint_state())
+
+
+def test_debug_report(tmp_path, monkeypatch):
+    import json
+    import zipfile
+    from oceanmeshstudio import debuglog
+    from oceanmeshstudio.gui.server import State
+    monkeypatch.setenv("OCEANMESHSTUDIO_CACHE", str(tmp_path / "cache"))
+    monkeypatch.setattr(debuglog, "_file", None)
+    monkeypatch.setattr(debuglog, "_file_path", None)
+    rep = tmp_path / "rep.zip"
+    run_part("debug_report", State(None, None), {"REPORT": str(rep)})
+    with zipfile.ZipFile(rep) as z:
+        txt = z.read("report.txt").decode()
+        page = json.loads(z.read("page.json"))
+    assert "added a shapefile that is not there" in txt
+    kinds = {(e.get("kind"), e.get("message", "")[:30]) for e in page["events"]}
+    assert ("console error", "test: a drawing call failed") in kinds
+    assert any(k == "failed" and m.startswith("Could not load file.shp") for k, m in kinds)
+    assert "/api/layer/add" in txt
+
+
+def test_layer_remove(tmp_path):
+    import json
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, INNER, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(lines("nest outline", INNER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    spare = tmp_path / "spare.geojson"
+    spare.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
+                     "geometry": {"type": "LineString", "coordinates": [[-75.6, 38.3], [-75.5, 38.35]]}}]}))
+    run_part("layer_remove", st, {"SPARE": str(spare)})
+
+
+def test_constraint_set_delete():
+    run_part("cset_delete", _constraint_state())
+
+
+def test_shoreline_edit(tmp_path):
+    import json
+    from oceanmeshstudio.gui.server import State
+    coast = tmp_path / "coast.geojson"
+    coast.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"name": "shore"},
+                     "geometry": {"type": "LineString", "coordinates": [[-75.5 + 0.01 * k, 38.3 + 0.002 * (k % 3)] for k in range(60)]}}]}))
+    run_part("shoreline_edit", State(None, None), {"COAST": str(coast)})
+    assert (tmp_path / "coast_edited.geojson").exists()
+
+
+def test_patch_tool():
+    import json
+    from oceanmeshstudio.crs import lonlat_to_merc
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.meshops import extract
+    from oceanmeshstudio.synthetic import coastal_mesh
+    m = coastal_mesh(3000, seed=4, defects=False)
+    lo, hi = m.xy.min(0), m.xy.max(0)
+    c, w = 0.5 * (lo + hi), 0.08 * (hi - lo)
+    box = np.array([[c[0] - w[0], c[1] - w[1]], [c[0] + w[0], c[1] - w[1]], [c[0] + w[0], c[1] + w[1]], [c[0] - w[0], c[1] + w[1]]])
+    cut = extract(m, box, keep="outside").mesh                   # a hole to fill
+    outer = box + np.array([3 * w[0], 0])                        # an area of elements to remesh
+    merc = lambda b: lonlat_to_merc(b[:, 0], b[:, 1]).tolist()
+    run_part("patch", State(cut, None), {"BOX": json.dumps(merc(box)), "OUTER": json.dumps(merc(outer))})
+
+
+def test_file_text_is_escaped(tmp_path):
+    import json
+    from oceanmeshstudio.gui.server import State
+    name = "coast<img src=y onerror=window.__xss2=1>"
+    p = tmp_path / f"{name}.geojson"
+    p.write_text(json.dumps({"type": "FeatureCollection", "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
+                             "features": [{"type": "Feature", "properties": {},
+                                           "geometry": {"type": "LineString", "coordinates": [[-75.5, 38.3], [-75.4, 38.35]]}}]}))
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    st = State(None, None)
+    # a coordinate system whose name is markup, as a crafted .prj could give
+    L = G.LineLayer("lines", "", CRS("tm", "UTM <img src=x onerror=window.__xss1=1>", -75.0, 0.9996, 500000.0, 0.0),
+                    [np.array([[-75.5, 38.3], [-75.4, 38.35]])], [False])
+    st._register_layer(L, role="shoreline")
+    run_part("escape_text", st, {"LAYER": str(p)})

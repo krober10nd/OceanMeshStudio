@@ -42,6 +42,7 @@ from scipy.spatial import cKDTree
 from .grid import (Grid, densify, edt, filt2, limit_gradation, mark_points, rossby_filtered_gradient,
                    elevation_on_grid)
 from .cancel import check as _stop_check
+from . import progress as _progress
 
 GRAV = 9.807
 M2 = 12.42 * 3600
@@ -319,18 +320,22 @@ class SizeField:
         # sizes are true metres; the projection stretches lengths by its scale factor
         return out * self.nests[0].grid.scale_factor(P)
 
-    def estimate_nodes(self):
-        """Expected number of nodes: the integral of 1 / (h^2 sqrt(3)/2) over the meshing region."""
+    def estimate_nodes(self, per_nest=False):
+        """Expected number of nodes: the integral of 1 / (h^2 sqrt(3)/2) over the meshing region (with
+        per_nest, the share of each nest, where it is the finest)."""
         D = self.domain
         total = 0.0
+        shares = []
         for k, (Dk, N) in enumerate(zip(D.data, self.nests)):
             own = Dk.region & Dk.mask
             if k + 1 < len(D.data):
                 finer = D.nest_of(Dk.grid.points()).reshape(Dk.grid.shape) > k
                 own &= ~finer
             h = N.H[own].astype(float)
-            total += float(np.sum(1.0 / (h ** 2 * math.sqrt(3) / 2))) * Dk.grid.dx ** 2
-        return int(total)
+            part = float(np.sum(1.0 / (h ** 2 * math.sqrt(3) / 2))) * Dk.grid.dx ** 2
+            shares.append(part)
+            total += part
+        return [int(v) for v in shares] if per_nest else int(total)
 
 
 def build_size(domain, blend="gradation", blend_width=None, blend_power=1.0, progress=None):
@@ -343,10 +348,14 @@ def build_size(domain, blend="gradation", blend_width=None, blend_power=1.0, pro
                finer nest's edge values with weight (distance / width)^power (as oceanmesh's blend)."""
     say = progress or (lambda m: None)
     nests = []
+    _progress.stage("Building the size function", len(domain.data) + 1)
     for k in range(len(domain.data)):
         say(f"sizes for nest {k + 1}/{len(domain.data)}")
+        _progress.note(f"Building the size function: nest {k + 1} of {len(domain.data)}")
         _stop_check()
         nests.append(build_nest_size(domain, k))
+        _progress.advance()
+    _progress.note("Building the size function: transitions between nests, gradation")
     notes = []
     # transitions: fine to coarse
     for k in range(len(nests) - 1, 0, -1):
@@ -435,3 +444,193 @@ def size_bands(hmin, hmax, step=None, target=10):
     s = max(1, int(round(s)))
     hi = lo + s * math.ceil(rng / s)
     return list(range(lo, hi + 1, s)), s
+
+
+def quick_estimate(nests, invert=False, blend="gradation", blend_width=None, budget_cells=2_000_000, progress=None):
+    """How many nodes a design will have, before meshing and quickly: the domain and size function are built
+    with every nest's h0 raised by factors f, 2f and 4f so the grids stay within `budget_cells`, and the node
+    count is carried back to the real h0 along a curve through the three (log N quadratic in log h0; N goes as
+    about h0^-1 where the coast sets the sizes and h0^-2 where h0 fills an area).  Small designs are built at
+    their own h0.  Returns a dict: nodes, per-nest nodes, the exponent p (halving every h0 multiplies the
+    nodes by about 2^p), the factors used and the seconds taken."""
+    import dataclasses
+    import time
+    from .domain import Domain
+    t0 = time.time()
+    say = progress or (lambda m: None)
+    nests = [n for n in nests if n.enabled]
+    if not nests:
+        raise ValueError("no nests to estimate")
+    cells = 0.0
+    for n in nests:
+        ll = Domain._extent_points(n)
+        lo, hi = ll.min(axis=0), ll.max(axis=0)
+        lat = math.radians(float(np.clip((lo[1] + hi[1]) / 2, -89, 89)))
+        w = (hi[0] - lo[0]) * 111_320.0 * math.cos(lat)
+        h = (hi[1] - lo[1]) * 110_574.0
+        cells += max(w * h, 1.0) / (n.h0 / 2) ** 2         # uncapped: the factor must bring the real grid within budget
+    f = max(1.0, math.sqrt(cells / budget_cells))
+    need_dem = any(n.size is not None and n.size.needs_dem() for n in nests)
+
+    def run(k):
+        _stop_check()
+        say(f"estimating with h0 x {k:.1f}")
+        def coarser(n):                                     # a size-option h0 (preferred when set) scales with the nest's
+            sz = n.size
+            if sz is not None and getattr(sz, "h0", None):
+                sz = dataclasses.replace(sz, h0=sz.h0 * k)
+            return dataclasses.replace(n, h0=n.h0 * k, size=sz)
+        scaled = [coarser(n) for n in nests]
+        D = Domain(scaled, invert=invert, need_dem=need_dem)
+        S = build_size(D, blend=blend, blend_width=blend_width)
+        return np.asarray(S.estimate_nodes(per_nest=True), float)
+
+    if f < 1.25:
+        per = run(1.0)
+        return {"nodes": int(per.sum()), "per_nest": [int(v) for v in per], "p": None, "factors": [1.0],
+                "seconds": time.time() - t0, "exact": True}
+    ks = np.array([f, 2 * f, 4 * f])
+    levels = np.array([run(k) for k in ks])                  # (3, nests)
+
+    def extrapolate(N):
+        if (N <= 0).any():
+            return 0.0, None
+        x, y = np.log(ks), np.log(N)
+        s1, s2 = (y[1] - y[0]) / (x[1] - x[0]), (y[2] - y[1]) / (x[2] - x[1])
+        g = float(np.clip((s2 - s1) / (x[2] - x[0]), -0.5, 0.5))
+        return math.exp(y[0] + s1 * (0 - x[0]) + g * (0 - x[0]) * (0 - x[1])), float(-s1)
+    per = [extrapolate(levels[:, j])[0] for j in range(levels.shape[1])]
+    _, p = extrapolate(levels.sum(axis=1))
+    return {"nodes": int(round(sum(per))), "per_nest": [int(round(v)) for v in per], "p": p,
+            "factors": [float(k) for k in ks], "seconds": time.time() - t0, "exact": False}
+
+
+# ----------------------------------------------------------------------------- settings checked against each other
+def _m(v):
+    """Metres for messages: '30 m', '2,500 m', '0.5 m'."""
+    v = float(v)
+    return f"{v:,.0f} m" if abs(v) >= 10 else f"{v:g} m"
+
+
+def _overlaps(ranges):
+    """Pairs of elevation ranges that overlap and give different values."""
+    out = []
+    for i in range(len(ranges)):
+        for j in range(i + 1, len(ranges)):
+            (a, lo1, hi1), (b, lo2, hi2) = ranges[i][:3], ranges[j][:3]
+            if max(lo1, lo2) < min(hi1, hi2) and a != b:
+                out.append((ranges[i], ranges[j]))
+    return out
+
+
+def size_range(h0, o: SizeOptions):
+    """(smallest, largest) size the settings allow in a nest: h0, and the maximum size (or inf)."""
+    if np.ndim(o.max_el) == 0:
+        hi = float(o.max_el)
+    else:
+        rr = _ranges(o.max_el)
+        hi = max(r[0] for r in rr) if rr else math.inf
+    return float(h0), hi
+
+
+def check_options(h0, o: SizeOptions, both_shore=False):
+    """Settings of one nest that conflict with another or can never take effect.  Returns a list of
+    {level: 'error' | 'warning', field, message}; errors stop the size function from being built."""
+    out = []
+
+    def add(level, fld, msg):
+        out.append({"level": level, "field": fld, "message": msg})
+    h0 = float(h0)
+    below = f"below this nest's smallest size (h0 = {_m(h0)})"
+    if both_shore:
+        add("warning", "shore", "distance and feature size cannot both be used (the smaller would hide the other near "
+                                "the shoreline): feature size is used")
+    scalar_max = math.inf
+    if np.ndim(o.max_el) == 0:
+        scalar_max = float(o.max_el)
+        if scalar_max < h0:
+            add("error", "max_el", f"largest size {_m(scalar_max)} is {below}")
+    else:
+        rr = _ranges(o.max_el)
+        for v, lo, hi in rr:
+            if v < h0:
+                add("error", "max_el", f"largest size {_m(v)} for elevations {lo:g} to {hi:g} m is {below}")
+        if _overlaps(rr):
+            add("warning", "max_el", "elevation ranges overlap with different largest sizes: the smaller applies where they overlap")
+    if math.isfinite(o.max_el_ns):
+        if o.max_el_ns < h0:
+            add("error", "max_el_ns", f"nearshore largest size {_m(o.max_el_ns)} is {below}")
+        elif math.isfinite(scalar_max) and o.max_el_ns >= scalar_max:
+            add("warning", "max_el_ns", f"nearshore largest size {_m(o.max_el_ns)} can never take effect: the largest size "
+                                        f"everywhere is already {_m(scalar_max)}")
+    if np.ndim(o.g) != 0 and _overlaps(_ranges(o.g)):
+        add("warning", "g", "elevation ranges overlap with different gradation rates: the smaller applies where they overlap")
+    for mn, mx, zlo, zhi in [tuple(b)[:4] for b in (o.bounds or [])]:
+        where = f"for elevations {zlo:g} to {zhi:g} m"
+        if mx < mn:
+            add("error", "bounds", f"size bounds {where}: the upper bound {_m(mx)} is below the lower {_m(mn)}")
+        elif mx < h0:
+            add("error", "bounds", f"size bounds {where}: the upper bound {_m(mx)} is {below}")
+        elif mn < h0:
+            add("warning", "bounds", f"size bounds {where}: the lower bound {_m(mn)} is {below} and is raised to h0")
+        if math.isfinite(scalar_max) and mn > scalar_max:
+            add("warning", "bounds", f"size bounds {where}: the lower bound {_m(mn)} is above the largest size "
+                                     f"{_m(scalar_max)}, which wins")
+    if o.ch > 0 and o.min_el_ch < h0:
+        add("warning", "min_el_ch", f"smallest channel size {_m(o.min_el_ch)} is {below} and is raised to h0")
+    for i, (_, h, rate, mx) in enumerate(o.lines or []):
+        if h is not None and float(h) < h0:
+            add("warning", "attractor", f"attractor {i + 1}: its smallest size {_m(h)} is {below} and is raised to h0 here")
+        if h is not None and mx is not None and float(mx) < float(h):
+            add("error", "attractor", f"attractor {i + 1}: its largest size {_m(mx)} is below its smallest {_m(h)}")
+    return out
+
+
+def check_nests(domain, sizes=None, blend="gradation", blend_width=None):
+    """Checks across nests and against the elevation models, made when the size function is built: an outer nest
+    whose largest size is below a finer nest's h0, a blend width too narrow for the size step at the nest's
+    gradation rate, and Courant number limits that cannot keep h0 or the largest size.  Returns messages."""
+    notes = []
+    data = domain.data
+    for k in range(1, len(data)):
+        inner = data[k].nest
+        for p in range(k):
+            outer = data[p].nest
+            oo = outer.size or SizeOptions()
+            _, hi = size_range(outer.h0, oo)
+            if hi < inner.h0:
+                notes.append(f"nest {p + 1}'s largest size ({_m(hi)}) is below nest {k + 1}'s smallest size "
+                             f"(h0 = {_m(inner.h0)}): around nest {k + 1} the sizes cannot match")
+        if blend == "blend" and blend_width:
+            io = inner.size or SizeOptions()
+            g = float(io.g) if np.ndim(io.g) == 0 else min(r[0] for r in _ranges(io.g))
+            step = data[0].nest.h0 - inner.h0
+            if g > 0 and step > 0 and float(blend_width) < step / g:
+                notes.append(f"the blend width {_m(blend_width)} is too narrow to grow from nest {k + 1}'s h0 "
+                             f"({_m(inner.h0)}) to nest 1's ({_m(data[0].nest.h0)}) at gradation {g:g}: it needs "
+                             f"about {_m(step / g)}")
+    for k, D in enumerate(data):
+        o = D.nest.size or SizeOptions()
+        z = getattr(D, "z", None)
+        dt = sizes.nests[k].dt if sizes is not None and k < len(sizes.nests) else (o.dt if o.dt > 0 else None)
+        if z is None or dt is None or not np.isfinite(z).any():
+            continue
+        deep = float(np.nanmax(np.maximum(-z, 0)))
+        shallow = 1.0                                     # OceanMesh2D: at least 1 m of water in the wave speed
+        crmin, crmax = o.cr
+        if deep > 0 and crmax > 0:
+            need = math.sqrt(GRAV * deep) * dt / crmax
+            _, hi = size_range(D.nest.h0, o)
+            if need > D.nest.h0:
+                notes.append(f"nest {k + 1}: with a time step of {dt:g} s, water {deep:,.0f} m deep needs elements of at "
+                             f"least {_m(need)} (largest Courant number {crmax:g}), more than h0 ({_m(D.nest.h0)}): the "
+                             "smallest elements there are made larger")
+            if need > hi:
+                notes.append(f"nest {k + 1}: the Courant number limit needs {_m(need)} in the deepest water, more than the "
+                             f"largest size ({_m(hi)}): it cannot be met there")
+        if crmin > 0:
+            cap = math.sqrt(GRAV * shallow) * dt / crmin
+            if cap < D.nest.h0:
+                notes.append(f"nest {k + 1}: the smallest Courant number {crmin:g} with a time step of {dt:g} s needs "
+                             f"elements below {_m(cap)} in shallow water, below h0 ({_m(D.nest.h0)})")
+    return notes

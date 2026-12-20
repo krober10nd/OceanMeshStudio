@@ -126,7 +126,7 @@ def resample_by_size(line, size, h_floor):
     return np.c_[np.interp(st, s, line[:, 0]), np.interp(st, s, line[:, 1])]
 
 
-def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qual_tol=0.75, progress=None,
+def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qual_tol=0.85, progress=None,
              clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="random", step=0.2):
     """Generate a mesh of `domain` (Domain) with sizes `size` (SizeField).  pfix: extra fixed points
     (lon/lat).  Returns a geographic Mesh with depth 0 and, where the nests define them, weir pairs
@@ -400,9 +400,10 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
     order[:nfix] = pord
     fixed_mask = np.zeros(len(p), bool)
     fixed_mask[:nfix] = True
+    ckeep = cseg[used[cseg].all(axis=1)] if len(cseg) else np.zeros((0, 2), np.int64)
     mesh = Mesh(ll, ren[t], {"depth": np.zeros(int(used.sum())), "_fixed_tag": tag[used].astype(float),
                              "_fixed_order": order[used].astype(float)}, {}, [], fixed=fixed_mask[used],
-                geographic=True, title="generated mesh")
+                geographic=True, title="generated mesh", constraints=ren[ckeep] if len(ckeep) else None)
     if clean:
         from .operators import delete_dangling, fill_holes, keep_largest_piece, make_traversable
         mesh = keep_largest_piece(make_traversable(delete_dangling(mesh).mesh).mesh).mesh

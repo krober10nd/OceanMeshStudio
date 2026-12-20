@@ -16,6 +16,8 @@ Author: Keith Roberts.
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import math
 import threading
 import time
@@ -29,7 +31,7 @@ import numpy as np
 
 from .. import operators as O
 from .. import quality as Q
-from ..crs import ViewTransform, lonlat_to_merc, mesh_crs
+from ..crs import ViewTransform, lonlat_to_merc, merc_to_lonlat, mesh_crs
 from .. import geodata as G
 from .. import meshgen as MG
 from .. import domain as ED
@@ -98,7 +100,26 @@ class ChunkTree:
 
 
 from .. import cancel as CANCEL
-QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels",
+from .. import progress as PROGRESS
+from .. import debuglog as DEBUG
+from .. import wind as W
+
+
+def _stop_check_safe():
+    try:
+        CANCEL.check()
+    except AttributeError:
+        pass
+
+
+def _build():
+    from .. import build_info, version_text
+    return {**build_info(), "text": version_text()}
+
+
+ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
+QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
+               "/api/debug/client", "/api/debug/report",
                "/api/bc/hover", "/api/files", "/api/examples/find"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
@@ -112,6 +133,11 @@ class State:
         self.lock = threading.RLock()
         self.path = Path(path) if path else None
         self.utm = utm
+        self.f13_meta = {}                       # nodal attributes read from a fort.13 that are not built in
+        self.f13_default_set = set()             # attributes whose default the user set (written as the fort.13 default)
+        self.dem_order = None                    # the elevation model stack: layer ids, coarsest first (later wins)
+        self.nest_plan = {}                      # nested meshes to merge: step id -> {mesh, path, name, layer}
+        self._nest_seq = 0
         self.thresholds = thresholds or Thresholds()
         self.undo, self.redo = [], []
         self.undo_depth = undo_depth
@@ -121,6 +147,8 @@ class State:
         self.fields = {}
         self.layers, self._layer_seq = {}, 0
         self.build = {"domain": None, "efx": None, "invert": False}
+        self.mesh_history = []              # what was done to the mesh in view, in order (Layers: its branch)
+        self.earlier_meshes = []            # earlier meshes of this session or project: {title, nodes, history}
         self.job = None
         self.mesh = None
         self.report = None
@@ -130,9 +158,15 @@ class State:
         if mesh is not None:
             self.set_mesh(mesh, path)
 
-    def set_mesh(self, mesh, path=None):
-        """Show a (new) mesh: loading, opening another file, or the result of mesh generation."""
+    def set_mesh(self, mesh, path=None, history=None):
+        """Show a (new) mesh: loading, opening another file, or the result of mesh generation.  The mesh it
+        replaces keeps its history as an earlier mesh; `history` starts the new one's."""
         with self.lock:
+            if self.mesh is not None and getattr(self, "mesh_history", None):
+                self.earlier_meshes = ([{"title": self.mesh.title, "nodes": int(self.mesh.n_nodes),
+                                         "history": list(self.mesh_history)}] + list(getattr(self, "earlier_meshes", [])))[:6]
+            self.mesh_history = list(history) if history else [{"step": "opened", "label": f"opened {Path(path).name}" if path else "opened",
+                                                                   "time": time.strftime("%Y-%m-%d %H:%M")}]
             self.mesh = mesh.oriented()
             if path:
                 self.path = Path(path)
@@ -226,11 +260,85 @@ class State:
             self.undo.pop()
         self.log.append("stopped by the user")
 
+    def debug_summary(self):
+        """What the session holds, for a debug report: the mesh's counts, the layers (names, kinds, roles, files,
+        sizes), the nests and what is built, the constraint sets, the job, the settings.  No data."""
+        m = self.mesh
+        out = {"mesh": None if m is None else {"title": m.title, "nodes": int(m.n_nodes), "elements": int(m.n_elems),
+                                                "geographic": bool(m.geographic), "boundaries": len(m.boundaries),
+                                                "constraint edges": int(len(m.constraints)), "file": str(self.path or ""),
+                                                "attributes": sorted(m.node_attrs)},
+               "issues": self.report.counts() if self.report is not None else None,
+               "layers": [{k: L.info.get(k) for k in ("id", "kind", "name", "role", "path", "crs", "cells", "cell_size", "vertices",
+                                                       "parts", "resolution_text", "generated", "fast_copy", "made_from")}
+                          for L in self.layers.values()],
+               "build": {"domain": self.build.get("domain") is not None, "size function": self.build.get("efx") is not None,
+                         "nests": self.build.get("nests")},
+               "constraint sets": [{"nest": r["nest"], "nodes": len(r["ll"]), "edges": len(r["segs"]), "edited": r.get("edited", 0),
+                                    "out of date": self._cset_stale(r)} for r in (self.build.get("csets") or {}).get("sets", [])],
+               "job": None if not self.job else {k: self.job.get(k) for k in ("running", "done", "error", "progress")} | {"log": (self.job.get("log") or [])[-20:]},
+               "history": self.mesh_history, "undo steps": len(self.undo), "utm": self.utm,
+               "project": str(getattr(self, "project_path", "") or ""), "thresholds": asdict(self.thresholds),
+               "progress": PROGRESS.snapshot(), "log": self.log[-40:]}
+        return out
+
+    HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/meshop": "mesh operation",
+               "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit",
+               "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
+               "/api/mesh/title": "renamed", "/api/patch": "patch"}
+
+    def note_history(self, path, req, res):
+        """Add a step to the mesh's history after an action that changed it (hand edits are counted together)."""
+        step = self.HISTORY.get(path)
+        if step is None or self.mesh is None or not res.get("ok") or res.get("changed", 1) == 0:
+            return
+        H = self.mesh_history
+        when = time.strftime("%Y-%m-%d %H:%M")
+        if step == "edit":
+            if H and H[-1]["step"] == "edits":
+                H[-1]["count"] += 1
+                H[-1]["label"] = f"{H[-1]['count']} hand edits"
+                H[-1]["time"] = when
+            else:
+                H.append({"step": "edits", "count": 1, "label": "1 hand edit", "time": when})
+            return
+        inputs = []
+        if step == "bathymetry":
+            ids = req.get("layers") if req.get("layers") is not None else ([req.get("layer")] if req.get("layer") not in (None, "stack") else
+                                                                          [i for i, L in self.layers.items() if L.kind == "raster" and not L.info.get("generated")])
+            inputs = [int(i) for i in ids or [] if str(i).lstrip("-").isdigit() and int(i) in self.layers]
+            label = "bathymetry from " + (", ".join(self.layers[i].name for i in inputs) or "the elevation models")
+        elif step == "boundaries":
+            label = "boundaries made"
+        else:
+            msg = str(res.get("message") or step)
+            label = msg.split(";")[0][:120]
+        H.append({"step": step, "label": label, "inputs": inputs, "time": when})
+        del H[:-200]
+
     def _push_undo(self):
         self.mesh.drop_caches()                  # memory: rebuilt on demand if the edit is undone
+        self.mesh._f13_state = (dict(self.f13_meta), set(self.f13_default_set))   # attribute metadata goes with the mesh
         self.undo.append((self.mesh, self.report))
         self.undo = self.undo[-self.undo_depth:]
         self.redo = []
+
+    def set_title(self, req):
+        """Rename the mesh: the layer's name and the title line of fort.14, SCHISM and 2dm files (undoable)."""
+        import dataclasses
+        name = " ".join(str(req.get("title") or "").split())[:80]
+        if not name:
+            return {"ok": False, "message": "Give the mesh a name."}
+        with self.lock:
+            if name == self.mesh.title:
+                return {"ok": True, "title": name, "changed": False}
+            old = self.mesh.title
+            self._push_undo()
+            self.mesh = dataclasses.replace(self.mesh, title=name)     # shares the arrays; only the title differs
+            self.version += 1
+            msg = f"renamed the mesh from {old!r} to {name!r} (the title line written in its files)"
+            self.log.append(msg)
+            return {"ok": True, "title": name, "changed": True, "message": msg}
 
     # -- colour fields
     def issue_codes(self, elems=None):
@@ -254,13 +362,32 @@ class State:
             code[hit] = ISSUE_ORDER.index(k) + 1
         return code
 
+    def _dem_stack(self, ids=None):
+        """The elevation models of the stack in order (coarsest first by default; later ones take precedence):
+        the given layer ids, else the stack as last set by the viewer, else every elevation model coarsest first."""
+        R = {i: L for i, L in self.layers.items() if L.kind == "raster" and not getattr(L, "generated", None)}
+        if ids is not None:
+            return [R[int(i)] for i in ids if int(i) in R]
+        if self.dem_order is not None:
+            return [R[i] for i in self.dem_order if i in R]
+        return G.coarse_to_fine(list(R.values()))
+
+    def set_dem_order(self, req):
+        """The elevation model stack as arranged in the viewer: included layer ids, coarsest first."""
+        ids = [int(i) for i in req.get("order") or []]
+        with self.lock:
+            bad = [i for i in ids if i not in self.layers or self.layers[i].kind != "raster"]
+            if bad:
+                return {"ok": False, "message": f"layer(s) {bad} are not elevation models"}
+            if ids != self.dem_order:
+                self.dem_order = ids
+                self.fields.pop("elevation", None)
+            return {"ok": True, "order": ids}
+
     def _topobathy_layers(self):
-        """Elevation models that can colour the mesh, finest first (later ones fill where earlier have none)."""
-        R = [L for L in self.layers.values() if L.kind == "raster" and not getattr(L, "generated", None)]
-        def cell_m(L):
-            d = abs(L.dx)
-            return d * 111_320 if L.crs.kind == "geographic" else d
-        return sorted(R, key=cell_m)
+        """Elevation models that can colour the mesh, highest precedence first (later ones in the stack win, so
+        each one here only fills where those before it have no data)."""
+        return list(reversed(self._dem_stack()))
 
     @staticmethod
     def _real_depth(mesh):
@@ -294,6 +421,14 @@ class State:
             return zn[mesh.tri].mean(axis=1)
 
     def _field_values(self, mesh, name):
+        if name.startswith("f13:"):
+            from .. import nodal as N
+            nm, _, part = name[4:].partition(":")
+            v = N.get(mesh, nm, self.f13_meta)
+            if v is None:
+                return np.full(mesh.n_elems, np.nan, np.float32)
+            node = v.max(axis=1) if part == "max" else (v.mean(axis=1) if part in ("mean", "") else v[:, int(part)])
+            return node[mesh.tri].mean(axis=1).astype(np.float32)
         if name == "size_ratio":
             return self._size_ratio(mesh)
         if name == "elevation":
@@ -337,7 +472,10 @@ class State:
                           for k, v in O.OPERATORS.items()},
             "default_sequence": list(DEFAULT_SEQUENCE), "thresholds": asdict(self.thresholds),
             "can_undo": bool(self.undo), "can_redo": bool(self.redo), "log": self.log[-30:],
+            "n_constraints": int(len(m.constraints)) if m is not None else 0,
+            "history": self.mesh_history if m is not None else [], "earlier": self.earlier_meshes,
             "start_dir": str(self.path.parent) if self.path else str(Path.home()),
+            "build": _build(),
         }
         if m is None:
             return {**base, "title": "no mesh yet", "path": "", "nodes": 0, "elements": 0, "chunks": [], "counts": {},
@@ -347,12 +485,14 @@ class State:
             "title": m.title, "path": str(self.path), "nodes": m.n_nodes, "elements": m.n_elems, "version": self.version,
             "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries),
             "geographic": bool(m.geographic), "georeferenced": bool(self.view.georef), "utm": self.view.utm,
+            "crs_label": ("geographic longitude/latitude" if m.geographic else (self.view.crs.label if self.view.crs else None)),
             "has_depth": m.depth is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
             "chunks": [{"id": i, "count": int(len(e)), "box": self.chunk_box[i], "version": self.chunk_version[i],
                         "origin": self.chunk_box[i][:2]} for i, e in enumerate(self.chunk_elems)],
             "fields": {k: v[0] for k, v in Q.ELEMENT_FIELDS.items()} | {"issues": "Worst issue (category)"}
                       | ({"size_ratio": "Mesh size / intended size (size function)"} if self.build.get("efx") is not None else {})
-                      | ({"elevation": f"Elevation (m, positive up; datum 0), {self.elevation_source()}"} if self.elevation_source() else {}),
+                      | ({"elevation": f"Elevation (m, positive up; datum 0), {self.elevation_source()}"} if self.elevation_source() else {})
+                      | self._f13_fields(m),
             "topobathy": bool(self.elevation_source()),
             "field_ranges": FIELD_RANGES,
             "issue_order": ISSUE_ORDER,
@@ -622,6 +762,85 @@ class State:
             out["node"] = nd
         return out
 
+    def inspect(self, req):
+        """Values of the colouring field at a point (map coordinates): for quantities held at nodes (elevation,
+        depth, nodal attributes) the element's three node values, the nearest node's and the linear value at the
+        point; for element quantities the element's value."""
+        m = self.mesh
+        x, y = float(req["x"]), float(req["y"])
+        name = req.get("field") or "quality"
+        hits = self.elements_at(x, y)                   # only elements under the point (none off the mesh)
+        if not hits:
+            return {"ok": False}
+        e = int(hits[0])
+        t = m.tri[e]
+        P = self.merc[t]
+        out = {"ok": True, "element": int(e) + 1, "nodes": [int(v) + 1 for v in t], "field": name,
+               "label": self.meta_field_label(name), "merc": [[float(a), float(b)] for a, b in P]}
+        node_vals, units = None, ""
+        if name in ("elevation", "depth") or name.startswith("f13:"):
+            if name.startswith("f13:"):
+                from .. import nodal as N
+                nm, _, part = name[4:].partition(":")
+                v = N.get(m, nm, self.f13_meta)
+                if v is not None:
+                    node_vals = v.max(axis=1) if part == "max" else (v.mean(axis=1) if part in ("mean", "") else v[:, int(part)])
+                    node_vals = node_vals[t]
+                    units = N.attribute_info(nm, self.f13_meta).units
+                    if v.shape[1] > 1:
+                        out["all_values"] = [[float(z) for z in v[k]] for k in t]
+            elif name == "depth" or self._real_depth(m) is not None:
+                if m.depth is not None:
+                    node_vals = np.asarray(m.depth, float)[t] * (1 if name == "depth" else -1)
+                    units = "m"
+                    out["source"] = "the mesh's depths"
+            else:                                            # elevation from the elevation models
+                mc = mesh_crs(self.view)
+                if mc is not None:
+                    node_vals = np.full(3, np.nan)
+                    for L in self._topobathy_layers():
+                        miss = np.flatnonzero(~np.isfinite(node_vals))
+                        if not len(miss):
+                            break
+                        K, vv = G.grid_data(m, L, mc, nodes=t[miss], method="linear")
+                        slot = {int(n): j for j, n in enumerate(t)}
+                        for n, z in zip(K, np.asarray(vv, float)):
+                            if np.isfinite(z) and not np.isfinite(node_vals[slot[int(n)]]):
+                                node_vals[slot[int(n)]] = z
+                    units = "m"
+                    out["source"] = "the elevation models at the nodes"
+        if node_vals is not None:
+            a, b, c = P
+            det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+            if abs(det) > 0:
+                l1 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / det
+                l2 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / det
+                w = np.array([l1, l2, 1 - l1 - l2])
+            else:
+                w = np.full(3, 1 / 3)
+            k = int(np.argmin(np.hypot(P[:, 0] - x, P[:, 1] - y)))
+            fin = np.isfinite(node_vals)
+            out.update(kind="node", units=units, node_values=[None if not np.isfinite(z) else float(z) for z in node_vals],
+                       nearest={"node": int(t[k]) + 1, "value": None if not fin[k] else float(node_vals[k])},
+                       at_point=float(w @ node_vals) if fin.all() else None)
+        else:
+            v = float(self.field(name)[e]) if name != "issues" else None
+            out.update(kind="element", value=v if v is None or np.isfinite(v) else None)
+            if name == "issues":
+                out["issues"] = [CATEGORY_INFO[k][1] for k in ISSUE_ORDER if k in self.report.issues and self.issue_hit(k, e)]
+        return out
+
+    def meta_field_label(self, name):
+        if name.startswith("f13:"):
+            return self._f13_fields(self.mesh).get(name, name)
+        if name == "elevation":
+            return "Elevation (m, positive up)"
+        if name == "size_ratio":
+            return "Mesh size / intended size (size function)"
+        if name == "issues":
+            return "Worst issue"
+        return Q.ELEMENT_FIELDS[name][0] if name in Q.ELEMENT_FIELDS else name
+
     def selection(self, region, rings=0, limit=20000):
         """Counts of the elements and nodes a region selects, and their outlines when there are few enough."""
         mask = self.region_mask(region, rings)
@@ -794,12 +1013,54 @@ class State:
                                               f"flipped edge {info['a'] + 1}-{info['b'] + 1}: worst quality {q0:.3f} -> {q1:.3f}", t0)
 
     def set_crs(self, utm):
+        """State the coordinate system a planar mesh is in (a UTM zone, EPSG code, 'cpp lon0 lat0', .prj file...):
+        nothing moves, the mesh is only placed on the map."""
         with self.lock:
-            self.utm = utm or None
-            self.view = ViewTransform(self.mesh.xy, self.mesh.geographic, utm or None)
+            spec = (utm or "").strip() or None
+            try:
+                view = ViewTransform(self.mesh.xy, self.mesh.geographic, spec)
+            except (ValueError, OSError) as e:
+                return {"ok": False, "message": str(e)}
+            self.utm, self.view = view.utm, view
+            self.mesh.crs_text = self.utm
             self._full_prepare(first=True)
             self.version += 1
-            return {"ok": True, "message": f"Map projection set to UTM zone {utm}" if utm else "Map projection cleared"}
+            return {"ok": True, "message": f"The mesh's coordinates are in {view.crs.label}" if view.crs else
+                    "Coordinate system cleared"}
+
+    def crs_info(self):
+        from ..crs import BUILTIN_EXAMPLES, _pyproj
+        v = self.view
+        return {"ok": True, "geographic": bool(self.mesh is not None and self.mesh.geographic),
+                "label": ("geographic longitude/latitude" if v.geographic else (v.crs.label if v.crs else None)),
+                "spec": ("geographic" if v.geographic else v.utm), "examples": list(BUILTIN_EXAMPLES),
+                "pyproj": _pyproj() is not None}
+
+    def project(self, req):
+        """Convert the mesh's node positions to another coordinate system (undoable)."""
+        from ..crs import CRS
+        from ..meshops import reproject
+        with self.lock:
+            if self.mesh is None:
+                return {"ok": False, "message": "No mesh."}
+            src = CRS.geographic() if self.mesh.geographic else self.view.crs
+            if src is None:
+                return {"ok": False, "message": "First state the coordinate system the mesh is in now."}
+            try:
+                dst = CRS.parse(req.get("to", ""))
+                if dst is None:
+                    return {"ok": False, "message": "Give the coordinate system to project to."}
+                t0 = time.time()
+                new = reproject(self.mesh, src, dst)
+            except (ValueError, OSError) as e:
+                return {"ok": False, "message": str(e)}
+            self.mesh.crs_text = None if self.mesh.geographic else self.utm
+            new.crs_text = None if dst.kind == "geographic" else dst.spec()
+            self.utm = new.crs_text
+            self.view = ViewTransform(new.xy, new.geographic, self.utm)
+            name = "geographic longitude/latitude" if dst.kind == "geographic" else dst.label
+            return self._replace_mesh(new, f"projected the mesh from {'geographic longitude/latitude' if src.kind == 'geographic' else src.label} "
+                                           f"to {name} ({time.time() - t0:.1f} s)")
 
 
     # -- data layers
@@ -811,6 +1072,36 @@ class State:
             if layer.kind == "raster":
                 self.fields.pop("elevation", None)
             return self._register_layer(layer)
+
+    def _pack_lines(self, layer, info, notes=None):
+        """The drawn geometry of a line layer (segments in map coordinates) and its summary in `info`."""
+        # very large line files are thinned for display only (the full data are used for meshing)
+        nv = layer.n_vertices
+        stride = max(1, int(math.ceil(nv / 2_000_000)))
+        if stride > 1:
+            parts = [p if len(p) <= 4 * stride else np.vstack([p[::stride], p[-1:]]) for p in layer.parts]
+            shown = G.LineLayer(layer.name, layer.path, layer.crs, parts, layer.closed)
+            (notes if notes is not None else []).append(f"display shows every {stride}th vertex ({nv:,} vertices in the file, all used for meshing)")
+        else:
+            shown = layer
+        seg = shown.segments().reshape(-1, 2)
+        mm = lonlat_to_merc(seg[:, 0], seg[:, 1]) if len(seg) else np.zeros((0, 2))
+        o = mm.min(axis=0) if len(mm) else np.zeros(2)
+        layer._payload = (mm - o).astype(np.float32).tobytes()
+        layer._payload_all = layer._payload                        # before any hiding inside nests
+        layer._seg_mid = (0.5 * (seg[0::2] + seg[1::2])).astype(np.float32) if len(seg) else np.zeros((0, 2), np.float32)
+        layer._mask_sig = None
+        info.update(origin=[float(o[0]), float(o[1])], parts=len(layer.parts), vertices=layer.n_vertices,
+                    segments=int(len(seg) // 2), bbox=layer.bbox)
+        singles = [p[0] for p in layer.parts if len(p) == 1]
+        if singles:                                     # points (single-vertex parts) are drawn as dots
+            sp = np.asarray(singles, float)[:20000]
+            pm = lonlat_to_merc(sp[:, 0], sp[:, 1])
+            info["points_merc"] = pm.round(10).tolist()
+            info["n_points"] = len(singles)
+            mm = np.vstack([mm, pm]) if len(mm) else pm
+        if len(mm):
+            info["merc_bbox"] = [float(mm[:, 0].min()), float(mm[:, 1].min()), float(mm[:, 0].max()), float(mm[:, 1].max())]
 
     def _register_layer(self, layer, role=None):
         with self.lock:
@@ -829,35 +1120,18 @@ class State:
             info = {"id": lid, "kind": layer.kind, "name": layer.name, "path": layer.path, "crs": layer.crs.label,
                     "notes": notes}
             if layer.kind == "lines":
-                # very large line files are thinned for display only (the full data are used for meshing)
-                nv = layer.n_vertices
-                stride = max(1, int(math.ceil(nv / 2_000_000)))
-                if stride > 1:
-                    parts = [p if len(p) <= 4 * stride else np.vstack([p[::stride], p[-1:]]) for p in layer.parts]
-                    shown = G.LineLayer(layer.name, layer.path, layer.crs, parts, layer.closed)
-                    notes.append(f"display shows every {stride}th vertex ({nv:,} vertices in the file, all used for meshing)")
-                else:
-                    shown = layer
-                seg = shown.segments().reshape(-1, 2)
-                mm = lonlat_to_merc(seg[:, 0], seg[:, 1]) if len(seg) else np.zeros((0, 2))
-                o = mm.min(axis=0) if len(mm) else np.zeros(2)
-                layer._payload = (mm - o).astype(np.float32).tobytes()
-                info.update(origin=[float(o[0]), float(o[1])], parts=len(layer.parts), vertices=layer.n_vertices,
-                            segments=int(len(seg) // 2), bbox=layer.bbox)
-                singles = [p[0] for p in layer.parts if len(p) == 1]
-                if singles:                                     # points (single-vertex parts) are drawn as dots
-                    sp = np.asarray(singles, float)[:20000]
-                    pm = lonlat_to_merc(sp[:, 0], sp[:, 1])
-                    info["points_merc"] = pm.round(10).tolist()
-                    info["n_points"] = len(singles)
-                    mm = np.vstack([mm, pm]) if len(mm) else pm
-                if len(mm):
-                    info["merc_bbox"] = [float(mm[:, 0].min()), float(mm[:, 1].min()), float(mm[:, 0].max()), float(mm[:, 1].max())]
+                self._pack_lines(layer, info, notes)
             else:
                 rgba, mb = layer.render_merc()
                 layer._payload = rgba.tobytes()
                 info.update(width=int(rgba.shape[1]), height=int(rgba.shape[0]), merc_bbox=mb, cells=[layer.width, layer.height],
                             cell_size=[abs(layer.dx), abs(layer.dy)], vertical=layer.vertical, bbox=layer.lonlat_bbox())
+                self._fast_copy_info(layer, info)
+            try:
+                info["resolution"] = G.layer_resolution(layer)
+                info["resolution_text"] = G.resolution_text(info["resolution"])
+            except Exception as exc:                     # never let the summary stop a layer from loading
+                info["resolution_text"] = f"resolution not measured ({exc})"
             if role:
                 info["role"] = role
             layer.info = info
@@ -868,18 +1142,160 @@ class State:
     def layer_list(self):
         return [l.info for l in self.layers.values()]
 
-    def remove_layer(self, lid):
+    @staticmethod
+    def _fast_copy_info(layer, info):
+        """Whether the raster reads from a fast copy, and whether one is worth offering (with the space it needs)."""
+        info["fast_copy"] = bool(getattr(layer, "_fast", None))
+        info["fast_copy_possible"] = getattr(layer, "_tiff", None) is not None and not info["fast_copy"]
+        offer = G.fast_copy_offer(layer)
+        info["fast_copy_offer"] = offer
+        if info["fast_copy_possible"]:
+            need, free = G.fast_copy_estimate(layer)
+            info["fast_copy_need"] = need
+            info["fast_copy_free"] = free
+
+    def fast_copy_layer(self, req):
         with self.lock:
-            L = self.layers.pop(int(lid), None)
-            if L is not None and L.kind == "raster":
+            L = self.layers.get(int(req.get("id", -1)))
+            if L is None or L.kind != "raster" or getattr(L, "_tiff", None) is None:
+                return {"ok": False, "message": "A fast copy can be made of a GeoTIFF elevation model layer only."}
+            if getattr(L, "_fast", None):
+                return {"ok": True, "message": f"{L.name} already reads from its fast copy."}
+            need, free = G.fast_copy_estimate(L)
+            if free is not None and free < need * 1.1:
+                return {"ok": False, "message": f"Not enough disk space in the cache folder: the copy needs about "
+                                                f"{need / 1e9:.1f} GB and {free / 1e9:.1f} GB is free."}
+            t0 = time.time()
+            dest = G.fast_copy(L)
+            L.info["notes"] = list(L.notes)
+            self._fast_copy_info(L, L.info)
+            size = os.path.getsize(dest)
+            msg = (f"Fast copy of {L.name} made in {PROGRESS.clock(time.time() - t0)} ({size / 1e9:.2f} GB in the "
+                   f"cache); it is used from now on, and whenever this file is added again.")
+            self.log.append(msg)
+            return {"ok": True, "message": msg, "layer": L.info}
+
+    @staticmethod
+    def _ids(v):
+        return [int(i) for i in (v or []) if str(i).lstrip("-").isdigit()]
+
+    @classmethod
+    def clean_nests(cls, nests, lid):
+        """Nest specs (as the page sends them) without layer `lid`: a nest whose outline it was is dropped; it is
+        taken out of every nest's shorelines, elevation models, constraints, attractors, channels and weirs."""
+        out = []
+        for n in nests or []:
+            if str(n.get("outline")) == str(lid):
+                continue
+            n = dict(n)
+            for k in ("shorelines", "dems", "constraints", "channels"):
+                if n.get(k) is not None:
+                    n[k] = [i for i in n[k] if str(i) != str(lid)]
+            for k in ("features", "weirs"):
+                if n.get(k) is not None:
+                    n[k] = [f for f in n[k] if str((f or {}).get("id")) != str(lid)]
+            out.append(n)
+        return out
+
+    def layer_uses(self, lid, nests=None):
+        """What depends on layer `lid`, in plain words (the question asked before removing it).  `nests` are the
+        page's nests; the server's copy of the last build is used without them."""
+        L = self.layers.get(int(lid))
+        if L is None:
+            return []
+        uses = []
+        role_of = {"outline": "outline", "shorelines": "shoreline", "dems": "elevation model", "constraints": "constraint",
+                   "channels": "channel"}
+        for k, n in enumerate(nests if nests is not None else (self.build.get("nests") or [])):
+            if not n.get("enabled", True):
+                continue
+            what = [w for key, w in role_of.items()
+                    if (str(n.get(key)) == str(lid) if key == "outline" else str(lid) in map(str, n.get(key) or []))]
+            what += [w for key, w in (("features", "attractor"), ("weirs", "weir"))
+                     if any(str((f or {}).get("id")) == str(lid) for f in n.get(key) or [])]
+            if what:
+                uses.append(f"nest {k + 1} ({', '.join(what)})" + (": the nest is removed with it" if "outline" in what else ""))
+        if self.dem_order is not None and int(lid) in self.dem_order and len(self.dem_order) > 1:
+            uses.append("the elevation model stack")
+        D = self.build.get("domain")
+        if D is not None:
+            sets = [r["nest"] + 1 for r in (self.build.get("csets") or {}).get("sets", [])
+                    if r["nest"] < len(D.data) and any(c is L for c in D.data[r["nest"]].nest.constraints)]
+            if sets:
+                uses.append("the constraint set" + ("s" if len(sets) > 1 else "") + " of nest " + ", ".join(map(str, sets)))
+        steps = [sid for sid, st in self.nest_plan.items() if st.get("layer") == int(lid)]
+        if steps:
+            uses.append("the nest merge plan")
+        made = [M.name for M in self.layers.values() if int(lid) in self._ids(M.info.get("made_from"))]
+        if made:
+            uses.append("made from it: " + ", ".join(made[:4]) + (" ..." if len(made) > 4 else "") + " (kept)")
+        if getattr(L, "edited", False) and not getattr(L, "saved_edits", False):
+            uses.append("it has edits not saved to a file")
+        return uses
+
+    def remove_layer(self, lid, dry_run=False, nests=None):
+        """Remove a layer and every reference to it: the nests (the server's copy of the last build), the elevation
+        model stack, colourings, the nest merge plan, other layers' and the mesh history's records (which keep only
+        its name, marked removed).  Constraint sets made from it and the steps it fed are out of date afterwards.
+        dry_run: only list its uses (the question the viewer asks first)."""
+        with self.lock:
+            lid = int(lid)
+            L = self.layers.get(lid)
+            if L is None:
+                return {"ok": True, "uses": [], "removed": False}
+            uses = self.layer_uses(lid, nests)
+            if dry_run:
+                return {"ok": True, "uses": uses, "name": L.name}
+            D = self.build.get("domain")
+            used_by_sets = D is not None and any(c is L for d in D.data for c in d.nest.constraints)
+            used_by_domain = D is not None and (any(x is L for d in D.data for x in list(d.nest.shorelines) + list(d.nest.dems)
+                                                     + list(d.nest.channels)) or
+                                                 any(str(n.get("outline")) == str(lid) for n in self.build.get("nests") or []))
+            self.layers.pop(lid)
+            if L.kind == "raster":
                 self.fields.pop("elevation", None)
-            return {"ok": True}
+            if self.dem_order is not None:
+                self.dem_order = [i for i in self.dem_order if i != lid] or None
+            if self.build.get("nests") is not None:
+                self.build["nests"] = self.clean_nests(self.build["nests"], lid)
+            for sid in [sid for sid, st in self.nest_plan.items() if st.get("layer") == lid]:
+                self.nest_plan.pop(sid)
+            name = L.name
+            for M in self.layers.values():
+                for d in (M.info,):
+                    if lid in self._ids(d.get("made_from")):
+                        d["made_from"] = [i for i in self._ids(d["made_from"]) if i != lid]
+                        d["removed_inputs"] = sorted(set(d.get("removed_inputs", [])) | {name})
+            for H in [self.mesh_history] + [e.get("history") or [] for e in self.earlier_meshes]:
+                for st in H:
+                    hit = False
+                    for k in ("inputs", "layers"):
+                        if lid in self._ids(st.get(k)):
+                            st[k] = [i for i in self._ids(st[k]) if i != lid]
+                            hit = True
+                    if isinstance(st.get("names"), dict) and str(lid) in st["names"]:
+                        st["names"].pop(str(lid))
+                        hit = True
+                    if hit:
+                        st["removed"] = sorted(set(st.get("removed", [])) | {name})
+            if used_by_sets or used_by_domain:
+                for r in (self.build.get("csets") or {}).get("sets", []):
+                    r["built"] = None                      # made from inputs that changed: out of date
+            msg = f"Removed {name}" + (f" (it was used by {'; '.join(uses)})" if uses else "")
+            self.log.append(msg)
+            return {"ok": True, "removed": True, "uses": uses, "message": msg}
 
     def interp(self, req):
         with self.lock:
             t0 = time.time()
-            layer = self.layers.get(int(req["layer"]))
-            if layer is None or layer.kind != "raster":
+            if req.get("layers") is not None or req.get("layer") in ("stack", None):
+                members = self._dem_stack(req.get("layers"))
+                if not members:
+                    return {"ok": False, "message": "Add an elevation model first (Add data\u2026)."}
+                layer = G.RasterStack("the elevation model stack", members) if len(members) > 1 else members[0]
+            else:
+                layer = self.layers.get(int(req["layer"]))
+            if layer is None or layer.kind not in ("raster", "stack"):
                 return {"ok": False, "message": "Choose an elevation model layer."}
             mc = mesh_crs(self.view)
             if mc is None:
@@ -905,7 +1321,8 @@ class State:
             self.report.issues.update(find_issues(new, th).issues)
             self.version += 1
             after = self.report.counts()
-            msg = (f"depth from {layer.name} by {info['method']} at {info['set']:,} of {info['nodes']:,} nodes"
+            src = layer.name if layer.kind != "stack" else "the stack (" + ", then ".join(L.name for L in layer.members) + ", later ones taking precedence)"
+            msg = (f"depth from {src} by {info['method']} at {info['set']:,} of {info['nodes']:,} nodes"
                    f" ({info['outside_or_missing']:,} outside the model or without data"
                    + (f", {info['filled']:,} filled from the nearest node" if info["filled"] else "")
                    + f"); depth range {info['min']:.2f} to {info['max']:.2f} m; {time.time() - t0:.1f} s")
@@ -1016,10 +1433,10 @@ class State:
     PROJECT_FORMAT = "OceanMeshStudio project"
 
     def save_project(self, req):
-        """Write a project file (JSON): the data layers (by path, relative to the project as well; drawn lines
-        are kept in the file), the page's settings (nests, sizes, generation and boundary options, view), and
+        """Write a project file (JSON): the data layers (by path, relative to the project as well; drawn and
+        derived lines are kept in the file), the page's settings (nests, sizes, generation and boundary options, view), and
         the mesh, written next to the project as <name>_mesh.14 so that it keeps its edits and boundaries."""
-        from .. import __version__
+        from .. import __version__, build_info
         with self.lock:
             p = Path(clean_path(req["path"]))
             if p.suffix.lower() != ".om2c":
@@ -1036,10 +1453,22 @@ class State:
                 info = L.info
                 e = {"id": lid, "kind": info["kind"], "name": info["name"], "ui": ui.get(str(lid), {})}
                 src = info.get("path") or ""
-                if src and Path(src).exists():
+                if L.kind == "lines" and getattr(L, "edited", False):    # edits not saved to a file: kept in the project
+                    e["parts"] = [np.asarray(q, float).round(10).tolist() for q in L.parts]
+                    e["closed"] = [bool(c) for c in L.closed]
+                    e["notes"] = ["edited, not saved to a file"]
+                    e["edited_from"] = info.get("edited_from") or src
+                    if L.records is not None and L.rec_of is not None:
+                        e["records"], e["rec_of"], e["fields"] = L.records, list(L.rec_of), L.fields
+                    try:
+                        e["crs_spec"] = L.crs.spec() if L.crs is not None else None
+                    except ValueError:
+                        e["crs_spec"] = None
+                    embedded += 1
+                elif src and Path(src).exists():
                     e["path"] = str(Path(src).resolve())
                     try:
-                        e["path_rel"] = os.path.relpath(Path(src).resolve(), pdir.resolve())
+                        e["path_rel"] = Path(os.path.relpath(Path(src).resolve(), pdir.resolve())).as_posix()   # opens on any system
                     except ValueError:                      # another drive on Windows
                         pass
                     if getattr(L, "_crs_arg", None):
@@ -1061,20 +1490,27 @@ class State:
             if self.mesh is not None:
                 if req.get("include_mesh", True):
                     mp = p.with_name(p.stem + "_mesh.14")
-                    write_mesh(mp, self.mesh, overwrite=True)
+                    write_mesh(mp, self.mesh, overwrite=True, constraints=True)
                     mesh = {"file": mp.name, "nodes": self.mesh.n_nodes, "source": str(self.path) if self.path else ""}
+                    mesh.update(self._save_nodal(p.with_name(p.stem + "_mesh.13")))
                     msg_mesh = f"; mesh written to {mp.name} ({self.mesh.n_nodes:,} nodes)"
                 elif req.get("mesh_path"):
                     mp = Path(clean_path(req["mesh_path"]))
                     mesh = {"path": str(mp.resolve())}
                     try:
-                        mesh["path_rel"] = os.path.relpath(mp.resolve(), pdir.resolve())
+                        mesh["path_rel"] = Path(os.path.relpath(mp.resolve(), pdir.resolve())).as_posix()
                     except ValueError:
                         pass
                     msg_mesh = f"; mesh referenced from {mp}"
-            doc = {"format": self.PROJECT_FORMAT, "version": 1, "software": f"oceanmesh {__version__}",
+            csets = [{"nest": r["nest"], "ll": np.asarray(r["ll"], float).round(10).tolist(),
+                      "segs": np.asarray(r["segs"], np.int64).tolist(), "h": np.asarray(r["h"], float).round(3).tolist(),
+                      "edited": int(r.get("edited", 0))} for r in (self.build.get("csets") or {}).get("sets", [])]
+            doc = {"format": self.PROJECT_FORMAT, "version": 1, "software": f"OceanMeshStudio {__version__}",
+                   "commit": build_info()["commit"],
                    "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh,
-                   "state": req.get("state") or {}}
+                   "state": req.get("state") or {}, "constraint_sets": csets,
+                   "mesh_history": self.mesh_history if self.mesh is not None else [], "earlier_meshes": self.earlier_meshes,
+                   "constraint_settings": {k: (self.build.get("csets") or {}).get(k) for k in ("collar", "clean", "none")}}
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(json.dumps(doc, indent=1))
             os.replace(tmp, p)
@@ -1095,7 +1531,8 @@ class State:
             pdir = p.parent
 
             def find(entry):
-                for c in (entry.get("path"), entry.get("path_rel") and str(pdir / entry["path_rel"]),
+                rel = entry.get("path_rel") and str(entry["path_rel"]).replace("\\", "/")   # saved on Windows before 1.5
+                for c in (entry.get("path"), rel and str(pdir / rel),
                           entry.get("file") and str(pdir / entry["file"])):
                     if c and Path(c).exists():
                         return c
@@ -1109,6 +1546,10 @@ class State:
                 mp = find(m)
                 if mp:
                     self.set_mesh(read_mesh(mp), mp)
+                    notes += self._load_nodal(m, pdir)
+                    if doc.get("mesh_history"):
+                        self.mesh_history = list(doc["mesh_history"])
+                    self.earlier_meshes = list(doc.get("earlier_meshes") or [])
                     self.path = Path(m["source"]) if m.get("source") else Path(mp)
                     self.save_target = mp
                 else:
@@ -1123,6 +1564,16 @@ class State:
             self.generated_from = None
             self.layers.clear()
             self.build = {"domain": None, "efx": None, "invert": False}
+            if (doc.get("constraint_settings") or {}).get("none") and not doc.get("constraint_sets"):
+                self._csets()["none"] = True              # every set had been deleted: still no constraints
+            if doc.get("constraint_sets"):                 # kept as they were; out of date until rebuilt or used as they are
+                cst = doc.get("constraint_settings") or {}
+                C = self._csets()
+                C.update(collar=float(cst.get("collar") or 0.5), clean=bool(cst.get("clean", True)))
+                C["sets"] = [{"nest": int(r["nest"]), "ll": np.asarray(r["ll"], float).reshape(-1, 2),
+                              "segs": np.asarray(r["segs"], np.int64).reshape(-1, 2), "h": np.asarray(r["h"], float),
+                              "edited": int(r.get("edited", 0)), "undo": [], "redo": [], "built": None}
+                             for r in doc["constraint_sets"]]
             out_layers, idmap = [], {}
             for e in doc.get("layers", []):
                 try:
@@ -1132,8 +1583,19 @@ class State:
                         L._crs_arg = e.get("crs")
                         L.name = e.get("name") or L.name
                     elif e.get("parts"):
-                        L = G.LineLayer(e.get("name") or "lines", "", G.CRS.geographic(),
-                                        [np.asarray(q, float) for q in e["parts"]], list(e.get("closed") or []), list(e.get("notes") or []))
+                        crs = G.CRS.geographic()
+                        if e.get("crs_spec"):
+                            try:
+                                crs = G.CRS.parse(e["crs_spec"]) or crs
+                            except Exception:
+                                pass
+                        L = G.LineLayer(e.get("name") or "lines", "", crs,
+                                        [np.asarray(q, float).reshape(-1, 2) for q in e["parts"]], list(e.get("closed") or []), list(e.get("notes") or []))
+                        if e.get("records") is not None and e.get("rec_of") is not None:
+                            L.records, L.rec_of = e["records"], list(e["rec_of"])
+                            L.fields = [tuple(f) for f in e["fields"]] if e.get("fields") else None
+                        if e.get("edited_from"):
+                            L.edited, L.saved_edits = True, False
                     else:
                         missing.append(e.get("path") or e.get("name"))
                         continue
@@ -1143,16 +1605,42 @@ class State:
                     info = {k: v for k, v in info.items() if k != "ok"}
                     if e.get("contour_labels"):
                         info["contour_labels"] = e["contour_labels"]; info["levels"] = e.get("levels")
+                    if e.get("edited_from"):                   # unsaved edits: Save still writes beside or over the original
+                        info["edited_from"] = L.info["edited_from"] = e["edited_from"]
+                        info["edited"] = L.info["edited"] = True
                     idmap[str(e["id"])] = info["id"]
                     out_layers.append({"info": info, "ui": e.get("ui") or {}, "old_id": e["id"]})
                 except Exception as ex:                    # one bad layer should not stop the rest
                     missing.append(f"{e.get('path') or e.get('name')} ({ex})")
+            def remap(steps):                              # layer ids are new in this session
+                for s in steps or []:
+                    names = s.get("names") if isinstance(s.get("names"), dict) else {}
+                    newnames = {}
+                    for k in ("inputs", "layers"):
+                        if s.get(k):
+                            out = []
+                            for i in s[k]:
+                                if str(i) in idmap:
+                                    out.append(idmap[str(i)])
+                                    if str(i) in names:
+                                        newnames[str(idmap[str(i)])] = names[str(i)]
+                                elif k == "layers" and str(i) in names:
+                                    # a built layer (boundary, size function) is not kept in projects: its record is
+                                    out.append(-1 - abs(int(i)))    # kept by name, under an id no layer has
+                                    newnames[str(-1 - abs(int(i)))] = names[str(i)]
+                            s[k] = out
+                    if names:
+                        s["names"] = newnames
+            remap(self.mesh_history)
+            for e in self.earlier_meshes:
+                remap(e.get("history"))
             self.project_path = p
             msg = f"Opened project {p.name}: {len(out_layers)} layer{'s' if len(out_layers) != 1 else ''}" + \
                   (f", mesh of {self.mesh.n_nodes:,} nodes" if self.mesh is not None else "") + \
                   (f"; not found: {', '.join(missing)}" if missing else "")
             self.log.append(msg)
             return {"ok": True, "message": msg, "layers": out_layers, "idmap": idmap, "state": doc.get("state") or {},
+                    "constraint_sets": len((self.build.get("csets") or {}).get("sets", [])),
                     "has_mesh": self.mesh is not None, "missing": missing, "saved": doc.get("saved"),
                     "mesh_file": str(self.save_target) if self.mesh is not None and m else None}
 
@@ -1231,9 +1719,11 @@ class State:
                 if ED.inpoly(c[None, :], ED.ring_edges([np.asarray(r, float) for r in n.outline]))[0]:
                     best = k
             return best
-        for i in ex.get("constraints", []):
-            L = self.layers[int(i)]
-            nests[finest(L)].constraints.append(L)
+        if not any(isinstance(s, dict) and "constraints" in s for s in specs or []):
+            # older requests and projects: each constraint layer goes to the finest nest containing its centre
+            for i in ex.get("constraints", []):
+                L = self.layers[int(i)]
+                nests[finest(L)].constraints.append(L)
         for w in ex.get("weirs", []):
             L = self.layers[int(w["id"])]
             nests[finest(L)].weirs.append((L, w.get("crest", 1.0), w.get("width")))
@@ -1254,7 +1744,7 @@ class State:
                 name=s.get("name") or f"nest {k + 1}", outline=outline,
                 shorelines=self._lines(s.get("shorelines")), dems=self._rasters(s.get("dems")),
                 h0=num("h0", 1000.0), min_area=None if s.get("min_area") in (None, "") else float(s["min_area"]) * 1e6,
-                window=int(num("window", 5)), source=s.get("source", "vector"), level=num("level", 0.0),
+                window=int(num("window", 0)), source=s.get("source", "vector"), level=num("level", 0.0),
                 floodplain=num("floodplain"), size=size_options(s.get("size") or {}),
                 features=[(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in s.get("features", [])],
                 channels=self._lines(s.get("channels")), constraints=self._lines(s.get("constraints")),
@@ -1290,12 +1780,44 @@ class State:
             layers.append(self._mask_layer(D))
             tm["region image"] = time.time() - t1
             self.build.update(domain=D, efx=None, invert=D.invert, nests=req.get("nests"))
+            self._made_from(layers, self._req_inputs(req, ("outline", "shorelines", "dems")), "domain")
             notes = [f"nest {k + 1} ({d.nest.name}): " + "; ".join(d.notes) for k, d in enumerate(D.data)] + D.notes
             total = time.time() - t0
             notes.append("build time " + f"{total:.1f} s: " + ", ".join(f"{k} {v:.1f} s" for k, v in tm.items()))
             return {"ok": True, "notes": notes, "area_km2": area, "seconds": total, "timing": tm,
                     "nests": [{"name": d.nest.name, "h0": d.nest.h0, "cell": d.grid.dx, "cells": [d.grid.nx, d.grid.ny]} for d in D.data],
                     "layers": layers}
+
+    def _req_inputs(self, req, kinds):
+        """Layer ids a build request uses, of the given kinds (outline, shorelines, dems, constraints, features, channels)."""
+        ids = []
+        for s in req.get("nests") or []:
+            if "outline" in kinds and s.get("outline") not in (None, ""):
+                ids.append(s["outline"])
+            for k in ("shorelines", "dems", "constraints"):
+                if k in kinds:
+                    ids += list(s.get(k) or [])
+        if "features" in kinds:
+            ids += [f.get("id") for f in req.get("features") or []]
+        if "channels" in kinds:
+            ids += list(req.get("channels") or [])
+        out = []
+        for i in ids:
+            try:
+                i = int(i)
+            except (TypeError, ValueError):
+                continue
+            if i in self.layers and i not in out:
+                out.append(i)
+        return out
+
+    def _made_from(self, infos, inputs, step):
+        """Record which input layers a built layer came from (Layers: each mesh's branch names them)."""
+        for info in infos:
+            L = self.layers.get(int(info["id"]))
+            for d in (info, getattr(L, "info", None) or {}):
+                d["made_from"] = list(inputs)
+                d["made_by"] = {"step": step, "time": time.strftime("%Y-%m-%d %H:%M")}
 
     def _prepared_layer(self, D):
         """The domain boundary as it will be meshed, with points coloured by spacing relative to h0/2."""
@@ -1423,7 +1945,780 @@ class State:
             note = f"smoothed ({ {'spline': 'cubic spline through the corners', 'chaikin': f'{it} passes of corner cutting', 'none': 'not smoothed'}[method] })" + (f", resampled every {sp:g} m" if sp else "") + f" from {L.info['name']}"
             NL = G.LineLayer(name, "", G.CRS.geographic(), parts, closed, [note])
             info = self._register_layer(NL, role=req.get("role") or L.info.get("role"))
+            self._made_from([info], [int(L.info["id"])], "derived")
             return {**info, "message": f"{name}: {n0:,} points became {n1:,}"}
+
+    # -- nodal attributes (fort.13)
+    def _f13_fields(self, m):
+        from .. import nodal as N
+        out = {}
+        for nm in N.present(m):
+            a = N.attribute_info(nm, self.f13_meta)
+            if a.n == 1:
+                out["f13:" + nm] = f"fort.13: {a.label} ({a.units})"
+            else:
+                out[f"f13:{nm}:mean"] = f"fort.13: {a.label}, mean of {a.n} ({a.units})"
+                out[f"f13:{nm}:max"] = f"fort.13: {a.label}, largest of {a.n} ({a.units})"
+        return out
+
+    def f13_info(self):
+        from .. import nodal as N
+        with self.lock:
+            m = self.mesh
+            names = list(N.ATTRIBUTES) + [k for k in self.f13_meta if k not in N.ATTRIBUTES]
+            have = N.present(m) if m is not None else []
+            out = []
+            for nm in names:
+                a = N.attribute_info(nm, self.f13_meta)
+                row = {"name": nm, "label": a.label, "units": a.units, "n": a.n, "default": list(a.default),
+                       "note": a.note, "present": nm in have, "default_set": nm in self.f13_default_set,
+                       "builtin_default": list(N.ATTRIBUTES[nm].default) if nm in N.ATTRIBUTES else None}
+                if m is not None and nm in have:
+                    v = N.get(m, nm, self.f13_meta)
+                    row.update(min=float(np.nanmin(v)), max=float(np.nanmax(v)), mean=float(np.nanmean(v)))
+                out.append(row)
+            return {"ok": True, "attributes": out, "tables": list(N.BUILTIN_TABLES), "has_mesh": m is not None}
+
+    def _mesh_rings(self, req):
+        """Polygons for an attribute: the closed parts of a layer, or a ring drawn on the map, in mesh coordinates."""
+        rings = []
+        if req.get("layer") not in (None, ""):
+            L = self._line_layer(req["layer"])
+            mc = mesh_crs(self.view)
+            if mc is None:
+                raise ValueError("The mesh has no coordinate system, so a layer cannot be laid over it.")
+            for q, c in zip(L.parts, L.closed):
+                if c and len(q) >= 3:                       # polygons only: an open line encloses nothing
+                    rings.append(mc.from_lonlat(q[:, 0], q[:, 1]) if not self.mesh.geographic else np.asarray(q, float))
+        if req.get("ring"):
+            rings.append(self.view.from_merc(np.asarray(req["ring"], float)))
+        if not rings:
+            raise ValueError("Choose a polygon layer (one with closed rings) or draw a polygon.")
+        return rings
+
+    def f13_set(self, req):
+        """Set a nodal attribute: mode 'default' (every node), 'polygon' (inside or outside polygons), 'raster'
+        (values sampled from a raster layer), 'tau0' (OceanMesh2D Calc_tau0), 'landcover' (Manning's n, canopy
+        or directional wind roughness from a land-cover raster and table) or 'remove'.  Undoable."""
+        from .. import nodal as N
+        with self.lock:
+            if self.mesh is None:
+                return {"ok": False, "message": "Open or make a mesh first."}
+            nm = req.get("name")
+            mode = req.get("mode", "default")
+            t0 = time.time()
+            new = self.mesh.copy()
+            try:
+                a = N.attribute_info(nm, self.f13_meta)
+                if mode == "remove":
+                    N.remove(new, nm, self.f13_meta)
+                    msg = f"removed {a.label}"
+                elif mode == "default":
+                    val = req.get("value")
+                    val = a.default if val in (None, "") else [float(x) for x in str(val).replace(",", " ").split()]
+                    N.set_values(new, nm, np.tile(np.resize(np.asarray(val, float), a.n), (new.n_nodes, 1)), self.f13_meta)
+                    msg = f"{a.label}: every node set to {' '.join(f'{x:g}' for x in np.resize(val, a.n))}"
+                elif mode == "polygon":
+                    rings = self._mesh_rings(req)
+                    mask = N.nodes_in_polygons(new.xy, rings, inside=req.get("inside", True) not in (False, "false", "outside"))
+                    val = [float(x) for x in str(req.get("value", "")).replace(",", " ").split()]
+                    if not val:
+                        return {"ok": False, "message": "Give the value to set."}
+                    k = N.set_where(new, nm, mask, val, self.f13_meta)
+                    msg = f"{a.label}: {k:,} nodes {'inside' if req.get('inside', True) not in (False, 'false', 'outside') else 'outside'} the polygons set to {' '.join(f'{x:g}' for x in val)}"
+                elif mode == "raster":
+                    mc = mesh_crs(self.view)
+                    if mc is None:
+                        return {"ok": False, "message": "Set the mesh's coordinate system first (Mesh is in, under the mesh layer): "
+                                                        "a raster cannot be laid over the mesh without it."}
+                    if req.get("layer") == "stack":
+                        members = self._dem_stack(req.get("layers"))
+                        if not members:
+                            return {"ok": False, "message": "There are no elevation models in the stack."}
+                        R = G.RasterStack("the elevation model stack", members)
+                        K, v = G._stack_values(new, R, mc, None, lambda L, nd: G.grid_data(new, L, mc, nd, method="linear"))
+                    else:
+                        R = self.layers.get(int(req["layer"]))
+                        if R is None or R.kind != "raster":
+                            return {"ok": False, "message": "Choose a raster layer."}
+                        K, v = G.grid_data(new, R, mc, method="linear")
+                    cur = N.ensure(new, nm, meta=self.f13_meta).copy()
+                    v = np.asarray(v, float)
+                    finite = np.isfinite(v)
+                    cur[K[finite]] = v[finite, None]
+                    N.set_values(new, nm, cur, self.f13_meta)
+                    msg = f"{a.label}: {int(finite.sum()):,} nodes from {R.name}"
+                elif mode == "tau0":
+                    ll = self.view.lonlat(new.xy) if new.geographic else None
+                    v = N.calc_tau0(new, ll, float(req.get("depth") or 10.0), float(req.get("distance") or 2.0))
+                    N.set_values(new, "primitive_weighting_in_continuity_equation", v, self.f13_meta)
+                    nm = "primitive_weighting_in_continuity_equation"
+                    u, c = np.unique(v, return_counts=True)
+                    msg = "tau0 (OceanMesh2D Calc_tau0): " + ", ".join(f"{n:,} nodes {x:g}" for x, n in zip(u, c))
+                elif mode == "landcover":
+                    R = self.layers.get(int(req["layer"]))
+                    if R is None or R.kind != "raster":
+                        return {"ok": False, "message": "Choose the land-cover raster."}
+                    ll = self.view.lonlat(new.xy)
+                    if ll is None:
+                        return {"ok": False, "message": "The mesh has no coordinate system: say which it is in first."}
+                    if req.get("table_rows"):            # the table as edited in the viewer
+                        T = N.table_from_rows(req["table_rows"], req.get("table_default"),
+                                              name=f"{Path(str(req.get('table') or 'nlcd')).stem} (edited)")
+                    else:
+                        T = N.read_table(req.get("table") or "nlcd")
+                    what = req.get("what") or {"mannings_n_at_sea_floor": "mannings", "surface_canopy_coefficient": "canopy",
+                                               "surface_directional_effective_roughness_length": "wind"}.get(nm)
+                    if what == "wind":
+                        v, k = N.directional_roughness(new, ll, R, T, float(req.get("work_res") or 90.0))
+                        nm = "surface_directional_effective_roughness_length"
+                    elif what in ("mannings", "canopy"):
+                        v, k = N.landcover_values(new, ll, R, T, what)
+                        nm = "mannings_n_at_sea_floor" if what == "mannings" else "surface_canopy_coefficient"
+                    else:
+                        return {"ok": False, "message": "Land cover gives Manning's n, the canopy coefficient or directional wind roughness."}
+                    N.set_values(new, nm, v, self.f13_meta)
+                    a = N.attribute_info(nm, self.f13_meta)
+                    msg = f"{a.label} from {R.name} with the {T.name} table: {k:,} of {new.n_nodes:,} nodes on the land cover"
+                else:
+                    return {"ok": False, "message": f"unknown mode {mode!r}"}
+            except (ValueError, KeyError, OSError) as e:
+                return {"ok": False, "message": str(e).strip("'\"")}
+            self._push_undo()
+            self.mesh = new
+            for k in list(self.fields):
+                if k.startswith("f13:"):
+                    self.fields.pop(k)
+            self.version += 1
+            msg += f" ({time.time() - t0:.1f} s)"
+            self.log.append(msg)
+            return {"ok": True, "message": msg, "name": nm}
+
+    def landcover_table(self, req):
+        """A land-cover lookup table's rows (built-in name or a file), to show and edit in the viewer."""
+        from .. import nodal as N
+        which = req.get("table") or "nlcd"
+        try:
+            T = N.read_table(which if which in N.BUILTIN_TABLES else clean_path(which))
+        except (OSError, ValueError) as e:
+            return {"ok": False, "message": str(e)}
+        rows, default = N.table_rows(T)
+        return {"ok": True, "name": T.name, "rows": rows, "default": default, "builtin": which in N.BUILTIN_TABLES}
+
+    def landcover_save_table(self, req):
+        """Save an edited land-cover table as a text file (the form read_table reads)."""
+        from .. import nodal as N
+        try:
+            T = N.table_from_rows(req.get("rows") or [], req.get("default"), name=Path(str(req["path"])).stem)
+            p = N.write_table(clean_path(req["path"]), T, source=req.get("source"), overwrite=bool(req.get("overwrite")))
+        except (OSError, ValueError, KeyError) as e:
+            return {"ok": False, "message": str(e).strip("'\"")}
+        msg = f"saved the land-cover table ({len(T.classes)} classes) to {p}"
+        self.log.append(msg)
+        return {"ok": True, "message": msg, "path": str(p)}
+
+    def _save_nodal(self, path):
+        """The mesh's nodal attributes for a project: a fort.13 beside its mesh, and their metadata (units, values per
+        node, labels, defaults the user set).  {} when the mesh has none (an old file of that name is removed)."""
+        from .. import nodal as N
+        names = N.present(self.mesh)
+        if not names:
+            if path.exists():
+                path.unlink()
+            return {}
+        defaults = {nm: self.f13_meta[nm].default for nm in names if nm in self.f13_default_set and nm in self.f13_meta}
+        N.write_fort13(path, self.mesh, names, defaults=defaults, meta=self.f13_meta, overwrite=True, fmt="%.10g")
+        meta = {nm: [a.units, a.n, list(a.default), a.label, a.note] for nm, a in self.f13_meta.items()}
+        return {"nodal": {"file": path.name, "names": names, "meta": meta, "default_set": sorted(self.f13_default_set)}}
+
+    def _load_nodal(self, m, pdir):
+        """Put a project's nodal attributes back on its mesh (see _save_nodal)."""
+        from .. import nodal as N
+        nd = m.get("nodal") if isinstance(m, dict) else None
+        self.f13_meta, self.f13_default_set = {}, set()
+        if not nd:
+            return []
+        f = pdir / nd.get("file", "")
+        if not f.exists():
+            return [f"nodal attributes not found: {f.name}"]
+        try:
+            N.read_fort13(f, self.mesh)
+        except (ValueError, OSError, IndexError) as e:
+            return [f"nodal attributes not read ({e})"]
+        self.f13_meta = {nm: N.Attribute(u, int(n), tuple(d), lab, note) for nm, (u, n, d, lab, note) in (nd.get("meta") or {}).items()}
+        self.f13_default_set = set(nd.get("default_set") or [])
+        return []
+
+    def f13_default(self, req):
+        """Change an attribute's default value: used for nodes nothing else sets, for 'one value everywhere'
+        and as the default written in fort.13."""
+        import dataclasses
+        from .. import nodal as N
+        nm = req.get("name")
+        try:
+            a = N.attribute_info(nm, self.f13_meta)
+            vals = [float(x) for x in str(req.get("value", "")).replace(",", " ").split()]
+        except (KeyError, ValueError) as e:
+            return {"ok": False, "message": str(e).strip("'\"")}
+        if req.get("reset"):
+            if nm in N.ATTRIBUTES:
+                self.f13_meta.pop(nm, None)
+                self.f13_default_set.discard(nm)
+            a = N.attribute_info(nm, self.f13_meta)
+            return {"ok": True, "default": list(a.default), "message": f"{a.label}: default back to {' '.join(f'{x:g}' for x in a.default)}"}
+        if not vals or not all(np.isfinite(vals)):
+            return {"ok": False, "message": "Give the default as a number (or one per value)."}
+        d = tuple(float(x) for x in np.resize(np.asarray(vals, float), a.n))
+        self.f13_meta[nm] = dataclasses.replace(a, default=d)
+        self.f13_default_set.add(nm)
+        msg = f"{a.label}: default {' '.join(f'{x:g}' for x in d)} (written to fort.13 as the default)"
+        self.log.append(msg)
+        return {"ok": True, "default": list(d), "message": msg}
+
+    def f13_io(self, req):
+        """Read a fort.13 onto the mesh, or write the chosen attributes to one."""
+        from .. import nodal as N
+        with self.lock:
+            if self.mesh is None:
+                return {"ok": False, "message": "Open or make a mesh first."}
+            p = Path(clean_path(req["path"]))
+            try:
+                if req.get("op") == "read":
+                    new = self.mesh.copy()
+                    meta = N.read_fort13(p, new)
+                    self._push_undo()
+                    self.f13_meta.update({k: v for k, v in meta.items()})
+                    self.mesh = new; self.version += 1
+                    for k in [k for k in self.fields if k.startswith("f13")]:
+                        self.fields.pop(k)             # the values shown before the read
+                    msg = f"read {len(meta)} nodal attributes from {p.name}: " + ", ".join(meta)
+                else:
+                    names = req.get("names") or N.present(self.mesh)
+                    if not names:
+                        return {"ok": False, "message": "The mesh has no nodal attributes yet."}
+                    defaults = {nm: self.f13_meta[nm].default for nm in names if nm in self.f13_default_set}
+                    N.write_fort13(p, self.mesh, names, defaults=defaults, meta=self.f13_meta, title=req.get("title"),
+                                   overwrite=bool(req.get("overwrite")))
+                    msg = f"wrote {len(names)} nodal attributes to {p}"
+            except (ValueError, OSError, IndexError) as e:
+                return {"ok": False, "message": str(e)}
+            self.log.append(msg)
+            return {"ok": True, "message": msg}
+
+    def f15_write(self, req):
+        """Write a fort.15 for the mesh (OceanMesh2D Make_f15): run times, time step, tides, and the nodal
+        attributes the mesh holds as the fort.13 names."""
+        from .. import nodal as N
+        from ..fort15 import make_f15, write_fort15
+        with self.lock:
+            if self.mesh is None:
+                return {"ok": False, "message": "Open or make a mesh first."}
+            t0 = time.time()
+            try:
+                ll = self.view.lonlat(self.mesh.xy) if not self.mesh.geographic else None
+                if ll is None and not self.mesh.geographic:
+                    return {"ok": False, "message": "Say which coordinate system the mesh is in first (tides need longitude/latitude)."}
+                cons = [c for c in str(req.get("constituents") or "").replace(",", " ").split() if c]
+                db = (req.get("database") or "").strip() or None
+                wind = req.get("wind") or {}
+                nws = int(wind.get("nws") or 0)
+                wopts, extra = {}, []
+                if nws in (8, 20):
+                    wopts = {"storm": int(wind.get("storm") or 1), "bladj": float(wind.get("bladj") or 0.9),
+                             "geofactor": int(wind.get("geofactor") if wind.get("geofactor") not in (None, "") else 1)}
+                elif nws == 12:
+                    iv = wind.get("interval")
+                    if iv in (None, "") and wind.get("owi"):
+                        iv = W.read_owi_header(clean_path(wind["owi"]))["interval"]
+                    wopts = {"interval": float(iv or 0)}
+                P = make_f15(self.mesh, req["start"], req["end"], float(req.get("dt") or 1.0), cons,
+                             clean_path(db) if db else None,
+                             attr_names=req.get("attributes", N.present(self.mesh)), lonlat=ll, title=req.get("title"),
+                             nws=nws, wind=wopts, ramp_days=float(req.get("ramp_days") or 0))
+                if req.get("runid"):
+                    P.runid = str(req["runid"])
+                out = write_fort15(Path(clean_path(req["path"])), P, overwrite=bool(req.get("overwrite")))
+                if nws in (8, 20) and wind.get("track"):
+                    tr = W.read_best_track(clean_path(wind["track"]))
+                    s, e = self._run_times(req)
+                    f22, n = W.write_fort22_track(out.with_name("fort.22"), tr, s, e, overwrite=bool(req.get("overwrite")))
+                    extra.append(f"fort.22: {n} best-track times of {tr.name or 'the storm'}"
+                                 + ("; prepare it with ADCIRC's aswip before running (NWS 20)" if nws == 20 else ""))
+                    extra += [f"warning: {x}" for x in W.track_cover(tr, s, e)]
+                elif nws == 12:
+                    W.write_fort22_owi(out.with_name("fort.22"), multiplier=float(wind.get("multiplier") or 1.0),
+                                       overwrite=bool(req.get("overwrite")))
+                    extra.append("fort.22 for OWI winds: put the pressure and wind files next to it as fort.221 and fort.222")
+            except (ValueError, KeyError, OSError) as e:
+                return {"ok": False, "message": str(e).strip("'\"")}
+            msg = f"wrote {out} ({time.time() - t0:.1f} s): " + "; ".join((P.notes or ["no tides"]) + extra)
+            self.log.append(msg)
+            return {"ok": True, "message": msg}
+
+    @staticmethod
+    def _run_times(req):
+        import datetime as dt
+        f = lambda v: v if isinstance(v, dt.datetime) else dt.datetime.fromisoformat(str(v))
+        return f(req["start"]), f(req["end"])
+
+    def wind_info(self, req):
+        """A best track (drawn on the map, with times) or OWI file header, and whether it covers the run."""
+        try:
+            s, e = self._run_times(req)
+            if req.get("kind") == "owi":
+                h = W.read_owi_header(clean_path(req["path"]))
+                probs = []
+                if h["start"] > s:
+                    probs.append(f"the winds start {(h['start'] - s).total_seconds() / 3600:g} hours after the run start")
+                if h["end"] < e:
+                    probs.append(f"the winds end {(e - h['end']).total_seconds() / 3600:g} hours before the run end")
+                return {"ok": True, "kind": "owi", "start": f"{h['start']:%Y-%m-%d %H:%M}", "end": f"{h['end']:%Y-%m-%d %H:%M}",
+                        "interval": h["interval"], "problems": probs,
+                        "summary": f"OWI winds from {h['start']:%Y-%m-%d %H:%M} to {h['end']:%Y-%m-%d %H:%M}"
+                                   + (f", every {h['interval'] / 60:g} minutes" if h["interval"] else "")}
+            tr = W.read_best_track(clean_path(req["path"]))
+        except (ValueError, KeyError, OSError) as exc:
+            return {"ok": False, "message": str(exc).strip("'\"")}
+        idx = W.clip_track(tr, s, e)
+        pts = [{"lon": float(tr.lon[i]), "lat": float(tr.lat[i]), "time": f"{tr.times[i]:%Y-%m-%d %H:%M}",
+                "label": f"{tr.times[i]:%d %Hh}", "vmax": None if not np.isfinite(tr.vmax_kt[i]) else float(tr.vmax_kt[i]),
+                "pc": None if not np.isfinite(tr.pc_mb[i]) else float(tr.pc_mb[i]), "in_run": i in idx}
+               for i in range(len(tr.times))]
+        merc = lonlat_to_merc(tr.lon, tr.lat)
+        for p, m in zip(pts, merc):
+            p["merc"] = [float(m[0]), float(m[1])]
+        probs = W.track_cover(tr, s, e)
+        if self.mesh is not None and not self.mesh.geographic:
+            probs.append("the mesh is not in longitude/latitude: project it before writing wind forcing")
+        return {"ok": True, "kind": "track", "name": tr.name, "number": tr.number, "summary": tr.summary(),
+                "points": pts, "problems": probs, "used": len(idx)}
+
+    # -- vector data: check, fix, edit, save
+    def _line_layer(self, lid):
+        L = self.layers.get(int(lid))
+        if L is None or L.kind != "lines" or getattr(L, "generated", None):
+            raise ValueError("Choose a line layer (shoreline, outline, lines or points).")
+        return L
+
+    @staticmethod
+    def _parts_in(L, bbox):
+        """Indices of the parts whose extent meets a longitude/latitude box (all parts without one)."""
+        if not bbox:
+            return np.arange(len(L.parts))
+        x0, y0, x1, y1 = map(float, bbox)
+        from ..domain import part_boxes
+        B = part_boxes(L)                                  # kept with the layer until its points change
+        return np.flatnonzero((B[:, 2] >= x0) & (B[:, 0] <= x1) & (B[:, 3] >= y0) & (B[:, 1] <= y1))
+
+    def _req_bbox(self, req):
+        b = req.get("bbox_merc")
+        if not b:
+            return None
+        ll = merc_to_lonlat(np.array([b[0], b[2]]), np.array([b[3], b[1]]))
+        return [float(ll[0, 0]), float(ll[0, 1]), float(ll[1, 0]), float(ll[1, 1])]
+
+    def vector_check(self, req):
+        """Check a line layer for meshing at size h0 (metres): crossings, gaps, spikes, specks..."""
+        from ..vectors import CHECKS, check_lines
+        from ..crs import lonlat_to_merc
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            h0 = float(req.get("h0") or 1000.0)
+            gap = req.get("gap")
+            sel = self._parts_in(L, self._req_bbox(req))
+            rep = check_lines([L.parts[k] for k in sel], [L.closed[k] for k in sel], h0=h0,
+                              gap=None if gap in (None, "") else float(gap))
+            iss = sorted(rep.issues, key=lambda i: (["error", "warning", "info"].index(CHECKS[i.kind][0]), i.kind))
+            limit = int(req.get("limit", 20000))
+            out = []
+            for i in iss[:limit]:
+                d = i.as_dict()
+                d["part"] = int(sel[i.part])
+                if d["other"] >= 0 and i.kind in ("crossing_other", "gap", "duplicate"):
+                    d["other"] = int(sel[i.other])
+                m = lonlat_to_merc(np.array([i.lon]), np.array([i.lat]))[0]
+                d["merc"] = [float(m[0]), float(m[1])]
+                out.append(d)
+            counts = {k: {"n": n, "severity": CHECKS[k][0], "label": CHECKS[k][1], "fix": CHECKS[k][2]}
+                      for k, n in rep.counts().items()}
+            where = "the view" if req.get("bbox_merc") else "the whole layer"
+            msg = f"{L.info['name']} ({where}, h0 {h0:g} m): " + rep.summary() + f" ({rep.seconds:.1f} s)"
+            self.log.append(msg)
+            return {"ok": True, "message": msg, "counts": counts, "issues": out, "n_issues": len(rep.issues),
+                    "seconds": rep.seconds, "h0": h0}
+
+    def vector_fix(self, req):
+        """A fixed copy of a line layer (the original stays): the chosen kinds of problem repaired, optionally
+        thinned to a tolerance; only the parts within the box are touched when one is given."""
+        from ..vectors import fix_lines
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            h0 = float(req.get("h0") or 1000.0)
+            gap = req.get("gap")
+            simp = req.get("simplify")
+            sel = self._parts_in(L, self._req_bbox(req))
+            fp, fc, done = fix_lines([L.parts[k] for k in sel], [L.closed[k] for k in sel], h0=h0, kinds=req.get("kinds"),
+                                     gap=None if gap in (None, "") else float(gap),
+                                     simplify=None if simp in (None, "", 0) else float(simp))
+            rest = np.setdiff1d(np.arange(len(L.parts)), sel)
+            parts = [L.parts[k] for k in rest] + fp
+            closed = [L.closed[k] for k in rest] + fc
+            what = ", ".join(f"{n:,} {k.replace('_', ' ')}" for k, n in done.items()) or "nothing needed fixing"
+            name = L.info["name"] + " (fixed)"
+            NL = G.LineLayer(name, "", L.crs, parts, closed, [f"fixed copy of {L.info['name']} at h0 {h0:g} m: {what}"])
+            info = self._register_layer(NL, role=req.get("role") or L.info.get("role"))
+            self._made_from([info], [int(L.info["id"])], "derived")
+            msg = f"{name}: {what}"
+            self.log.append(msg)
+            return {**info, "message": msg, "done": done}
+
+    def vector_parts(self, req):
+        """The points of a line layer within a map box (in map coordinates), for editing: each part is cut to
+        the runs of points inside the box (plus one point either side), with the index of each run's start."""
+        from ..crs import lonlat_to_merc
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            box = self._req_bbox(req)
+            limit = int(req.get("limit", 30000))
+            sel = self._parts_in(L, box)
+            out, n = [], 0
+            if box:
+                x0, y0, x1, y1 = box
+                dx, dy = (x1 - x0) * 0.1, (y1 - y0) * 0.1
+                x0, x1, y0, y1 = x0 - dx, x1 + dx, y0 - dy, y1 + dy
+            for k in sel:
+                q = np.asarray(L.parts[k], float)
+                if box:
+                    inside = (q[:, 0] >= x0) & (q[:, 0] <= x1) & (q[:, 1] >= y0) & (q[:, 1] <= y1)
+                    if not inside.any():
+                        continue
+                    grow = inside.copy(); grow[1:] |= inside[:-1]; grow[:-1] |= inside[1:]
+                    edges = np.flatnonzero(np.diff(np.r_[0, grow.astype(np.int8), 0]))
+                    runs = list(zip(edges[::2], edges[1::2]))
+                else:
+                    runs = [(0, len(q))]
+                for a, b in runs:
+                    n += b - a
+                    if n > limit:
+                        return {"ok": True, "too_many": int(n), "parts": []}
+                    m = lonlat_to_merc(q[a:b, 0], q[a:b, 1])
+                    out.append({"part": int(k), "start": int(a), "closed": bool(L.closed[k]) and a == 0 and b == len(q),
+                                "xy": m.round(12).ravel().tolist()})
+            return {"ok": True, "parts": out, "n": int(n)}
+
+    # -- editing a line layer's points: every edit replaces some parts by pieces; undo restores those parts only
+    @staticmethod
+    def _replace_parts(L, repl):
+        """repl: {part index: [(points, closed), ...]} (an empty list deletes the part).  Returns the undo record."""
+        K = sorted(repl)
+        rec_of = L.rec_of
+        old = [(L.parts[k], L.closed[k], rec_of[k] if rec_of is not None else None) for k in K]
+        parts, closed, recs, npieces = [], [], [] if rec_of is not None else None, []
+        last = 0
+        for k in K:
+            parts += L.parts[last:k]; closed += L.closed[last:k]
+            if recs is not None:
+                recs += rec_of[last:k]
+            pieces = repl[k]
+            npieces.append(len(pieces))
+            for q, c in pieces:
+                parts.append(q); closed.append(bool(c))
+                if recs is not None:
+                    recs.append(rec_of[k])
+            last = k + 1
+        parts += L.parts[last:]; closed += L.closed[last:]
+        if recs is not None:
+            recs += rec_of[last:]
+        L.parts, L.closed, L.rec_of = parts, closed, recs
+        return (K, old, npieces)
+
+    @staticmethod
+    def _undo_parts(L, rec):
+        K, old, npieces = rec
+        parts, closed, recs = [], [], [] if L.rec_of is not None else None
+        pos, shift = 0, 0
+        for k, (q, c, r), n in zip(K, old, npieces):
+            new_k = k + shift                       # where the pieces of part k start now
+            parts += L.parts[pos:new_k]; closed += L.closed[pos:new_k]
+            if recs is not None:
+                recs += L.rec_of[pos:new_k]
+            parts.append(q); closed.append(c)
+            if recs is not None:
+                recs.append(r)
+            pos = new_k + n
+            shift += n - 1
+        parts += L.parts[pos:]; closed += L.closed[pos:]
+        if recs is not None:
+            recs += L.rec_of[pos:]
+        L.parts, L.closed, L.rec_of = parts, closed, recs
+
+    @staticmethod
+    def _open_runs(q, keep, ring):
+        """The runs of kept points of a part (at least two points each); a ring with points removed is opened,
+        starting after a removed run."""
+        n = len(q)
+        if keep.all():
+            return None
+        if ring:
+            first_gone = int(np.flatnonzero(~keep)[0])
+            order = np.roll(np.arange(n), -(first_gone + 1))
+            q, keep = q[order], keep[order]
+        runs = []
+        edges = np.flatnonzero(np.diff(np.r_[0, keep.astype(np.int8), 0]))
+        for a, b in zip(edges[::2], edges[1::2]):
+            if b - a >= 2:
+                runs.append((q[a:b].copy(), False))
+        return runs
+
+    def vector_edit(self, req):
+        """Edit the points of a line layer, or undo the last edit (up to 100):
+        move / insert / delete one point; delete_part; delete_range (the points between two points of a part:
+        an open line is split in two, a ring is opened, by default the shorter way round, way='long' the other);
+        delete_area (every point inside a polygon given in map coordinates, over the whole layer: lines split and
+        rings opened where points go).  Pieces of fewer than two points are dropped; each piece keeps its part's
+        attributes.  For a closed ring stored with its first point repeated at the end, both copies move together."""
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            op = req.get("op")
+            hist = L.__dict__.setdefault("_edits", [])
+            note = ""
+            if op == "undo":
+                if not hist:
+                    return {"ok": False, "message": "No point edit to undo on this layer."}
+                self._undo_parts(L, hist.pop())
+            elif op == "delete_area":
+                poly = np.asarray(req.get("polygon") or [], float)
+                if len(poly) < 3:
+                    return {"ok": False, "message": "Draw an area first."}
+                pl = merc_to_lonlat(poly[:, 0], poly[:, 1])
+                box = [float(pl[:, 0].min()), float(pl[:, 1].min()), float(pl[:, 0].max()), float(pl[:, 1].max())]
+                repl, n_gone = {}, 0
+                for k in self._parts_in(L, box):
+                    q = np.asarray(L.parts[k], float)
+                    ins = points_in_polygon(q, pl)
+                    if not ins.any():
+                        continue
+                    ring = bool(L.closed[k])
+                    if ring and len(q) > 1 and np.array_equal(q[0], q[-1]):
+                        q, ins = q[:-1], ins[:-1]
+                    n_gone += int(ins.sum())
+                    repl[int(k)] = self._open_runs(q, ~ins, ring) or []
+                if not repl:
+                    return {"ok": False, "message": "No point of this layer lies in the drawn area."}
+                hist.append(self._replace_parts(L, repl))
+                note = f"deleted {n_gone:,} points in the area ({len(repl):,} parts changed)"
+            else:
+                k, i = int(req["part"]), int(req.get("index", 0))
+                if not 0 <= k < len(L.parts):
+                    return {"ok": False, "message": "No such part."}
+                q = np.asarray(L.parts[k], float).copy()
+                ring = bool(L.closed[k])
+                rep = len(q) > 1 and ring and np.array_equal(q[0], q[-1])
+                if op in ("move", "insert"):
+                    ll = merc_to_lonlat(np.array([req["x"]]), np.array([req["y"]]))[0]
+                if op == "move":
+                    q[i] = ll
+                    if rep and i in (0, len(q) - 1):
+                        q[0] = q[-1] = ll
+                    pieces = [(q, ring)]
+                elif op == "insert":                 # after point i
+                    pieces = [(np.insert(q, i + 1, ll, axis=0), ring)]
+                elif op == "delete":
+                    if len(q) <= (4 if rep else 3 if ring else 2):      # a ring keeps three points, a line two
+                        return {"ok": False, "message": "That would leave too few points; delete the part instead."}
+                    q = np.delete(q, i, axis=0)
+                    if rep and i in (0, len(q)):
+                        q[-1] = q[0]
+                    pieces = [(q, ring)]
+                elif op == "delete_part":
+                    pieces = []
+                elif op == "delete_range":
+                    j = int(req["index2"])
+                    if rep:
+                        q = q[:-1]
+                    n = len(q)
+                    i, j = i % n, j % n
+                    if i == j:
+                        return {"ok": False, "message": "Click two different points of the same line."}
+                    keep = np.ones(n, bool)
+                    if ring:
+                        fwd = (j - i) % n - 1                 # points strictly between i and j going forward
+                        back = (i - j) % n - 1
+                        go_fwd = (fwd <= back) != (req.get("way") == "long")
+                        a, b = (i, j) if go_fwd else (j, i)
+                        idx = (a + 1 + np.arange((b - a) % n - 1)) % n
+                    else:
+                        a, b = min(i, j), max(i, j)
+                        idx = np.arange(a + 1, b)
+                    if not len(idx):
+                        return {"ok": False, "message": "There are no points between those two."}
+                    keep[idx] = False
+                    if ring:                              # the ring becomes one line from b round to a
+                        order = (b + np.arange(n - len(idx))) % n
+                        pieces = [(q[order], False)] if len(order) >= 2 else []
+                    else:
+                        pieces = self._open_runs(q, keep, False)
+                        # the two clicked points stay as the ends of the two pieces (a run of one point is dropped)
+                    note = f"deleted {len(idx):,} points"
+                else:
+                    return {"ok": False, "message": f"unknown edit {op!r}"}
+                hist.append(self._replace_parts(L, {k: pieces}))
+            del hist[:-100]
+            feeds = self._layer_feeds(L)
+            if "constraints" in feeds:                    # sets made from it are out of date
+                for r in (self.build.get("csets") or {}).get("sets", []):
+                    r["built"] = None
+            L.edited = True
+            L.saved_edits = False
+            self._pack_lines(L, L.info)
+            if "(edited)" not in L.info["name"]:
+                L.info["name"] += " (edited)"
+            L.info["edited"] = True
+            for key in ("_vcheck", "_part_boxes"):         # part extents change with the points
+                L.__dict__.pop(key, None)
+            return {"ok": True, "info": L.info, "undo": len(hist), "message": note, "stale": sorted(feeds)}
+
+    def _layer_feeds(self, L):
+        """Which built steps used a layer: 'domain' (an outline, shoreline, channel or elevation model of a nest in
+        the last domain build) and/or 'constraints' (a constraint line of a nest)."""
+        out = set()
+        D = self.build.get("domain")
+        if D is not None:
+            for d in D.data:
+                if any(x is L for x in list(d.nest.shorelines) + list(d.nest.dems) + list(d.nest.channels)):
+                    out.add("domain")
+                if any(x is L for x in d.nest.constraints):
+                    out.add("constraints")
+        lid = next((i for i, M in self.layers.items() if M is L), None)
+        if any(str(n.get("outline")) == str(lid) for n in self.build.get("nests") or []):
+            out.add("domain")
+        return out
+
+    SIDE_FILES = (".shp", ".shx", ".dbf", ".prj", ".cpg", ".sbn", ".sbx", ".qix", ".shp.xml")
+
+    @staticmethod
+    def _prj_text(L, source):
+        """The coordinate system definition to write a layer back in its own coordinates: the original .prj, else
+        one from pyproj (optional); None when neither exists (the file is then written in longitude/latitude)."""
+        crs = L.crs
+        if crs is None or crs.kind == "geographic":
+            return None
+        if source is not None:
+            prj = Path(source).with_suffix(".prj")
+            if prj.exists():
+                return prj.read_text(errors="replace")
+        try:
+            import pyproj
+            c = getattr(crs, "_proj", None) or (pyproj.CRS.from_epsg(crs.epsg) if crs.epsg else None)
+            return pyproj.CRS(c).to_wkt("WKT1_ESRI") if c is not None else None
+        except Exception:
+            return None
+
+    def vector_save(self, req):
+        """Write a line layer to a shapefile or GeoJSON file, rings as polygons and open lines as lines (in a second
+        file named ..._lines when the layer has both), each feature with its attributes.
+        mode 'beside' (Save): next to the original as <name>_edited (then the layer reads from that file, and later
+        Saves write there); 'over': over the original after copying it once to <name>.original.*; 'as' (default):
+        to req['path'].  The file is in the layer's own coordinate system (the original .prj, or pyproj's
+        definition), else in longitude/latitude, which the message says."""
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            mode = req.get("mode") or "as"
+            src = L.info.get("edited_from") or L.info.get("path") or L.path or ""
+            src = Path(src) if src else None
+            over = bool(req.get("overwrite"))
+            note = ""
+            if mode in ("beside", "over"):
+                if src is None:
+                    return {"ok": False, "message": "This layer has no file of its own: use Save as."}
+                ext = src.suffix.lower() if src.suffix.lower() in (".shp", ".geojson", ".json") else ".shp"
+                if mode == "beside":
+                    target = getattr(L, "save_target", None)
+                    if target is None and re.search(r"_edited\d*$", src.stem):
+                        target = src.with_suffix(ext)       # already an edited copy (a reopened project): save there
+                    if target is None:
+                        stem = src.stem
+                        k = 1
+                        while True:
+                            cand = src.with_name(f"{stem}_edited{'' if k == 1 else k}{ext}")
+                            if not cand.exists() and not cand.with_name(cand.stem + "_lines" + ext).exists():
+                                break
+                            k += 1
+                        target = cand
+                    p, over = Path(target), True
+                else:
+                    p, over = src.with_suffix(ext), True
+                    backup = [f for f in (src.with_suffix(x) for x in self.SIDE_FILES if not x.startswith(".shp.")) if f.exists()]
+                    if not any(f.with_name(src.stem + ".original" + f.suffix).exists() for f in backup):
+                        for f in backup:
+                            shutil.copy2(f, f.with_name(src.stem + ".original" + f.suffix))
+                        note = f"; the original was copied once to {src.stem}.original{src.suffix}"
+            else:
+                if not req.get("path"):
+                    return {"ok": False, "message": "Choose a file to save to."}
+                p = Path(clean_path(req["path"]))
+            prj = self._prj_text(L, src)
+            crs = L.crs if prj else None
+            recs, rec_of = L.records, L.rec_of
+            def feats(want_ring):
+                out, by_rec = [], {}
+                for k, (q, c) in enumerate(zip(L.parts, L.closed)):
+                    ring = bool(c) and len(q) >= 3
+                    if ring != want_ring or len(q) < (3 if ring else 2):
+                        continue
+                    q = np.asarray(q, float)
+                    if ring and len(q) > 1 and np.array_equal(q[0], q[-1]):
+                        q = q[:-1]
+                    if recs is not None and rec_of is not None:
+                        r = rec_of[k]
+                        if r in by_rec:                  # parts of one feature stay one feature (rings and holes)
+                            out[by_rec[r]][0].append(q)
+                        else:
+                            by_rec[r] = len(out)
+                            out.append(([q], dict(recs[r])))
+                    else:
+                        out.append(([q], {"part": k + 1}))
+                return out
+            rings, lines = feats(True), feats(False)
+            written = []
+            try:
+                if rings:
+                    written.append(G.write_features(p, rings, polygons=True, overwrite=over, crs=crs, prj=prj, fields=L.fields))
+                if lines:
+                    lp = p if not rings else p.with_name(p.stem + "_lines" + (p.suffix or ".shp"))
+                    written.append(G.write_features(lp, lines, polygons=False, overwrite=over, crs=crs, prj=prj, fields=L.fields))
+            except FileExistsError as e:
+                return {"ok": False, "message": str(e)}
+            if not written:
+                return {"ok": False, "message": "The layer has nothing to save."}
+            where = "in " + L.crs.label if prj else "in longitude/latitude (WGS84)" + (
+                " because its coordinate system could not be written (install pyproj to keep it)" if L.crs is not None and L.crs.kind != "geographic" else "")
+            if mode in ("beside", "over"):
+                L.save_target = Path(written[0])
+                if src is not None:
+                    L.info["edited_from"] = str(src)
+                L.path = L.info["path"] = str(written[0])
+                L.edited, L.saved_edits = False, True
+                L.info["name"] = L.name = L.info["name"].replace(" (edited)", "")
+                L.info["edited"] = False
+            msg = f"Saved {L.info['name']} to " + " and ".join(map(str, written)) + f", {where}" + note
+            self.log.append(msg)
+            return {"ok": True, "message": msg, "files": [str(w) for w in written], "info": L.info}
 
     @staticmethod
     def parse_levels(text):
@@ -1502,6 +2797,7 @@ class State:
                             [f"isocontours of {R.name} at {txt} m (elevation, positive up){where}, read every {step} cell{'s' if step > 1 else ''}"])
             L.contour_labels = labels
             info = self._register_layer(L, role="contour")
+            self._made_from([info], [int(R.info["id"])], "contours")
             info["contour_labels"] = labels
             info["levels"] = levels
             L.info["levels"] = levels
@@ -1520,11 +2816,65 @@ class State:
             return {"ok": True, "invert": D2.invert, "area_km2": float(D2.area() / 1e6),
                     "layers": [self._prepared_layer(D2), self._mask_layer(D2)]}
 
+    def build_estimate(self, req):
+        """How many nodes the current design will have, without building it at full resolution."""
+        with self.lock:
+            try:
+                nests = self._nests_from(req.get("nests") or [], req)
+                bw = req.get("blend_width")
+                r = EF.quick_estimate(nests, invert=bool(req.get("invert", False)), blend=req.get("blend", "gradation"),
+                                      blend_width=None if bw in (None, "") else float(bw))
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            names = [n.name for n in nests if n.enabled]
+            how = ("built at the real h0" if r["exact"] else
+                   f"from coarser builds (h0 x {r['factors'][0]:.1f}, x {r['factors'][1]:.1f}, x {r['factors'][2]:.1f})")
+            msg = f"about {r['nodes']:,} nodes ({how}, {r['seconds']:.1f} s)"
+            if r["p"]:
+                msg += f"; halving every h0 would give about {int(r['nodes'] * 2 ** r['p']):,}"
+            self.log.append("estimate: " + msg)
+            return {"ok": True, **r, "names": names, "message": msg}
+
+    def size_check(self, req):
+        """The size settings of every nest checked against each other, as they are typed (no state lock: it reads
+        only the layers' geometry).  Returns per nest: h0, the range of sizes allowed and the issues."""
+        specs = [s for s in (req.get("nests") or []) if s.get("enabled", True)]
+        feats = req.get("features") or []
+        out = []
+        rings = []
+        for s in specs:
+            L = self.layers.get(int(s["outline"])) if str(s.get("outline")).lstrip("-").isdigit() else None   # "extent": no outline layer
+            rings.append([np.asarray(p, float) for p, c in zip(L.parts, L.closed) if c and len(p) >= 3] if L is not None and L.kind == "lines" else [])
+        homes = []                      # the nests each attractor lies in (the outer nest when none holds it)
+        for f in feats:
+            L = self.layers.get(int(f.get("id", -1)))
+            if L is None or L.kind != "lines" or not L.parts:
+                homes.append([0]); continue
+            pt = np.asarray(L.parts[0], float)[:1, :2]
+            inside = [k for k, r in enumerate(rings) if r and ED.inpoly(pt, ED.ring_edges(r))[0]]
+            homes.append(inside or [0])
+        for k, s in enumerate(specs):
+            try:
+                o = size_options(s.get("size") or {})
+            except (ValueError, TypeError) as exc:
+                out.append({"h0": s.get("h0"), "range": None, "issues": [{"level": "error", "field": "form", "message": f"cannot read a value: {exc}"}]})
+                continue
+            h0 = float(o.h0 or s.get("h0") or 0) or 1.0
+            o.lines = [(None, f.get("h"), f.get("rate"), f.get("max")) for f, hm in zip(feats, homes) if k in hm]
+            issues = EF.check_options(h0, o, getattr(o, "both_shore", False))
+            lo, hi = EF.size_range(h0, o)
+            out.append({"h0": h0, "range": [lo, None if not math.isfinite(hi) else hi], "issues": issues})
+        return {"ok": True, "nests": out}
+
     def build_edgefx(self, req):
         with self.lock:
             D = self.build.get("domain")
             if D is None:
                 return {"ok": False, "message": "Build the domain first."}
+            chk = self.size_check(req)
+            errs = [f"nest {k + 1}: {i['message']}" for k, n in enumerate(chk["nests"]) for i in n["issues"] if i["level"] == "error"]
+            if errs:
+                return {"ok": False, "message": "Size settings to fix first: " + "; ".join(errs), "checks": chk}
             t0 = time.time()
             specs = req.get("nests") or []
             feats = [(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in req.get("features", [])]
@@ -1542,15 +2892,19 @@ class State:
             S = EF.build_size(D, blend=req.get("blend", "gradation"), blend_width=None if bw in (None, "") else float(bw),
                               blend_power=float(req.get("blend_power") or 1.0))
             self.build["efx"] = S
-            self.build.pop("constraints", None)
+            self.build.pop("constraints", None)           # constraint sets stay, marked out of date
             self.fields.pop("size_ratio", None)
             self._drop_generated(("edgefx",))
             est = S.estimate_nodes()
             info = self._efx_layer(D, S)
+            self._made_from([info], self._req_inputs(req, ("dems", "features", "channels")), "size function")
             hmin = float(min(np.nanmin(n.H) for n in S.nests))
             hmax = float(max(np.nanmax(n.H) for n in S.nests))
             notes = [f"nest {k + 1}: functions used: {', '.join(n.parts) or 'none'}" + (f"; {'; '.join(n.notes)}" if n.notes else "")
                      for k, n in enumerate(S.nests)] + S.notes
+            warn = [f"nest {k + 1}: {i['message']}" for k, n in enumerate(chk["nests"]) for i in n["issues"] if i["level"] == "warning"]
+            cross = EF.check_nests(D, S, req.get("blend", "gradation"), None if bw in (None, "") else float(bw))
+            notes += [f"check: {m}" for m in warn + cross]
             return {"ok": True, "notes": notes, "estimate_nodes": est, "h_min": hmin, "h_max": hmax,
                     "dt": [n.dt for n in S.nests], "seconds": time.time() - t0, "layers": [info]}
 
@@ -1600,7 +2954,7 @@ class State:
             notes = [f"element size from {hmin:,.1f} m (purple) to {hmax:,.1f} m (yellow), logarithmic colours"]
         rgba[:, 3] = np.where(fin, 205, 0)
         self._drop_generated(("edgefx",))
-        return self._image_layer("mesh size (edgefx)", "edgefx", rgba, g["W"], g["H"], g["m0"], g["m1"], g["lo"], g["hi"],
+        return self._image_layer("mesh size", "edgefx", rgba, g["W"], g["H"], g["m0"], g["m1"], g["lo"], g["hi"],
                                  notes, {"legend": legend})
 
     # -- walking through the problems, worst first
@@ -1826,40 +3180,286 @@ class State:
         bedges = self.merc[be].round(10).tolist()
         return ring, fix, bedges
 
-    def constraints_preview(self, req):
-        """Resample and clean the constraint layers with the size function (high-fidelity meshing) and return
-        them for the map: the kept chains, their points with the local size (collar radius = collar x size),
-        and the points dropped in conflicts."""
-        from ..constraints import build_constraints
+    # -- constraint sets (Build step 4): built per nest, edited by hand, chosen in Generate mesh
+    # A set is kept in longitude/latitude ({nest, ll, segs, h, edited, undo, redo, built}), so it survives a
+    # rebuilt domain and a project round trip; 'built' records the domain and size function it came from.
+    def _csets(self):
+        c = self.build.get("csets")
+        if c is None:
+            c = self.build["csets"] = {"sets": [], "collar": 0.5, "clean": True, "full": None, "pieces": [], "conflicts": [],
+                                       "per_layer": [], "stats": {}}
+        return c
+
+    def _cs_of(self, rec, D):
+        from ..constraints import make_set
+        P = D.from_lonlat(np.asarray(rec["ll"], float)) if len(rec["ll"]) else np.zeros((0, 2))
+        return make_set(P, np.asarray(rec["segs"], np.int64).reshape(-1, 2), np.asarray(rec["h"], float), self._csets()["collar"])
+
+    def _rec_from(self, cs, D, nest, base=None):
+        rec = dict(base or {})
+        rec.update(nest=int(nest), ll=D.to_lonlat(cs.points) if len(cs.points) else np.zeros((0, 2)),
+                   segs=np.asarray(cs.segs, np.int64), h=np.asarray(cs.h, float))
+        rec.setdefault("edited", 0)
+        rec.setdefault("undo", [])
+        rec.setdefault("redo", [])
+        return rec
+
+    def _cset_stale(self, rec):
+        D, S = self.build.get("domain"), self.build.get("efx")
+        return rec.get("built") is None or D is None or S is None or rec["built"] != (id(D), id(S))
+
+    def _cset_payload(self, message=""):
+        """Everything the page draws and lists: each set's nodes, segments and flags, and (from the last build)
+        the dropped pieces and the per-layer table."""
+        from ..constraints import check_set, chains_as_lines
+        C = self._csets()
+        D, S = self.build.get("domain"), self.build.get("efx")
+        sets, chains, closed, points, hh = [], [], [], [], []
+        for rec in C["sets"]:
+            ll = np.asarray(rec["ll"], float)
+            mm = lonlat_to_merc(ll[:, 0], ll[:, 1]) if len(ll) else np.zeros((0, 2))
+            flags = {"dense": [], "sparse": [], "cross": [], "near": []}
+            stale = self._cset_stale(rec)
+            if D is not None and len(ll):
+                cs = self._cs_of(rec, D)
+                f = check_set(cs, D, S if not stale else None)
+                flags = {k: np.flatnonzero(v).tolist() for k, v in f.items()}
+                for ln in chains_as_lines(cs):
+                    chains.append(mm[ln].round(10).tolist())
+                    closed.append(False)
+                k = D.data[0].grid.scale_factor(cs.points)
+                hh.extend((np.asarray(rec["h"], float) / np.maximum(k, 1e-12)).round(2).tolist())
+            else:
+                hh.extend(np.asarray(rec["h"], float).round(2).tolist())
+            points.extend(mm.round(10).tolist())
+            nest_name = D.data[rec["nest"]].nest.name if D is not None and rec["nest"] < len(D.data) else f"nest {rec['nest'] + 1}"
+            sets.append({"nest": rec["nest"], "name": f"constraints, nest {rec['nest'] + 1} ({nest_name})", "xy": mm.round(10).tolist(),
+                         "segs": np.asarray(rec["segs"], np.int64).tolist(), "flags": flags, "edited": int(rec.get("edited", 0)),
+                         "stale": bool(stale), "points": int(len(ll)), "segments": int(len(rec["segs"])),
+                         "can_undo": bool(rec.get("undo")), "can_redo": bool(rec.get("redo"))})
+        st = dict(C.get("stats") or {})
+        st.update(points=int(sum(s["points"] for s in sets)), segments=int(sum(s["segments"] for s in sets)), chains=len(chains))
+        return {"ok": True, "message": message, "sets": sets, "stats": st, "chains": chains, "closed": closed,
+                "points": points, "h": hh, "conflicts": C.get("conflicts", []), "collar": C["collar"],
+                "dropped": C.get("pieces", []), "per_layer": C.get("per_layer", []),
+                "can_restore": bool(C.get("deleted")), "none": bool(C.get("none"))}
+
+    def constraints_build(self, req):
+        """Resample and clean the constraint layers with the size function (high-fidelity meshing) and keep the
+        result as one constraint set per nest.  A set with hand edits is replaced only with discard=true."""
+        from ..constraints import FATES, build_constraints, fate_pieces, split_by_nest
         with self.lock:
             D, S = self.build.get("domain"), self.build.get("efx")
             if D is None or S is None:
                 return {"ok": False, "message": "Build the domain and the size function first: constraints are resampled with it."}
+            C = self._csets()
+            edited = sum(int(r.get("edited", 0)) for r in C["sets"])
+            if edited and not req.get("discard"):
+                return {"ok": False, "confirm": True, "edits": edited,
+                        "message": f"Discard {edited:,} hand edit{'s' if edited != 1 else ''}? Rebuilding replaces the edited constraint sets."}
             t0 = time.time()
             collar = float(req.get("collar") or 0.5)
             clean = bool(req.get("clean", True))
             cs = build_constraints(D, S, collar=collar, clean=clean)
-            self.build["constraints"] = (D, S, (collar, clean), cs)
             st = cs.stats
-            if not st["chains_in"]:
-                return {"ok": True, "stats": st, "chains": [], "points": [], "h": [], "conflicts": [],
-                        "message": "No constraints: give line layers the role constraint (Inputs)."}
-            k = D.data[0].grid.scale_factor(cs.points) if len(cs.points) else np.ones(0)
-            ll = D.to_lonlat(cs.points) if len(cs.points) else np.zeros((0, 2))
-            mm = lonlat_to_merc(ll[:, 0], ll[:, 1]) if len(ll) else np.zeros((0, 2))
-            chains = [mm[cs.chain == c].round(10).tolist() for c in range(st["chains"])]
-            closed = list(cs.closed)
+            C.update(collar=collar, clean=clean, stats=dict(st), per_layer=cs.per_layer, none=False)
             cl = D.to_lonlat(cs.conflicts) if len(cs.conflicts) else np.zeros((0, 2))
-            cm = lonlat_to_merc(cl[:, 0], cl[:, 1]) if len(cl) else np.zeros((0, 2))
+            C["conflicts"] = lonlat_to_merc(cl[:, 0], cl[:, 1]).round(10).tolist() if len(cl) else []
+            pieces = []
+            for f, name, Q in fate_pieces(cs) if st["chains_in"] else []:
+                if f in (0, 4):
+                    continue
+                qll = D.to_lonlat(Q)
+                pieces.append({"reason": FATES[f], "layer": name, "pts": lonlat_to_merc(qll[:, 0], qll[:, 1]).round(10).tolist()})
+            C["pieces"] = pieces
+            C["sets"] = [dict(self._rec_from(sub, D, k), built=(id(D), id(S))) for k, sub in split_by_nest(cs, D)]
+            self.build["constraints"] = (D, S, (collar, clean), cs)
+            if not st["chains_in"]:
+                return {**self._cset_payload("No constraints: give line layers the role constraint (Inputs)."), "stats": st}
             msg = (f"{st['chains_in']:,} constraint lines and polygons resampled to {st['points_in']:,} points by the size function; "
                    f"kept {st['points']:,} points and {st['segments']:,} segments in {st['chains']:,} chains"
                    + (f"; dropped {st['near_boundary']:,} points within {0.5:g} h of the boundary, {st['conflicts']:,} in conflicts "
                       f"(within {collar:g} h of another constraint or crossing it), {st['short']:,} in pieces too short" if clean else "; not cleaned")
-                   + f" ({time.time() - t0:.1f} s)")
+                   + f"; {len(C['sets'])} constraint set{'s' if len(C['sets']) != 1 else ''} (one per nest) ({time.time() - t0:.1f} s)")
             self.log.append(msg)
-            return {"ok": True, "stats": st, "message": msg, "chains": chains, "closed": closed,
-                    "h": (cs.h / np.maximum(k, 1e-12)).round(2).tolist(), "points": mm.round(10).tolist(),
-                    "conflicts": cm.round(10).tolist(), "collar": collar}
+            return self._cset_payload(msg)
+
+    constraints_preview = constraints_build          # the earlier name of this action
+
+    def _cset_rec(self, req):
+        C = self._csets()
+        for rec in C["sets"]:
+            if rec["nest"] == int(req.get("nest", -1)):
+                return rec
+        return None
+
+    def constraints_edit(self, req):
+        """One hand edit of a constraint set: move, insert, delete_node, add_edge, delete_edge, add_line (positions
+        in map coordinates).  Each edit can be undone."""
+        from .. import constraints as CN
+        with self.lock:
+            D, S = self.build.get("domain"), self.build.get("efx")
+            rec = self._cset_rec(req)
+            if rec is None or D is None:
+                return {"ok": False, "message": "Build the constraint sets first (Build step 4)."}
+            cs = self._cs_of(rec, D)
+            to_p = lambda x, y: D.from_lonlat(np.array([merc_to_lonlat(np.array([x]), np.array([y]))[0]]))[0]
+            op = req.get("op")
+            try:
+                if op == "move":
+                    new = CN.move_node(cs, int(req["i"]), to_p(req["x"], req["y"]))
+                elif op == "insert":
+                    new = CN.insert_node(cs, int(req["k"]), to_p(req["x"], req["y"]))
+                elif op == "delete_node":
+                    new = CN.delete_node(cs, int(req["i"]))
+                elif op == "add_edge":
+                    if int(req["i"]) == int(req["j"]):
+                        return {"ok": False, "message": "Pick two different nodes."}
+                    new = CN.add_edge(cs, int(req["i"]), int(req["j"]))
+                elif op == "delete_edge":
+                    new = CN.delete_edge(cs, int(req["k"]))
+                elif op == "add_line":
+                    pts = np.array([to_p(x, y) for x, y in req["pts"]])
+                    if S is None:
+                        return {"ok": False, "message": "Build the size function first: a drawn line is resampled with it."}
+                    new = CN.add_line(cs, pts, S, D.data[rec["nest"]].nest.h0, snap=0.5)
+                else:
+                    return {"ok": False, "message": f"unknown edit {op!r}"}
+            except (IndexError, KeyError, ValueError) as exc:
+                return {"ok": False, "message": f"Could not {str(op).replace('_', ' ')}: {exc}"}
+            if S is not None and op in ("move", "insert"):          # sizes at new positions
+                h = np.maximum(S(new.points), S.h0) if len(new.points) else new.h
+                new = CN.make_set(new.points, new.segs, h, new.collar)
+            rec["undo"].append((rec["ll"], rec["segs"], rec["h"], rec["edited"]))
+            del rec["undo"][:-50]
+            rec["redo"] = []
+            rec.update(self._rec_from(new, D, rec["nest"], rec))
+            rec["edited"] = int(rec.get("edited", 0)) + 1
+            return self._cset_payload(f"constraint set, nest {rec['nest'] + 1}: {op.replace('_', ' ')} "
+                                      f"({len(rec['ll']):,} nodes, {len(rec['segs']):,} edges)")
+
+    def constraints_undo(self, req, redo=False):
+        with self.lock:
+            rec = self._cset_rec(req)
+            if rec is None:
+                return {"ok": False, "message": "No constraint set for that nest."}
+            src, dst = (rec["redo"], rec["undo"]) if redo else (rec["undo"], rec["redo"])
+            if not src:
+                return {"ok": False, "message": "Nothing to " + ("redo." if redo else "undo.")}
+            dst.append((rec["ll"], rec["segs"], rec["h"], rec["edited"]))
+            rec["ll"], rec["segs"], rec["h"], rec["edited"] = src.pop()
+            return self._cset_payload(("Redone" if redo else "Undone") + f": constraint set, nest {rec['nest'] + 1}")
+
+    def constraints_delete(self, req):
+        """Delete one nest's constraint set (nest=k) or all of them (all=true).  A set with hand edits needs
+        confirm=true (the answer says how many edits).  Undoable with constraints_restore; generation then
+        enforces no constraints for those nests until a set is built again.  A mesh already generated keeps its
+        constraint edges."""
+        with self.lock:
+            C = self._csets()
+            gone = list(C["sets"]) if req.get("all") else [r for r in C["sets"] if r["nest"] == int(req.get("nest", -1))]
+            if not gone:
+                return {"ok": False, "message": "No such constraint set."}
+            edits = sum(int(r.get("edited", 0)) for r in gone)
+            what = "every constraint set" if req.get("all") and len(gone) > 1 else f"the set for nest {gone[0]['nest'] + 1}" \
+                if len(gone) == 1 else f"{len(gone)} constraint sets"
+            if edits and not req.get("confirm"):
+                return {"ok": False, "confirm": True, "edits": edits,
+                        "message": f"Delete {what} and its {edits:,} hand edit{'s' if edits != 1 else ''}?"}
+            C.setdefault("deleted", []).append({"sets": gone, "none": bool(C.get("none")),
+                                                "drawn": {k: C.get(k) for k in ("pieces", "conflicts", "per_layer", "stats")}})
+            del C["deleted"][:-20]
+            C["sets"] = [r for r in C["sets"] if not any(r is g for g in gone)]
+            if not C["sets"]:
+                C["none"] = True                     # generation enforces nothing (rather than building sets itself)
+                C.update(pieces=[], conflicts=[], per_layer=[], stats={})   # nothing left to draw from the last build
+            msg = f"Deleted {what}" + (f" ({edits:,} hand edits)" if edits else "") + (
+                "; generation now enforces no constraints until sets are built again" if not C["sets"] else "")
+            self.log.append(msg)
+            return self._cset_payload(msg)
+
+    def constraints_restore(self, req):
+        """Undo the last constraint set deletion."""
+        with self.lock:
+            C = self._csets()
+            if not C.get("deleted"):
+                return {"ok": False, "message": "No deleted constraint set to bring back."}
+            d = C["deleted"].pop()
+            have = {r["nest"] for r in C["sets"]}
+            C["sets"] = sorted(C["sets"] + [r for r in d["sets"] if r["nest"] not in have], key=lambda r: r["nest"])
+            C["none"] = d["none"] if not C["sets"] else False
+            if d.get("drawn") and not C.get("pieces") and not C.get("per_layer"):
+                C.update({k: v for k, v in d["drawn"].items() if v is not None})
+            msg = "Brought back the constraint set" + ("s" if len(d["sets"]) > 1 else "") + " of nest " + \
+                  ", ".join(str(r["nest"] + 1) for r in d["sets"])
+            self.log.append(msg)
+            return self._cset_payload(msg)
+
+    def constraints_export(self, req):
+        from ..constraints import write_set
+        with self.lock:
+            D = self.build.get("domain")
+            rec = self._cset_rec(req)
+            if rec is None or D is None:
+                return {"ok": False, "message": "Build the constraint sets first."}
+            p = Path(clean_path(req["path"]))
+            out = write_set(p, self._cs_of(rec, D), D, nest=rec["nest"] + 1, overwrite=bool(req.get("overwrite")))
+            msg = f"Saved the constraint set of nest {rec['nest'] + 1} ({len(rec['ll']):,} nodes, {len(rec['segs']):,} edges) to {out}"
+            self.log.append(msg)
+            return {"ok": True, "message": msg}
+
+    def constraints_import(self, req):
+        """A constraint set from a line file (vertices become nodes, without resampling) for a nest (by default the
+        nest that decides the domain at its first node).  It replaces that nest's set (undoable)."""
+        from ..constraints import read_set
+        with self.lock:
+            D, S = self.build.get("domain"), self.build.get("efx")
+            if D is None:
+                return {"ok": False, "message": "Build the domain first: the set is placed in its nests."}
+            cs = read_set(clean_path(req["path"]), D, S, self._csets()["collar"])
+            if not len(cs.points):
+                return {"ok": False, "message": "No lines in that file."}
+            k = int(req["nest"]) if req.get("nest") not in (None, "") else int(np.asarray(D.nest_of(cs.points[:1]))[0])
+            C = self._csets()
+            rec = self._cset_rec({"nest": k})
+            if rec is None:
+                rec = {"nest": k, "edited": 0, "undo": [], "redo": [], "built": (id(D), id(S)) if S is not None else None,
+                       "ll": np.zeros((0, 2)), "segs": np.zeros((0, 2), np.int64), "h": np.zeros(0)}
+                C["sets"].append(rec)
+                C["sets"].sort(key=lambda r: r["nest"])
+            rec["undo"].append((rec["ll"], rec["segs"], rec["h"], rec["edited"]))
+            rec.update(self._rec_from(cs, D, k, rec))
+            rec["edited"] = int(rec.get("edited", 0)) + 1
+            msg = f"Read a constraint set for nest {k + 1} from {Path(req['path']).name}: {len(cs.points):,} nodes, {len(cs.segs):,} edges"
+            self.log.append(msg)
+            return self._cset_payload(msg)
+
+    def chosen_constraints(self, D, S, chosen=None, collar=0.5, clean=True, log=None):
+        """The ConstraintSet generation enforces: the chosen sets (nest indices; None: every up-to-date set),
+        merged; with no sets built, they are built now (as before this step existed)."""
+        from ..constraints import build_constraints, merge_sets
+        C = self.build.get("csets")
+        if C and not C["sets"] and C.get("none"):           # every set was deleted: no constraints
+            if log is not None:
+                log.append("constraints: none (the constraint sets were deleted)")
+            return merge_sets([], collar)
+        if chosen is not None and len(chosen) == 0:         # nothing ticked: generate without constraints
+            if log is not None:
+                log.append("constraints: none chosen")
+            return merge_sets([], collar)
+        if not C or not C["sets"]:
+            cs = build_constraints(D, S, collar=collar, clean=clean)
+            return cs
+        recs = [r for r in C["sets"] if (chosen is None and not self._cset_stale(r)) or (chosen is not None and r["nest"] in chosen)]
+        for r in recs:
+            if self._cset_stale(r) and log is not None:
+                log.append(f"constraint set of nest {r['nest'] + 1} is out of date (built from an earlier domain or size "
+                           "function): used as it is")
+        cs = merge_sets([self._cs_of(r, D) for r in recs], collar)
+        st = {"chains_in": cs.stats["chains"], "points_in": cs.stats["points"], "near_boundary": 0, "conflicts": 0, "short": 0,
+              "outside_nest": 0}
+        cs.stats.update(st)
+        return cs
 
     def edgefx_style(self, req):
         with self.lock:
@@ -2051,38 +3651,69 @@ class State:
         cclean = bool(req.get("clean_constraints", True))
 
         clean = bool(req.get("clean", True))
-        qual = float(req.get("qual_tol") or 0.75)
-        bc = req.get("bc", "domain")
+        qual = float(req.get("qual_tol") or 0.85)
+        bc = req.get("bc", "none")
 
         def work():
+            token = PROGRESS.start("/api/build/generate")
+            PROGRESS.stage("Generating the mesh: iterations", itmax)
             try:
                 def prog(it, n, msg):
                     job["progress"] = min(1.0, it / max(itmax, 1))
                     job["log"].append(msg)
-                from ..constraints import build_constraints
-                cs = self.build.get("constraints")
-                if cs is not None and (cs[0] is not D or cs[1] is not S or cs[2] != (collar, cclean)):
-                    cs = None
-                cset = cs[3] if cs is not None else build_constraints(D, S, collar=collar, clean=cclean)
+                    PROGRESS.set_done(min(it, itmax))
+                chosen = req.get("sets")
+                cset = self.chosen_constraints(D, S, None if chosen is None else [int(k) for k in chosen], collar, cclean,
+                                               job["log"])
                 mesh = MG.generate(D, S, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset)
+                n_seg = int(len(cset.segs))
+                n_gen = int(mesh.constraint_edges_present().sum()) if n_seg else 0
                 if clean:
                     from ..pipeline import improve
+                    PROGRESS.stage("Cleaning the mesh: fixing invalid and poor elements, smoothing")
                     job["log"].append("cleaning: fixing invalid and poor elements, smoothing ...")
                     mesh = improve(mesh, thresholds=self.thresholds).mesh
                     job["log"].append(f"cleaned: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements")
+                if n_seg:
+                    n_end = int(mesh.constraint_edges_present().sum())
+                    msg = f"constraint edges: {n_gen:,} of {n_seg:,} after generation"
+                    if n_gen < n_seg:
+                        msg += " (the rest could not be recovered by edge flips, or lay where elements were removed)"
+                    if clean:
+                        msg += f", {n_end:,} of {n_seg:,} after cleaning"
+                        if n_end < n_gen:
+                            msg += f" ({n_gen - n_end:,} removed by cleaning)"
+                    job["log"].append(msg)
                 if len(cset.segs):                       # every kept constraint segment should be an element edge
                     from scipy.spatial import cKDTree
                     d, idx = cKDTree(mesh.xy).query(D.to_lonlat(cset.points))
                     ok = d < 1e-7
                     E = set(map(tuple, np.sort(mesh.edges, axis=1).tolist()))
                     sg = cset.segs[ok[cset.segs[:, 0]] & ok[cset.segs[:, 1]]]
-                    have = sum(tuple(sorted((int(idx[a]), int(idx[b])))) in E for a, b in sg.tolist())
-                    job["log"].append(f"constraint edges in the final mesh: {have:,} of {len(cset.segs):,}"
-                                      + ("" if have == len(cset.segs) else " (the rest were changed by cleaning or lie where elements were removed)"))
+                    present = np.array([tuple(sorted((int(idx[a]), int(idx[b])))) in E for a, b in cset.segs.tolist()], bool)
+                    present &= ok[cset.segs[:, 0]] & ok[cset.segs[:, 1]]
+                    have = int(present.sum())
+                    if have < len(cset.segs):
+                        job["log"].append(f"{len(cset.segs) - have:,} constraint segments are not mesh edges: marked on the map")
+                    miss = cset.segs[~present]
+                    mll = D.to_lonlat(cset.points)
+                    mm = lonlat_to_merc(mll[:, 0], mll[:, 1])
+                    job["constraints"] = {"segments": int(len(cset.segs)), "edges": have,
+                                          "missing": mm[miss].round(10).tolist() if len(miss) else []}
                 if bc and bc != "none":
                     mesh, cnt = BC.make_bc(mesh, method="domain", domain=D)
                     job["log"].append("boundaries: " + ", ".join(f"{v} {k}" for k, v in cnt.items() if v))
-                self.set_mesh(mesh, (self.path.parent if self.path else Path.home()) / "generated.14")
+                hist = [{"step": "generated", "time": time.strftime("%Y-%m-%d %H:%M"), "nodes": int(mesh.n_nodes),
+                         "label": f"generated: {mesh.n_nodes:,} nodes (stop at {qual:g}, up to {itmax} iterations"
+                                  + (", cleaned" if clean else "") + (", boundaries made" if bc and bc != "none" else "") + ")",
+                         "layers": [i for i, L in self.layers.items() if L.info.get("generated") and L.info.get("role") in ("prepared", "region", "edgefx")],
+                         "inputs": sorted({j for i, L in self.layers.items() if L.info.get("generated") and L.info.get("role") in ("prepared", "region", "edgefx")
+                                           for j in L.info.get("made_from", [])} | {i for d in D.data for L2 in d.nest.constraints
+                                                                                    for i, L in self.layers.items() if L is L2}),
+                         "names": {str(i): L.name for i, L in self.layers.items()},
+                         "sets": [int(k) for k in (req.get("sets") if req.get("sets") is not None else
+                                                   [r["nest"] for r in (self.build.get("csets") or {}).get("sets", []) if not self._cset_stale(r)])]}]
+                self.set_mesh(mesh, (self.path.parent if self.path else Path.home()) / "generated.14", history=hist)
                 self.generated_from = D
                 self.log.append(job["log"][-1])
                 job["done"] = True
@@ -2091,9 +3722,11 @@ class State:
                 job["cancelled"] = True
             except Exception as exc:
                 traceback.print_exc()
+                DEBUG.error("mesh generation", exc, params=req)
                 job["error"] = f"{type(exc).__name__}: {exc}"
             finally:
                 job["running"] = False
+                PROGRESS.finish(token)
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True, "message": "Mesh generation started."}
 
@@ -2247,6 +3880,98 @@ class State:
             out.append(info)
         return out
 
+    # -- patches (Edit by hand): fill empty space and/or remesh a drawn area, previewed then accepted
+    def patch_area(self, req):
+        """Preview (default) or accept (accept=true, the preview just shown) a patch in a drawn polygon (map
+        coordinates): mode fill / remesh / both; size 'sizefx' (the size function, when built), 'neighbours' or a
+        number of metres.  Above 20,000 elements it answers large=N until allow_large=true."""
+        with self.lock:
+            m = self.mesh
+            if m is None:
+                return {"ok": False, "message": "No mesh to patch."}
+            if req.get("accept"):
+                pend = getattr(self, "_patch_pending", None)
+                if pend is None or pend["version"] != self.version:
+                    return {"ok": False, "message": "Preview the patch again: the mesh changed since."}
+                self._patch_pending = None
+                res = self._replace_mesh(pend["mesh"], pend["message"])
+                res["message"] = pend["message"]
+                return res
+            if req.get("discard"):
+                self._patch_pending = None
+                return {"ok": True, "changed": 0}
+            reg = req.get("region") or {}
+            if reg.get("type") != "polygon" or len(reg.get("coords") or []) < 3:
+                return {"ok": False, "message": "Draw a polygon or box first."}
+            poly = self.view.from_merc(np.array(reg["coords"], float))
+            mode = req.get("mode") or "both"
+            size_req = req.get("size", "sizefx")
+            D, S = self.build.get("domain"), self.build.get("efx")
+            to_ll = (lambda xy: np.asarray(xy, float)) if m.geographic else (lambda xy: self.view.lonlat(np.asarray(xy, float)))
+            size_fn, size, note = None, None, ""
+            if size_req == "sizefx":
+                if S is not None:
+                    size_fn = lambda ll: self.intended_size_lonlat(ll, inside_only=False)
+                else:
+                    note = " (no size function built: sizes from the neighbouring elements)"
+            elif size_req not in (None, "", "neighbours"):
+                size = float(size_req)
+            ll_to_mesh = None
+            if not m.geographic:
+                mc = mesh_crs(self.view)
+                if mc is not None:
+                    ll_to_mesh = lambda ll: mc.from_lonlat(ll[:, 0], ll[:, 1])
+                elif size_fn is not None or D is not None:
+                    note += " (the mesh's coordinate system is not known: the meshing boundary and size function are not used)"
+                    size_fn = None
+            t0 = time.time()
+            try:
+                r = MO.patch(m, poly, mode=mode, size=size, size_fn=size_fn, domain=D, allow_large=bool(req.get("allow_large")),
+                             mesh_to_ll=None if m.geographic or ll_to_mesh is None else to_ll, ll_to_mesh=ll_to_mesh)
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            if r.info.get("large"):
+                n = int(r.info["large"])
+                return {"ok": False, "large": n, "message": f"This patch is large (about {n:,} elements); Generate mesh or a nest "
+                                                           f"may suit it better. Go ahead?"}
+            if not r.changed:
+                return {"ok": False, "message": (r.info.get("message") or "nothing changed").capitalize()}
+            new = r.mesh
+            # depths of nodes that are new here, from the elevation models when there are any
+            if new.depth is not None:
+                from scipy.spatial import cKDTree
+                members = self._dem_stack(None)
+                mc = mesh_crs(self.view)
+                if members and mc is not None:
+                    d, _ = cKDTree(m.xy).query(new.xy)
+                    nodes = np.flatnonzero(d > 0)
+                    if len(nodes):
+                        layer = G.RasterStack("the elevation model stack", members) if len(members) > 1 else members[0]
+                        try:
+                            new2, info = G.interp_depth(new, layer, mc, nodes, "ca", 1.0, True, 0.0, -np.inf, np.inf, False, "ignore")
+                            if info.get("set"):
+                                new = new2
+                                note += f"; depths of {info['set']:,} new nodes from the elevation models"
+                        except Exception:
+                            pass
+            msg = (r.info.get("message") or "patch") + note + f" ({time.time() - t0:.1f} s)"
+            self._patch_pending = {"version": self.version, "mesh": new, "message": msg}
+            n_kept = m.n_elems - int(r.info.get("removed", 0))
+            tri = new.tri[n_kept:]
+            mm = self.view.to_merc(new.xy)
+            from ..operators import _quality
+            q = _quality(MO._frame(new)[1], tri)
+            cen = m.xy[m.tri].mean(axis=1)
+            removed = []
+            if r.info.get("removed"):
+                removed = np.flatnonzero(points_in_polygon(cen, poly)).tolist()
+            qa = _quality(MO._frame(m)[1], m.tri[removed]) if removed else np.zeros(0)
+            return {"ok": True, "changed": 0, "preview": True, "message": msg, "mode": r.info.get("mode", mode),
+                    "tris": mm[tri].round(10).reshape(-1, 6).tolist(), "q": q.round(3).tolist(), "removed": removed,
+                    "added": int(len(tri)), "n_removed": int(r.info.get("removed", 0)),
+                    "q_before": [float(qa.min()), float(qa.mean())] if len(qa) else None,
+                    "q_after": [float(q.min()), float(q.mean())] if len(q) else None}
+
     def mesh_op(self, req):
         with self.lock:
             op = req.get("op")
@@ -2258,14 +3983,14 @@ class State:
                 poly = np.vstack([poly, poly[:1]])
             if op in ("remesh", "extract") and poly is None:
                 return {"ok": False, "message": "Draw a polygon or box first (Select an area)."}
-            if op == "remesh":
+            if op == "remesh":                   # the same code as the Patch tool's Remesh
                 h = req.get("h")
-                r = MO.remesh_patch(m, poly, h=None if h in (None, "") else float(h))
+                r = MO.patch(m, poly, mode="remesh", size=None if h in (None, "") else float(h), max_elems=None)
             elif op == "extract":
                 r = MO.extract(m, poly, keep=req.get("keep", "inside"))
             elif op == "merge":
                 other = read_mesh(clean_path(req["path"]))
-                r = MO.merge(m, other, gap=float(req.get("gap") or 2.0))
+                r = MO.merge(m, other, gap=float(req.get("gap") or 3.0))
             elif op == "courant":
                 if m.depth is None:
                     return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first."}
@@ -2283,6 +4008,213 @@ class State:
                        f"{m.n_nodes:,} -> {r.mesh.n_nodes:,} nodes; {over:,} nodes still over the limit "
                        f"(largest {np.nanmax(cr):.2f}: sharp corners, fixed nodes and narrow places)")
             return self._replace_mesh(r.mesh, f"{msg} ({time.time() - t0:.1f} s)")
+
+    # -- nested meshes merged into the current mesh (OceanMesh2D plus), with blend zones
+    def _ll(self, xy, geographic):
+        if geographic:
+            return np.asarray(xy, float)
+        ll = self.view.lonlat(np.asarray(xy, float))
+        if ll is None:
+            raise ValueError("the mesh has no coordinate system: say which it is in first")
+        return ll
+
+    def _merc_loops(self, loops, geographic):
+        out = []
+        for l in loops:
+            ll = self._ll(l, geographic)
+            out.append(lonlat_to_merc(ll[:, 0], ll[:, 1]).round(12).tolist())
+        return out
+
+    def display_mask(self, req):
+        """Hide a line layer inside the nests that do not use it (a shoreline assigned to other nests): each
+        segment belongs to the finest nest whose outline contains its middle; it is drawn when that nest uses the
+        layer, or when no nest contains it.  req: {id, nests: [{outline: layer id | 'extent', uses: bool}]}."""
+        with self.lock:
+            L = self.layers.get(int(req["id"]))
+            if L is None or L.kind != "lines" or not hasattr(L, "_seg_mid"):
+                return {"ok": False, "message": "not a line layer"}
+            nests = req.get("nests") or []
+            sig = json.dumps(nests, sort_keys=True)
+            if sig == L._mask_sig:
+                return {"ok": True, "changed": False, "hidden": int(getattr(L, "_hidden", 0))}
+            M = L._seg_mid.astype(float)
+            gov = np.full(len(M), -1)
+            for k, n in enumerate(nests):
+                o = n.get("outline")
+                if o in (None, "", "extent"):
+                    gov[:] = k
+                    continue
+                O = self.layers.get(int(o))
+                rings = [np.asarray(q, float) for q, c in zip(getattr(O, "parts", []), getattr(O, "closed", [])) if len(q) >= 3] if O is not None else []
+                if not rings:
+                    continue
+                allr = np.vstack(rings)
+                lo, hi = allr.min(0), allr.max(0)
+                cand = np.flatnonzero((M[:, 0] >= lo[0]) & (M[:, 0] <= hi[0]) & (M[:, 1] >= lo[1]) & (M[:, 1] <= hi[1]))
+                if len(cand):
+                    ins = ED.inpoly(M[cand], ED.ring_edges(rings))
+                    gov[cand[ins]] = k
+            uses = np.array([bool(n.get("uses", True)) for n in nests] + [True])
+            show = uses[gov]                                   # gov -1 picks the last entry: shown
+            full = np.frombuffer(L._payload_all, np.float32).reshape(-1, 4)
+            L._payload = full[show].tobytes() if not show.all() else L._payload_all
+            L._mask_sig, L._hidden = sig, int((~show).sum())
+            return {"ok": True, "changed": True, "hidden": L._hidden, "shown": int(show.sum())}
+
+    def nest_add(self, req):
+        """Add a mesh file to the nest plan, drawn as a layer (its edges, or its outline when it is large)."""
+        with self.lock:
+            if self.mesh is None:
+                return {"ok": False, "message": "Open or build the parent mesh first."}
+            try:
+                p = clean_path(req["path"])
+                m = read_mesh(p).oriented()
+            except (OSError, ValueError, KeyError) as e:
+                return {"ok": False, "message": f"could not read the nest mesh: {e}"}
+            if bool(m.geographic) != bool(self.mesh.geographic):
+                return {"ok": False, "message": "The nest and the parent must both be in longitude/latitude, or both in the "
+                                                "parent's projection: project one of them first."}
+            self._nest_seq += 1
+            sid = self._nest_seq
+            from ..meshops import _loops_of
+            loops = [m.xy[np.r_[l, l[:1]]] for l in _loops_of(m.tri)]
+            if m.n_elems <= 150_000:
+                e = m.edges
+                parts = [p2 for p2 in m.xy[e]] + loops
+                note = f"{m.n_nodes:,} nodes, {m.n_elems:,} elements (its edges)"
+            else:
+                parts = loops
+                note = f"{m.n_nodes:,} nodes, {m.n_elems:,} elements (its outline: too many edges to draw)"
+            parts = [self._ll(q, m.geographic) for q in parts]
+            name = req.get("name") or f"nest {sid}: {Path(p).name}"
+            L = G.LineLayer(name, str(p), G.CRS.geographic(), parts, [False] * len(parts), [note])
+            info = self._register_layer(L, role="nestmesh")
+            info["generated"] = L.info["generated"] = True
+            info["colour"] = L.info["colour"] = ["#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b"][(sid - 1) % 6]
+            L.generated = "nestmesh"
+            self.nest_plan[sid] = {"mesh": m, "path": str(p), "name": name, "layer": info["id"]}
+            from ..quality import element_quality, element_size
+            q, h = element_quality(m), element_size(m)
+            return {"ok": True, "step": sid, "layer": info, "name": name, "nodes": m.n_nodes, "elements": m.n_elems,
+                    "q_min": float(q.min()), "h_min": float(h.min()), "h_median": float(np.median(h))}
+
+    def nest_remove(self, req):
+        with self.lock:
+            s = self.nest_plan.pop(int(req["step"]), None)
+            if s is None:
+                return {"ok": False, "message": "no such nest"}
+            self.layers.pop(s["layer"], None)
+            return {"ok": True, "layer": s["layer"]}
+
+    def _plan_parent(self, upto, steps_before):
+        """The mesh a step is merged into: the current mesh with the earlier steps merged (cached)."""
+        m = self.mesh
+        if not steps_before:
+            return m
+        sig = json.dumps([self.version, [[int(s["step"]), s.get("settings") or {}] for s in steps_before]], sort_keys=True)
+        cache = getattr(self, "_plan_cache", None)
+        if cache and cache[0] == sig:
+            return cache[1]
+        for st in steps_before:
+            r = MO.merge(m, self.nest_plan[int(st["step"])]["mesh"], **self._merge_opts(self._zone_to_mesh(st.get("settings"))))
+            m = r.mesh
+        self._plan_cache = (sig, m)          # adjusting a later step does not merge the earlier ones again
+        return m
+
+    @staticmethod
+    def _merge_opts(s):
+        s = dict(s or {})
+        num = lambda k, d=None: d if s.get(k) in (None, "") else float(s[k])
+        o = {"gap": num("gap", 3.0), "width_m": num("width_m"), "lock": num("lock", 2.0), "lock_m": num("lock_m"),
+             "grade": num("grade", 0.15), "smooth": int(num("smooth", 6))}
+        if s.get("zone"):
+            o["zone"] = np.asarray(s["zone"], float)
+        return o
+
+    def _zone_to_mesh(self, settings):
+        """A drawn zone polygon comes in map coordinates; merge wants mesh coordinates."""
+        s = dict(settings or {})
+        if s.get("zone_merc"):
+            z = self.view.from_merc(np.asarray(s["zone_merc"], float))
+            s["zone"] = np.vstack([z, z[:1]]).tolist()
+        return s
+
+    def nest_zone(self, req):
+        """Outlines of a step's blend zone and lock line, to draw while its settings are adjusted."""
+        with self.lock:
+            st = self.nest_plan.get(int(req["step"]))
+            if st is None:
+                return {"ok": False, "message": "no such nest"}
+            try:
+                parent = self._plan_parent(int(req["step"]), req.get("before") or [])
+                o = self._merge_opts(self._zone_to_mesh(req.get("settings")))
+                o.pop("grade"); o.pop("smooth")
+                z = MO.merge_zone(parent, st["mesh"], **o)
+            except (ValueError, KeyError) as e:
+                return {"ok": False, "message": str(e)}
+            geo = parent.geographic
+            return {"ok": True, "footprint": self._merc_loops(z["footprint"], geo), "zone": self._merc_loops(z["zone"], geo),
+                    "lock": self._merc_loops(z["lock"], geo), "removed": z["removed"], "lock_m": z["lock_m"],
+                    "how": z["how"], "nest_edge_m": z["nest_edge_m"]}
+
+    def nest_preview(self, req, max_tris=200_000):
+        """Merge one step without keeping it: the stitched elements near the zone (with their quality) and the
+        report, to judge the settings."""
+        with self.lock:
+            st = self.nest_plan.get(int(req["step"]))
+            if st is None:
+                return {"ok": False, "message": "no such nest"}
+            t0 = time.time()
+            try:
+                parent = self._plan_parent(int(req["step"]), req.get("before") or [])
+                r = MO.merge(parent, st["mesh"], **self._merge_opts(self._zone_to_mesh(req.get("settings"))))
+            except (ValueError, KeyError) as e:
+                return {"ok": False, "message": str(e)}
+            if not r.changed:
+                return {"ok": False, "message": r.info.get("message", "nothing merged")}
+            out = r.mesh
+            o = self._merge_opts(self._zone_to_mesh(req.get("settings")))
+            z = MO.merge_zone(parent, st["mesh"], **{k: v for k, v in o.items() if k not in ("grade", "smooth")})
+            from ..patch import points_in_polygon
+            ll_out = self._ll(out.xy, out.geographic)
+            cen = ll_out[out.tri].mean(axis=1)
+            near = np.zeros(out.n_elems, bool)
+            for loop in z["lock"] or z["zone"]:
+                near |= points_in_polygon(cen, self._ll(loop, out.geographic))
+            idx = np.flatnonzero(near)[:max_tris]
+            from ..quality import element_quality
+            q = element_quality(out)
+            m = lonlat_to_merc(ll_out[:, 0], ll_out[:, 1])
+            tris = m[out.tri[idx]].round(12).tolist()
+            from ..quality import element_quality as EQ
+            qin = min(float(EQ(parent).min()), float(EQ(st["mesh"]).min()))
+            hist = np.histogram(q[idx], bins=20, range=(0, 1))[0].tolist() if len(idx) else []
+            return {"ok": True, "triangles": tris, "quality": q[idx].round(4).tolist(), "hist": hist,
+                    "inputs_min_quality": qin, **{k: v for k, v in r.info.items() if k != "message"},
+                    "message": r.info["message"] + f" (preview, {time.time() - t0:.1f} s)"}
+
+    def nest_merge_all(self, req):
+        """Merge the plan's steps in order into the current mesh, as one undo step."""
+        with self.lock:
+            steps = req.get("steps") or [{"step": k} for k in self.nest_plan]
+            if not steps:
+                return {"ok": False, "message": "Add nest meshes to the plan first."}
+            t0 = time.time()
+            m, reports = self.mesh, []
+            for k, st in enumerate(steps):
+                s = self.nest_plan.get(int(st["step"]))
+                if s is None:
+                    return {"ok": False, "message": f"step {st['step']} is not in the plan"}
+                _stop_check_safe()
+                r = MO.merge(m, s["mesh"], **self._merge_opts(self._zone_to_mesh(st.get("settings"))))
+                if not r.changed:
+                    return {"ok": False, "message": f"{s['name']}: {r.info.get('message')}"}
+                reports.append({"name": s["name"], **{x: y for x, y in r.info.items()}})
+                m = r.mesh
+            lines = [f"{i + 1}. {rp['name']}: {rp['message']}" for i, rp in enumerate(reports)]
+            out = self._replace_mesh(m, f"merged {len(reports)} nest mesh(es) in order ({time.time() - t0:.1f} s): " + " | ".join(lines))
+            out["steps"] = reports
+            return out
 
     def open_mesh(self, path):
         p = clean_path(path)
@@ -2451,8 +4383,17 @@ class State:
             src, dst = (self.undo, self.redo) if which == "undo" else (self.redo, self.undo)
             if not src:
                 return {"ok": False, "message": f"Nothing to {which}."}
+            self.mesh._f13_state = (dict(self.f13_meta), set(self.f13_default_set))
             dst.append((self.mesh, self.report))
             self.mesh, self.report = src.pop()
+            if getattr(self.mesh, "_f13_state", None) is not None:
+                self.f13_meta, self.f13_default_set = dict(self.mesh._f13_state[0]), set(self.mesh._f13_state[1])
+            for k in [k for k in self.fields if k.startswith("f13")]:
+                self.fields.pop(k)
+            if hasattr(self.mesh, "crs_text") and (self.mesh.geographic != self.view.geographic or
+                                                     (not self.mesh.geographic and self.mesh.crs_text != self.utm)):
+                self.utm = self.mesh.crs_text               # undoing or redoing a projection
+                self.view = ViewTransform(self.mesh.xy, self.mesh.geographic, self.utm)
             self.version += 1
             self.fields.pop("elevation", None)          # the depths may differ between the two meshes
             self._full_prepare()
@@ -2468,7 +4409,9 @@ class State:
             self.version += 1
             return {"ok": True}
 
-    def save(self, path, overwrite=False, renumber=False):
+    def save(self, path, overwrite=False, renumber=False, fmt=None, constraints=True):
+        """Save the mesh: by extension (.14/.grd/.gr3 ADCIRC, .2dm SMS, .msh WAVEWATCH III), or fmt 'schism'
+        (hgrid.gr3 in the mesh's coordinates, plus hgrid.ll in longitude/latitude when it is projected)."""
         with self.lock:
             p = Path(path).expanduser()
             if p.exists() and not overwrite:
@@ -2477,9 +4420,28 @@ class State:
             if renumber:
                 r = self.renumber()
                 extra = f" ({r['message']})"
-            write_mesh(p, self.mesh, overwrite=overwrite)
-            self.log.append(f"saved {p}")
-            return {"ok": True, "message": f"Saved {p}{extra}", "renumbered": bool(renumber)}
+            if fmt == "schism" or p.suffix.lower() == ".msh":
+                ll = self.mesh.xy if self.mesh.geographic else self.view.lonlat(self.mesh.xy)
+                if p.suffix.lower() == ".msh" and ll is None:
+                    return {"ok": False, "message": "WAVEWATCH III needs longitude/latitude: say which coordinate system the mesh is in first."}
+            if fmt == "schism":
+                llp = p.with_name("hgrid.ll") if p.name == "hgrid.gr3" else p.with_suffix(".ll")
+                if not self.mesh.geographic and ll is not None and llp.exists() and not overwrite:
+                    return {"ok": False, "message": f"{llp} exists; tick overwrite to replace it."}
+                files, notes = write_mesh(p, self.mesh, fmt="schism", overwrite=overwrite,
+                                          lonlat=None if self.mesh.geographic else ll)
+                msg = "Saved SCHISM " + " and ".join(str(f) for f in files) + ("; " + "; ".join(notes) if notes else "")
+            elif p.suffix.lower() == ".msh":
+                write_mesh(p, self.mesh, overwrite=overwrite, lonlat=ll)
+                msg = f"Saved WAVEWATCH III grid {p} (Gmsh, longitude/latitude, open boundary nodes as points)"
+            else:
+                write_mesh(p, self.mesh, overwrite=overwrite, constraints=constraints)
+                msg = f"Saved {p}"
+                if constraints and len(self.mesh.constraints):
+                    from ..io import constraints_path
+                    msg += f", with its {len(self.mesh.constraints):,} constraint edges in {constraints_path(p).name}"
+            self.log.append(msg)
+            return {"ok": True, "message": msg + extra, "renumbered": bool(renumber)}
 
 
 def _ranges_text(txt, n=3):
@@ -2510,8 +4472,10 @@ def size_options(d):
     o = EF.SizeOptions()
     num = lambda k, default: default if d.get(k) in (None, "") else float(d[k])
     o.h0 = None if d.get("h0") in (None, "") else float(d["h0"])
-    o.dis = num("dis", 0.0) if d.get("use_dis", True) else 0.0
+    both = bool(d.get("use_dis", True)) and bool(d.get("use_fs"))      # one shoreline function: feature size wins
+    o.dis = num("dis", 0.0) if d.get("use_dis", True) and not both else 0.0
     o.fs = (-abs(num("fs", 3.0)) if d.get("fs_auto") else num("fs", 3.0)) if d.get("use_fs") else 0.0
+    o.both_shore = both
     o.wl = _num_or_ranges(d.get("wl")) if d.get("use_wl") else 0.0
     o.period = num("period", 12.42) * 3600
     o.slp = _num_or_ranges(d.get("slp")) if d.get("use_slp") else 0.0
@@ -2549,7 +4513,9 @@ def clean_path(path):
     return str(Path(p).expanduser())
 
 
-FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".2dm"), "project": (".om2c",), "vector": (".shp", ".geojson", ".json"),
+FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".ll", ".2dm", ".msh"), "project": (".om2c",), "report": (".zip",), "vector": (".shp", ".geojson", ".json"),
+              "f13": (".13",), "table": (".txt", ".csv", ".table"), "f15": (".15",), "tides": (".nc",),
+              "track": (".dat", ".txt", ".csv", ".22", ".atcf"), "owi": (".win", ".pre", ".221", ".222", ".txt", ".dat"),
               "data": (".shp", ".geojson", ".json", ".kml", ".wkt", ".txt", ".csv", ".xy", ".dat", ".tif", ".tiff", ".asc", ".nc")}
 
 
@@ -2583,7 +4549,8 @@ def list_dir(d, kind="data"):
 
 MESH_PATHS = {"/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
-              "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs"}
+              "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
+              "/api/crs_info", "/api/mesh/title", "/api/inspect"}
 
 
 def make_handler(state: State):
@@ -2602,6 +4569,14 @@ def make_handler(state: State):
             self.wfile.write(body)
 
         def _json(self, obj, code=200):
+            self._last_result = obj
+            path = getattr(self, "_post_path", None)
+            if code == 200 and path in State.HISTORY and isinstance(obj, dict):
+                try:
+                    with state.lock:
+                        state.note_history(path, getattr(self, "_post_req", {}) or {}, obj)
+                except Exception:                     # the history never stops an action's answer
+                    traceback.print_exc()
             self._send(code, json.dumps(obj, allow_nan=False, default=_jsonable).encode(), "application/json")
 
         def do_GET(self):
@@ -2609,8 +4584,8 @@ def make_handler(state: State):
                 u = urlparse(self.path)
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 parts = [p for p in u.path.split("/") if p]
-                if parts == ["favicon.ico"]:
-                    return self._send(204, b"", "image/x-icon")
+                if len(parts) == 1 and parts[0] in ICON_FILES:
+                    return self._send(200, (HERE / "icons" / parts[0]).read_bytes(), ICON_FILES[parts[0]])
                 if not parts or parts[0] == "index.html":
                     return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
                 if parts[:2] == ["api", "meta"]:
@@ -2630,11 +4605,14 @@ def make_handler(state: State):
                 if parts[:2] == ["api", "summary"]:
                     with state.lock:
                         return self._json(state.quick_summary())
+                if parts[:2] == ["api", "progress"]:              # read without the state lock
+                    return self._json(PROGRESS.snapshot())
                 if parts[:2] == ["api", "job"]:
                     j = state.job or {}
                     return self._json({"running": bool(j.get("running")), "done": bool(j.get("done")), "error": j.get("error"),
                                        "progress": j.get("progress", 0), "log": (j.get("log") or [])[-6:],
-                                       "cancelled": bool(j.get("cancelled"))})
+                                       "cancelled": bool(j.get("cancelled")),
+                                       "constraints": j.get("constraints") if not j.get("running") else None})
                 if parts[:2] == ["api", "layer"] and len(parts) == 4 and parts[3] == "vertices":
                     with state.lock:
                         lay = state.layers.get(int(parts[2]))
@@ -2657,13 +4635,31 @@ def make_handler(state: State):
                 self._send(404, b"not found", "text/plain")
             except Exception as exc:
                 traceback.print_exc()
-                self._json({"ok": False, "message": str(exc)}, 500)
+                DEBUG.error("GET " + urlparse(self.path).path, exc)
+                self._json({"ok": False, "message": str(exc), "error": True}, 500)
 
         def do_POST(self):
+            path = urlparse(self.path).path
+            token = PROGRESS.start(path) if path not in QUICK_PATHS else None
+            t0 = time.time()
+            self._last_result, self._post_req = None, None
+            try:
+                self._do_post()
+            finally:
+                if token is not None:
+                    PROGRESS.finish(token)
+                if path not in QUICK_PATHS and not path.startswith("/api/debug/"):
+                    r = self._last_result if isinstance(self._last_result, dict) else {}
+                    DEBUG.record("action", path=path, params=self._post_req or {}, seconds=round(time.time() - t0, 2),
+                                 result="stopped" if r.get("cancelled") else ("ok" if r.get("ok", True) else "failed"),
+                                 message=str(r.get("message", ""))[:300])
+
+        def _do_post(self):
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 req = json.loads(self.rfile.read(n) or b"{}")
                 path = urlparse(self.path).path
+                self._post_path, self._post_req = path, req
                 if path == "/api/cancel":                   # answered at once: the action itself is on another thread
                     CANCEL.request()
                     running = bool(state.job and state.job.get("running"))
@@ -2678,6 +4674,21 @@ def make_handler(state: State):
                     return self._json(state.layer_from_points(req))
                 if path == "/api/layer/contours":
                     return self._json(state.contour_layer(req))
+                if path == "/api/size_check":
+                    return self._json(state.size_check(req))
+                if path == "/api/debug/client":                # the page's own errors and failed actions
+                    for ev in (req.get("events") or [])[:200]:
+                        if isinstance(ev, dict):
+                            DEBUG.record("page", **{str(k): v for k, v in ev.items() if k not in ("t", "kind")})
+                    return self._json({"ok": True})
+                if path == "/api/debug/report":
+                    p = DEBUG.report(clean_path(req["path"]) if req.get("path") else None, state, req.get("note") or "",
+                                     req.get("client"))
+                    n = len(DEBUG.events("error")) + len(DEBUG.events("page"))
+                    return self._json({"ok": True, "path": str(p), "errors": n,
+                                       "message": f"Debug report saved: {p} ({n} error{'s' if n != 1 else ''} recorded this session)"})
+                if path == "/api/layer/fastcopy":
+                    return self._json(state.fast_copy_layer(req))
                 if path == "/api/layer/smooth":
                     return self._json(state.smooth_layer(req))
                 if path == "/api/issues/clusters":
@@ -2689,7 +4700,24 @@ def make_handler(state: State):
                 if path == "/api/issues/cluster_tris":
                     return self._json(state.cluster_triangles(req))
                 if path == "/api/build/constraints":
-                    return self._json(state.constraints_preview(req))
+                    return self._json(state.constraints_build(req))
+                if path == "/api/constraints/edit":
+                    return self._json(state.constraints_edit(req))
+                if path == "/api/constraints/undo":
+                    return self._json(state.constraints_undo(req))
+                if path == "/api/constraints/redo":
+                    return self._json(state.constraints_undo(req, redo=True))
+                if path == "/api/constraints/delete":
+                    return self._json(state.constraints_delete(req))
+                if path == "/api/constraints/restore":
+                    return self._json(state.constraints_restore(req))
+                if path == "/api/constraints/export":
+                    return self._json(state.constraints_export(req))
+                if path == "/api/constraints/import":
+                    return self._json(state.constraints_import(req))
+                if path == "/api/constraints/sets":
+                    with state.lock:
+                        return self._json(state._cset_payload())
                 if path == "/api/build/edgefx_style":
                     return self._json(state.edgefx_style(req))
                 if path == "/api/size/compare":
@@ -2700,6 +4728,8 @@ def make_handler(state: State):
                     return self._json(state.clear_mesh(bool(req.get("everything"))))
                 if path == "/api/project/save":
                     return self._json(state.save_project(req))
+                if path == "/api/mesh/title":
+                    return self._json(state.set_title(req))
                 if path == "/api/project/open":
                     return self._json(state.load_project(req))
                 if path == "/api/export/domains":
@@ -2723,12 +4753,59 @@ def make_handler(state: State):
                 if path == "/api/bc_layers":
                     with state.lock:
                         return self._json({"ok": True, "layers": state._bc_layers() if state.mesh is not None else []})
+                if path == "/api/patch":
+                    return self._json(state.patch_area(req))
                 if path == "/api/meshop":
                     return self._json(state.mesh_op(req))
                 if path == "/api/build/invert":
                     return self._json(state.build_invert())
                 if path == "/api/build/edgefx":
                     return self._json(state.build_edgefx(req))
+                if path == "/api/build/estimate":
+                    return self._json(state.build_estimate(req))
+                if path == "/api/layer/display_mask":
+                    return self._json(state.display_mask(req))
+                if path == "/api/nest/add":
+                    return self._json(state.nest_add(req))
+                if path == "/api/nest/remove":
+                    return self._json(state.nest_remove(req))
+                if path == "/api/nest/zone":
+                    return self._json(state.nest_zone(req))
+                if path == "/api/nest/preview":
+                    return self._json(state.nest_preview(req))
+                if path == "/api/nest/merge":
+                    return self._json(state.nest_merge_all(req))
+                if path == "/api/wind/info":
+                    return self._json(state.wind_info(req))
+                if path == "/api/dems/order":
+                    return self._json(state.set_dem_order(req))
+                if path == "/api/landcover/table":
+                    return self._json(state.landcover_table(req))
+                if path == "/api/landcover/save_table":
+                    return self._json(state.landcover_save_table(req))
+                if path == "/api/f13/default":
+                    return self._json(state.f13_default(req))
+                if path == "/api/inspect":
+                    with state.lock:
+                        return self._json(state.inspect(req))
+                if path == "/api/f13/info":
+                    return self._json(state.f13_info())
+                if path == "/api/f13/set":
+                    return self._json(state.f13_set(req))
+                if path == "/api/f13/io":
+                    return self._json(state.f13_io(req))
+                if path == "/api/f15/write":
+                    return self._json(state.f15_write(req))
+                if path == "/api/vector/check":
+                    return self._json(state.vector_check(req))
+                if path == "/api/vector/fix":
+                    return self._json(state.vector_fix(req))
+                if path == "/api/vector/parts":
+                    return self._json(state.vector_parts(req))
+                if path == "/api/vector/edit":
+                    return self._json(state.vector_edit(req))
+                if path == "/api/vector/save":
+                    return self._json(state.vector_save(req))
                 if path == "/api/build/generate":
                     return self._json(state.build_generate(req))
                 if path == "/api/pick":
@@ -2759,6 +4836,10 @@ def make_handler(state: State):
                     return self._json(state.flip(req))
                 if path == "/api/crs":
                     return self._json(state.set_crs(req.get("utm")))
+                if path == "/api/crs_info":
+                    return self._json(state.crs_info())
+                if path == "/api/reproject":
+                    return self._json(state.project(req))
                 if path == "/api/move":
                     return self._json(state.move_node(req))
                 if path == "/api/run":
@@ -2768,11 +4849,12 @@ def make_handler(state: State):
                 if path == "/api/thresholds":
                     return self._json(state.set_thresholds(req))
                 if path == "/api/save":
-                    return self._json(state.save(req["path"], bool(req.get("overwrite")), bool(req.get("renumber"))))
+                    return self._json(state.save(req["path"], bool(req.get("overwrite")), bool(req.get("renumber")), req.get("format"),
+                                                 bool(req.get("constraints", True))))
                 if path == "/api/layer/add":
                     return self._json(state.add_layer(req["path"], req.get("crs")))
                 if path == "/api/layer/remove":
-                    return self._json(state.remove_layer(req["id"]))
+                    return self._json(state.remove_layer(req["id"], bool(req.get("dry_run")), req.get("nests")))
                 if path == "/api/interp":
                     return self._json(state.interp(req))
                 if path == "/api/delete":
@@ -2789,7 +4871,8 @@ def make_handler(state: State):
                 self._json({"ok": False, "cancelled": True, "message": "Stopped: nothing was changed."})
             except Exception as exc:
                 traceback.print_exc()
-                self._json({"ok": False, "message": f"{type(exc).__name__}: {exc}"}, 500)
+                DEBUG.error("POST " + urlparse(self.path).path, exc, params=getattr(self, "_post_req", None) or {})
+                self._json({"ok": False, "error": True, "message": f"{type(exc).__name__}: {exc}"}, 500)
 
     return Handler
 
@@ -2853,6 +4936,9 @@ def serve(path=None, port=8765, host="127.0.0.1", utm=None, dt=None, open_browse
     port = p
     url = f"http://{host}:{port}/"
     print(f"Viewer at {url}  (Ctrl+C to stop)", flush=True)
+    DEBUG.record("note", message=f"viewer started at {url}", mesh=str(path or ""), system=DEBUG.system_info())
+    if DEBUG.session_log():
+        print(f"  session log: {DEBUG.session_log()}", flush=True)
     if open_browser:
         import webbrowser
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

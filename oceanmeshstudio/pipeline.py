@@ -30,6 +30,7 @@ from .issues import CATEGORY_INFO, Thresholds, find_issues
 from .mesh import Mesh
 from .patch import clusters, extract_patch, reinsert, select_elements
 from .cancel import check as _stop_check
+from . import progress as _progress
 
 # OceanMesh2D msh.clean order, extended with the local topology operators and the two other smoothers
 DEFAULT_SEQUENCE = (
@@ -132,10 +133,13 @@ def hill_climb(mesh: Mesh, ops=DEFAULT_SEQUENCE, objective: Objective | None = N
     for rnd in range(1, max_rounds + 1):
         _stop_check()
         improved = False
+        _progress.stage(f"Improving the mesh: round {rnd} of at most {max_rounds}", len(ops))
         if strategy == "first":
             for op in ops:
                 _stop_check()
                 name, params = _op_spec(op)
+                _progress.note(f"Improving the mesh: round {rnd} of at most {max_rounds}, {name.replace('_', ' ')}")
+                _progress.advance()
                 t0 = time.time()
                 try:
                     res = O.apply(cur, name, **params)

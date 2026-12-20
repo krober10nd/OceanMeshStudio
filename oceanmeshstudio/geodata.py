@@ -35,6 +35,9 @@ from pathlib import Path
 
 import numpy as np
 
+from . import cancel
+from . import progress
+
 from .crs import CRS, lonlat_to_merc, merc_to_lonlat
 from .cancel import check as _stop_check
 
@@ -78,6 +81,9 @@ class LineLayer:
     closed: list                # True for polygon rings
     notes: list = field(default_factory=list)
     kind: str = "lines"
+    records: list | None = None # attributes of each feature (shapefile .dbf record, GeoJSON properties)
+    rec_of: list | None = None  # the feature (index into records) each part belongs to
+    fields: list | None = None  # the .dbf field definitions read: (name, type, size, decimals)
 
     @property
     def n_vertices(self):
@@ -122,10 +128,11 @@ def read_shapefile(path, crs=None):
     if len(data) < 100 or struct.unpack(">i", data[:4])[0] != 9994:
         raise ValueError(f"{path} is not a shapefile")
     shape_type = struct.unpack("<i", data[32:36])[0]
-    parts, closed = [], []
+    parts, closed, rec_of = [], [], []
     pos = 100
     n = len(data)
     nrec = 0
+    nrec_shapes = 0
     while pos + 8 <= n:
         nrec += 1
         if nrec % 5000 == 0:
@@ -135,9 +142,12 @@ def read_shapefile(path, crs=None):
         pos += 8 + 2 * clen
         if len(rec) < 4:
             continue
+        nrec_shapes += 1
+        rk = nrec_shapes - 1
         st = struct.unpack("<i", rec[:4])[0]
         if st == 0:
             continue
+        n0 = len(parts)
         if st in (3, 5, 13, 15, 23, 25):
             nparts, npts = struct.unpack("<ii", rec[36:44])
             idx = np.frombuffer(rec[44:44 + 4 * nparts], "<i4")
@@ -155,8 +165,50 @@ def read_shapefile(path, crs=None):
             npts = struct.unpack("<i", rec[36:40])[0]
             for p in np.frombuffer(rec[40:40 + 16 * npts], "<f8").reshape(npts, 2):
                 parts.append(p.reshape(1, 2).copy()); closed.append(False)
+        rec_of += [rk] * (len(parts) - n0)
     notes = [f"{len(parts):,} parts read (shape type {shape_type})"]
-    return _finish_lines(path.stem, path, parts, closed, _prj_for(path), crs, notes, "the .prj file")
+    L = _finish_lines(path.stem, path, parts, closed, _prj_for(path), crs, notes, "the .prj file")
+    try:
+        fields, records = read_dbf(path.with_suffix(".dbf"))
+    except (OSError, ValueError, struct.error):
+        fields, records = None, None
+    if records is not None and len(records) == nrec_shapes and rec_of:
+        L.fields, L.records, L.rec_of = fields, records, rec_of
+    return L
+
+
+def read_dbf(path):
+    """A dBASE III attribute table: ([(name, type, size, decimals)], [record dicts]).  Types C (text), N and F
+    (numbers: int without decimals), L (True/False/None) and D (YYYYMMDD text); deleted records are kept empty
+    so that records stay in step with the shapes."""
+    data = Path(path).read_bytes()
+    n, hdr, rlen = struct.unpack("<IHH", data[4:12])
+    fields, pos = [], 32
+    while pos < hdr - 1 and data[pos] != 0x0D:
+        name = data[pos:pos + 11].split(b"\0")[0].decode("latin-1").strip()
+        typ, size, dec = chr(data[pos + 11]), data[pos + 16], data[pos + 17]
+        fields.append((name, typ, int(size), int(dec)))
+        pos += 32
+    recs = []
+    for k in range(n):
+        r = data[hdr + k * rlen:hdr + (k + 1) * rlen]
+        if len(r) < rlen:
+            break
+        out, o = {}, 1
+        for name, typ, size, dec in fields:
+            raw = r[o:o + size].decode("latin-1").strip()
+            o += size
+            if typ in "NF":
+                try:
+                    out[name] = None if raw in ("", "*" * len(raw)) else (int(float(raw)) if dec == 0 and "." not in raw and "e" not in raw.lower() else float(raw))
+                except ValueError:
+                    out[name] = None
+            elif typ == "L":
+                out[name] = True if raw[:1] in "YyTt" and raw else False if raw[:1] in "NnFf" and raw else None
+            else:
+                out[name] = raw
+        recs.append(out)
+    return fields, recs
 
 
 def read_geojson(path, crs=None):
@@ -195,18 +247,24 @@ def read_geojson(path, crs=None):
             a = np.array(c, float).reshape(-1, len(c) if t == "Point" else len(c[0]))[:, :2]
             for p in a:
                 parts.append(p.reshape(1, 2)); closed.append(False)
-    if g.get("type") == "FeatureCollection":
-        for f in g.get("features", []):
+    records, rec_of = [], []
+    feats = g.get("features", []) if g.get("type") == "FeatureCollection" else [g] if g.get("type") == "Feature" else None
+    if feats is not None:
+        for f in feats:
+            n0 = len(parts)
             geom(f.get("geometry"))
-    elif g.get("type") == "Feature":
-        geom(g.get("geometry"))
+            rec_of += [len(records)] * (len(parts) - n0)
+            records.append(dict(f.get("properties") or {}))
     else:
         geom(g)
     # RFC 7946 GeoJSON is always longitude/latitude unless an older crs member says otherwise
     if declared is None:
         declared = CRS.geographic() if parts and np.all(np.abs(np.vstack(parts)) <= 360) else None
-    return _finish_lines(path.stem, path, parts, closed, declared, crs, [f"{len(parts):,} parts read"],
-                         "the GeoJSON crs member" if name else "the GeoJSON standard (longitude/latitude)")
+    L = _finish_lines(path.stem, path, parts, closed, declared, crs, [f"{len(parts):,} parts read"],
+                      "the GeoJSON crs member" if name else "the GeoJSON standard (longitude/latitude)")
+    if feats is not None and len(rec_of) == len(parts):
+        L.records, L.rec_of = records, rec_of
+    return L
 
 
 def read_kml(path, crs=None):
@@ -280,6 +338,8 @@ class RasterLayer:
     notes: list = field(default_factory=list)
     kind: str = "raster"
     _preview: tuple | None = None
+    _tiff: object = None                # tiff.TiffInfo of a GeoTIFF read by the built-in reader
+    _fast: object = None                # path of its fast copy in the cache, when one is used
 
     def read(self, row0=0, row1=None, col0=0, col1=None, step=1):
         a = np.asarray(self.reader(row0, self.height if row1 is None else row1, col0,
@@ -398,6 +458,110 @@ def topo_colours(z, shade):
     return out
 
 
+FAST_COPY_OFFER_BYTES = 1 << 30      # offer a fast copy for slow (LZW, uncompressed) files larger than this
+
+
+def _cache_dir():
+    return Path(os.environ.get("OCEANMESHSTUDIO_CACHE") or Path.home() / ".cache" / "oceanmeshstudio")
+
+
+def fast_copy_path(path):
+    """Where the fast copy of `path` lives in the cache (keyed by path, size and modification time), or None."""
+    import hashlib
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key = hashlib.sha1(f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:20]
+    return _cache_dir() / "fastcopy" / f"{Path(path).stem}_{key}.tif"
+
+
+def fast_copy_estimate(layer):
+    """(bytes the copy will take, bytes free in the cache folder) - an estimate: Deflate with the floating-point
+    predictor keeps elevation models at about 60 % of their decoded size, and the overviews add a third of that."""
+    import shutil
+    need = int(layer.width * layer.height * 4 * 0.6 * 1.34)
+    d = _cache_dir()
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        free = shutil.disk_usage(d).free
+    except OSError:
+        free = None
+    return need, free
+
+
+def fast_copy_offer(layer):
+    """Why a fast copy would help this layer (text), or '' when it would not."""
+    info = getattr(layer, "_tiff", None)
+    if info is None or getattr(layer, "_fast", None) is not None:
+        return ""
+    from . import tiff
+    if info.compression not in (1, 5, 32773):
+        return ""
+    if info.compression == 5 and tiff._imagecodecs is not None:
+        return ""
+    try:
+        size = os.path.getsize(layer.path)
+    except OSError:
+        return ""
+    if size < FAST_COPY_OFFER_BYTES:
+        return ""
+    kind = {1: "uncompressed", 5: "LZW-compressed", 32773: "PackBits-compressed"}[info.compression]
+    return (f"{Path(layer.path).name} is a large {kind} file ({size / 1e9:.1f} GB): reading it at full resolution "
+            "is slow. A fast copy, made once in the cache, makes every later read many times faster.")
+
+
+def _use_tiff(layer, info, label):
+    from . import tiff
+    layer.reader = lambda r0, r1, c0, c1, s: tiff.read_window(info, r0, r1, c0, c1, s, label=label)
+
+
+def fast_copy(layer, band_rows=512):
+    """Write the layer's GeoTIFF once into the cache as Deflate tiles with overviews (tiff.TiledWriter), then read
+    the layer from the copy.  Values are copied exactly (no-data included); overviews are block means.  Returns
+    the copy's path.  Stops cleanly (the partial copy is removed) at the Stop button."""
+    from . import progress, tiff
+    info = getattr(layer, "_tiff", None)
+    if info is None:
+        raise ValueError("a fast copy can only be made of a GeoTIFF layer")
+    dest = fast_copy_path(layer.path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".partial")
+    geo = {k: info.tags[k] for k in tiff.GEO_TAGS if k in info.tags}
+    nodata = layer.nodata
+    nb = -(-info.height // band_rows)
+    progress.stage(f"Making a fast copy of {Path(layer.path).name}: {nb:,} bands of {band_rows} rows", nb)
+    W = tiff.TiledWriter(tmp, info.width, info.height, geo, nodata=nodata, tile=band_rows)
+    try:
+        for b in range(nb):
+            cancel.check()
+            r0 = b * band_rows
+            W.write_band(tiff.read_window(info, r0, min(info.height, r0 + band_rows), overviews=False, report=False))
+            progress.advance()
+        W.close()
+    except BaseException:
+        try:
+            W.fh.close()
+            W.ex.shutdown(wait=False)
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, dest)
+    _attach_fast(layer, dest)
+    return dest
+
+
+def _attach_fast(layer, dest):
+    from . import tiff
+    ci = tiff.read_info(dest)
+    layer._fast = str(dest)
+    _use_tiff(layer, ci, f"Reading {Path(layer.path).name} (fast copy)")
+    note = f"read from its fast copy in the cache ({Path(dest).name})"
+    if note not in layer.notes:
+        layer.notes.append(note)
+
+
 def read_geotiff(path, crs=None):
     from . import tiff
     path = Path(path)
@@ -412,12 +576,20 @@ def read_geotiff(path, crs=None):
             if crs is None:
                 raise
             notes.append(str(exc))
-        reader = lambda r0, r1, c0, c1, s: tiff.read_window(info, r0, r1, c0, c1, s)
+        label = f"Reading {path.name}"
+        reader = lambda r0, r1, c0, c1, s: tiff.read_window(info, r0, r1, c0, c1, s, label=label)
         reader(0, 1, 0, 1, 1)                           # fail now on an unsupported compression
         w, h = info.width, info.height
         notes.append(f"{w:,} x {h:,} cells, {tiff.COMPRESSION.get(info.compression, info.compression)} compression"
                      + (", tiled" if info.tiled else "") + (", BigTIFF" if info.big else ""))
+        if info.levels:
+            fs = ", ".join(f"{f:.0f}" for f in tiff.level_factors(info))
+            notes.append(f"overviews ({info.source}): 1/{fs.replace(', ', ', 1/')} resolution, used for previews")
+        if info.compression == 5:
+            notes.append(f"LZW decoded by the {tiff.lzw_decoder_name()} decoder")
+        own = info
     except ValueError as exc:
+        own = None
         try:
             import rasterio
         except ImportError:
@@ -438,7 +610,16 @@ def read_geotiff(path, crs=None):
     notes.append(f"vertical datum: {vert}" + ("" if zunit == 1 else " (values converted from feet to metres)"))
     if c.kind != "geographic":
         notes.append(f"positions are converted from {c.label} to longitude/latitude when used")
-    return RasterLayer(path.stem, str(path), c, w, h, x0, y0, dx, dy, reader, nodata, zunit, vert, notes)
+    layer = RasterLayer(path.stem, str(path), c, w, h, x0, y0, dx, dy, reader, nodata, zunit, vert, notes)
+    if own is not None:
+        layer._tiff = own
+        fc = fast_copy_path(path)
+        if fc is not None and fc.exists():
+            try:
+                _attach_fast(layer, fc)
+            except (OSError, ValueError):
+                pass
+    return layer
 
 
 def read_ascii_grid(path, crs=None):
@@ -582,11 +763,18 @@ def _ring_ccw(p):
     return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) > 0
 
 
-def write_features(path, features, polygons=True, overwrite=False):
-    """Write features in longitude/latitude (WGS84) to an ESRI shapefile (.shp with .shx, .dbf and .prj) or a
-    GeoJSON file, chosen by the extension.  Each feature is (parts, properties): parts a list of (k, 2) arrays
-    (polygon rings, or lines when polygons is False), properties a dict of text or numbers."""
+def write_features(path, features, polygons=True, overwrite=False, crs=None, prj=None, fields=None):
+    """Write features to an ESRI shapefile (.shp with .shx, .dbf and .prj) or a GeoJSON file, chosen by the
+    extension.  Each feature is (parts, properties): parts a list of (k, 2) arrays of longitude/latitude (polygon
+    rings, or lines when polygons is False), properties a dict of text or numbers.  The file is in longitude/latitude
+    (WGS84) unless `crs` (projected) and `prj` (its .prj text, e.g. the original file's) are given: the points are
+    then projected to it and `prj` is written.  `fields` (as read_dbf gives them) keeps the original attribute columns."""
     p = Path(path).expanduser()
+    if crs is not None and (getattr(crs, "kind", "geographic") == "geographic" or not prj):
+        crs = None                                # longitude/latitude, or no definition to write: WGS84
+    if crs is not None:
+        features = [([crs.from_lonlat(np.asarray(q, float)[:, 0], np.asarray(q, float)[:, 1]) for q in parts], props)
+                    for parts, props in features]
     ext = p.suffix.lower()
     if ext not in (".shp", ".geojson", ".json"):
         p, ext = p.with_suffix(".shp"), ".shp"
@@ -609,7 +797,10 @@ def write_features(path, features, polygons=True, overwrite=False):
                 lines = [q.round(9).tolist() for q in parts]
                 geom = {"type": "LineString", "coordinates": lines[0]} if len(lines) == 1 else {"type": "MultiLineString", "coordinates": lines}
             out.append({"type": "Feature", "properties": props, "geometry": geom})
-        p.write_text(json.dumps({"type": "FeatureCollection", "features": out}))
+        doc = {"type": "FeatureCollection", "features": out}
+        if crs is not None and getattr(crs, "epsg", None):
+            doc["crs"] = {"type": "name", "properties": {"name": f"urn:ogc:def:crs:EPSG::{crs.epsg}"}}
+        p.write_text(json.dumps(doc))
         return str(p)
     # shapefile: polygons (type 5, outer rings clockwise) or polylines (type 3)
     st = 5 if polygons else 3
@@ -639,8 +830,12 @@ def write_features(path, features, polygons=True, overwrite=False):
         for k in props:
             if k not in keys:
                 keys.append(k)
+    if fields:                                   # the original columns first, as they were
+        known = [f[0] for f in fields]
+        keys = known + [k for k in keys if k not in known]
     numeric = {k: all(isinstance(pr.get(k), (int, float)) and not isinstance(pr.get(k), bool) for _, pr in feats if pr.get(k) is not None) for k in keys}
-    fields = [(k[:10], "N" if numeric[k] else "C", 19 if numeric[k] else 80, 6 if numeric[k] else 0) for k in keys]
+    given = {f[0]: f for f in fields or []}
+    fields = [given.get(k) or (k[:10], "N" if numeric[k] else "C", 19 if numeric[k] else 80, 6 if numeric[k] else 0) for k in keys]
     rec_len = 1 + sum(f[2] for f in fields)
     hdr_len = 32 + 32 * len(fields) + 1
     t = time.gmtime()
@@ -652,14 +847,16 @@ def write_features(path, features, polygons=True, overwrite=False):
         dbf += b" "
         for (name, typ, size, dec), k in zip(fields, keys):
             v = props.get(k)
-            if typ == "N":
-                txt = "" if v is None else f"{float(v):{size}.{dec}f}"
+            if typ in "NF":
+                txt = "" if v is None else (f"{int(v):{size}d}" if dec == 0 and float(v).is_integer() else f"{float(v):{size}.{dec}f}")
                 dbf += txt[:size].rjust(size).encode("ascii")
+            elif typ == "L":
+                dbf += (b"?" if v is None else b"T" if v else b"F")
             else:
                 dbf += ("" if v is None else str(v)).encode("latin-1", "replace")[:size].ljust(size)
     dbf += b"\x1a"
     p.with_suffix(".dbf").write_bytes(bytes(dbf))
-    p.with_suffix(".prj").write_text(WGS84_PRJ)
+    p.with_suffix(".prj").write_text(prj if crs is not None else WGS84_PRJ)
     return str(p)
 
 
@@ -671,7 +868,9 @@ def _box_mean_bands(raster, r0, r1, c0, c1, max_pixels):
     out = np.full(n, np.nan)
     order = np.argsort((r0 + r1) / 2, kind="stable")
     start = 0
+    progress.stage(f"Averaging the elevation model over {n:,} nodes' cells", n)
     while start < n:
+        progress.set_done(start)
         idx = order[start:]
         rlo, rhi = np.minimum.accumulate(r0[idx]), np.maximum.accumulate(r1[idx])
         clo, chi = np.minimum.accumulate(c0[idx]), np.maximum.accumulate(c1[idx])
@@ -727,7 +926,9 @@ def _bilinear_bands(raster, c, r, max_pixels):
     r0, r1 = np.clip(rf[idx_all], 0, raster.height - 1), np.clip(rf[idx_all] + 1, 0, raster.height - 1)
     order = np.argsort(r0, kind="stable")
     start = 0
+    progress.stage(f"Interpolating the elevation model at {len(order):,} nodes", len(order))
     while start < len(order):
+        progress.set_done(start)
         idx = order[start:]
         rlo, rhi = np.minimum.accumulate(r0[idx]), np.maximum.accumulate(r1[idx])
         clo, chi = np.minimum.accumulate(c0[idx]), np.maximum.accumulate(c1[idx])
@@ -802,6 +1003,59 @@ def grid_data(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca",
     return K, out
 
 
+def cell_size_m(layer):
+    """A raster's cell size in metres (east-west at its middle latitude for degrees)."""
+    d = abs(float(layer.dx))
+    if layer.crs.projected:
+        return d * float(layer.crs.unit or 1.0)
+    bb = layer.lonlat_bbox()
+    return d * M_PER_DEG_LON * max(math.cos(math.radians(0.5 * (bb[1] + bb[3]))), 0.05)
+
+
+def coarse_to_fine(layers):
+    """Elevation models in the default stack order: coarsest first, so the finest takes precedence (ties keep
+    their order)."""
+    return sorted(layers, key=lambda L: -cell_size_m(L))
+
+
+@dataclass
+class RasterStack:
+    """Elevation models used together (the idea of a GDAL VRT, without a mosaic): later members take precedence
+    wherever they have data, as OceanMesh2D msh.interp with a cell array of geodata.  Nothing is merged: each look-up
+    reads only the windows it needs from each member, finest first, and earlier members only fill what is missing."""
+    name: str
+    members: list
+    kind: str = "stack"
+
+    @classmethod
+    def coarse_to_fine(cls, layers, name="elevation models"):
+        return cls(name, coarse_to_fine(layers))
+
+    def lonlat_bbox(self):
+        bb = np.array([L.lonlat_bbox() for L in self.members])
+        return [float(bb[:, 0].min()), float(bb[:, 1].min()), float(bb[:, 2].max()), float(bb[:, 3].max())]
+
+
+def _stack_values(mesh, stack, mesh_crs, nodes, getter):
+    """Run `getter(layer, nodes) -> (K, z)` over a stack's members, highest precedence first, each only on the nodes
+    still without a value.  Returns (K, z) for all the asked nodes (NaN where no member has data)."""
+    K = np.arange(mesh.n_nodes) if nodes is None else np.asarray(nodes, np.int64)
+    z = np.full(len(K), np.nan)
+    pos = {int(k): j for j, k in enumerate(K)} if nodes is not None else None
+    for L in reversed(list(stack.members)):
+        miss = np.flatnonzero(~np.isfinite(z))
+        if not len(miss):
+            break
+        k, v = getter(L, K[miss])
+        if len(k) == 0:
+            continue
+        v = np.asarray(v, float)
+        slots = np.asarray(k, np.int64) if pos is None else np.fromiter((pos[int(i)] for i in k), np.int64, len(k))
+        fill = np.isfinite(v) & ~np.isfinite(z[slots])
+        z[slots[fill]] = v[fill]
+    return K, z
+
+
 def interp_depth(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca", N=1.0, elevation=True,
                  offset=0.0, min_depth=-np.inf, max_depth=np.inf, ignore_overland=False, fill="ignore"):
     """New mesh with depth (positive down) from the grid at the given nodes (all by default).
@@ -813,8 +1067,12 @@ def interp_depth(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="c
     that has one, as OceanMesh2D's 'fillinside' does.  Nodes outside the grid keep their depth.
     Returns (new mesh, info).
     """
-    K, z = grid_data(mesh, raster, mesh_crs, nodes, method, N) if not ignore_overland else \
-        _grid_data_ignore_overland(mesh, raster, mesh_crs, nodes, method, N, elevation, offset)
+    one = (lambda L, nd: grid_data(mesh, L, mesh_crs, nd, method, N)) if not ignore_overland else \
+        (lambda L, nd: _grid_data_ignore_overland(mesh, L, mesh_crs, nd, method, N, elevation, offset))
+    if getattr(raster, "kind", None) == "stack":     # each member at its own cell size, finest wins
+        K, z = _stack_values(mesh, raster, mesh_crs, nodes, one)
+    else:
+        K, z = one(raster, nodes)
     if not ignore_overland:
         z = z + offset
     d = -z if elevation else z
@@ -859,6 +1117,97 @@ def _grid_data_ignore_overland(mesh, raster, mesh_crs, nodes, method, N, elevati
     masked.read = read
     K, z = grid_data(mesh, masked, mesh_crs, nodes, method, N)
     return K, z
+
+
+# ----------------------------------------------------------------------------- resolution of a layer
+M_PER_DEG_LAT = 110_574.0           # metres per degree of latitude (at 0 degrees; 111,694 at the poles)
+M_PER_DEG_LON = 111_320.0           # metres per degree of longitude at the equator
+
+
+def unit_name(crs):
+    """Name of a coordinate system's horizontal unit."""
+    if not crs.projected:
+        return "degrees"
+    u = float(crs.unit or 1.0)
+    if abs(u - 1.0) < 1e-9:
+        return "m"
+    if abs(u - 1200 / 3937) < 1e-9:
+        return "US survey feet"
+    if abs(u - 0.3048) < 1e-9:
+        return "feet"
+    return f"units of {u:g} m"
+
+
+def layer_resolution(layer, max_segments=1_000_000):
+    """Horizontal resolution of a layer in its own coordinates.  Rasters: cell size (dx, dy).  Line layers: the
+    median and smallest (1st percentile, so one repeated point does not decide it) spacing between points, from up
+    to `max_segments` segments.  For degrees the sizes in metres are given too (at the layer's middle latitude for a
+    raster, at each segment's latitude for lines)."""
+    units = unit_name(layer.crs)
+    out = {"units": units, "crs": layer.crs.label}
+    if layer.kind == "raster":
+        dx, dy = abs(float(layer.dx)), abs(float(layer.dy))
+        out.update(kind="cells", dx=dx, dy=dy)
+        if units == "degrees":
+            bb = layer.lonlat_bbox()
+            lat = 0.5 * (bb[1] + bb[3])
+            out.update(dx_m=dx * M_PER_DEG_LON * math.cos(math.radians(lat)), dy_m=dy * M_PER_DEG_LAT, at_lat=lat)
+            out["arcsec"] = dx * 3600.0
+        else:
+            out.update(dx_m=dx * layer.crs.unit, dy_m=dy * layer.crs.unit)
+        return out
+    counts = [max(0, len(q) - 1) + (1 if c and len(q) > 2 else 0) for q, c in zip(layer.parts, layer.closed)]
+    total = sum(counts)
+    if total == 0:
+        return {**out, "kind": "points", "median": None, "smallest": None}
+    frac = min(1.0, max_segments / total)
+    A, B = [], []
+    for q, c, n in zip(layer.parts, layer.closed, counts):   # evenly spaced segments of each part, no full copy
+        if n == 0:
+            continue
+        k = n if frac >= 1.0 else max(1, int(math.ceil(n * frac)))
+        i = np.unique(np.linspace(0, n - 1, k).astype(np.int64))
+        A.append(q[i, :2]); B.append(q[(i + 1) % len(q), :2])
+    a, b = np.vstack(A), np.vstack(B)
+    lat = np.radians(0.5 * (a[:, 1] + b[:, 1]))
+    dlon = (b[:, 0] - a[:, 0] + 180.0) % 360.0 - 180.0
+    metres = np.hypot(dlon * M_PER_DEG_LON * np.cos(lat), (b[:, 1] - a[:, 1]) * M_PER_DEG_LAT)
+    if units == "degrees":
+        native = np.hypot(dlon, b[:, 1] - a[:, 1])
+    else:
+        pa, pb = layer.crs.from_lonlat(a[:, 0], a[:, 1]), layer.crs.from_lonlat(b[:, 0], b[:, 1])
+        native = np.hypot(*(pb - pa).T)
+    keep = native > 0
+    if not keep.any():
+        return {**out, "kind": "spacing", "median": 0.0, "smallest": 0.0, "median_m": 0.0, "smallest_m": 0.0}
+    native, metres = native[keep], metres[keep]
+    out.update(kind="spacing", median=float(np.median(native)), smallest=float(np.percentile(native, 1)),
+               median_m=float(np.median(metres)), smallest_m=float(np.percentile(metres, 1)), segments=int(keep.sum()))
+    return out
+
+
+def resolution_text(r):
+    """One line for the layer list, e.g. '15 arc-seconds (0.00417 degrees; about 460 x 430 m)'."""
+    def num(v):
+        return f"{v:.3g}" if v < 1000 else f"{v:,.0f}"
+    def m(v):
+        return f"{v:,.0f} m" if v >= 10 else f"{v:.2g} m"
+    if r["kind"] == "cells":
+        if r["units"] == "degrees":
+            a = r["arcsec"]
+            dxy = num(r["dx"]) if abs(r["dx"] - r["dy"]) < 1e-12 else f"{num(r['dx'])} x {num(r['dy'])}"
+            about = f"about {m(r['dy_m'])} north-south, {m(r['dx_m'])} east-west"
+            if a < 60:
+                return f"{a:.3g} arc-second cells ({dxy} degrees; {about})"
+            return f"{dxy} degree cells ({a / 60:.3g} arc-minutes; {about})"
+        dxy = num(r["dx"]) if abs(r["dx"] - r["dy"]) < 1e-9 else f"{num(r['dx'])} x {num(r['dy'])}"
+        return f"{dxy} {r['units']} cells" + ("" if r["units"] == "m" else f" (about {m(r['dx_m'])})")
+    if r.get("median") is None:
+        return "points"
+    if r["units"] == "degrees":
+        return (f"point spacing median {num(r['median'])} degrees (about {m(r['median_m'])}), "
+                f"smallest {num(r['smallest'])} degrees (about {m(r['smallest_m'])})")
+    return f"point spacing median {num(r['median'])} {r['units']}, smallest {num(r['smallest'])} {r['units']}"
 
 
 # ----------------------------------------------------------------------------- container (toward edgefx / meshgen)
