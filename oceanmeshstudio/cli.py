@@ -50,6 +50,8 @@ def main(argv=None):
     if not argv:                                          # plain "oceanmeshstudio": open the viewer
         argv = ["gui"]
     ap = argparse.ArgumentParser(prog="oceanmeshstudio", description="Build, check and improve coastal ocean meshes (with no command: open the viewer)")
+    from . import version_text
+    ap.add_argument("--version", action="version", version=f"OceanMeshStudio {version_text()}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     def common(p):

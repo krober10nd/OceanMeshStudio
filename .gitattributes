@@ -4,3 +4,5 @@
 *.command text eol=lf
 *.nc binary
 *.png binary
+# git archive (and GitHub zip downloads) write the commit into this file
+oceanmeshstudio/_commit.txt export-subst

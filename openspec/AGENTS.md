@@ -8,9 +8,9 @@ Specs are the source of truth for what the software does. Read `openspec/project
   `tasks.md` (checklist), optional `design.md`, and spec deltas in `specs/<capability>/spec.md`.
 - `openspec/changes/archive/YYYY-MM-DD-<change-id>/`: changes that have been built and merged into the specs.
 
-## Workflow (one chat per change keeps conversations small)
+## Workflow (one change groups related requests; a chat works through the whole group)
 1. **Propose**: create `changes/<verb-noun-id>/` (kebab case, e.g. `add-sponge-layer`) with proposal, tasks
-   and deltas. Deltas use `## ADDED Requirements`, `## MODIFIED Requirements` (whole requirement restated),
+   and deltas. A batch of requests becomes one change with lettered parts; each part is one commit. Deltas use `## ADDED Requirements`, `## MODIFIED Requirements` (whole requirement restated),
    `## REMOVED Requirements` or `## RENAMED Requirements`. Get Keith's agreement before building.
 2. **Apply**: work through `tasks.md` on a branch, ticking items; tests and guide text are part of the task.
 3. **Archive**: when merged, move the folder to `changes/archive/<date>-<id>/` and fold the deltas into

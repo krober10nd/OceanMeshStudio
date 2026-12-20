@@ -2,8 +2,8 @@
 
 Start here, then read `openspec/project.md` (context and conventions) and `openspec/AGENTS.md` (workflow).
 What the software does now is in `openspec/specs/*/spec.md`; finished changes are in
-`openspec/changes/archive/`. Each new feature or fix is a change in `openspec/changes/<id>/`, ideally one chat
-per change.
+`openspec/changes/archive/`. Related features and fixes are grouped into one change in `openspec/changes/<id>/`
+(with parts, one commit each); a chat works through a whole group.
 
 ## Rules that do not bend
 - Dependencies: numpy and scipy only. Anything else (pyproj, rasterio) is optional and detected at run time.

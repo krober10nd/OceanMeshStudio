@@ -1,18 +1,18 @@
 # Tasks: workflows and viewer polish (branch dev-v1.5)
 
 Each part is one commit with its tests, guide text and (for viewer work) a headless-browser check with no
-page errors. Parts A to C are small and can share a chat; D, E and F are a chat each. Order: A, B, C, D, E, F.
+page errors. All parts are built in one chat, in the order A, B, C, D, E, F.
 
 ## 0. Agreement
 - [x] 0.1 Keith's decisions recorded in `design.md` (1.5.0; Space, L, X; mesh name is the fort.14 title; NWS 8, 12, 20 without aswip; VRT later; nesting defaults adjustable and visual)
 
 ## A. Viewer fixes and polish [2, 3, 4, 7b, 10]
-- [ ] A.1 Element box: stop click propagation on every floating box over the map; close clears the pick; minimize; Esc
-- [ ] A.2 Tab icon from `docs/logo/oceanmeshstudio_icon_universal.svg` (SVG data URI + 32 px PNG fallback)
-- [ ] A.3 `build_info()` (`_commit.txt` with export-subst, git, unknown); `.gitattributes`; `/api/meta` `build`; label under the logo; `--version`; commit in project files
-- [ ] A.4 Hold Space to pan in every mode (not while typing); shortcuts panel
-- [ ] A.5 `L` toggles values inside elements (remembers quality or field); shortcuts panel
-- [ ] A.6 Tests: `build_info` sources; State `meta`; browser script (close button, Space pan in draw mode, `L`, icon)
+- [x] A.1 Element box: stop click propagation on every floating box over the map; it no longer sits under the issue-marker list (both now stack at the top right); close clears the pick; minimize; Esc
+- [x] A.2 Tab icon: `/favicon.ico` was answered empty, so Safari and Chrome's icon cache showed nothing useful; now favicon.ico (16-64 px), icon-192.png and apple-touch-icon.png from the universal icon are served
+- [x] A.3 `build_info()` (`_commit.txt` with export-subst, git, unknown); `.gitattributes`; `/api/meta` `build`; label under the logo; `--version`; commit in project files
+- [x] A.4 Hold Space to pan in every mode (not while typing); shortcuts panel
+- [x] A.5 `L` toggles values inside elements (remembers quality or field); shortcuts panel
+- [x] A.6 Tests: `build_info` sources; State `meta`; browser script (close button, Space pan in draw mode, `L`, icon)
 
 ## B. Layers and the mesh layer [5, 8b]
 - [ ] B.1 Raster resolution (native units, metres for degrees) and vector point spacing (median, 1st percentile) in layer info

@@ -35,8 +35,48 @@ from .boundary import assign_boundary, boundary_path, fill_unlabelled, make_bc
 from .meshops import bound_courant, extract, merge, remesh_patch
 
 __version__ = "1.5.0"
+
+_BUILD = None
+
+
+def build_info():
+    """Version and the commit this copy was made from: {"version", "commit", "dirty"}.  The commit comes from
+    _commit.txt when `git archive` (or a GitHub zip download) has filled it in, else from git in a checkout,
+    else "unknown"."""
+    global _BUILD
+    if _BUILD is not None:
+        return dict(_BUILD)
+    import subprocess
+    from pathlib import Path
+    here = Path(__file__).resolve().parent
+    commit, dirty = "unknown", False
+    try:
+        stamped = (here / "_commit.txt").read_text().strip().split()[0]
+        if stamped and not stamped.startswith("$Format"):
+            commit = stamped[:12]
+    except (OSError, IndexError):
+        pass
+    if commit == "unknown" and (here.parent / ".git").exists():
+        try:
+            run = lambda *a: subprocess.run(["git", *a], cwd=here.parent, capture_output=True, text=True, timeout=2)
+            r = run("rev-parse", "--short", "HEAD")
+            if r.returncode == 0 and r.stdout.strip():
+                commit = r.stdout.strip()
+                s = run("status", "--porcelain", "--untracked-files=no")
+                dirty = s.returncode == 0 and bool(s.stdout.strip())
+        except (OSError, subprocess.SubprocessError):
+            pass
+    _BUILD = {"version": __version__, "commit": commit, "dirty": dirty}
+    return dict(_BUILD)
+
+
+def version_text():
+    b = build_info()
+    c = "commit unknown" if b["commit"] == "unknown" else b["commit"] + (" modified" if b["dirty"] else "")
+    return f"{b['version']} \u00b7 {c}"
+
 __all__ = ["Mesh", "BoundaryString", "read_mesh", "write_mesh", "find_issues", "Thresholds", "OPERATORS", "apply",
            "hill_climb", "improve", "apply_on_region", "Objective", "DEFAULT_SEQUENCE", "extract_patch", "reinsert",
            "select_elements", "load_layer", "interp_depth", "Domain", "Nest", "SizeOptions", "build_size", "generate",
            "make_bc", "assign_boundary", "boundary_path", "fill_unlabelled", "bound_courant", "extract", "merge",
-           "remesh_patch"]
+           "remesh_patch", "build_info"]

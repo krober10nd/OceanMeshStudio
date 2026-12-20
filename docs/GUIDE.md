@@ -55,6 +55,15 @@ The import name is `oceanmeshstudio`, so it installs alongside the CGAL-based `o
 
 ## 2. The viewer
 
+The **version and the commit** the copy was made from are shown in small text under the name in the title bar
+(*1.5.0 &middot; 94bbc80*; *modified* when a git checkout has uncommitted edits); `oceanmeshstudio --version` prints
+the same. The commit comes from git in a checkout, or is written into the package by `git archive` and GitHub's zip
+downloads; otherwise it reads *commit unknown*. The browser tab and bookmarks show the OceanMeshStudio icon.
+
+**Clicking an element** opens the element box at the top right (below the issue-marker list when it is shown):
+nodes, quality, angles, size, valence, depths and issues. Its &#8211; button folds it to its title; &#10005; or Esc
+closes it and clears the highlight.
+
 A **task bar** (stages; then undo, redo, save, save as, fit and measure, which stay visible however narrow the window; then the File menu (open a mesh or project, save the project or the domains), add data), the **layer list** on the left, the map,
 and the **tools of the current stage** on the right in sections that open one at a time. **Drag the border of
 either side panel to resize it** (double-click the border to reset; widths are remembered). The **floating
@@ -129,10 +138,12 @@ them are grey. The range is set from the 1st and 99th percentiles and can be typ
 
 **Shortcuts** (the button in the task bar, or **?**; it scrolls, and Esc closes it) lists every key, mouse and trackpad action, your platform's keys first (tick to see the other's too), for
 Windows/Linux and Mac, your own highlighted. On a **Mac trackpad**, swipe with two fingers to pan and pinch to zoom
-at the fingers; a mouse wheel zooms (the panel can make scrolling always zoom or always pan). Double-click zooms in
-(Alt/Option: out); arrow keys pan, + and &minus; zoom, F fits the mesh, 1 and 2 switch stage, M measures, W, E, I, H,
-B and Q show or hide element edges, edge lengths, issue markers, the hover read-out, the basemap and the quality
-panel; N and Shift+N step through the problem areas, worst first, and R improves the current one; Ctrl/&#8984;+Z, Y, S, Shift+S, Alt/&#8997;+S and O undo, redo, save, save as, save the project and open a
+at the fingers; a mouse wheel zooms (the panel can make scrolling always zoom or always pan). **Hold Space and
+drag** to pan in any tool, even while drawing a polygon, selecting or moving nodes: nothing is drawn or picked by
+that drag, and the tool carries on when Space is let go (Space typed in a field is just a space). Double-click
+zooms in (Alt/Option: out); arrow keys pan, + and &minus; zoom, F fits the mesh, 1 and 2 switch stage, M measures,
+W, E, I, H, L, B and Q show or hide element edges, edge lengths, issue markers, the hover read-out, the values inside
+elements (L remembers whether they were qualities or the colouring field), the basemap and the quality panel; N and Shift+N step through the problem areas, worst first, and R improves the current one; Ctrl/&#8984;+Z, Y, S, Shift+S, Alt/&#8997;+S and O undo, redo, save, save as, save the project and open a
 project. An orange dot on Save means there are unsaved changes, and the browser warns before closing the page.
 
 **Large meshes.** The mesh and the data layers are drawn once for each view into an off-screen picture. Hovering,

@@ -99,9 +99,11 @@ display settings (already saved: `labels`).
 * Click pins the read-out into the element box (with node and element ids). Esc or `X` leaves the mode.
 
 ## 9. Tab icon
-Replace the matplotlib globe PNG in `<link rel="icon">` with `docs/logo/oceanmeshstudio_icon_universal.svg`
-as an SVG data URI, plus a 32 px PNG fallback rendered from it. A test reads the page and checks the
-`href` is the icon (hash of the SVG text).
+Found when building: the page's inline icon was already a version of the globe, but the server answered
+`/favicon.ico` with an empty 204, which Safari (and Chrome's icon cache) use instead. Now `gui/icons/` holds
+favicon.ico (16, 32, 48, 64 px), icon-192.png and apple-touch-icon.png (on white) made from
+`docs/logo/oceanmeshstudio_icon_universal.png`, served at the site root and linked from the page (the
+1.1 MB SVG is too large to inline). A browser that cached the empty icon may need a reload.
 
 ## 10. Mesh layer: rename and display
 * Click the name (or ⋯ → Rename) to edit in place; Enter saves, Esc cancels. `POST /api/mesh/title`
@@ -134,7 +136,8 @@ as an SVG data URI, plus a 32 px PNG fallback rendered from it. A test reads the
 * Command line: `oceanmeshstudio merge parent.14 nest1.14 nest2.14 --zone 3 -o out.14`.
 
 ## 12. Element box
-Root cause: `#info` sits inside `#map`, whose `mousedown`/`mouseup` handlers treat any click within the
+Two causes, both fixed. First, the issue-marker list (z-index 5) sat at the same top-right spot as the
+element box (z-index 3), covering its buttons; both now stack in one top-right column. Second: `#info` sits inside `#map`, whose `mousedown`/`mouseup` handlers treat any click within the
 map (`mapEl.contains(e.target)`) as a pick, so pressing *close* hides the box and the same click picks the
 element again. Fix: stop `mousedown`, `wheel` and `dblclick` propagation on every floating box over the
 map (`#info`, `#legend`, `#marklegend`, `#keys`, `#banner`, new inspect read-out), as `#island` already

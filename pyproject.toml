@@ -22,5 +22,5 @@ oceanmeshstudio = "oceanmeshstudio.cli:main"
 packages = ["oceanmeshstudio", "oceanmeshstudio.gui"]
 
 [tool.setuptools.package-data]
-"oceanmeshstudio.gui" = ["index.html"]
-"oceanmeshstudio" = ["landcover/*.txt", "data/*.npz"]
+"oceanmeshstudio.gui" = ["index.html", "icons/*"]
+"oceanmeshstudio" = ["landcover/*.txt", "data/*.npz", "_commit.txt"]

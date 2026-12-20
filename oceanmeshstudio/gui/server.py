@@ -98,6 +98,14 @@ class ChunkTree:
 
 
 from .. import cancel as CANCEL
+
+
+def _build():
+    from .. import build_info, version_text
+    return {**build_info(), "text": version_text()}
+
+
+ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels",
                "/api/bc/hover", "/api/files", "/api/examples/find"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
@@ -347,6 +355,7 @@ class State:
             "default_sequence": list(DEFAULT_SEQUENCE), "thresholds": asdict(self.thresholds),
             "can_undo": bool(self.undo), "can_redo": bool(self.redo), "log": self.log[-30:],
             "start_dir": str(self.path.parent) if self.path else str(Path.home()),
+            "build": _build(),
         }
         if m is None:
             return {**base, "title": "no mesh yet", "path": "", "nodes": 0, "elements": 0, "chunks": [], "counts": {},
@@ -1076,7 +1085,7 @@ class State:
         """Write a project file (JSON): the data layers (by path, relative to the project as well; drawn and
         derived lines are kept in the file), the page's settings (nests, sizes, generation and boundary options, view), and
         the mesh, written next to the project as <name>_mesh.14 so that it keeps its edits and boundaries."""
-        from .. import __version__
+        from .. import __version__, build_info
         with self.lock:
             p = Path(clean_path(req["path"]))
             if p.suffix.lower() != ".om2c":
@@ -1129,7 +1138,8 @@ class State:
                     except ValueError:
                         pass
                     msg_mesh = f"; mesh referenced from {mp}"
-            doc = {"format": self.PROJECT_FORMAT, "version": 1, "software": f"oceanmesh {__version__}",
+            doc = {"format": self.PROJECT_FORMAT, "version": 1, "software": f"OceanMeshStudio {__version__}",
+                   "commit": build_info()["commit"],
                    "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh,
                    "state": req.get("state") or {}}
             tmp = p.with_name(p.name + ".tmp")
@@ -3097,8 +3107,8 @@ def make_handler(state: State):
                 u = urlparse(self.path)
                 q = {k: v[0] for k, v in parse_qs(u.query).items()}
                 parts = [p for p in u.path.split("/") if p]
-                if parts == ["favicon.ico"]:
-                    return self._send(204, b"", "image/x-icon")
+                if len(parts) == 1 and parts[0] in ICON_FILES:
+                    return self._send(200, (HERE / "icons" / parts[0]).read_bytes(), ICON_FILES[parts[0]])
                 if not parts or parts[0] == "index.html":
                     return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
                 if parts[:2] == ["api", "meta"]:
