@@ -1,0 +1,77 @@
+## MODIFIED Requirements
+
+### Requirement: Branding
+The system SHALL show the OceanMeshStudio icon and name with 'Keith Roberts' in the title bar, the version and the commit it was built from in small text below the name, and the OceanMeshStudio icon (from docs/logo) as the browser tab icon; logos for light, dark and either background live in docs/logo.
+
+#### Scenario: Tab icon
+- **WHEN** the page opens
+- **THEN** the browser tab shows the OceanMeshStudio icon, not the old globe
+
+#### Scenario: Version and commit
+- **WHEN** the viewer runs from a git checkout at commit d014b12 with no uncommitted edits
+- **THEN** the text under the name reads "1.5.0 · d014b12" and `oceanmeshstudio --version` prints the same
+
+#### Scenario: Unknown commit
+- **WHEN** the package is installed with no git and no stamped commit
+- **THEN** the text reads "1.5.0 · commit unknown"
+
+### Requirement: Keyboard and Stop
+The system SHALL offer a shortcuts panel (scrollable, own-platform keys) and a Stop button (Esc) for long jobs, and these shortcuts: hold Space to pan by dragging in any mode, L to show or hide the values inside elements, X to turn inspect mode on or off. Shortcuts SHALL NOT act while the user types in a text field.
+
+#### Scenario: Shortcuts
+- **WHEN** ? is pressed
+- **THEN** the panel opens and can scroll
+
+#### Scenario: Pan while drawing
+- **WHEN** a polygon is being drawn and the user holds Space and drags the map
+- **THEN** the map pans, no polygon point is added, and drawing continues after Space is released
+
+#### Scenario: Element quality labels
+- **WHEN** element qualities are shown inside elements and L is pressed twice
+- **THEN** the labels are hidden, then shown again as element quality
+
+### Requirement: Layers
+The system SHALL list layers in groups (mesh, inputs, built, other, imagery) with per-layer settings, and with 'follow' move the right pane to the matching section (can be turned off). Every vector and raster input layer SHALL show its coordinate system and horizontal resolution in its own units: cell size for rasters (with the size in metres alongside when the units are degrees) and the median and smallest point spacing for vector layers.
+
+#### Scenario: Follow
+- **WHEN** a nest's layer is clicked
+- **THEN** the nest's card is shown
+
+#### Scenario: Raster in degrees
+- **WHEN** SRTM15+ (15 arc-second cells, longitude/latitude) is added
+- **THEN** its row shows "longitude/latitude", 0.00417 degrees, and about 460 m north-south
+
+#### Scenario: Projected vector layer
+- **WHEN** a shoreline in UTM zone 18N is added
+- **THEN** its row shows "UTM zone 18N" and the median and smallest point spacing in metres
+
+## ADDED Requirements
+
+### Requirement: Inspect mode
+The system SHALL offer an inspect mode (X or a toolbar button) in which hovering over the mesh shows the value of the active colouring at the cursor: for node quantities (topobathymetry, nodal attributes) the nearest node's value, the element's three node values and the value interpolated at the cursor; for element quantities (quality, size, Courant number, minimum angle, size against the size function) the element's value; with node and element ids. Clicking SHALL pin the read-out.
+
+#### Scenario: Topobathymetry
+- **WHEN** the mesh is coloured by topobathymetry, inspect mode is on and the cursor is near node 1,234 with depth 5.2 m
+- **THEN** the read-out shows node 1,234 and 5.2 m, and the element's three node depths
+
+#### Scenario: Element quantity
+- **WHEN** the mesh is coloured by quality and the cursor is over element 42 of quality 0.61
+- **THEN** the read-out shows element 42 and 0.61
+
+### Requirement: Floating boxes
+The system SHALL keep clicks on boxes drawn over the map (element box, legend, issue legend, shortcuts, banner, inspect read-out) from reaching the map; the element box SHALL close with its close button or Esc and can be minimized to its title row.
+
+#### Scenario: Close the element box
+- **WHEN** an element is selected and the element box's close button is pressed
+- **THEN** the box closes, the selection highlight clears, and no element is picked by that click
+
+### Requirement: Mesh layer name and display
+The system SHALL let the user rename the mesh layer (kept in project files) and choose how it is shown: colour and edges, edges only, edge lengths only, or nothing; the mesh stays selectable and inspectable in every choice.
+
+#### Scenario: Edge lengths only
+- **WHEN** "edge lengths only" is chosen and the view is zoomed in
+- **THEN** no fill or element edges are drawn and edge lengths are labelled along the edges
+
+#### Scenario: Rename
+- **WHEN** the mesh layer is renamed "Delaware Bay v3" and the project saved and reopened
+- **THEN** the layer is called "Delaware Bay v3"

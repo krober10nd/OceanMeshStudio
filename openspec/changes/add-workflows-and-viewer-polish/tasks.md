@@ -1,0 +1,51 @@
+# Tasks: workflows and viewer polish (branch dev-v1.5)
+
+Each part is one commit with its tests, guide text and (for viewer work) a headless-browser check with no
+page errors. Parts A to C are small and can share a chat; D, E and F are a chat each. Order: A, B, C, D, E, F.
+
+## 0. Agreement
+- [ ] 0.1 Keith answers the open questions in `design.md` (version, keys, mesh name, wind scope, VRT, nesting defaults)
+
+## A. Viewer fixes and polish [2, 3, 4, 7b, 10]
+- [ ] A.1 Element box: stop click propagation on every floating box over the map; close clears the pick; minimize; Esc
+- [ ] A.2 Tab icon from `docs/logo/oceanmeshstudio_icon_universal.svg` (SVG data URI + 32 px PNG fallback)
+- [ ] A.3 `build_info()` (`_commit.txt` with export-subst, git, unknown); `.gitattributes`; `/api/meta` `build`; label under the logo; `--version`; commit in project files
+- [ ] A.4 Hold Space to pan in every mode (not while typing); shortcuts panel
+- [ ] A.5 `L` toggles values inside elements (remembers quality or field); shortcuts panel
+- [ ] A.6 Tests: `build_info` sources; State `meta`; browser script (close button, Space pan in draw mode, `L`, icon)
+
+## B. Layers and the mesh layer [5, 8b]
+- [ ] B.1 Raster resolution (native units, metres for degrees) and vector point spacing (median, 1st percentile) in layer info
+- [ ] B.2 Inputs rows and layer details show coordinate system and resolution
+- [ ] B.3 Rename the mesh layer (`/api/mesh/title`, undo, project file; fort.14 title if agreed)
+- [ ] B.4 *Show* choice: colour and edges / edges only / edge lengths only / nothing
+- [ ] B.5 Tests: resolution numbers for a degree raster, a metre raster and GSHHS-like lines; rename round trip; browser script
+
+## C. Manning's n mapping and inspect mode [1, 8]
+- [ ] C.1 `/api/landcover/table`; editable table in the land-cover panel; `nodal.table_from_rows`; Save table as; Reset
+- [ ] C.2 Attribute defaults shown and editable; used by fort.13 writing
+- [ ] C.3 Inspect mode (`X`, toolbar button): `/api/hover` with `field`; node and element values; click to pin
+- [ ] C.4 Tests: edited table used by Apply and round-trips through a file; hover values for depth, an f13 attribute, quality; browser script
+
+## D. Elevation model stacks [6]
+- [ ] D.1 `geodata.RasterStack`; last-wins `elevation_on_grid`, `grid_data`, `interp_depth` over a stack; windowed reads per member
+- [ ] D.2 Default order coarsest to finest; nests' `dems` read in that order (behaviour change noted in the guide)
+- [ ] D.3 Elevation models window: reorder, include, sort, footprints; stack offered in nest cards, bathymetry and nodal "from a raster"
+- [ ] D.4 Stack saved in project files; `.vrt` save/open (if agreed)
+- [ ] D.5 Tests: overlap precedence (fine over coarse, then reordered); holes in the fine model filled by the coarse; memory bound (no full read); ECGC numbers unchanged with one model
+
+## E. Wind forcing [7]
+- [ ] E.1 `wind.py`: ATCF best-track reader; fort.22 writer clipped to the run
+- [ ] E.2 `make_f15` NWS 0/8/12/20, WTIMINC lines as Make_f15, meteorological ramp; geographic mesh required (check against `Make_f15.m`)
+- [ ] E.3 Run control *Wind* section; track drawn on the map with times; coverage and mesh checks; Write fort.22
+- [ ] E.4 Tests: parse a published best track; fort.22 rows; WTIMINC for each NWS; refusal on a projected mesh; State route
+
+## F. Nested meshes with blend zones [9]
+- [ ] F.1 `meshops.merge` with a zone (width in elements or metres, or polygon), grading, smoothing with locked nodes, attributes by nearest node, weirs and boundaries kept
+- [ ] F.2 Nest meshes panel: ordered plan, each mesh a layer, zone drawn and dragged, Preview, Merge all (one undo step), report
+- [ ] F.3 `oceanmeshstudio merge` command line
+- [ ] F.4 Tests: two-level and three-level plans; minimum quality in the zone; depth and f13 carried; weir kept; browser script
+
+## G. Specs and docs
+- [ ] G.1 Guide sections for every part; pictures retaken on ECGC where they change
+- [ ] G.2 On merge: archive this change and fold the deltas into `openspec/specs/` (including the new `mesh-merging`)
