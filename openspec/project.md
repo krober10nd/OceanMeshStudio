@@ -22,21 +22,25 @@ Guiding principle: everything is done in the visual viewer; the command line and
 - Modules have a docstring ending "Author: Keith Roberts." Attribution in the tool is "Keith Roberts" only
   (no DRAFT marks, no company name in the software).
 - Vectorised numpy for anything per node/element; large inputs in strips or tiles to bound memory.
-- Long jobs call `cancel.check()` (cooperative Stop button; `Cancelled` is a BaseException).
+- Long jobs call `cancel.check()` (cooperative Stop button; `Cancelled` is a BaseException) and report through
+  `progress` (stage, detail, advance) for the progress box; `GET /api/progress` reads it without the state lock.
 - User-facing text: plain words, few acronyms, expand any that are used.
 
 ### Architecture Patterns
 - `Mesh` (mesh.py): xy, tri, `node_attrs` (depth; nodal attributes as `f13:<name>[:k]`), boundaries
   (`BoundaryString`), fixed/frozen, geographic flag. Every operator carries `node_attrs` through.
 - Server `State` holds the mesh, layers, undo/redo (mesh snapshots, `_push_undo`), view transform
-  (`ViewTransform` with any `CRS`), and the build pipeline (nests → Domain → size function → generation).
+  (`ViewTransform` with any `CRS`), the build pipeline (nests → Domain → size function → constraint sets →
+  generation) and the mesh's history (`mesh_history`, `earlier_meshes`; built layers carry `made_from`).
+- `Mesh.constraints`: node pairs that must stay element edges, carried by every operator (`derive`), saved beside
+  fort.14 / 2dm as `<file>.constraints.txt`.
 - Layers: `LineLayer` (parts in lon/lat, closed flags) and `RasterLayer` (windowed `read`, any CRS);
   registered with a role (shoreline, outline, dem, lines, points, bc, prepared, edgefx...).
 - New viewer features: a panel (`<details class="acc">`) plus a server method and a route; client uses
   `post()`, `busy()`, `toast()`, `logLine()`, `openBrowser()` (file dialog, `FILE_KINDS` on the server).
 
 ### Testing Strategy
-- `python -m pytest -q` (176 tests, about 2 minutes). Each feature gets library tests and a `State` (server) test.
+- `python -m pytest -q` (219 tests, about 3.5 minutes). Each feature gets library tests and a `State` (server) test.
 - Numerics are checked against references: Snyder's worked examples (projections), an exact copy of
   ADCIRCModules' loop (directional wind roughness), TideFac's published values (tidal factors).
 - Viewer checks: headless Chrome through Playwright (`/opt/npm-tools/node_modules/playwright`,

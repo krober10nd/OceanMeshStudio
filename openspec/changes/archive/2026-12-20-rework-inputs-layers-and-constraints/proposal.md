@@ -1,6 +1,6 @@
 # Change: Fast large elevation models, a layer tree grouped by mesh, and constraints as their own Build step
 
-Status: agreed 2026-12-20 on `dev-v1.5` (for 1.5.0), at Keith's request. Decisions: distance and feature size are one
+Status: built 2026-12-20 on `dev-v1.5` (part of 1.5.0), at Keith's request, in six commits (parts A to F). Decisions: distance and feature size are one
 exclusive choice; the fast copy goes in the cache folder; constraint sets export and import as shapefiles (GeoJSON
 too); the layer tree is grouped by mesh.
 

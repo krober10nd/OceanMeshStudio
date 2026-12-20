@@ -6,7 +6,14 @@ Making the triangle mesh from the domain and size function (meshgen.py, delaunay
 ## Requirements
 
 ### Requirement: Generate
-The system SHALL generate a mesh with DistMesh-style iterations keeping the triangulation between iterations (edge flips), fixed points, and constrained edges from lines resampled by the size function (OceanMesh2D high fidelity), stopping early when the mean minus 3 standard deviations of element quality reaches the target (0.85 by default), then clean it and make boundaries.
+The system SHALL generate a mesh with DistMesh-style iterations, keeping the triangulation between iterations (edge
+flips), with fixed points and constrained edges. The constrained edges come from the constraint sets chosen in
+Generate mesh (none, one or several; by default the up-to-date set of each nest) and are used exactly as given.
+Generation SHALL stop early when the mean minus 3 standard deviations of element quality reaches the target (0.85 by
+default), then optionally clean the mesh and optionally make boundaries (unticked by default). The mesh SHALL record
+its constraint segments. Cleaning SHALL NOT move or delete a constraint node or remove a constraint edge. The log
+SHALL report the constraint edges present after generation and after cleaning, and SHALL name any step that removed
+one.
 
 #### Scenario: ECGC mesh
 - **WHEN** the ECGC example is generated with a 0.75 target
@@ -16,20 +23,21 @@ The system SHALL generate a mesh with DistMesh-style iterations keeping the tria
 - **WHEN** a mesh is generated with the default settings
 - **THEN** generation stops once mean minus 3 standard deviations of quality reaches 0.85, or at the last iteration
 
+#### Scenario: Cleaning keeps constraints
+- **WHEN** a mesh with a constraint set is generated with "clean afterwards" ticked
+- **THEN** the log reads "constraint edges: N of N after generation, N of N after cleaning" with the same N throughout
+
+#### Scenario: Constraints kept after reload
+- **WHEN** that mesh is saved as a project, reopened and improved automatically
+- **THEN** every constraint segment is still an edge and no constraint node has moved
+
+#### Scenario: Only constraint edges are locked
+- **WHEN** two fixed nodes that are not a constraint segment share an edge whose flip raises quality
+- **THEN** the flip is allowed
+
 ### Requirement: Stop
 The system SHALL stop any long build at the Stop button or Esc without leaving a half-made state.
 
 #### Scenario: Stop generation
 - **WHEN** Stop is pressed while generating
 - **THEN** the job ends and the previous state stays
-
-### Requirement: Constraints kept and dropped
-The system SHALL enforce a constraint layer only in the nests it is assigned to (ticked in each nest's card; by default the finest nest whose outline holds the layer's centre, else the outer nest): resampled points where another nest decides the domain are left out first, as outside their nest, and lines are cut to the nests' surroundings before resampling. The system SHALL show, before generation, which constraint lines will be mesh edges and which pieces are dropped and why: kept (green, with their fixed points), dropped near the meshing boundary, dropped in a conflict with another constraint (within the collar or crossing), dropped as a piece too short, each with its own colour and a legend, with a per-layer table of points kept and dropped for each reason (and outside the nest) that fits the panel; the original lines are hidden while the preview is shown. After generation, segments that could not be made mesh edges SHALL be counted and marked.
-
-#### Scenario: Dropped near the boundary
-- **WHEN** a constraint line runs closer than half the local size to the shoreline for part of its length
-- **THEN** that part is drawn as dropped near the boundary and counted against its layer, and the rest is drawn as kept
-
-#### Scenario: Only in its nest
-- **WHEN** a constraint layer that crosses the whole domain is assigned to nest 2
-- **THEN** only its pieces inside nest 2 (and outside any finer nest) are resampled and kept; the rest is counted as outside its nest and not drawn

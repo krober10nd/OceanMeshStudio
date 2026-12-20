@@ -6,11 +6,23 @@ Elevation models and other rasters with numpy alone (geodata.py, tiff.py, h5lite
 ## Requirements
 
 ### Requirement: Rasters
-The system SHALL read GeoTIFF (common compressions; rasterio optional for others), netCDF-3 and netCDF-4/HDF5 grids (deflate, shuffle, B-tree v1 chunks), lazily by window, with a preview cache (~/.cache/oceanmeshstudio, OCEANMESHSTUDIO_CACHE).
+The system SHALL read GeoTIFF (common compressions; rasterio optional for others), netCDF-3 and netCDF-4/HDF5 grids
+(deflate, shuffle, B-tree v1 chunks), lazily by window, with a preview cache (~/.cache/oceanmeshstudio,
+OCEANMESHSTUDIO_CACHE). GeoTIFF reads that touch many compressed blocks SHALL be decoded in parallel worker
+processes. LZW SHALL be decoded with numpy (35 to 45 MB/s on elevation data on the 2-core test machine, against 3 to 8
+MB/s for a plain Python loop); when imagecodecs is installed, the system SHALL use its decoder instead. Adding a raster SHALL report progress and SHALL stop at the Stop button without adding the layer.
 
 #### Scenario: SRTM15+
 - **WHEN** the 6.5 GB SRTM15_V2.7.nc is added
 - **THEN** its 226,125 chunks are indexed in under a second and the ECGC window reads in under half a second
+
+#### Scenario: Parallel read matches a serial read
+- **WHEN** a window of an LZW-compressed tiled GeoTIFF spanning 200 blocks is read with and without worker processes
+- **THEN** the two arrays are identical
+
+#### Scenario: Stop while adding
+- **WHEN** Stop is pressed while a large raster is being added
+- **THEN** reading ends within a few seconds and no layer is added
 
 ### Requirement: Bathymetry
 The system SHALL interpolate topography and bathymetry onto the mesh (OceanMesh2D cell averaging or linear) from one elevation model or a stack, each model's values averaged at its own cell size for the nodes it covers.
@@ -41,3 +53,28 @@ The system SHALL combine two or more elevation models into an ordered stack in w
 #### Scenario: Bounded memory
 - **WHEN** a stack containing the 6.5 GB SRTM15_V2.7.nc is used for the ECGC mesh
 - **THEN** only windows under the mesh are read and the whole grid is never loaded
+
+### Requirement: Overviews and fast copy
+The system SHALL read reduced-resolution levels of a GeoTIFF:
+- levels stored in the file, and levels in a `.ovr` file beside it;
+- for any read with a step, from the coarsest level whose decimation factor does not exceed the step, so previews
+  never decode the full-resolution grid when a level is available.
+The system SHALL offer a fast copy of a slow raster: one written once into the cache as Deflate-compressed 512 x 512
+tiles with overview levels 2 to 64. After it is made, the layer reads from it. The system SHALL show the disk space
+the copy needs before making it, and SHALL make it only when the user asks. It SHALL offer the copy for LZW or
+uncompressed files over 1 GB when imagecodecs is not installed. The command line SHALL offer the same
+(`oceanmeshstudio fastcopy <file>`).
+
+#### Scenario: FEMA Region 3 preview from overviews
+- **WHEN** `FEMA_R3_DEM_v1_10m_NAD83_2011.tif` (32,556 x 38,159 cells, LZW, with a 1.19 GB `.ovr`) is added
+- **THEN** its preview is read from the 16x level of the `.ovr` (about 2,000 x 2,400 cells) instead of decoding the
+  whole grid, and kept in the preview cache for the next time
+
+#### Scenario: Overview equals decimated full read
+- **WHEN** a test GeoTIFF with overview levels 2, 4 and 8 written from known data is read with step 8
+- **THEN** the values come from the 8x level and match that level's data
+
+#### Scenario: Fast copy
+- **WHEN** a fast copy of an LZW GeoTIFF is made and a 2,000 x 2,000 window is read at full resolution
+- **THEN** the values equal those of the original, and the read is at least twice as fast as from the original with
+  the built-in decoder (3.7 times on the 2-core test machine)

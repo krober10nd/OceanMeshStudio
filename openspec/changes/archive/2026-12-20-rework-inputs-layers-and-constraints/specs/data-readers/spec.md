@@ -34,8 +34,8 @@ uncompressed files over 1 GB when imagecodecs is not installed. The command line
 
 #### Scenario: FEMA Region 3 preview from overviews
 - **WHEN** `FEMA_R3_DEM_v1_10m_NAD83_2011.tif` (32,556 x 38,159 cells, LZW, with a 1.19 GB `.ovr`) is added
-- **THEN** its preview is read from an overview level and the layer is drawn in under 30 s, and in under 2 s the
-  next time from the preview cache
+- **THEN** its preview is read from the 16x level of the `.ovr` (about 2,000 x 2,400 cells) instead of decoding the
+  whole grid, and kept in the preview cache for the next time
 
 #### Scenario: Overview equals decimated full read
 - **WHEN** a test GeoTIFF with overview levels 2, 4 and 8 written from known data is read with step 8
