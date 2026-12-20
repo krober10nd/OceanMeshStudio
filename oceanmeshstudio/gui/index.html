@@ -150,6 +150,7 @@
   #topright { position:absolute; right:10px; top:10px; z-index:5; display:flex; flex-direction:column; align-items:flex-end; gap:6px; max-height:calc(100% - 60px); pointer-events:none; }
   #topright > div { pointer-events:auto; }
   #info { position:relative; width:270px; max-height:60vh; overflow:auto; background:rgba(251,250,247,.97); border:1px solid var(--line); padding:8px 10px; display:none; font-size:12px; z-index:3; }
+  .npcard.on { outline:2px solid var(--accent); outline-offset:-1px; }
   #lctab { font-size:11px; border-collapse:collapse; width:100%; } #lctab td, #lctab th { padding:1px 2px; } #lctab input { width:54px; font-size:11px; padding:1px 2px; box-sizing:border-box; }
   #lctab td:nth-child(2) { max-width:78px; font-size:10px; }
   #info.min .ibody { display:none; } #info .ihead { display:flex; align-items:center; gap:4px; } #info .ihead b { flex:1; }
@@ -599,13 +600,17 @@
       <div class="opts"><b>Remesh the drawn area</b><div class="row">element size <input type="number" id="rmh" placeholder="as now" step="any" style="width:80px"> m <button id="rmrun">Remesh</button></div>
         <div class="small">The new elements join the old ones edge to edge (OceanMesh2D remesh_patch); boundary strings are kept.</div></div>
       <div class="opts"><b>Extract</b><div class="row"><select id="exk"><option value="inside">keep the drawn area</option><option value="outside">remove the drawn area</option></select> <button id="exrun">Apply</button></div></div>
-      <div class="opts"><b>Merge another mesh into this one</b>
-        <div class="row"><input type="text" id="mgpath" placeholder="mesh file" style="flex:1"><button id="mgbrowse">Browse&hellip;</button></div>
-        <div class="row">gap <input type="number" id="mgg" value="2" step="0.5" style="width:50px"> elements <button id="mgrun">Merge</button></div>
-        <div class="small">The other mesh wins where they overlap; the gap is filled with graded elements (OceanMesh2D plus). Both meshes' boundary types and weirs are carried over.</div></div>
+      <div class="opts"><b>Merge other meshes into this one</b><div class="small">See <a href="#" id="gonest">Nest meshes</a> below: one or more meshes, each with a blend zone you can see and adjust on the map.</div></div>
       <div class="opts"><b>Courant number limit</b><div class="row">dt <input type="number" id="crdt" step="any" style="width:56px"> s, largest <input type="number" id="crmax" value="0.5" step="0.05" style="width:50px"> <button id="crrun">Remove nodes</button></div>
         <label class="row"><input type="checkbox" id="crcoast" checked> also along the coast, where it turns less than <input type="number" id="crturn" value="25" step="5" style="width:44px">&deg;</label>
         <div class="small">Collapses edges whose Courant number is too high, as OceanMesh2D's CheckTimestep. Along the coast a node is removed only where the shoreline is nearly straight, so it moves very little; fixed nodes, weirs and string ends stay. Boundary strings are carried over.</div></div>
+    </div></details>
+    <details class="acc" id="i-nest"><summary>Nest meshes (merge with blend zones)</summary><div class="body">
+      <div class="hint">Put finished meshes into this one, OceanMesh2D's <i>plus</i>: this mesh is the parent and each nest goes on top, in the order listed (a nest can sit inside an earlier one). For each nest the parent's elements under it and in its <b>blend zone</b> (hatched on the map) are removed, the gap is filled with elements graded between the two meshes, and nodes within the <b>lock distance</b> (dashed line) are smoothed; beyond it nothing moves. Drag the zone's outer edge or the lock line on the map, or set them below. An alternative to building one multiscale mesh.</div>
+      <div id="nestplan"></div>
+      <div class="row"><button id="npadd">Add a nest mesh&hellip;</button></div>
+      <div class="row"><button id="npmerge" class="primary">Merge all</button><span class="small" id="npstate"></span></div>
+      <div id="npreport" class="small"></div>
     </div></details>
     <details class="acc" id="i-checks"><summary>Checks and thresholds</summary><div class="body">
       <div class="row">Courant: time step <input type="number" id="dt" min="0" step="any" style="width:60px"> s, limit <input type="number" id="cfl" min="0" step="0.05" style="width:50px"> <button id="applydt">Apply</button></div>
@@ -1768,7 +1773,7 @@ function drawOverlay() {
   if (S.picked) {
     path(S.picked.merc, true); ov.lineWidth = 3; ov.strokeStyle = "#000"; ov.stroke(); ov.lineWidth = 1.5; ov.strokeStyle = "#fff"; ov.stroke();
   }
-  drawDemFootprints(); drawTrack();
+  drawDemFootprints(); drawTrack(); drawNestZone();
   if (S.flash) {
     const age = (performance.now() - S.flash.t) / 1000;
     if (age < 1.2) { const [sx, sy] = toScreen(S.flash.x, S.flash.y); ov.beginPath(); ov.arc(sx, sy, 10 + 30 * age, 0, 2 * Math.PI); ov.strokeStyle = `rgba(179,38,30,${1 - age / 1.2})`; ov.lineWidth = 3; ov.stroke(); redrawOverlay(); }
@@ -2149,6 +2154,7 @@ let drag = null;
 mapEl.addEventListener("mousedown", (e) => {
   const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, m = toMerc(sx, sy);
   if (S.spacePan) { e.preventDefault(); drag = { sx, sy, cx: S.cx, cy: S.cy, moved: false, spacePan: true }; mapEl.classList.add("grabbing"); return; }
+  if (e.button === 0) { const h = nestHit(sx, sy); if (h) { e.preventDefault(); S.nestDrag = h; drag = { nestDrag: true, sx, sy, moved: false }; redrawOverlay(); return; } }
   if (S.drawing && S.drawing.kind === "box") { S.drawing.pts = [m, m]; drag = { box: true }; return; }
   if (S.shape) { const h = shapeHit(sx, sy); if (h) { S.shapeDrag = { h, sx, sy, moved: false }; drag = { shape: true }; return; } }
   if (S.vedit && !S.drawing && e.button === 0) { const h = vHit(sx, sy);
@@ -2172,7 +2178,10 @@ window.addEventListener("mousemove", (e) => {
   if (!drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) sizeReadout(m);
   if (!drag && S.meta && S.meta.has_mesh && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H && e.target.closest && e.target.closest("#map") && !e.target.closest("#island")) hoverAt(m, e.clientX - r.left, e.clientY - r.top);
   if (S.vedit && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) mapEl.style.cursor = vHit(sx, sy) ? "move" : "default";
+  if (!drag && S.nestZone && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = nestHit(sx, sy);
+    if (h) { mapEl.style.cursor = "ew-resize"; S.nestHover = true; } else if (S.nestHover) { mapEl.style.cursor = ""; S.nestHover = false; } }
   if (!drag) return;
+  if (drag.nestDrag) { if (Math.abs(sx - drag.sx) + Math.abs(sy - drag.sy) > 2) { drag.moved = true; nestDragTo(m); } return; }
   if (drag.vedit) { if (S.vdrag && (S.vdrag.m || Math.abs(sx - S.vdrag.sx) + Math.abs(sy - S.vdrag.sy) > 2)) { S.vdrag.m = m; redrawOverlay(); } return; }
   if (drag.box) { S.drawing.pts[1] = m; redrawOverlay(); return; }
   if (drag.shape) { const d = S.shapeDrag; if (d && (d.moved || Math.abs(sx - d.sx) + Math.abs(sy - d.sy) > 3)) { d.moved = true; shapeDragTo(m, e); } return; }
@@ -2186,6 +2195,7 @@ window.addEventListener("mousemove", (e) => {
 window.addEventListener("mouseup", (e) => {
   if (!drag) return;
   if (drag.spacePan) { drag = null; mapEl.classList.remove("grabbing"); return; }   // a pan only: no click
+  if (drag.nestDrag) { drag = null; S.nestDrag = null; scheduleNestZone(0); redrawOverlay(); return; }
   const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, m = toMerc(sx, sy);
   if (drag.box) { finishBox(); drag = null; return; }
   if (drag.vedit) { const d = S.vdrag; drag = null;
@@ -2340,6 +2350,11 @@ function finishPoly() {
   const pts = S.drawing.pts; // double-click adds a duplicate last point
   while (pts.length > 1 && Math.hypot(pts[pts.length - 1][0] - pts[pts.length - 2][0], pts[pts.length - 1][1] - pts[pts.length - 2][1]) * scale() < 3) pts.pop();
   const purpose = S.drawing.purpose;
+  if (purpose === "nest-zone") {
+    const st = S.nestPlan.find(x => x.step === S.drawing.step);
+    if (st && pts.length >= 3) { st.settings.zone_merc = pts.map(p => [...p]); renderNestPlan(); nestChanged(st); }
+    S.drawing = null; setDrawButtons(); redraw(); return;
+  }
   if (purpose === "attr-points" && pts.length >= 1) attractorFromDrawing(pts, "points");
   else if (purpose === "attr-line" && pts.length >= 2) attractorFromDrawing(pts, "line");
   else if (pts.length >= 3 && purpose !== "attr-points" && purpose !== "attr-line") { if (purpose === "nest") startShapeEdit({ box: false, pts: pts.map(p => [...p]) }); else setSelection({ type: "polygon", coords: pts }); }
@@ -4432,8 +4447,177 @@ async function runOp(body, label) {
 }
 $("rmrun").onclick = () => S.sel ? runOp({ op: "remesh", region: S.sel, h: $("rmh").value }, "Remeshing") : toast("Draw an area first (Select an area).", "err");
 $("exrun").onclick = () => S.sel ? runOp({ op: "extract", region: S.sel, keep: $("exk").value }, "Extracting") : toast("Draw an area first (Select an area).", "err");
-$("mgrun").onclick = () => $("mgpath").value.trim() ? runOp({ op: "merge", path: $("mgpath").value.trim(), gap: $("mgg").value }, "Merging") : toast("Choose the mesh to merge in.", "err");
-$("mgbrowse").onclick = () => openBrowser({ kind: "mesh", mode: "open", title: "Mesh to merge into this one", okLabel: "Choose", onOk: async (p) => { $("mgpath").value = p; } });
+$("gonest").onclick = (e) => { e.preventDefault(); openSection("i-nest"); };
+// ---------------------------------------------------------------- nest meshes: a plan of meshes merged in order, blend zones on the map
+const NEST_DEFAULTS = { gap: 3, width_unit: "elements", width_m: "", lock: 2, lock_unit: "edge", lock_m: "", grade: 0.15, smooth: 6, zone_merc: null };
+S.nestPlan = [];          // [{step, name, path, layer, colour, nodes, elements, q_min, h_min, settings}]
+S.nestActive = null;      // step shown and adjusted on the map
+S.nestZone = null;        // {step, footprint, zone, lock, ...} in map coordinates
+S.nestPreview = null;     // {step, triangles, quality, ...}
+function nestSettings(st) {
+  const s = st.settings, o = { grade: s.grade, smooth: s.smooth };
+  if (s.zone_merc) o.zone_merc = s.zone_merc;
+  else if (s.width_unit === "metres") o.width_m = s.width_m; else o.gap = s.gap;
+  if (s.lock_unit === "metres") o.lock_m = s.lock_m; else o.lock = s.lock;
+  return o;
+}
+function nestBefore(st) { const k = S.nestPlan.indexOf(st); return S.nestPlan.slice(0, k).map(x => ({ step: x.step, settings: nestSettings(x) })); }
+let nestZoneTimer = null;
+function scheduleNestZone(delay) { clearTimeout(nestZoneTimer); nestZoneTimer = setTimeout(loadNestZone, delay ?? 200); }
+async function loadNestZone() {
+  const st = S.nestPlan.find(x => x.step === S.nestActive); if (!st) { S.nestZone = null; redrawOverlay(); return; }
+  const want = JSON.stringify([st.step, nestSettings(st), nestBefore(st)]);
+  const r = await post("/api/nest/zone", { step: st.step, settings: nestSettings(st), before: nestBefore(st) });
+  if (JSON.stringify([st.step, nestSettings(st), nestBefore(st)]) !== want) return;      // settings moved on meanwhile
+  if (!r.ok) { toast(r.message, "err"); return; }
+  S.nestZone = { step: st.step, ...r };
+  const info = document.querySelector(`.npcard[data-step="${st.step}"] .npzinfo`);
+  if (info) info.innerHTML = `zone ${escHtml(r.how)}: removes ${r.removed.toLocaleString()} parent elements; lock ${fmtLen(r.lock_m)} from the zone; nest edge about ${fmtLen(r.nest_edge_m)}`;
+  redrawOverlay();
+}
+function nestChanged(st) {
+  if (S.nestPreview && S.nestPreview.step === st.step) { S.nestPreview.stale = true; const ps = document.querySelector(`.npcard[data-step="${st.step}"] .nppv`); if (ps) ps.innerHTML = `<span class="sev-warning">settings changed: preview again</span>`; }
+  scheduleNestZone(); markUnsaved();
+}
+function renderNestPlan() {
+  const box = $("nestplan"); if (!box) return;
+  if (!S.nestPlan.length) { box.innerHTML = `<div class="small">No nests yet. The parent is the mesh open now.</div>`; $("npstate").textContent = ""; return; }
+  box.innerHTML = `<div class="small"><b>0.</b> parent: ${escHtml(S.meta.title || "this mesh")} (${(S.meta.nodes || 0).toLocaleString()} nodes)</div>`;
+  S.nestPlan.forEach((st, k) => {
+    const s = st.settings, on = S.nestActive === st.step, d = document.createElement("div");
+    d.className = "opts npcard" + (on ? " on" : ""); d.dataset.step = st.step;
+    d.innerHTML = `<div class="row"><span class="dsw" style="border:2px solid ${st.colour};width:10px;height:10px;display:inline-block"></span><b style="flex:1">${k + 1}. ${escHtml(st.name)}</b>
+        <button class="ic npup" title="Earlier" ${k ? "" : "disabled"}>&#9650;</button><button class="ic npdown" title="Later (on top)" ${k < S.nestPlan.length - 1 ? "" : "disabled"}>&#9660;</button><button class="ic nprm" title="Remove from the plan">&#10005;</button></div>
+      <div class="small">${st.nodes.toLocaleString()} nodes, smallest element ${fmtLen(st.h_min)}, worst quality ${st.q_min.toFixed(2)}</div>
+      <label class="row small"><input type="radio" name="npon" class="npon" ${on ? "checked" : ""}> show and adjust on the map</label>
+      <div class="row" title="Parent elements this close to the nest's boundary are removed and the gap refilled">blend zone <input type="range" class="npgr" min="0.5" max="${s.width_unit === "metres" ? 50000 : 15}" step="${s.width_unit === "metres" ? 50 : 0.5}" value="${s.width_unit === "metres" ? (s.width_m || 0) : s.gap}" style="width:80px" ${s.zone_merc ? "disabled" : ""}>
+        <input type="number" class="npg" step="any" value="${s.width_unit === "metres" ? s.width_m : s.gap}" style="width:58px" ${s.zone_merc ? "disabled" : ""}>
+        <select class="npgu" ${s.zone_merc ? "disabled" : ""}><option value="elements" ${s.width_unit !== "metres" ? "selected" : ""}>parent elements</option><option value="metres" ${s.width_unit === "metres" ? "selected" : ""}>m</option></select></div>
+      <div class="row"><button class="npdraw" title="Draw the zone as a polygon around the nest instead">${s.zone_merc ? "Redraw zone" : "Draw zone"}</button>${s.zone_merc ? `<button class="npundraw">Use a width again</button>` : ""}</div>
+      <div class="row" title="Nodes within this distance of the zone are smoothed; beyond it nothing moves (OceanMesh2D: twice the nest's largest edge)">lock <input type="number" class="npl" step="any" value="${s.lock_unit === "metres" ? s.lock_m : s.lock}" style="width:58px">
+        <select class="nplu"><option value="edge" ${s.lock_unit !== "metres" ? "selected" : ""}>&times; nest's largest edge</option><option value="metres" ${s.lock_unit === "metres" ? "selected" : ""}>m</option></select></div>
+      <div class="row">gradation <input type="number" class="npgrade" step="0.05" min="0.02" value="${s.grade}" style="width:50px"> smoothing passes <input type="number" class="npsm" min="0" step="1" value="${s.smooth}" style="width:44px"></div>
+      <div class="small npzinfo"></div>
+      <div class="row"><button class="nppreview">Preview</button><button class="npreset">Reset to defaults</button></div>
+      <div class="small nppv"></div><canvas class="nphist" width="220" height="36" style="display:none"></canvas>`;
+    const q = (c) => d.querySelector(c);
+    q(".npon").onchange = () => { S.nestActive = st.step; S.nestPreview = null; renderNestPlan(); scheduleNestZone(0); };
+    q(".npup").onclick = () => { S.nestPlan.splice(k, 1); S.nestPlan.splice(k - 1, 0, st); renderNestPlan(); scheduleNestZone(0); markUnsaved(); };
+    q(".npdown").onclick = () => { S.nestPlan.splice(k, 1); S.nestPlan.splice(k + 1, 0, st); renderNestPlan(); scheduleNestZone(0); markUnsaved(); };
+    q(".nprm").onclick = async () => { await post("/api/nest/remove", { step: st.step }); dropLayer(st.layer); S.nestPlan.splice(S.nestPlan.indexOf(st), 1);
+      if (S.nestActive === st.step) { S.nestActive = S.nestPlan.length ? S.nestPlan[0].step : null; S.nestZone = null; S.nestPreview = null; }
+      renderNestPlan(); renderLayerList(); scheduleNestZone(0); };
+    const setW = (v) => { if (s.width_unit === "metres") s.width_m = v; else s.gap = v; };
+    q(".npgr").oninput = (e) => { q(".npg").value = e.target.value; setW(+e.target.value); nestChanged(st); };
+    q(".npg").onchange = (e) => { const v = +e.target.value; if (!(v > 0)) { e.target.value = s.width_unit === "metres" ? s.width_m : s.gap; return; } q(".npgr").value = v; setW(v); nestChanged(st); };
+    q(".npgu").onchange = (e) => { s.width_unit = e.target.value; if (s.width_unit === "metres" && !s.width_m) s.width_m = Math.round(((S.nestZone && S.nestZone.nest_edge_m) || 500) * s.gap * 2); renderNestPlan(); nestChanged(st); };
+    q(".npl").onchange = (e) => { const v = +e.target.value; if (!(v >= 0)) return; if (s.lock_unit === "metres") s.lock_m = v; else s.lock = v; nestChanged(st); };
+    q(".nplu").onchange = (e) => { s.lock_unit = e.target.value; if (s.lock_unit === "metres" && !s.lock_m) s.lock_m = Math.round((S.nestZone && S.nestZone.lock_m) || 1000); renderNestPlan(); nestChanged(st); };
+    q(".npgrade").onchange = (e) => { s.grade = Math.max(0.02, +e.target.value || 0.15); nestChanged(st); };
+    q(".npsm").onchange = (e) => { s.smooth = Math.max(0, Math.round(+e.target.value || 0)); nestChanged(st); };
+    q(".npreset").onclick = () => { st.settings = { ...NEST_DEFAULTS }; renderNestPlan(); nestChanged(st); };
+    q(".npdraw").onclick = () => { S.nestActive = st.step; S.drawing = { kind: "poly", pts: [], purpose: "nest-zone", step: st.step }; setDrawButtons(); updateDrawHint(); toast("Click around the nest; double-click or Enter to finish.", ""); };
+    const ud = q(".npundraw"); if (ud) ud.onclick = () => { s.zone_merc = null; renderNestPlan(); nestChanged(st); };
+    q(".nppreview").onclick = () => previewNest(st);
+    box.appendChild(d);
+    if (on && S.nestZone && S.nestZone.step === st.step) q(".npzinfo").innerHTML = `zone ${escHtml(S.nestZone.how)}: removes ${S.nestZone.removed.toLocaleString()} parent elements; lock ${fmtLen(S.nestZone.lock_m)} from the zone`;
+    if (on && S.nestPreview && S.nestPreview.step === st.step) showNestPreview(st, d);
+  });
+  $("npstate").textContent = `${S.nestPlan.length} nest${S.nestPlan.length > 1 ? "s" : ""}, merged in this order`;
+}
+async function previewNest(st) {
+  busy(true, "Previewing the merge...");
+  let r; try { r = await post("/api/nest/preview", { step: st.step, settings: nestSettings(st), before: nestBefore(st) }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { toast(r.message, "err"); return; }
+  S.nestActive = st.step; S.nestPreview = { step: st.step, ...r }; logLine(r.message);
+  renderNestPlan(); scheduleNestZone(0); redrawOverlay();
+}
+function showNestPreview(st, d) {
+  const P = S.nestPreview, el = d.querySelector(".nppv");
+  el.innerHTML = (P.stale ? `<span class="sev-warning">settings changed: preview again</span><br>` : "") +
+    `Preview: ${P.removed.toLocaleString()} parent elements replaced, ${P.added_nodes.toLocaleString()} new nodes, ${P.smoothed.toLocaleString()} smoothed; ` +
+    `quality in the zone min <b style="color:${P.zone_min_quality < 0.3 ? "#b3261e" : "#1d6b32"}">${(P.zone_min_quality ?? 0).toFixed(2)}</b>, mean ${(P.zone_mean_quality ?? 0).toFixed(2)} (inputs' worst ${P.inputs_min_quality.toFixed(2)})`;
+  const c = d.querySelector(".nphist"); c.style.display = "block"; const g = c.getContext("2d"); g.clearRect(0, 0, c.width, c.height);
+  const H = P.hist || [], mx = Math.max(1, ...H);
+  H.forEach((n, i) => { const h = n ? Math.max(2, 30 * Math.log1p(n) / Math.log1p(mx)) : 0; g.fillStyle = i < 6 ? "#b3261e" : i < 14 ? "#e0a800" : "#1a7f37"; g.fillRect(i * 11, 32 - h, 9, h); });
+  g.fillStyle = "#555"; g.font = "9px sans-serif"; g.fillText("0", 0, 36); g.fillText("quality in the zone", 70, 9); g.fillText("1", 212, 36);
+}
+async function addNestMesh(path) {
+  busy(true, "Reading the nest mesh...");
+  let r; try { r = await post("/api/nest/add", { path }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { toast(r.message, "err"); return null; }
+  await installLayer(r.layer);
+  const st = { step: r.step, name: r.name, path, layer: r.layer.id, colour: r.layer.colour, nodes: r.nodes, elements: r.elements, q_min: r.q_min, h_min: r.h_min, settings: { ...NEST_DEFAULTS } };
+  S.nestPlan.push(st); S.nestActive = st.step; S.nestPreview = null;
+  renderNestPlan(); renderLayerList(); scheduleNestZone(0); markUnsaved();
+  return st;
+}
+$("npadd").onclick = () => { if (!S.meta.has_mesh) { toast("Open or build the parent mesh first.", "err"); return; }
+  openBrowser({ kind: "mesh", mode: "open", title: "Nest mesh to put into this one", okLabel: "Add", onOk: (p) => addNestMesh(p) }); };
+$("npmerge").onclick = async () => {
+  if (!S.nestPlan.length) { toast("Add nest meshes first.", "err"); return; }
+  busy(true, `Merging ${S.nestPlan.length} nest mesh${S.nestPlan.length > 1 ? "es" : ""}...`);
+  let r; try { r = await post("/api/nest/merge", { steps: S.nestPlan.map(st => ({ step: st.step, settings: nestSettings(st) })) }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (r.ok) {
+    $("npreport").innerHTML = "<b>Merged</b> (one undo step):<br>" + r.steps.map((s, i) => `${i + 1}. ${escHtml(s.name)}: ${s.removed.toLocaleString()} parent elements replaced, zone min quality ${(s.zone_min_quality ?? 0).toFixed(2)}`).join("<br>");
+    S.nestPreview = null; S.nestZone = null; S.nestActive = null;
+    for (const st of S.nestPlan) { const L = S.layerGL.get(st.layer); if (L) L.visible = false; }
+    renderNestPlan();
+  }
+  await afterWholeMeshEdit(r);
+};
+$("i-nest").addEventListener("toggle", () => { if ($("i-nest").open) { renderNestPlan(); scheduleNestZone(0); } else { S.nestZone = null; redrawOverlay(); } });
+let HATCH = null;
+function hatch(colour) {
+  const c = document.createElement("canvas"); c.width = c.height = 8; const g = c.getContext("2d");
+  g.strokeStyle = colour; g.lineWidth = 1.5; g.beginPath(); g.moveTo(0, 8); g.lineTo(8, 0); g.moveTo(-2, 2); g.lineTo(2, -2); g.moveTo(6, 10); g.lineTo(10, 6); g.stroke();
+  return ov.createPattern(c, "repeat");
+}
+function drawNestZone() {
+  const Z = S.nestZone; if (!Z || !$("i-nest").open) return;
+  const st = S.nestPlan.find(x => x.step === Z.step); if (!st) return;
+  const loopPath = (loops) => { for (const l of loops) { l.forEach((p, i) => { const [x, y] = toScreen(p[0], p[1]); i ? ov.lineTo(x, y) : ov.moveTo(x, y); }); ov.closePath(); } };
+  ov.save();
+  // preview triangles, coloured by quality
+  const P = S.nestPreview;
+  if (P && P.step === Z.step && P.triangles) {
+    P.triangles.forEach((tr, i) => { const q = P.quality[i]; ov.beginPath(); tr.forEach((p, k) => { const [x, y] = toScreen(p[0], p[1]); k ? ov.lineTo(x, y) : ov.moveTo(x, y); }); ov.closePath();
+      ov.fillStyle = q < 0.3 ? "rgba(179,38,30,.55)" : q < 0.6 ? "rgba(224,168,0,.45)" : "rgba(26,127,55,.25)"; ov.fill(); ov.strokeStyle = "rgba(0,0,0,.45)"; ov.lineWidth = 0.6; ov.stroke(); });
+  }
+  // the zone: hatched between its outer edge and the nest's footprint
+  ov.beginPath(); loopPath(Z.zone); loopPath(Z.footprint);
+  HATCH = HATCH || hatch("rgba(31,95,139,.7)"); ov.fillStyle = HATCH; ov.fill("evenodd");
+  ov.beginPath(); loopPath(Z.zone); ov.lineWidth = S.nestDrag && S.nestDrag.kind === "zone" ? 3.5 : 2.2; ov.strokeStyle = "#1f5f8b"; ov.stroke();
+  ov.beginPath(); loopPath(Z.footprint); ov.lineWidth = 2; ov.strokeStyle = st.colour; ov.stroke();
+  ov.beginPath(); loopPath(Z.lock); ov.setLineDash([7, 5]); ov.lineWidth = S.nestDrag && S.nestDrag.kind === "lock" ? 3 : 1.8; ov.strokeStyle = "#5b2a86"; ov.stroke(); ov.setLineDash([]);
+  ov.restore();
+}
+// drag the zone's outer edge or the lock line
+function nearLoops(loops, sx, sy) {
+  let best = Infinity;
+  for (const l of loops || []) for (let i = 0; i + 1 < l.length + 1; i++) {
+    const a = toScreen(...l[i]), b = toScreen(...l[(i + 1) % l.length]);
+    const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, t = L2 ? Math.max(0, Math.min(1, ((sx - a[0]) * dx + (sy - a[1]) * dy) / L2)) : 0;
+    best = Math.min(best, Math.hypot(sx - a[0] - t * dx, sy - a[1] - t * dy));
+  }
+  return best;
+}
+function nearestMetres(loops, m) { let best = Infinity; for (const l of loops || []) for (const p of l) best = Math.min(best, distMerc(m, p)); return best; }
+function nestHit(sx, sy) {
+  const Z = S.nestZone; if (!Z || !$("i-nest").open || S.drawing) return null;
+  const st = S.nestPlan.find(x => x.step === Z.step); if (!st) return null;
+  if (!st.settings.zone_merc && nearLoops(Z.zone, sx, sy) < 7) return { kind: "zone", st };
+  if (nearLoops(Z.lock, sx, sy) < 7) return { kind: "lock", st };
+  return null;
+}
+function nestDragTo(m) {
+  const d = S.nestDrag, s = d.st.settings, Z = S.nestZone;
+  if (d.kind === "zone") { s.width_unit = "metres"; s.width_m = Math.max(10, Math.round(nearestMetres(Z.footprint, m))); }
+  else { s.lock_unit = "metres"; s.lock_m = Math.max(0, Math.round(nearestMetres(Z.zone, m))); }
+  const card = document.querySelector(`.npcard[data-step="${d.st.step}"]`);
+  if (card) { if (d.kind === "zone") { card.querySelector(".npgu").value = "metres"; card.querySelector(".npg").value = s.width_m; } else { card.querySelector(".nplu").value = "metres"; card.querySelector(".npl").value = s.lock_m; } }
+  nestChanged(d.st);
+}
 $("crrun").onclick = () => +$("crdt").value > 0 ? runOp({ op: "courant", dt: $("crdt").value, cr: $("crmax").value, coast: $("crcoast").checked, turn: $("crturn").value }, "Limiting the Courant number") : toast("Give the time step.", "err");
 
 // ---------------------------------------------------------------- resizable side panes
@@ -4629,7 +4813,7 @@ function projectPayload() {
   for (const [id, L] of S.layerGL) if (!L.info.generated) ui[id] = { role: L.role, both: L.both, fh: L.fh, fr: L.fr, fmax: L.fmax, crest: L.crest, weirWidth: L.weirWidth, width: L.width, visible: L.visible, alpha: L.alpha, colour: L.colour };
   return {
     ui_layers: ui,
-    state: { nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest, dem_order: demLayers().map(L => +L.info.id), dem_off: [...S.demOff],
+    state: { nest_plan: S.nestPlan.map(st => ({ path: st.path, name: st.name, settings: st.settings })), nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest, dem_order: demLayers().map(L => +L.info.id), dem_off: [...S.demOff],
              built: { domain: !!S.build.domain, efx: !!S.build.efx },
              forms: { build: formValues(FORM_IDS.build), improve: formValues(FORM_IDS.improve), display: formValues(FORM_IDS.display) },
              bc_type: S.bcType, view: { cx: S.cx, cy: S.cy, zoom: S.zoom, basemap: S.basemap, stage: S.stage, field: S.field, fill_off: !!S.fillOff },
@@ -4676,6 +4860,9 @@ async function openProject(path) {
       for (const k of ["both", "fh", "fr", "fmax", "crest", "weirWidth", "width", "visible", "alpha", "colour"]) if (l.ui[k] !== undefined && l.ui[k] !== null) L[k] = l.ui[k];
     }
     S.nests = (st.nests || []).map(n => ({ ...n, outline: map(n.outline) ?? "extent", dems: (n.dems || []).map(map).filter(v => v !== null && v !== "extent") }));
+    S.nestPlan = []; S.nestZone = null; S.nestPreview = null; S.nestActive = null;
+    if (st.nest_plan && st.nest_plan.length && S.meta.has_mesh) for (const n of st.nest_plan) { const x = await addNestMesh(n.path); if (x) { x.settings = { ...NEST_DEFAULTS, ...(n.settings || {}) }; } }
+    renderNestPlan();
     if (st.dem_order) { S.demOrder = st.dem_order.map(map).filter(v => v !== null && v !== "extent").map(Number); S.demOff = new Set((st.dem_off || []).map(map).filter(v => v !== null && v !== "extent").map(Number)); demSent = null; syncDemOrder(); }
     S.curNest = Math.min(st.cur_nest || 0, Math.max(0, S.nests.length - 1));
     const f = st.forms || {}; setFormValues(f.build); setFormValues(f.improve); setFormValues(f.display); if (+$("f15nws").value) windCheck();

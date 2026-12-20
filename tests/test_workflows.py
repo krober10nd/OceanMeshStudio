@@ -409,3 +409,104 @@ def test_state_writes_fort15_and_fort22(small, tmp_path):
     assert r["ok"] and "aswip" in r["message"], r
     assert (tmp_path / "fort.22").read_text().count("BEST") == 8
     assert "2026 08 25 00 99 0.9 1" in (tmp_path / "fort.15").read_text()
+
+
+# ----------------------------------------------------------------------------- F: nested meshes, blend zones
+@pytest.fixture(scope="module")
+def parent_and_nests():
+    from oceanmeshstudio.meshops import extract, remesh_patch
+    from oceanmeshstudio import nodal as N
+    base = coastal_mesh(4000, seed=7, defects=False)
+    lo, hi = base.xy.min(0), base.xy.max(0)
+    c = (lo + hi) / 2
+    def nest(cx, cy, w, h, src=None):
+        poly = np.array([[cx - w, cy - w], [cx + w, cy - w], [cx + w, cy + w], [cx - w, cy + w], [cx - w, cy - w]])
+        e = extract(src if src is not None else base, poly).mesh
+        m = remesh_patch(e, None, elements=np.arange(e.n_elems), h=h).mesh
+        m.node_attrs["depth"] = np.full(m.n_nodes, 7.0)
+        N.set_values(m, "mannings_n_at_sea_floor", np.full(m.n_nodes, 0.05))
+        return m
+    base.node_attrs["depth"] = np.full(base.n_nodes, 30.0)
+    N.set_values(base, "mannings_n_at_sea_floor", np.full(base.n_nodes, 0.02))
+    span = (hi - lo).min()
+    n1 = nest(c[0], c[1] - 0.05 * span, 0.12 * span, 300.0)
+    n2 = nest(c[0], c[1] - 0.05 * span, 0.05 * span, 150.0, src=n1)  # inside the first, finer
+    return base, n1, n2
+
+
+def test_merge_with_blend_zone_and_attributes(parent_and_nests):
+    from oceanmeshstudio.meshops import merge, merge_zone
+    from oceanmeshstudio.issues import find_issues
+    from oceanmeshstudio.quality import element_quality
+    from oceanmeshstudio import nodal as N
+    base, n1, _ = parent_and_nests
+    z3 = merge_zone(base, n1, gap=3)
+    z6 = merge_zone(base, n1, gap=6)
+    assert z3["zone"] and z3["lock"] and z3["footprint"] and z6["removed"] > z3["removed"]
+    assert abs(z3["lock_m"] - 2 * merge_zone(base, n1, gap=3, lock=1)["lock_m"]) < 1e-6
+    r = merge(base, n1, gap=3)
+    m = r.mesh
+    assert r.changed and r.info["zone_min_quality"] is not None
+    assert not any(v.count for v in find_issues(m).issues.values() if v.severity == "error")
+    worse = min(element_quality(base).min(), element_quality(n1).min())
+    assert r.info["zone_min_quality"] >= min(worse, 0.5) - 1e-9, (r.info, worse)
+    # attributes: every node has a value from the nearest input node; the nest's nodes keep theirs exactly
+    nn = N.get(m, "mannings_n_at_sea_floor")[:, 0]
+    assert np.isfinite(nn).all() and set(np.round(np.unique(nn), 6)) <= {0.02, 0.05}
+    from scipy.spatial import cKDTree
+    d, i = cKDTree(m.xy).query(n1.xy)
+    interior = ~n1.boundary_nodes
+    assert np.allclose(m.depth[i[(d < 1e-12) & interior]], 7.0)
+    # lock distance 0: nothing outside the gap moves; a wider zone removes more
+    still = merge(base, n1, gap=3, smooth=0)
+    wide = merge(base, n1, gap=6)
+    metres = merge(base, n1, width_m=3000.0)
+    assert wide.info["removed"] > r.info["removed"] and still.info["smoothed"] == 0 and metres.info["zone"] == "3000 m"
+    assert not merge(base, n1, width_m=1e7).changed                    # a zone over everything is refused
+
+
+def test_merge_all_two_levels_and_undo(parent_and_nests):
+    from oceanmeshstudio.meshops import merge_all
+    from oceanmeshstudio.issues import find_issues
+    base, n1, n2 = parent_and_nests
+    out, steps = merge_all(base, [(n1, {"gap": 3}), (n2, {"gap": 3})])
+    assert len(steps) == 2 and all(s["removed"] > 0 for s in steps)
+    assert not any(v.count for v in find_issues(out).issues.values() if v.severity == "error")
+    from oceanmeshstudio.quality import element_size
+    assert element_size(out).min() < 0.6 * element_size(n1).min() * 2      # the finest nest is in
+
+
+def test_state_nest_plan(parent_and_nests, tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.io import write_mesh
+    base, n1, n2 = parent_and_nests
+    p1, p2 = tmp_path / "n1.14", tmp_path / "n2.14"
+    write_mesh(p1, n1); write_mesh(p2, n2)
+    st = State(base.copy(), None)
+    a = st.nest_add({"path": str(p1)})
+    b = st.nest_add({"path": str(p2)})
+    assert a["ok"] and b["ok"] and a["layer"]["kind"] == "lines"
+    z = st.nest_zone({"step": a["step"], "settings": {"gap": 3}})
+    assert z["ok"] and z["zone"] and z["lock"] and z["footprint"]
+    z2 = st.nest_zone({"step": a["step"], "settings": {"gap": 3, "lock": 4}})
+    assert z2["lock_m"] == pytest.approx(2 * z["lock_m"])
+    pv = st.nest_preview({"step": a["step"], "settings": {"gap": 3}})
+    assert pv["ok"] and pv["zone_min_quality"] is not None and len(pv["triangles"]) > 0
+    n0 = st.mesh.n_nodes
+    r = st.nest_merge_all({"steps": [{"step": a["step"], "settings": {"gap": 3}}, {"step": b["step"], "settings": {"gap": 3}}]})
+    assert r["ok"] and len(r["steps"]) == 2 and st.mesh.n_nodes != n0
+    st.undo_redo("undo")
+    assert st.mesh.n_nodes == n0                                   # one undo step for the whole plan
+    assert st.nest_remove({"step": b["step"]})["ok"]
+
+
+def test_cli_merge_two_nests(parent_and_nests, tmp_path):
+    from oceanmeshstudio.cli import main
+    from oceanmeshstudio.io import read_mesh, write_mesh
+    base, n1, n2 = parent_and_nests
+    for nm, m in (("p.14", base), ("a.14", n1), ("b.14", n2)):
+        write_mesh(tmp_path / nm, m)
+    assert main(["merge", str(tmp_path / "p.14"), str(tmp_path / "a.14"), str(tmp_path / "b.14"), str(tmp_path / "out.14"),
+                 "--zone", "3", "--smooth", "2"]) == 0
+    out = read_mesh(tmp_path / "out.14")
+    assert out.n_nodes > base.n_nodes

@@ -6,6 +6,7 @@
   python -m oceanmeshstudio gui     [mesh.14] [--port 8765] [--utm 18N] [--dt 2] [--layer shoreline.shp] [--layer dem.tif@EPSG:26918]
   python -m oceanmeshstudio interp  mesh.14 dem.tif out.14 [--method ca|linear] [--N 1] [--offset 0] [--utm 18N]
   python -m oceanmeshstudio renumber mesh.14 out.14
+  python -m oceanmeshstudio merge   parent.14 nest1.14 [nest2.14 ...] out.14 [--zone 3 | --zone-m 2000] [--lock 2 | --lock-m 5000] [--grade 0.15] [--smooth 6]
   python -m oceanmeshstudio list
 
 Polygons are CSV or whitespace files of x y (or lon lat) rows in the mesh's own coordinates.
@@ -92,8 +93,14 @@ def main(argv=None):
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("bc", help="make open, mainland and island boundaries (ocean where deeper than --depth)")
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--depth", type=float, default=10.0); p.add_argument("--overwrite", action="store_true")
-    p = sub.add_parser("merge", help="merge a second mesh into the first (the second wins where they overlap)")
-    p.add_argument("mesh"); p.add_argument("insert"); p.add_argument("out"); p.add_argument("--gap", type=float, default=2.0)
+    p = sub.add_parser("merge", help="merge nest meshes into a parent in order, each on top (OceanMesh2D plus, with blend zones)")
+    p.add_argument("mesh", help="the parent mesh"); p.add_argument("files", nargs="+", help="nest meshes, then the output file")
+    p.add_argument("--zone", "--gap", dest="zone", type=float, default=3.0, help="blend zone width in parent elements (default 3)")
+    p.add_argument("--zone-m", type=float, help="blend zone width in metres (instead of --zone)")
+    p.add_argument("--lock", type=float, default=2.0, help="lock distance as a multiple of the nest's largest boundary edge (default 2)")
+    p.add_argument("--lock-m", type=float, help="lock distance in metres (instead of --lock)")
+    p.add_argument("--grade", type=float, default=0.15, help="size gradation across the gap (default 0.15)")
+    p.add_argument("--smooth", type=int, default=6, help="smoothing passes in the lock distance (default 6; 0: none)")
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("courant", help="remove nodes until the Courant number is at most --cr for time step --dt")
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--dt", type=float, required=True); p.add_argument("--cr", type=float, default=0.5)
@@ -138,9 +145,14 @@ def main(argv=None):
             out, cnt = make_bc(mesh, depth=a.depth)
             print(", ".join(f"{v} {k}" for k, v in cnt.items()))
         elif a.cmd == "merge":
-            from .meshops import merge
-            r = merge(mesh, read_mesh(a.insert).oriented(), gap=a.gap)
-            print(r.info.get("message")); out = r.mesh
+            from .meshops import merge_all
+            if len(a.files) < 2:
+                print("give at least one nest mesh and the output file"); return 2
+            a.out = a.files[-1]
+            opts = {"gap": a.zone, "width_m": a.zone_m, "lock": a.lock, "lock_m": a.lock_m, "grade": a.grade, "smooth": a.smooth}
+            out, steps = merge_all(mesh, [(read_mesh(f).oriented(), opts) for f in a.files[:-1]])
+            for f, s in zip(a.files[:-1], steps):
+                print(f"{f}: {s.get('message')}")
         else:
             from .meshops import bound_courant
             r = bound_courant(mesh, a.dt, a.cr)

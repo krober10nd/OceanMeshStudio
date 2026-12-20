@@ -101,6 +101,13 @@ from .. import cancel as CANCEL
 from .. import wind as W
 
 
+def _stop_check_safe():
+    try:
+        CANCEL.check()
+    except AttributeError:
+        pass
+
+
 def _build():
     from .. import build_info, version_text
     return {**build_info(), "text": version_text()}
@@ -124,6 +131,8 @@ class State:
         self.f13_meta = {}                       # nodal attributes read from a fort.13 that are not built in
         self.f13_default_set = set()             # attributes whose default the user set (written as the fort.13 default)
         self.dem_order = None                    # the elevation model stack: layer ids, coarsest first (later wins)
+        self.nest_plan = {}                      # nested meshes to merge: step id -> {mesh, path, name, layer}
+        self._nest_seq = 0
         self.thresholds = thresholds or Thresholds()
         self.undo, self.redo = [], []
         self.undo_depth = undo_depth
@@ -2995,7 +3004,7 @@ class State:
                 r = MO.extract(m, poly, keep=req.get("keep", "inside"))
             elif op == "merge":
                 other = read_mesh(clean_path(req["path"]))
-                r = MO.merge(m, other, gap=float(req.get("gap") or 2.0))
+                r = MO.merge(m, other, gap=float(req.get("gap") or 3.0))
             elif op == "courant":
                 if m.depth is None:
                     return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first."}
@@ -3013,6 +3022,177 @@ class State:
                        f"{m.n_nodes:,} -> {r.mesh.n_nodes:,} nodes; {over:,} nodes still over the limit "
                        f"(largest {np.nanmax(cr):.2f}: sharp corners, fixed nodes and narrow places)")
             return self._replace_mesh(r.mesh, f"{msg} ({time.time() - t0:.1f} s)")
+
+    # -- nested meshes merged into the current mesh (OceanMesh2D plus), with blend zones
+    def _ll(self, xy, geographic):
+        if geographic:
+            return np.asarray(xy, float)
+        ll = self.view.lonlat(np.asarray(xy, float))
+        if ll is None:
+            raise ValueError("the mesh has no coordinate system: say which it is in first")
+        return ll
+
+    def _merc_loops(self, loops, geographic):
+        out = []
+        for l in loops:
+            ll = self._ll(l, geographic)
+            out.append(lonlat_to_merc(ll[:, 0], ll[:, 1]).round(12).tolist())
+        return out
+
+    def nest_add(self, req):
+        """Add a mesh file to the nest plan, drawn as a layer (its edges, or its outline when it is large)."""
+        with self.lock:
+            if self.mesh is None:
+                return {"ok": False, "message": "Open or build the parent mesh first."}
+            try:
+                p = clean_path(req["path"])
+                m = read_mesh(p).oriented()
+            except (OSError, ValueError, KeyError) as e:
+                return {"ok": False, "message": f"could not read the nest mesh: {e}"}
+            if bool(m.geographic) != bool(self.mesh.geographic):
+                return {"ok": False, "message": "The nest and the parent must both be in longitude/latitude, or both in the "
+                                                "parent's projection: project one of them first."}
+            self._nest_seq += 1
+            sid = self._nest_seq
+            from ..meshops import _loops_of
+            loops = [m.xy[np.r_[l, l[:1]]] for l in _loops_of(m.tri)]
+            if m.n_elems <= 150_000:
+                e = m.edges
+                parts = [p2 for p2 in m.xy[e]] + loops
+                note = f"{m.n_nodes:,} nodes, {m.n_elems:,} elements (its edges)"
+            else:
+                parts = loops
+                note = f"{m.n_nodes:,} nodes, {m.n_elems:,} elements (its outline: too many edges to draw)"
+            parts = [self._ll(q, m.geographic) for q in parts]
+            name = req.get("name") or f"nest {sid}: {Path(p).name}"
+            L = G.LineLayer(name, str(p), G.CRS.geographic(), parts, [False] * len(parts), [note])
+            info = self._register_layer(L, role="nestmesh")
+            info["generated"] = L.info["generated"] = True
+            info["colour"] = L.info["colour"] = ["#d62728", "#2ca02c", "#9467bd", "#ff7f0e", "#17becf", "#8c564b"][(sid - 1) % 6]
+            L.generated = "nestmesh"
+            self.nest_plan[sid] = {"mesh": m, "path": str(p), "name": name, "layer": info["id"]}
+            from ..quality import element_quality, element_size
+            q, h = element_quality(m), element_size(m)
+            return {"ok": True, "step": sid, "layer": info, "name": name, "nodes": m.n_nodes, "elements": m.n_elems,
+                    "q_min": float(q.min()), "h_min": float(h.min()), "h_median": float(np.median(h))}
+
+    def nest_remove(self, req):
+        with self.lock:
+            s = self.nest_plan.pop(int(req["step"]), None)
+            if s is None:
+                return {"ok": False, "message": "no such nest"}
+            self.layers.pop(s["layer"], None)
+            return {"ok": True, "layer": s["layer"]}
+
+    def _plan_parent(self, upto, steps_before):
+        """The mesh a step is merged into: the current mesh with the earlier steps merged (cached)."""
+        m = self.mesh
+        if not steps_before:
+            return m
+        sig = json.dumps([self.version, [[int(s["step"]), s.get("settings") or {}] for s in steps_before]], sort_keys=True)
+        cache = getattr(self, "_plan_cache", None)
+        if cache and cache[0] == sig:
+            return cache[1]
+        for st in steps_before:
+            r = MO.merge(m, self.nest_plan[int(st["step"])]["mesh"], **self._merge_opts(self._zone_to_mesh(st.get("settings"))))
+            m = r.mesh
+        self._plan_cache = (sig, m)          # adjusting a later step does not merge the earlier ones again
+        return m
+
+    @staticmethod
+    def _merge_opts(s):
+        s = dict(s or {})
+        num = lambda k, d=None: d if s.get(k) in (None, "") else float(s[k])
+        o = {"gap": num("gap", 3.0), "width_m": num("width_m"), "lock": num("lock", 2.0), "lock_m": num("lock_m"),
+             "grade": num("grade", 0.15), "smooth": int(num("smooth", 6))}
+        if s.get("zone"):
+            o["zone"] = np.asarray(s["zone"], float)
+        return o
+
+    def _zone_to_mesh(self, settings):
+        """A drawn zone polygon comes in map coordinates; merge wants mesh coordinates."""
+        s = dict(settings or {})
+        if s.get("zone_merc"):
+            z = self.view.from_merc(np.asarray(s["zone_merc"], float))
+            s["zone"] = np.vstack([z, z[:1]]).tolist()
+        return s
+
+    def nest_zone(self, req):
+        """Outlines of a step's blend zone and lock line, to draw while its settings are adjusted."""
+        with self.lock:
+            st = self.nest_plan.get(int(req["step"]))
+            if st is None:
+                return {"ok": False, "message": "no such nest"}
+            try:
+                parent = self._plan_parent(int(req["step"]), req.get("before") or [])
+                o = self._merge_opts(self._zone_to_mesh(req.get("settings")))
+                o.pop("grade"); o.pop("smooth")
+                z = MO.merge_zone(parent, st["mesh"], **o)
+            except (ValueError, KeyError) as e:
+                return {"ok": False, "message": str(e)}
+            geo = parent.geographic
+            return {"ok": True, "footprint": self._merc_loops(z["footprint"], geo), "zone": self._merc_loops(z["zone"], geo),
+                    "lock": self._merc_loops(z["lock"], geo), "removed": z["removed"], "lock_m": z["lock_m"],
+                    "how": z["how"], "nest_edge_m": z["nest_edge_m"]}
+
+    def nest_preview(self, req, max_tris=200_000):
+        """Merge one step without keeping it: the stitched elements near the zone (with their quality) and the
+        report, to judge the settings."""
+        with self.lock:
+            st = self.nest_plan.get(int(req["step"]))
+            if st is None:
+                return {"ok": False, "message": "no such nest"}
+            t0 = time.time()
+            try:
+                parent = self._plan_parent(int(req["step"]), req.get("before") or [])
+                r = MO.merge(parent, st["mesh"], **self._merge_opts(self._zone_to_mesh(req.get("settings"))))
+            except (ValueError, KeyError) as e:
+                return {"ok": False, "message": str(e)}
+            if not r.changed:
+                return {"ok": False, "message": r.info.get("message", "nothing merged")}
+            out = r.mesh
+            o = self._merge_opts(self._zone_to_mesh(req.get("settings")))
+            z = MO.merge_zone(parent, st["mesh"], **{k: v for k, v in o.items() if k not in ("grade", "smooth")})
+            from ..patch import points_in_polygon
+            ll_out = self._ll(out.xy, out.geographic)
+            cen = ll_out[out.tri].mean(axis=1)
+            near = np.zeros(out.n_elems, bool)
+            for loop in z["lock"] or z["zone"]:
+                near |= points_in_polygon(cen, self._ll(loop, out.geographic))
+            idx = np.flatnonzero(near)[:max_tris]
+            from ..quality import element_quality
+            q = element_quality(out)
+            m = lonlat_to_merc(ll_out[:, 0], ll_out[:, 1])
+            tris = m[out.tri[idx]].round(12).tolist()
+            from ..quality import element_quality as EQ
+            qin = min(float(EQ(parent).min()), float(EQ(st["mesh"]).min()))
+            hist = np.histogram(q[idx], bins=20, range=(0, 1))[0].tolist() if len(idx) else []
+            return {"ok": True, "triangles": tris, "quality": q[idx].round(4).tolist(), "hist": hist,
+                    "inputs_min_quality": qin, **{k: v for k, v in r.info.items() if k != "message"},
+                    "message": r.info["message"] + f" (preview, {time.time() - t0:.1f} s)"}
+
+    def nest_merge_all(self, req):
+        """Merge the plan's steps in order into the current mesh, as one undo step."""
+        with self.lock:
+            steps = req.get("steps") or [{"step": k} for k in self.nest_plan]
+            if not steps:
+                return {"ok": False, "message": "Add nest meshes to the plan first."}
+            t0 = time.time()
+            m, reports = self.mesh, []
+            for k, st in enumerate(steps):
+                s = self.nest_plan.get(int(st["step"]))
+                if s is None:
+                    return {"ok": False, "message": f"step {st['step']} is not in the plan"}
+                _stop_check_safe()
+                r = MO.merge(m, s["mesh"], **self._merge_opts(self._zone_to_mesh(st.get("settings"))))
+                if not r.changed:
+                    return {"ok": False, "message": f"{s['name']}: {r.info.get('message')}"}
+                reports.append({"name": s["name"], **{x: y for x, y in r.info.items()}})
+                m = r.mesh
+            lines = [f"{i + 1}. {rp['name']}: {rp['message']}" for i, rp in enumerate(reports)]
+            out = self._replace_mesh(m, f"merged {len(reports)} nest mesh(es) in order ({time.time() - t0:.1f} s): " + " | ".join(lines))
+            out["steps"] = reports
+            return out
 
     def open_mesh(self, path):
         p = clean_path(path)
@@ -3485,6 +3665,16 @@ def make_handler(state: State):
                     return self._json(state.build_edgefx(req))
                 if path == "/api/build/estimate":
                     return self._json(state.build_estimate(req))
+                if path == "/api/nest/add":
+                    return self._json(state.nest_add(req))
+                if path == "/api/nest/remove":
+                    return self._json(state.nest_remove(req))
+                if path == "/api/nest/zone":
+                    return self._json(state.nest_zone(req))
+                if path == "/api/nest/preview":
+                    return self._json(state.nest_preview(req))
+                if path == "/api/nest/merge":
+                    return self._json(state.nest_merge_all(req))
                 if path == "/api/wind/info":
                     return self._json(state.wind_info(req))
                 if path == "/api/dems/order":

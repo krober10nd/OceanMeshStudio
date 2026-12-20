@@ -41,10 +41,13 @@ page errors. All parts are built in one chat, in the order A, B, C, D, E, F.
 - [x] E.4 Tests: parse a published best track; fort.22 rows; WTIMINC for each NWS; refusal on a projected mesh; State route
 
 ## F. Nested meshes with blend zones [9]
-- [ ] F.1 `meshops.merge` with a zone (width in elements or metres, or polygon), grading, smoothing with locked nodes, attributes by nearest node, weirs and boundaries kept
-- [ ] F.2 Nest meshes panel: ordered plan, each mesh a layer; blend zone and lock distance drawn on the map and dragged by handles; card controls (width, lock, gradation, smoothing, draw polygon, reset) update the drawing live; Preview (stale on change); Merge all (one undo step); report; settings in project files
-- [ ] F.3 `oceanmeshstudio merge` command line
-- [ ] F.4 Tests: two-level and three-level plans; minimum quality in the zone; depth and f13 carried; weir kept; browser script
+- [x] F.1 `meshops.merge` with a zone (width in elements or metres, or polygon), grading, smoothing with locked nodes, attributes by nearest node, weirs and boundaries kept
+- [x] F.2 Nest meshes panel: ordered plan, each mesh a layer; blend zone and lock distance drawn on the map and dragged by handles; card controls (width, lock, gradation, smoothing, draw polygon, reset) update the drawing live; Preview (stale on change); Merge all (one undo step); report; settings in project files
+- [x] F.3 `oceanmeshstudio merge` command line
+- [x] F.4 Tests: two-level and three-level plans; minimum quality in the zone; depth and f13 carried; weir kept; browser script
+
+- [x] F.5 Found when building: boundary elements dropped by the midpoint test, and every parent node given to the gap
+  filler (slow, too few gap nodes); both fixed (a small merge 8 s -> 1 s)
 
 ## G. Specs and docs
 - [ ] G.1 Guide sections for every part; pictures retaken on ECGC where they change

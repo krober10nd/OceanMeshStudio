@@ -302,40 +302,110 @@ def extract(mesh: Mesh, polygon_lonlat, keep="inside") -> OpResult:
     return OpResult(new, "extract", len(drop), {"message": f"kept {new.n_elems:,} elements ({len(drop):,} removed)"})
 
 
-def merge(base: Mesh, insert: Mesh, gap=2.0, itmax=40) -> OpResult:
-    """Merge `insert` into `base` (OceanMesh2D plus): base nodes under the inserted mesh or within `gap`
-    of its element sizes of its boundary are removed, the gap is seeded with points at sizes graded between
-    the two meshes, and the nodes of both are triangulated together; elements are kept where their centre
-    and edge midpoints lie inside either mesh's original footprint.  Boundaries must be remade afterwards."""
+MERGE_DEFAULTS = {"gap": 3.0, "width_m": None, "lock": 2.0, "lock_m": None, "grade": 0.15, "smooth": 6}
+
+
+def _merge_frame(base, insert):
     proj = TransverseMercator.centred_on(np.r_[base.xy[:, 0], insert.xy[:, 0]]) if base.geographic else None
-    fwd = (lambda xy: proj.forward(xy[:, 0], xy[:, 1])) if proj else (lambda xy: xy.copy())
+    fwd = (lambda xy: proj.forward(xy[:, 0], xy[:, 1])) if proj else (lambda xy: np.asarray(xy, float).copy())
+    return proj, fwd
+
+
+def _merge_zone(base, insert, fwd, gap=3.0, width_m=None, zone=None, lock=2.0, lock_m=None):
+    """Where a nest goes into its parent: the parent elements removed (under the nest, or within the blend zone:
+    `gap` parent elements of the nest's boundary, `width_m` metres, or inside the `zone` polygon given in mesh
+    coordinates), and the lock distance (beyond it nothing is smoothed): `lock_m` metres, else `lock` times the
+    nest's largest boundary edge (OceanMesh2D plus: twice its largest edge)."""
+    if base.geographic != insert.geographic:
+        raise ValueError("the parent and the nest must both be in longitude/latitude, or both in the same projection")
     Pb, Pi = fwd(base.xy), fwd(insert.xy)
-    bloops, iloops = _loops_of(base.tri), _loops_of(insert.tri)
-    bedges_poly, iedges_poly = ring_edges([Pb[l] for l in bloops]), ring_edges([Pi[l] for l in iloops])
+    iloops = _loops_of(insert.tri)
+    iedges_poly = ring_edges([Pi[l] for l in iloops])
     ibn = np.unique(np.concatenate(iloops))
-    li = np.hypot(*np.diff(np.vstack([Pi[l] for l in iloops]), axis=0).T)
+    li = np.hypot(*np.diff(np.vstack([np.vstack([Pi[l], Pi[l[:1]]]) for l in iloops]), axis=0).T)
     hloc = float(np.median(li)) if len(li) else 1.0
+    hmax = float(li.max()) if len(li) else hloc
     d_node, _ = cKDTree(Pi[ibn]).query(Pb, workers=-1)
-    # local base element size at each node: the gap is measured in base elements
-    he = _elem_size(Pb, base.tri)
-    hn = np.bincount(base.tri.ravel(), np.repeat(he, 3), base.n_nodes) / np.maximum(np.bincount(base.tri.ravel(), minlength=base.n_nodes), 1)
-    bad = inpoly(Pb, iedges_poly) | (d_node < gap * np.maximum(hn, hloc))
+    bad = inpoly(Pb, iedges_poly)
+    if zone is not None and len(zone) >= 3:
+        zq = fwd(np.asarray(zone, float)[:, :2])
+        bad |= inpoly(Pb, ring_edges([zq]))
+        how = "the drawn zone"
+    elif width_m is not None and float(width_m) > 0:
+        bad |= d_node < float(width_m)
+        how = f"{float(width_m):g} m"
+    else:
+        he = _elem_size(Pb, base.tri)
+        cnt = np.maximum(np.bincount(base.tri.ravel(), minlength=base.n_nodes), 1)
+        hn = np.bincount(base.tri.ravel(), np.repeat(he, 3), base.n_nodes) / cnt
+        bad |= d_node < float(gap) * np.maximum(hn, hloc)          # the zone is measured in parent elements
+        how = f"{float(gap):g} parent elements"
     drop = np.flatnonzero(bad[base.tri].any(axis=1))
+    lock_dist = float(lock_m) if lock_m not in (None, "") and float(lock_m) > 0 else float(lock) * hmax
+    return {"Pb": Pb, "Pi": Pi, "iloops": iloops, "iedges_poly": iedges_poly, "ibn": ibn, "hloc": hloc, "hmax": hmax,
+            "drop": drop, "lock": lock_dist, "how": how}
+
+
+def merge_zone(base: Mesh, insert: Mesh, gap=3.0, width_m=None, zone=None, lock=2.0, lock_m=None):
+    """The outlines to draw for a merge before it is made, in mesh coordinates: the nest's footprint, the blend
+    zone's outer edge (the parent elements removed) and the lock line (parent elements beyond it stay as they are)."""
+    proj, fwd = _merge_frame(base, insert)
+    Z = _merge_zone(base, insert, fwd, gap, width_m, zone, lock, lock_m)
+    back = (lambda P: _back(proj, P)) if proj else (lambda P: P)
+    out = {"footprint": [back(Z["Pi"][l]) for l in Z["iloops"]], "zone": [], "lock": [], "removed": int(len(Z["drop"])),
+           "lock_m": Z["lock"], "how": Z["how"], "nest_edge_m": Z["hloc"]}
+    if len(Z["drop"]):
+        Pb = Z["Pb"]
+        out["zone"] = [back(Pb[l]) for l in _loops_of(base.tri[Z["drop"]])]
+        hole_nodes = np.unique(base.tri[Z["drop"]].ravel())
+        d, _ = cKDTree(Pb[hole_nodes]).query(Pb[base.tri].mean(axis=1), workers=-1)
+        near = np.flatnonzero(d <= Z["lock"])
+        near = np.union1d(near, Z["drop"])
+        out["lock"] = [back(Pb[l]) for l in _loops_of(base.tri[near])]
+    return out
+
+
+def merge(base: Mesh, insert: Mesh, gap=3.0, itmax=40, width_m=None, zone=None, lock=2.0, lock_m=None, grade=0.15,
+          smooth=6) -> OpResult:
+    """Merge a nest mesh `insert` into a parent `base` (OceanMesh2D msh.plus, with the inset on top).
+
+    Parent elements under the nest or within the blend zone are removed: the zone is `gap` parent elements wide
+    (default 3), or `width_m` metres, or the `zone` polygon (mesh coordinates).  The gap is seeded with points at
+    sizes graded from both meshes at rate `grade` and everything is triangulated together; elements are kept where
+    their centre and edge midpoints lie inside either footprint.  Then nodes within the lock distance of the zone
+    (`lock_m` metres, else `lock` times the nest's largest boundary edge) are smoothed for `smooth` passes (moves
+    that only improve quality); nodes beyond it stay where they are.  Depths and nodal attributes go to every
+    node from the nearest node of the inputs, the nest winning ties; boundary strings and weirs are carried over."""
+    proj, fwd = _merge_frame(base, insert)
+    Z = _merge_zone(base, insert, fwd, gap, width_m, zone, lock, lock_m)
+    Pb, Pi, iloops, iedges_poly, ibn, hloc, drop = (Z[k] for k in ("Pb", "Pi", "iloops", "iedges_poly", "ibn", "hloc", "drop"))
     if len(drop) == 0:
         return OpResult(base, "merge", 0, {"message": "the meshes do not overlap: nothing merged"})
+    bedges_poly = ring_edges([Pb[l] for l in _loops_of(base.tri)])
     keep_el = np.ones(base.n_elems, bool)
     keep_el[drop] = False
+    if not keep_el.any():
+        return OpResult(base, "merge", 0, {"message": "the blend zone covers the whole parent mesh: make it narrower"})
     used_b = np.zeros(base.n_nodes, bool)
     used_b[base.tri[keep_el].ravel()] = True
-    # seed the gap (hole minus inserted footprint) with points graded between the two meshes' sizes
+    # seed the gap (hole minus the nest's footprint) with points at sizes graded from both meshes
     hloops = _loops_of(base.tri[drop])
     region = PolyRegion([Pb[l] for l in hloops], [Pi[l] for l in iloops], h=hloc)
-    hb_elem = _elem_size(Pb, base.tri)
     src = np.vstack([Pb[base.tri[keep_el]].mean(axis=1), Pi[insert.tri].mean(axis=1)])
-    val = np.r_[hb_elem[keep_el], _elem_size(Pi, insert.tri)]
+    val = np.r_[_elem_size(Pb, base.tri)[keep_el], _elem_size(Pi, insert.tri)]
     tr = cKDTree(src)
-    size = lambda Q: val[tr.query(Q, k=min(4, len(val)))[1]].reshape(len(Q), -1).min(axis=-1)
-    anchors = np.vstack([Pb[used_b], Pi[ibn]])
+    kk = min(16, len(val))
+    g = max(float(grade), 1e-3)
+
+    def size(Q):
+        d, i = tr.query(Q, k=kk, workers=-1)
+        d, i = d.reshape(len(Q), -1), i.reshape(len(Q), -1)
+        return (val[i] + g * d).min(axis=1)                    # graded: no faster than `grade` from any element
+    # only the nodes on the gap's edges hold the filling in place (the rest of the parent is far away; giving
+    # every parent node made each iteration triangulate the whole parent)
+    edge_b = np.unique(np.concatenate(hloops))
+    edge_b = edge_b[used_b[edge_b]]
+    anchors = np.vstack([Pb[edge_b], Pi[ibn]])
     p, _ = fill_region(region, size, anchors, itmax=itmax)
     gapP = p[len(anchors):]
     # triangulate everything together
@@ -345,35 +415,80 @@ def merge(base: Mesh, insert: Mesh, gap=2.0, itmax=40) -> OpResult:
     inside_fp = lambda Q: inpoly(Q, bedges_poly) | inpoly(Q, iedges_poly)
     ok = inside_fp(cen)
     for i, j in ((0, 1), (1, 2), (2, 0)):
-        ok &= inside_fp(0.5 * (Pall[tri[:, i]] + Pall[tri[:, j]]))
+        # just inside each edge: a boundary edge's own midpoint lies on the footprint, where inside is a coin toss
+        mid = 0.5 * (Pall[tri[:, i]] + Pall[tri[:, j]])
+        ok &= inside_fp(mid + 0.05 * (cen - mid))
     tri = tri[ok]
     q = _quality(Pall, tri)
     tri = tri[np.abs(q) > 1e-6]
     q = _quality(Pall, tri)
     tri[q < 0] = tri[q < 0][:, [0, 2, 1]]
     xy = _back(proj, Pall) if proj else Pall
-    attrs = {}
-    nbk = int(used_b.sum())
-    for k in set(base.node_attrs) & set(insert.node_attrs):
-        a, b = base.node_attrs[k], insert.node_attrs[k]
-        if a.ndim == 1 and b.ndim == 1 and not k.startswith("_"):
-            v = np.r_[a[used_b].astype(float), b.astype(float), np.full(len(gapP), np.nan)]
-            miss = np.isnan(v)
-            if miss.any():
-                known = np.flatnonzero(~miss)
-                _, nn = cKDTree(Pall[known]).query(Pall[miss], k=min(3, len(known)))
-                v[miss] = v[known[nn]].reshape(int(miss.sum()), -1).mean(axis=-1)
-            attrs[k] = v
-    out = Mesh(xy, tri, attrs, {}, [], geographic=base.geographic, title=base.title)
-    from .operators import delete_dangling, fill_holes, keep_largest_piece, make_traversable
+    out = Mesh(xy, tri, {}, {}, [], geographic=base.geographic, title=base.title)
+    from .operators import delete_dangling, fill_holes, hill_climb_smooth, keep_largest_piece, make_traversable
     out = make_traversable(delete_dangling(out.compact()).mesh).mesh
     out = keep_largest_piece(fill_holes(out).mesh).mesh
     out = _keep_bc(out, [base, insert])
+    # smoothing within the lock distance of the zone; everything beyond it stays
+    zone_pts = np.vstack([gapP, Pb[np.unique(np.concatenate(hloops))]]) if len(gapP) else Pb[np.unique(np.concatenate(hloops))]
+    dz, _ = cKDTree(zone_pts).query(fwd(out.xy), workers=-1)
+    region_nodes = dz <= Z["lock"]
+    moved = 0
+    if smooth and int(smooth) > 0 and region_nodes.any():
+        if out.geographic:
+            pl = out.planar()
+            r = hill_climb_smooth(pl, passes=int(smooth), region=region_nodes)
+            moved = r.changed
+            out = r.mesh.native(out)
+        else:
+            r = hill_climb_smooth(out, passes=int(smooth), region=region_nodes)
+            moved, out = r.changed, r.mesh
+    # depths and nodal attributes (after smoothing): from the nearest input node, the nest winning ties
+    Po = fwd(out.xy)
+    keys = [k for k in dict.fromkeys(list(insert.node_attrs) + list(base.node_attrs)) if not k.startswith("_")]
+    if keys:
+        di, ii = cKDTree(Pi).query(Po, workers=-1)
+        kb = np.flatnonzero(used_b)
+        db, ib = cKDTree(Pb[kb]).query(Po, workers=-1) if len(kb) else (np.full(len(Po), np.inf), np.zeros(len(Po), int))
+        from_nest = di <= db * (1 + 1e-9) + 1e-9
+        for k in keys:
+            a, b = base.node_attrs.get(k), insert.node_attrs.get(k)
+            if a is not None and b is not None and np.ndim(a) == np.ndim(b) and (np.ndim(a) == 1 or a.shape[1] == b.shape[1]):
+                v = np.where(from_nest[:, None] if np.ndim(a) > 1 else from_nest, b[ii], a[kb][ib])
+            elif b is not None:
+                v = b[ii]
+            elif a is not None:
+                v = a[kb][ib] if len(kb) else None
+            else:
+                v = None
+            if v is not None:
+                out.node_attrs[k] = np.asarray(v)
+    # quality where the meshes were stitched
+    zone_el = np.flatnonzero(region_nodes[out.tri].any(axis=1)) if len(region_nodes) == out.n_nodes else np.zeros(0, int)
+    Pq = fwd(out.xy)
+    qz = np.abs(_quality(Pq, out.tri[zone_el])) if len(zone_el) else np.zeros(0)
     nb = len(out.boundaries)
     tail = f"; {nb} boundary strings carried over" if nb else ""
-    return OpResult(out, "merge", len(drop), {"removed": int(len(drop)),
-                                             "message": f"merged: {len(drop):,} base elements replaced; "
-                                                        f"{out.n_nodes:,} nodes, {out.n_elems:,} elements{tail}"})
+    info = {"removed": int(len(drop)), "added_nodes": int(len(gapP)), "zone": Z["how"], "lock_m": Z["lock"],
+            "smoothed": int(moved), "zone_elements": int(len(zone_el)),
+            "zone_min_quality": float(qz.min()) if len(qz) else None, "zone_mean_quality": float(qz.mean()) if len(qz) else None,
+            "message": f"merged: {len(drop):,} parent elements replaced (zone {Z['how']}, lock {Z['lock']:,.0f} m); "
+                       f"{out.n_nodes:,} nodes, {out.n_elems:,} elements"
+                       + (f"; smallest quality in the zone {qz.min():.2f}" if len(qz) else "") + tail}
+    return OpResult(out, "merge", len(drop), info)
+
+
+def merge_all(parent: Mesh, nests, progress=None):
+    """Merge nests into a parent in order, each on top of the result so far: nests is a list of (mesh, settings)
+    with settings as merge's keywords.  Returns (mesh, list of per-step info)."""
+    out, steps = parent, []
+    for k, (m, opts) in enumerate(nests):
+        r = merge(out, m, **{**MERGE_DEFAULTS, **(opts or {})})
+        steps.append(r.info)
+        out = r.mesh
+        if progress:
+            progress(k + 1, len(nests))
+    return out, steps
 
 
 # ----------------------------------------------------------------------------- Courant number limit

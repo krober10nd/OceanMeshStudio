@@ -268,7 +268,7 @@ window cut around the region and saved as a GeoTIFF; the whole global file gives
 | Automatic improvement | Hill climb or one operator on the drawn area, the issues in view, all issues, the view or the whole mesh; renumber nodes (reverse Cuthill&ndash;McKee). |
 | Bathymetry | Interpolate from an elevation model by OceanMesh2D's GridData cell averaging or bilinear interpolation. |
 | Boundaries | OceanMesh2D make_bc: ocean where deeper than a depth, or on a nest outline for meshes built here; open boundaries (type 0), mainland (20), islands (21) and weir pairs (24). Mark a drawn area ocean or land to override. Or **set them by clicking**: pick a type (ocean, mainland, island, river inflow with type 22, or none), click a boundary node and then another; the boundary between them, the shorter way round, takes the type (Shift for the other way, the same node twice for a whole loop such as an island), with the path and its length shown as you move. The rest keeps its types; **Make the rest land** gives any edge still without a type mainland or island. Boundaries are shown as layers. |
-| Mesh operations | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge), **extract** (keep or remove the drawn area; a cut through water becomes open boundary), **merge** another mesh (the other wins; the gap is filled with graded elements, as OceanMesh2D plus), **Courant number limit** (remove nodes on edges that are too short for the time step, as CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
+| Mesh operations | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge), **extract** (keep or remove the drawn area; a cut through water becomes open boundary), **merge** other meshes (see *Nest meshes* below), **Courant number limit** (remove nodes on edges that are too short for the time step, as CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
 | Checks and thresholds, Detailed statistics | Courant check for a time step, issue thresholds, the OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
 
 On the ECGC mesh, **Fix the obvious ones** with *routine* changes kept automatically visited all 85 areas: 69 changes
@@ -287,7 +287,7 @@ oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--po
 oceanmeshstudio apply    fort.14 out.14 direct_smooth --issues --rings 2
 oceanmeshstudio interp   fort.14 dem.tif out.14 --method ca --N 1
 oceanmeshstudio bc       fort.14 out.14 --depth 10
-oceanmeshstudio merge    base.14 insert.14 out.14 --gap 2
+oceanmeshstudio merge    parent.14 nest1.14 [nest2.14 ...] out.14 --zone 3 [--zone-m 2000] [--lock 2 | --lock-m 5000] --grade 0.15 --smooth 6
 oceanmeshstudio courant  fort.14 out.14 --dt 2 --cr 0.5
 oceanmeshstudio renumber fort.14 out.14
 oceanmeshstudio project  fort.14 out.14 --to EPSG:5070 [--from "utm 18N"]
@@ -421,6 +421,35 @@ constituent's amplitude and phase, interpolated from the model's wet points near
 with every constituent, or atlas files named with `**` for the constituent, as in OceanMesh2D). Anything else
 (stations, output intervals) is edited in the file. Tidal and wind forcing require a geographic mesh; project
 the mesh to longitude/latitude before writing its fort.14 and fort.15.
+
+**Nest meshes** (Improve mesh &rsaquo; *Nest meshes*) puts finished meshes into the open one, as OceanMesh2D's
+`plus` with the inset on top: an alternative to building one multiscale mesh, and the usual way to bring a detailed
+estuary or harbour mesh into a regional one. The open mesh is the parent; *Add a nest mesh&hellip;* adds meshes to an
+ordered plan (each one later in the list goes on top, so a finer nest can sit inside an earlier one; &#9650;/&#9660;
+reorder). Each nest is drawn as a layer, and for the nest chosen with *show and adjust on the map*:
+* the **blend zone** (hatched, with a solid outer edge): the parent's elements under the nest and within this band are
+  removed and the gap is filled with elements whose sizes grade from both meshes at the **gradation** rate (0.15 by
+  default). Its width is in parent elements (3 by default, measured with the parent's local element size) or in
+  metres, or the zone can be drawn as a polygon around the nest (*Draw zone*);
+* the **lock line** (dashed): nodes within this distance of the zone are smoothed (*smoothing passes*, 6 by default;
+  each move only raises quality), and beyond it nothing moves. It is a multiple of the nest's largest boundary edge (2,
+  as OceanMesh2D's plus) or a distance in metres.
+
+Drag the zone's outer edge or the lock line on the map to change them (the card switches to metres and follows), or
+type the values; the drawing updates as you go and *Reset to defaults* puts them back. *Preview* merges that step
+without keeping it and draws the stitched elements coloured by quality (red under 0.3, amber under 0.6) with a small
+histogram and the smallest and mean quality in the zone against the inputs' worst; changing a setting marks the
+preview out of date. *Merge all* merges the nests in order as one undo step and reports each step. Depths and nodal
+attributes come to every node from the nearest node of the inputs (the nest's where they are equally near, so the
+nest's own nodes keep their values exactly); boundary strings and weirs away from the zones are carried over. The
+plan and its settings are kept in project files. The parent and the nests must be in the same coordinates (all in
+longitude/latitude, or all in the same projection). On the command line, `oceanmeshstudio merge` does the same with
+the same settings for every nest.
+
+Building this also fixed two old problems of merging: elements along the parent's outer boundary were sometimes
+dropped (a boundary edge's midpoint lies exactly on the footprint tested), and every parent node was given to the gap
+filler, which made a merge slow and left the gap with too few nodes; a small merge now takes about a second and a
+60,000-node parent about five.
 
 **Wind forcing** (basic, under *Wind* in Run control) sets ADCIRC's NWS and the WTIMINC line, as OceanMesh2D's
 Make_f15 options `NWS` and `WTIMNC`:

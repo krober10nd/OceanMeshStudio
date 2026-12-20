@@ -91,3 +91,22 @@ def test_part_e_wind(mesh_state, tmp_path):
     trk = _track_file(tmp_path)
     run_part("part_e", mesh_state, {"TRACK": str(trk), "OUTDIR": str(tmp_path)})
     assert (tmp_path / "fort.22").exists() and "WTIMINC" in (tmp_path / "fort.15").read_text()
+
+
+def test_part_f_nest_meshes(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.io import write_mesh
+    from oceanmeshstudio.meshops import extract, remesh_patch
+    from oceanmeshstudio.synthetic import coastal_mesh
+    base = coastal_mesh(4000, seed=7, defects=False)
+    lo, hi = base.xy.min(0), base.xy.max(0)
+    c, span = (lo + hi) / 2, (hi - lo).min()
+    def nest(w, h, src):
+        cx, cy = c[0], c[1] - 0.05 * span
+        poly = np.array([[cx - w, cy - w], [cx + w, cy - w], [cx + w, cy + w], [cx - w, cy + w], [cx - w, cy - w]])
+        e = extract(src, poly).mesh
+        return remesh_patch(e, None, elements=np.arange(e.n_elems), h=h).mesh
+    n1 = nest(0.12 * span, 300.0, base)
+    n2 = nest(0.05 * span, 150.0, n1)
+    write_mesh(tmp_path / "n1.14", n1); write_mesh(tmp_path / "n2.14", n2)
+    run_part("part_f", State(base, None), {"NEST1": str(tmp_path / "n1.14"), "NEST2": str(tmp_path / "n2.14")})
