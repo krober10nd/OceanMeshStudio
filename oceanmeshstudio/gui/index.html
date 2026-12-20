@@ -3298,7 +3298,7 @@ function newNest(outlineId, name) {
   const k = S.nests.length;
   const h0 = k === 0 ? 1000 : Math.max(10, Math.round((S.nests[k - 1].h0 || 1000) / 5));
   const n = { name: name || (k === 0 ? "outer domain" : `nest ${k + 1}`), outline: outlineId ?? "extent", h0, source: "vector", level: 0,
-              floodplain: "", window: k === 0 ? 5 : 0, min_area: "", dems: demLayers().map(L => L.info.id), enabled: true, size: defaultSize(h0) };
+              floodplain: "", window: 0, min_area: "", dems: demLayers().map(L => L.info.id), enabled: true, size: defaultSize(h0) };
   // shorelines: the outer nest uses every shoreline layer; a nest inside it uses the shoreline layers lying within its
   // outline, or else the same as the nest before it
   const shores = shorelineLayers();
@@ -3448,7 +3448,7 @@ function renderNests() {
         <label>h0, smallest element (m)</label><input type="number" class="h0" value="${n.h0}" min="0.1" step="any">
         <label>shoreline from</label><select class="src"><option value="vector" ${n.source === "vector" ? "selected" : ""}>shoreline layers</option><option value="dem" ${n.source === "dem" ? "selected" : ""}>elevation contour</option></select>
         <label class="lvl">${n.source === "dem" ? "contour level (m)" : "floodplain up to (m)"}</label><input type="number" class="lv" step="any" value="${n.source === "dem" ? n.level : n.floodplain}" placeholder="${n.source === "dem" ? "0" : "off"}">
-        <label title="Moving average over this many shoreline points (OceanMesh2D window). 0 or 1 turns it off; in a nest it shifts a detailed shoreline, so it is off there by default.">shoreline smoothing (points; 0 = off)</label><input type="number" class="win" value="${n.window}" min="0" max="25">
+        <label title="Moving average over this many shoreline points (OceanMesh2D window). 0 or 1 turns it off. Off by default: smoothing moves the meshing boundary off the shoreline.">shoreline smoothing (points; 0 = off)</label><input type="number" class="win" value="${n.window}" min="0" max="25">
         <label>drop polygons under (km&sup2;)</label><input type="number" class="ma" value="${n.min_area}" placeholder="(4 h0)&sup2;" step="any">
       </div>
       <div class="smo" style="display:${n.outline !== "extent" && n.outline !== undefined ? "block" : "none"}">

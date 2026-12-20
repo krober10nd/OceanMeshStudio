@@ -254,7 +254,8 @@ class Nest:
     dems: list = field(default_factory=list)           # RasterLayers, later ones take precedence (coarsest to finest)
     h0: float = 1000.0
     min_area: float | None = None          # m^2; default (4 h0)^2
-    window: int = 5                        # moving average of shoreline vertices (OceanMesh2D 'window')
+    window: int = 0                        # moving average of shoreline vertices (OceanMesh2D 'window'); off by default
+                                           # because it moves the meshing boundary off the shoreline
     source: str = "vector"                 # 'vector' | 'dem' (shoreline = contour of the elevation model)
     level: float = 0.0                     # contour level for source='dem' (metres, positive up)
     floodplain: float | None = None        # also mesh ground below this elevation (vector source)

@@ -1593,7 +1593,7 @@ class State:
                 name=s.get("name") or f"nest {k + 1}", outline=outline,
                 shorelines=self._lines(s.get("shorelines")), dems=self._rasters(s.get("dems")),
                 h0=num("h0", 1000.0), min_area=None if s.get("min_area") in (None, "") else float(s["min_area"]) * 1e6,
-                window=int(num("window", 5)), source=s.get("source", "vector"), level=num("level", 0.0),
+                window=int(num("window", 0)), source=s.get("source", "vector"), level=num("level", 0.0),
                 floodplain=num("floodplain"), size=size_options(s.get("size") or {}),
                 features=[(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in s.get("features", [])],
                 channels=self._lines(s.get("channels")), constraints=self._lines(s.get("constraints")),

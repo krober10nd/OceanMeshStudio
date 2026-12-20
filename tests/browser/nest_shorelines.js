@@ -5,7 +5,8 @@ module.exports = async (page, h) => {
   await page.evaluate((ids) => { S.nests = []; newNest(ids["domain"], "outer"); newNest(ids["nest outline"], "inner"); setStage(1); openSection("b-nests"); renderNests(); }, ids);
   let sh = await page.evaluate(() => S.nests.map(n => nestShorelines(n)));
   h.ok(JSON.stringify(sh) === JSON.stringify([[ids.coarse], [ids.coarse]]), 'before the fine shoreline: both nests use the coarse one');
-  h.ok(await page.evaluate(() => S.nests[0].window === 5 && S.nests[1].window === 0), 'smoothing 5 in the outer nest, off in the inner');
+  h.ok(await page.evaluate(() => S.nests[0].window === 0 && S.nests[1].window === 0), 'smoothing off by default in every nest, the outer one included');
+  h.ok(/moves the meshing boundary/.test(await page.$eval('#nestlist .win', e => e.previousElementSibling.title)), 'the tooltip says why it is off');
   h.ok(/0 = off/.test(await page.$eval('#nestlist', e => e.innerText)), 'smoothing label says how to turn it off');
   const fine = await page.evaluate(async (p) => (await addLayerPath(p, null, 'shoreline')).id, process.env.FINE);
   await h.idle(); await page.waitForTimeout(300);

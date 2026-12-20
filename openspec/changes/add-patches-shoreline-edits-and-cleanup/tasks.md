@@ -27,10 +27,12 @@
 - [ ] Guide text (what removal does; fast copies stay in the cache)
 
 ## Part C: shoreline smoothing off by default
-- [ ] `window` default 0 in `domain.Nest`, the server and new nests on the page; tooltip
-- [ ] ECGC example follows the default (off); measure again and update the numbers in specs and guide
-- [ ] Tests: a new nest has window 0; a project with window 5 keeps it; browser check `nest_shorelines.js` updated
-- [ ] Guide text
+- [x] `window` default 0 in `domain.Nest`, the server and new nests on the page; tooltip
+- [x] ECGC example follows the default (off): `newNest` gives every nest 0, the example included
+- [ ] Measure the ECGC numbers again on Keith's machine (GSHHS and SRTM15+ are not on the build machine) and update
+      the specs, the README and the guide (the guide says they are being measured again)
+- [x] Tests: a new nest has window 0; a project with window 5 keeps it; browser check `nest_shorelines.js` updated
+- [x] Guide text
 
 ## Part D: edit imported shorelines
 - [ ] .dbf attributes read and written; GeoJSON properties kept; records follow splits and deletions

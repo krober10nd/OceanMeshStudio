@@ -81,6 +81,25 @@ def test_server_builds_nests_with_their_own_shorelines():
     assert nests[1].window == 0
 
 
+
+def test_smoothing_off_by_default_everywhere():
+    """Shoreline smoothing is off by default in every nest (it moves the meshing boundary off the shoreline); a
+    value given explicitly, as an older project holds, is kept."""
+    from oceanmeshstudio.domain import Domain, Nest
+    from oceanmeshstudio.gui.server import State
+    assert Nest("n").window == 0
+    st = State(None, None)
+    w = st._register_layer(lines("domain", OUTER[:-1]), role="domain")["id"]
+    c = st._register_layer(COARSE, role="shoreline")["id"]
+    nests = st._nests_from_specs([{"name": "outer", "outline": w, "h0": 2000, "shorelines": [c]},
+                                  {"name": "old", "outline": w, "h0": 2000, "shorelines": [c], "window": 5}])
+    assert nests[0].window == 0 and nests[1].window == 5
+    # with the default, the meshing boundary passes through the resampled shoreline points: no moving average
+    notes = lambda **kw: [t for d in Domain([Nest("outer", outline=[OUTER], shorelines=[COARSE], h0=2000.0, **kw)]).data
+                          for t in d.notes]
+    assert not any("smoothed over" in t for t in notes())
+    assert any("smoothed over 5 points" in t for t in notes(window=5))
+
 # ----------------------------------------------------------------------------- B: constraints kept and dropped
 def test_constraint_fates_and_per_layer_counts():
     from oceanmeshstudio.domain import Domain, Nest
