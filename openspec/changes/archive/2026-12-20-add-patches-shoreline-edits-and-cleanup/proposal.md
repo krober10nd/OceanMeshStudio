@@ -5,7 +5,8 @@ Status: proposed 2026-12-20 on `dev-v1.5` (part of 1.5.0), at Keith's request. D
 - patches over 20,000 elements warn, then run;
 - the ECGC example follows the new smoothing default;
 - removing a nest's outline layer removes the nest.
-Not built yet.
+Built 2026-12-20 on `dev-v1.5` in five commits (parts C, B, E, D, A). Still to do on Keith's machine: measure the ECGC
+reference numbers again with smoothing off (GSHHS and SRTM15+ are not on the build machine).
 
 ## Why
 1. **Small fixes need a quicker tool than Generate.** Coastal meshes often have a narrow gap between the mesh and the

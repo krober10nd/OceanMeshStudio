@@ -66,5 +66,5 @@
 - [x] Guide text
 
 ## Finish
-- [ ] `python -m pytest -q` passes; no page errors in any browser check
-- [ ] Archive the change and fold the deltas into the specs
+- [x] `python -m pytest -q` passes; no page errors in any browser check
+- [x] Archive the change and fold the deltas into the specs
