@@ -79,3 +79,52 @@ def test_server_builds_nests_with_their_own_shorelines():
                                   {"name": "inner", "outline": o, "h0": 500, "shorelines": [f], "window": 0}])
     assert [L.name for L in nests[0].shorelines] == ["coarse"] and [L.name for L in nests[1].shorelines] == ["fine"]
     assert nests[1].window == 0
+
+
+# ----------------------------------------------------------------------------- B: constraints kept and dropped
+def test_constraint_fates_and_per_layer_counts():
+    from oceanmeshstudio.domain import Domain, Nest
+    from oceanmeshstudio.edgefx import SizeOptions, build_size
+    from oceanmeshstudio.constraints import FATES, build_constraints, fate_pieces
+    t = np.linspace(0, 1, 60)
+    road = np.c_[-75.9 + 0.8 * t, np.full(60, 38.5)]                   # crosses the coast at -75.30: its east end dropped
+    levee = np.c_[-75.7 + 0.0 * t, 38.3 + 0.4 * t]                     # crosses the road: a conflict
+    speck = np.array([[-75.85, 38.2], [-75.849, 38.2]])                  # far shorter than a size: too short
+    roads = G.LineLayer("roads", "", CRS.geographic(), [road, speck], [False, False])
+    levees = G.LineLayer("levees", "", CRS.geographic(), [levee], [False])
+    D = Domain([Nest("n", [OUTER], [COARSE], h0=1000.0, size=SizeOptions(h0=1000.0, dis=0.2, max_el=3000.0), constraints=[roads, levees])])
+    S = build_size(D)
+    cs = build_constraints(D, S)
+    assert len(cs.fate) == len(cs.all_points) == cs.stats["points_in"]
+    assert cs.stats["near_boundary"] > 0 and cs.stats["conflicts"] > 0
+    ll = D.to_lonlat(cs.all_points)
+    assert (cs.fate[ll[:, 0] > -75.30] == 1).all()                      # on land or at the coast: near the boundary
+    rows = {r["layer"]: r for r in cs.per_layer}
+    assert set(rows) == {"roads", "levees"}
+    for r in rows.values():
+        assert r["points"] == sum(r[f] for f in FATES)
+    assert rows["roads"]["kept"] + rows["levees"]["kept"] == cs.stats["points"]
+    assert rows["roads"]["near_boundary"] > 0
+    pieces = fate_pieces(cs)
+    kinds = {f for f, _, _ in pieces}
+    assert 0 in kinds and 1 in kinds and 2 in kinds
+    # a dropped piece reaches the kept point next to it, so the two join on the map
+    kept = {tuple(np.round(p, 6)) for p in cs.points}
+    drop_ends = [tuple(np.round(Q[0], 6)) for f, _, Q in pieces if f == 1] + [tuple(np.round(Q[-1], 6)) for f, _, Q in pieces if f == 1]
+    assert any(e in kept for e in drop_ends)
+
+
+def test_state_constraint_preview_has_pieces_and_table(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    st = State(None, None)
+    dom = st._register_layer(lines("domain", OUTER[:-1]), role="domain")["id"]
+    sh = st._register_layer(COARSE, role="shoreline")["id"]
+    t = np.linspace(0, 1, 40)
+    cid = st._register_layer(G.LineLayer("roads", "", CRS.geographic(), [np.c_[-75.9 + 0.8 * t, np.full(40, 38.5)]], [False]), role="constraint")["id"]
+    req = {"nests": [{"name": "n", "outline": dom, "h0": 1000, "shorelines": [sh], "window": 0, "size": {"dis": 0.2, "max_el": 3000}}],
+           "constraints": [cid]}
+    assert st.build_domain(req)["ok"]
+    assert st.build_edgefx(req)["ok"]
+    r = st.constraints_preview({"collar": 0.5, "clean": True})
+    assert r["ok"] and r["per_layer"][0]["layer"] == "roads" and r["dropped"]
+    assert {d["reason"] for d in r["dropped"]} <= {"near_boundary", "conflict", "short"}

@@ -148,3 +148,17 @@ def test_nest_shorelines(tmp_path):
     fine.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
                     "geometry": {"type": "Polygon", "coordinates": [ring]}}]}))
     run_part("nest_shorelines", st, {"FINE": str(fine)})
+
+
+def test_constraints_view():
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    t = np.linspace(0, 1, 40)
+    st._register_layer(G.LineLayer("roads", "", CRS.geographic(), [np.c_[-75.9 + 0.8 * t, np.full(40, 38.5)],
+                                                                    np.c_[np.full(40, -75.7), 38.3 + 0.4 * t]], [False, False]), role="constraint")
+    run_part("constraints_view", st)

@@ -2599,9 +2599,16 @@ class State:
                       f"(within {collar:g} h of another constraint or crossing it), {st['short']:,} in pieces too short" if clean else "; not cleaned")
                    + f" ({time.time() - t0:.1f} s)")
             self.log.append(msg)
+            from ..constraints import FATES, fate_pieces
+            pieces = []
+            for f, name, Q in fate_pieces(cs):
+                if f == 0:
+                    continue                                    # kept pieces are the chains above
+                qll = D.to_lonlat(Q)
+                pieces.append({"reason": FATES[f], "layer": name, "pts": lonlat_to_merc(qll[:, 0], qll[:, 1]).round(10).tolist()})
             return {"ok": True, "stats": st, "message": msg, "chains": chains, "closed": closed,
                     "h": (cs.h / np.maximum(k, 1e-12)).round(2).tolist(), "points": mm.round(10).tolist(),
-                    "conflicts": cm.round(10).tolist(), "collar": collar}
+                    "conflicts": cm.round(10).tolist(), "collar": collar, "dropped": pieces, "per_layer": cs.per_layer}
 
     def edgefx_style(self, req):
         with self.lock:
@@ -2818,9 +2825,16 @@ class State:
                     ok = d < 1e-7
                     E = set(map(tuple, np.sort(mesh.edges, axis=1).tolist()))
                     sg = cset.segs[ok[cset.segs[:, 0]] & ok[cset.segs[:, 1]]]
-                    have = sum(tuple(sorted((int(idx[a]), int(idx[b])))) in E for a, b in sg.tolist())
+                    present = np.array([tuple(sorted((int(idx[a]), int(idx[b])))) in E for a, b in cset.segs.tolist()], bool)
+                    present &= ok[cset.segs[:, 0]] & ok[cset.segs[:, 1]]
+                    have = int(present.sum())
                     job["log"].append(f"constraint edges in the final mesh: {have:,} of {len(cset.segs):,}"
-                                      + ("" if have == len(cset.segs) else " (the rest were changed by cleaning or lie where elements were removed)"))
+                                      + ("" if have == len(cset.segs) else f"; {len(cset.segs) - have:,} are not edges (changed by cleaning, or where elements were removed): marked on the map"))
+                    miss = cset.segs[~present]
+                    mll = D.to_lonlat(cset.points)
+                    mm = lonlat_to_merc(mll[:, 0], mll[:, 1])
+                    job["constraints"] = {"segments": int(len(cset.segs)), "edges": have,
+                                          "missing": mm[miss].round(10).tolist() if len(miss) else []}
                 if bc and bc != "none":
                     mesh, cnt = BC.make_bc(mesh, method="domain", domain=D)
                     job["log"].append("boundaries: " + ", ".join(f"{v} {k}" for k, v in cnt.items() if v))
@@ -3605,7 +3619,8 @@ def make_handler(state: State):
                     j = state.job or {}
                     return self._json({"running": bool(j.get("running")), "done": bool(j.get("done")), "error": j.get("error"),
                                        "progress": j.get("progress", 0), "log": (j.get("log") or [])[-6:],
-                                       "cancelled": bool(j.get("cancelled"))})
+                                       "cancelled": bool(j.get("cancelled")),
+                                       "constraints": j.get("constraints") if not j.get("running") else None})
                 if parts[:2] == ["api", "layer"] and len(parts) == 4 and parts[3] == "vertices":
                     with state.lock:
                         lay = state.layers.get(int(parts[2]))

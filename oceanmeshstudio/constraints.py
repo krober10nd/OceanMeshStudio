@@ -34,6 +34,16 @@ class ConstraintSet:
     conflicts: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))   # dropped points (projected)
     stats: dict = field(default_factory=dict)
     closed: list = field(default_factory=list)     # per chain: a closed ring
+    # every resampled point before cleaning, and what became of it (for showing what is kept and what is dropped)
+    all_points: np.ndarray = field(default_factory=lambda: np.zeros((0, 2)))
+    all_chain: np.ndarray = field(default_factory=lambda: np.zeros(0, np.int64))   # input chain of each point
+    fate: np.ndarray = field(default_factory=lambda: np.zeros(0, np.int8))         # FATES index
+    chain_layer: list = field(default_factory=list)                                 # layer name of each input chain
+    chain_closed: list = field(default_factory=list)
+    per_layer: list = field(default_factory=list)                                   # [{layer, points, kept, ...}]
+
+
+FATES = ("kept", "near_boundary", "conflict", "short")
 
 
 def resample_chain(q, size, h_floor, closed):
@@ -64,7 +74,7 @@ def resample_chain(q, size, h_floor, closed):
 def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, clean=True):
     """Resample and clean the constraint layers of every nest of `domain` with the size function `size`.
     Returns a ConstraintSet in the domain's projected coordinates."""
-    chains, closed_of = [], []
+    chains, closed_of, layer_of = [], [], []
     for k, Dk in enumerate(domain.data):
         for L in Dk.nest.constraints:
             for part, c in zip(L.parts, getattr(L, "closed", [False] * len(L.parts))):
@@ -74,11 +84,13 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
                 if len(q) >= 2:
                     chains.append(q)
                     closed_of.append(bool(c) and len(q) >= 3)
+                    layer_of.append(getattr(L, "name", "constraint"))
     n_in = len(chains)
     n_pts_in = int(sum(len(q) for q in chains))
     if not chains:
         return ConstraintSet(np.zeros((0, 2)), np.zeros((0, 2), np.int64), np.zeros(0, np.int64), np.zeros(0),
-                             collar, stats={"chains_in": 0, "points_in": 0, "chains": 0, "points": 0, "segments": 0})
+                             collar, stats={"chains_in": 0, "points_in": 0, "chains": 0, "points": 0, "segments": 0,
+                                            "near_boundary": 0, "conflicts": 0, "short": 0})
     P = np.vstack(chains)
     cid = np.repeat(np.arange(len(chains)), [len(q) for q in chains])
     pos = np.concatenate([np.arange(len(q)) for q in chains])
@@ -92,6 +104,7 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
     near = d > -boundary_gap * h
     n_boundary = int(near.sum())
     keep &= ~near
+    fate = np.where(near, 1, 0).astype(np.int8)
     if clean and len(P) > 1:
         # 2. conflicts with other constraints (points and segment midpoints), or with far parts of the same one
         seg_a = np.flatnonzero((pos[:-1] + 1 == pos[1:]) & (cid[:-1] == cid[1:]))
@@ -143,6 +156,7 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
                     lose[sa[loser]] = True
                     lose[sb[loser]] = True
         n_conflict = int((lose & keep).sum())
+        fate[lose & keep] = 2
         keep &= ~lose
         conflicts = P[lose]
     if len(conflicts) == 0:
@@ -170,6 +184,7 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
             run = idx[a:b]
             if len(run) < min_points:
                 n_short += len(run)
+                fate[run] = 3
                 continue
             m = len(run)
             pts_out.append(P[run]); h_out.append(h[run]); ch_out.append(np.full(m, nchain))
@@ -182,7 +197,41 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
         pts, hh, ch, sg = np.zeros((0, 2)), np.zeros(0), np.zeros(0, np.int64), np.zeros((0, 2), np.int64)
     stats = {"chains_in": n_in, "points_in": n_pts_in, "near_boundary": n_boundary, "conflicts": n_conflict,
              "short": n_short, "chains": int(nchain), "points": int(len(pts)), "segments": int(len(sg))}
-    return ConstraintSet(pts, sg, ch, hh, collar, conflicts, stats, ring)
+    per_layer = []
+    for name in dict.fromkeys(layer_of):
+        sel = np.isin(cid, [i for i, x in enumerate(layer_of) if x == name])
+        row = {"layer": name, "lines": int(sum(x == name for x in layer_of)), "points": int(sel.sum())}
+        row.update({f: int((fate[sel] == i).sum()) for i, f in enumerate(FATES)})
+        per_layer.append(row)
+    return ConstraintSet(pts, sg, ch, hh, collar, conflicts, stats, ring, P, cid, fate, layer_of, list(closed_of), per_layer)
+
+
+def fate_pieces(cs):
+    """The input chains cut into runs of one fate, dropped runs reaching to the neighbouring points so that kept and
+    dropped pieces join on the map: [(fate index, layer name, (k, 2) projected points)]."""
+    out = []
+    P, cid, fate = cs.all_points, cs.all_chain, cs.fate
+    for c in range(len(cs.chain_layer)):
+        idx = np.flatnonzero(cid == c)
+        if not len(idx):
+            continue
+        ring = cs.chain_closed[c]
+        f = fate[idx]
+        if ring and (f == f[0]).all():
+            out.append((int(f[0]), cs.chain_layer[c], np.vstack([P[idx], P[idx[:1]]])))
+            continue
+        if ring:                                  # start at a change of fate, so no run wraps around
+            r0 = int(np.flatnonzero(f != np.roll(f, 1))[0])
+            idx, f = np.roll(idx, -r0), np.roll(f, -r0)
+            idx, f = np.r_[idx, idx[:1]], np.r_[f, f[:1]]
+        cuts = np.r_[0, np.flatnonzero(np.diff(f)) + 1, len(f)]
+        for a, b in zip(cuts[:-1], cuts[1:]):
+            lo, hi = (max(a - 1, 0), min(b + 1, len(f))) if f[a] else (a, b)
+            pts = P[idx[lo:hi]]
+            if len(pts) == 1:
+                pts = np.vstack([pts, pts])
+            out.append((int(f[a]), cs.chain_layer[c], pts))
+    return out
 
 
 # ----------------------------------------------------------------------------- edge recovery

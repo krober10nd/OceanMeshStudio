@@ -11,10 +11,10 @@
   shoreline overlap the land between them became water (both lines were boundary); one shoreline per nest avoids it
 
 ## B. Constraints kept and dropped
-- [ ] B.1 `build_constraints` records each resampled point's fate and source layer; per-layer stats
-- [ ] B.2 Preview: kept (green) and dropped pieces by reason, legend, per-layer table, originals hidden
-- [ ] B.3 Generation reports and marks segments that could not be recovered as edges
-- [ ] B.4 Tests: reasons and per-layer counts; browser
+- [x] B.1 `build_constraints` records each resampled point's fate and source layer; per-layer stats
+- [x] B.2 Preview: kept (green) and dropped pieces by reason, legend, per-layer table, originals hidden
+- [x] B.3 Generation reports and marks segments that could not be recovered as edges
+- [x] B.4 Tests: reasons and per-layer counts; browser
 
 ## C. Build stage
 - [ ] C.1 Shorter hints and notes in Inputs, Nests, Mesh size, Generate (no control changes)

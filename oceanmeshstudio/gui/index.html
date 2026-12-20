@@ -422,8 +422,9 @@
       <div class="opts" id="hfbox"><b>Constraints (high-fidelity meshing)</b>
         <div class="small">Line layers with the role <i>constraint</i> (thalwegs, levees, roads, contours&hellip;) are resampled by the size function into fixed points and kept as element edges (constrained Delaunay by edge recovery), as OceanMesh2D's high-fidelity meshing. <span id="hfcount"></span></div>
         <div class="row">collar <input type="number" id="hfcollar" value="0.5" min="0.1" max="2" step="0.05" style="width:52px"> &times; h <label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hfclean" checked> drop close, crossing and short pieces</label></div>
-        <div class="row"><button id="hfprev">Preview the resampled constraints</button><label class="row" style="margin:0"><input type="checkbox" id="hfcollars" checked> collars</label></div>
-        <div class="small" id="hfinfo"></div></div>
+        <div class="row"><button id="hfprev">Preview the resampled constraints</button></div>
+        <div class="row small"><label class="row" style="margin:0"><input type="checkbox" id="hfcollars"> collars</label><label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hforig"> the original lines</label></div>
+        <div class="small" id="hfinfo"></div><div id="hftable"></div></div>
       <button id="bgen" class="primary">Generate mesh</button>
       <div class="row" style="align-items:center"><div class="bar" style="flex:1"><div id="gbar"></div></div><button id="genstop" style="display:none" title="Stop the generation (Esc); the mesh is not changed">&#9632; Stop</button></div>
       <div id="genlog"></div>
@@ -1126,6 +1127,7 @@ function drawLayers(kind) {
   const order = [...S.layerGL.values()].reverse();          // first in the list is drawn on top
   for (const L of order) {
     if (L.info.kind !== kind || !L.visible) continue;
+    if (kind !== "raster" && hideConstraintLayer(L)) continue;        // the constraint preview draws them instead
     if (kind === "raster") {
       const b = L.info.merc_bbox;
       gl.useProgram(TILE.p); gl.bindVertexArray(emptyVAO);
@@ -3211,20 +3213,39 @@ function renderHfCount() {
   const n = inputLines().filter(L => L.role === "constraint" || (L.role === "feature" && L.both));
   $("hfcount").innerHTML = n.length ? `<b>${n.length} constraint layer${n.length > 1 ? "s" : ""}</b>: ${n.map(L => L.info.name).join(", ")}.` : "No constraint layer yet.";
 }
+const HF_STYLE = {          // what happens to each piece of a constraint line
+  kept: { colour: "#1a7f37", label: "kept: becomes element edges", dash: [] },
+  near_boundary: { colour: "#e67e00", label: "dropped: within half a size of the boundary", dash: [6, 4] },
+  conflict: { colour: "#d32f2f", label: "dropped: within the collar of another constraint, or crossing it", dash: [6, 4] },
+  short: { colour: "#7a7a7a", label: "dropped: piece too short (under 3 points)", dash: [2, 4] },
+  missing: { colour: "#8e24aa", label: "kept but not an edge of the generated mesh", dash: [] },
+};
 async function hfPreview() {
   if (!S.build.efx) { toast("Build the domain and the size function first: constraints are resampled with it.", "err"); return; }
   busy(true, "Resampling the constraints...");
   let r; try { r = await post("/api/build/constraints", { collar: +$("hfcollar").value || 0.5, clean: $("hfclean").checked }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
   if (!r.ok) { toast(r.message, "err"); return; }
-  S.hf = r; $("hfinfo").innerHTML = r.message + (r.points.length ? `<br><span style="color:#c2185b">&#9679;</span> fixed points, shaded collars (${r.collar} &times; local size), <span style="color:#d32f2f">&#10005;</span> dropped in conflicts.` : "");
-  logLine(r.message); redrawOverlay();
+  S.hf = r; renderHfInfo(); logLine(r.message); redraw();
 }
+function renderHfInfo() {
+  const H = S.hf; if (!H) { $("hfinfo").innerHTML = ""; $("hftable").innerHTML = ""; return; }
+  const st = H.stats || {}, sw = (k, n) => `<span style="display:inline-block;width:18px;height:0;border-top:3px ${HF_STYLE[k].dash.length ? "dashed" : "solid"} ${HF_STYLE[k].colour};vertical-align:middle;margin-right:4px"></span>${HF_STYLE[k].label}${n !== undefined ? ` <b>${n.toLocaleString()}</b> points` : ""}`;
+  let h = `<div>${(st.points || 0).toLocaleString()} of ${(st.points_in || 0).toLocaleString()} resampled points kept, in ${(st.chains || 0).toLocaleString()} pieces.</div>`;
+  h += [["kept", st.points], ["near_boundary", st.near_boundary], ["conflict", st.conflicts], ["short", st.short]].filter(([k, n]) => k === "kept" || n).map(([k, n]) => `<div>${sw(k, n)}</div>`).join("");
+  if (H.missing && H.missing.length) h += `<div>${sw("missing")}: <b>${H.missing.length.toLocaleString()}</b> segments</div>`;
+  $("hfinfo").innerHTML = h;
+  const rows = H.per_layer || [];
+  $("hftable").innerHTML = rows.length ? `<table class="rtab small" style="margin-top:4px"><tr><th>layer</th><th title="resampled points">points</th><th style="color:${HF_STYLE.kept.colour}">kept</th><th style="color:${HF_STYLE.near_boundary.colour}" title="near the boundary">bound.</th><th style="color:${HF_STYLE.conflict.colour}" title="conflict">confl.</th><th style="color:${HF_STYLE.short.colour}" title="too short">short</th></tr>` +
+    rows.map(r => `<tr><td>${escHtml(r.layer)}${r.kept === 0 ? ' <b style="color:#d32f2f">(all dropped)</b>' : r.kept === r.points ? ' <span style="color:#1a7f37">(all kept)</span>' : ""}</td><td>${r.points.toLocaleString()}</td><td>${r.kept.toLocaleString()}</td><td>${r.near_boundary || ""}</td><td>${r.conflict || ""}</td><td>${r.short || ""}</td></tr>`).join("") + `</table>` : "";
+}
+function hideConstraintLayer(L) { return !!S.hf && S.stage === 1 && !$("hforig").checked && (L.role === "constraint" || (L.role === "feature" && L.both)); }
 function drawHf() {
   const H = S.hf; if (!H || !H.points || S.stage !== 1) return;
   const sc = scale(), vb = viewBox(), [x0, y0, x1, y1] = vb;
-  // collars: a circle of radius collar x h at each point, where they are large enough to see
+  const path = (pts, closed) => { ov.beginPath(); pts.forEach((p, j) => { const [sx, sy] = toScreen(p[0], p[1]); j ? ov.lineTo(sx, sy) : ov.moveTo(sx, sy); }); if (closed) ov.closePath(); };
+  // collars: a circle of radius collar x h at each kept point, where they are large enough to see
   if ($("hfcollars").checked) {
-    ov.fillStyle = "rgba(194,24,91,0.10)"; ov.strokeStyle = "rgba(194,24,91,0.35)"; ov.lineWidth = 0.8;
+    ov.fillStyle = "rgba(26,127,55,0.08)"; ov.strokeStyle = "rgba(26,127,55,0.3)"; ov.lineWidth = 0.8;
     let drawn = 0;
     for (let i = 0; i < H.points.length && drawn < 30000; i++) {
       const p = H.points[i]; if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue;
@@ -3233,20 +3254,30 @@ function drawHf() {
       const [sx, sy] = toScreen(p[0], p[1]); ov.beginPath(); ov.arc(sx, sy, r, 0, 2 * Math.PI); ov.fill(); ov.stroke(); drawn++;
     }
   }
-  const path = (pts, closed) => { ov.beginPath(); pts.forEach((p, j) => { const [sx, sy] = toScreen(p[0], p[1]); j ? ov.lineTo(sx, sy) : ov.moveTo(sx, sy); }); if (closed) ov.closePath(); };
-  H.chains.forEach((c, k) => { path(c, H.closed && H.closed[k]); ov.lineWidth = 3.5; ov.strokeStyle = "rgba(255,255,255,0.9)"; ov.stroke(); ov.lineWidth = 1.8; ov.strokeStyle = "#c2185b"; ov.stroke(); });
-  let n = 0;
-  for (const p of H.points) {
-    if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue; if (++n > 40000) break;
-    const [sx, sy] = toScreen(p[0], p[1]); ov.fillStyle = "#c2185b"; ov.fillRect(sx - 2, sy - 2, 4, 4);
+  ov.save();
+  // dropped pieces, by reason, under the kept ones
+  for (const d of H.dropped || []) {
+    const s = HF_STYLE[d.reason] || HF_STYLE.conflict;
+    path(d.pts, false); ov.setLineDash([]); ov.lineWidth = 4; ov.strokeStyle = "rgba(255,255,255,0.85)"; ov.stroke();
+    ov.setLineDash(s.dash); ov.lineWidth = 2.2; ov.strokeStyle = s.colour; ov.stroke();
   }
-  ov.strokeStyle = "#d32f2f"; ov.lineWidth = 2;
+  ov.setLineDash([]);
+  H.chains.forEach((c, k) => { path(c, H.closed && H.closed[k]); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,0.9)"; ov.stroke(); ov.lineWidth = 2.4; ov.strokeStyle = HF_STYLE.kept.colour; ov.stroke(); });
+  let n = 0;
+  if (sc > 0) for (const p of H.points) {
+    if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue; if (++n > 40000) break;
+    const [sx, sy] = toScreen(p[0], p[1]); ov.fillStyle = "#0d4f22"; ov.fillRect(sx - 2, sy - 2, 4, 4);
+  }
+  ov.strokeStyle = HF_STYLE.conflict.colour; ov.lineWidth = 1.6;
   for (const p of H.conflicts) {
     if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue;
-    const [sx, sy] = toScreen(p[0], p[1]); ov.beginPath(); ov.moveTo(sx - 4, sy - 4); ov.lineTo(sx + 4, sy + 4); ov.moveTo(sx + 4, sy - 4); ov.lineTo(sx - 4, sy + 4); ov.stroke();
+    const [sx, sy] = toScreen(p[0], p[1]); ov.beginPath(); ov.moveTo(sx - 3, sy - 3); ov.lineTo(sx + 3, sy + 3); ov.moveTo(sx + 3, sy - 3); ov.lineTo(sx - 3, sy + 3); ov.stroke();
   }
+  // after generation: kept segments that are not mesh edges
+  for (const s of H.missing || []) { path(s, false); ov.lineWidth = 5; ov.strokeStyle = HF_STYLE.missing.colour; ov.stroke(); }
+  ov.restore();
 }
-$("hfprev").onclick = hfPreview; $("hfcollars").onchange = () => redrawOverlay();
+$("hfprev").onclick = hfPreview; $("hfcollars").onchange = () => redrawOverlay(); $("hforig").onchange = () => redraw();
 for (const id of ["hfcollar", "hfclean"]) $(id).onchange = () => { if (S.hf) hfPreview(); };
 
 // ---------------------------------------------------------------- walking through the issues, worst first
@@ -3872,6 +3903,8 @@ async function pollJob() {
   if (j.cancelled) { toast("Mesh generation stopped; the mesh was not changed.", "ok"); logLine("Mesh generation stopped by the user."); $("st4s").textContent = "stopped"; $("gbar").style.width = "0%"; return; }
   if (j.error) { toast("Mesh generation failed: " + j.error, "err"); logLine("Mesh generation failed: " + j.error); $("st4s").textContent = "failed"; return; }
   $("gbar").style.width = "100%";
+  if (j.constraints) { if (!S.hf) S.hf = { points: [], chains: [], dropped: [], conflicts: [], h: [], stats: {}, per_layer: [] };
+    S.hf.missing = j.constraints.missing; renderHfInfo(); }
   for (const L of S.layerGL.values()) if (L.role === "edgefx" || L.role === "region") L.visible = false;
   await reloadMesh(true);
   if (S.builtInputs) S.recipe = { ...S.builtInputs, when: new Date().toISOString(), nodes: S.meta.nodes, elements: S.meta.elements, version: S.meta.version };
