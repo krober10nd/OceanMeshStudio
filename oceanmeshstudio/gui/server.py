@@ -98,6 +98,7 @@ class ChunkTree:
 
 
 from .. import cancel as CANCEL
+from .. import wind as W
 
 
 def _build():
@@ -1855,17 +1856,78 @@ class State:
                     return {"ok": False, "message": "Say which coordinate system the mesh is in first (tides need longitude/latitude)."}
                 cons = [c for c in str(req.get("constituents") or "").replace(",", " ").split() if c]
                 db = (req.get("database") or "").strip() or None
+                wind = req.get("wind") or {}
+                nws = int(wind.get("nws") or 0)
+                wopts, extra = {}, []
+                if nws in (8, 20):
+                    wopts = {"storm": int(wind.get("storm") or 1), "bladj": float(wind.get("bladj") or 0.9),
+                             "geofactor": int(wind.get("geofactor") if wind.get("geofactor") not in (None, "") else 1)}
+                elif nws == 12:
+                    iv = wind.get("interval")
+                    if iv in (None, "") and wind.get("owi"):
+                        iv = W.read_owi_header(clean_path(wind["owi"]))["interval"]
+                    wopts = {"interval": float(iv or 0)}
                 P = make_f15(self.mesh, req["start"], req["end"], float(req.get("dt") or 1.0), cons,
                              clean_path(db) if db else None,
-                             attr_names=req.get("attributes", N.present(self.mesh)), lonlat=ll, title=req.get("title"))
+                             attr_names=req.get("attributes", N.present(self.mesh)), lonlat=ll, title=req.get("title"),
+                             nws=nws, wind=wopts, ramp_days=float(req.get("ramp_days") or 0))
                 if req.get("runid"):
                     P.runid = str(req["runid"])
                 out = write_fort15(Path(clean_path(req["path"])), P, overwrite=bool(req.get("overwrite")))
+                if nws in (8, 20) and wind.get("track"):
+                    tr = W.read_best_track(clean_path(wind["track"]))
+                    s, e = self._run_times(req)
+                    f22, n = W.write_fort22_track(out.with_name("fort.22"), tr, s, e, overwrite=bool(req.get("overwrite")))
+                    extra.append(f"fort.22: {n} best-track times of {tr.name or 'the storm'}"
+                                 + ("; prepare it with ADCIRC's aswip before running (NWS 20)" if nws == 20 else ""))
+                    extra += [f"warning: {x}" for x in W.track_cover(tr, s, e)]
+                elif nws == 12:
+                    W.write_fort22_owi(out.with_name("fort.22"), multiplier=float(wind.get("multiplier") or 1.0),
+                                       overwrite=bool(req.get("overwrite")))
+                    extra.append("fort.22 for OWI winds: put the pressure and wind files next to it as fort.221 and fort.222")
             except (ValueError, KeyError, OSError) as e:
                 return {"ok": False, "message": str(e).strip("'\"")}
-            msg = f"wrote {out} ({time.time() - t0:.1f} s): " + "; ".join(P.notes or ["no tides"])
+            msg = f"wrote {out} ({time.time() - t0:.1f} s): " + "; ".join((P.notes or ["no tides"]) + extra)
             self.log.append(msg)
             return {"ok": True, "message": msg}
+
+    @staticmethod
+    def _run_times(req):
+        import datetime as dt
+        f = lambda v: v if isinstance(v, dt.datetime) else dt.datetime.fromisoformat(str(v))
+        return f(req["start"]), f(req["end"])
+
+    def wind_info(self, req):
+        """A best track (drawn on the map, with times) or OWI file header, and whether it covers the run."""
+        try:
+            s, e = self._run_times(req)
+            if req.get("kind") == "owi":
+                h = W.read_owi_header(clean_path(req["path"]))
+                probs = []
+                if h["start"] > s:
+                    probs.append(f"the winds start {(h['start'] - s).total_seconds() / 3600:g} hours after the run start")
+                if h["end"] < e:
+                    probs.append(f"the winds end {(e - h['end']).total_seconds() / 3600:g} hours before the run end")
+                return {"ok": True, "kind": "owi", "start": f"{h['start']:%Y-%m-%d %H:%M}", "end": f"{h['end']:%Y-%m-%d %H:%M}",
+                        "interval": h["interval"], "problems": probs,
+                        "summary": f"OWI winds from {h['start']:%Y-%m-%d %H:%M} to {h['end']:%Y-%m-%d %H:%M}"
+                                   + (f", every {h['interval'] / 60:g} minutes" if h["interval"] else "")}
+            tr = W.read_best_track(clean_path(req["path"]))
+        except (ValueError, KeyError, OSError) as exc:
+            return {"ok": False, "message": str(exc).strip("'\"")}
+        idx = W.clip_track(tr, s, e)
+        pts = [{"lon": float(tr.lon[i]), "lat": float(tr.lat[i]), "time": f"{tr.times[i]:%Y-%m-%d %H:%M}",
+                "label": f"{tr.times[i]:%d %Hh}", "vmax": None if not np.isfinite(tr.vmax_kt[i]) else float(tr.vmax_kt[i]),
+                "pc": None if not np.isfinite(tr.pc_mb[i]) else float(tr.pc_mb[i]), "in_run": i in idx}
+               for i in range(len(tr.times))]
+        merc = lonlat_to_merc(tr.lon, tr.lat)
+        for p, m in zip(pts, merc):
+            p["merc"] = [float(m[0]), float(m[1])]
+        probs = W.track_cover(tr, s, e)
+        if self.mesh is not None and not self.mesh.geographic:
+            probs.append("the mesh is not in longitude/latitude: project it before writing wind forcing")
+        return {"ok": True, "kind": "track", "name": tr.name, "number": tr.number, "summary": tr.summary(),
+                "points": pts, "problems": probs, "used": len(idx)}
 
     # -- vector data: check, fix, edit, save
     def _line_layer(self, lid):
@@ -3238,6 +3300,7 @@ def clean_path(path):
 
 FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".ll", ".2dm", ".msh"), "project": (".om2c",), "vector": (".shp", ".geojson", ".json"),
               "f13": (".13",), "table": (".txt", ".csv", ".table"), "f15": (".15",), "tides": (".nc",),
+              "track": (".dat", ".txt", ".csv", ".22", ".atcf"), "owi": (".win", ".pre", ".221", ".222", ".txt", ".dat"),
               "data": (".shp", ".geojson", ".json", ".kml", ".wkt", ".txt", ".csv", ".xy", ".dat", ".tif", ".tiff", ".asc", ".nc")}
 
 
@@ -3422,6 +3485,8 @@ def make_handler(state: State):
                     return self._json(state.build_edgefx(req))
                 if path == "/api/build/estimate":
                     return self._json(state.build_estimate(req))
+                if path == "/api/wind/info":
+                    return self._json(state.wind_info(req))
                 if path == "/api/dems/order":
                     return self._json(state.set_dem_order(req))
                 if path == "/api/landcover/table":

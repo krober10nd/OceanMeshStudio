@@ -550,7 +550,7 @@
       <div class="row"><button id="f13read">Read fort.13&hellip;</button><button id="f13write">Write fort.13&hellip;</button></div>
     </div></details>
     <details class="acc" id="i-f15"><summary>Run control (fort.15)</summary><div class="body">
-      <div class="hint">An ADCIRC fort.15 as OceanMesh2D's Make_f15 writes it: the run's start, end and time step; tidal potential and harmonic analysis for the constituents; tidal elevations on the open boundaries from TPXO (needs open boundaries: see Boundaries); and the names of the nodal attributes on the mesh (tau0 from the fort.13 when it holds one). Edit the file for anything else.</div>
+      <div class="hint">An ADCIRC fort.15 as OceanMesh2D's Make_f15 writes it: the run's start, end and time step; tidal potential and harmonic analysis for the constituents; tidal elevations on the open boundaries from TPXO (needs open boundaries: see Boundaries); the names of the nodal attributes on the mesh (tau0 from the fort.13 when it holds one); and basic wind forcing (a parametric hurricane vortex from a best track, or OWI wind files) with its fort.22. Edit the file for anything else.</div>
       <div class="grid2">
         <label>start</label><input type="datetime-local" id="f15s" value="2026-01-01T00:00">
         <label>end</label><input type="datetime-local" id="f15e" value="2026-02-01T00:00">
@@ -558,6 +558,24 @@
         <label>constituents</label><input type="text" id="f15c" value="major8" title="major8 (M2 S2 N2 K2 K1 O1 Q1 P1), or names: M2 S2 K1 O1 ...">
       </div>
       <div class="row" title="TPXO: one file with every constituent (h_tpxo9.v*.nc), or atlas files with ** for the constituent (h_**_tpxo9_atlas_30.nc). Empty: no boundary forcing.">TPXO <input type="text" id="f15db" placeholder="none (tidal potential only)" style="width:150px"><button class="ic" id="f15dbb">&#8943;</button></div>
+      <div id="f15wind" style="border-top:1px solid #eee;margin-top:6px;padding-top:4px">
+        <label title="ADCIRC NWS: the kind of meteorological forcing">Wind <select id="f15nws"><option value="0">none</option><option value="8">parametric vortex: symmetric Holland (NWS 8)</option><option value="20">parametric vortex: generalized asymmetric Holland (NWS 20)</option><option value="12">gridded winds: Oceanweather OWI files (NWS 12)</option></select></label>
+        <div id="f15trk" style="display:none">
+          <div class="row" title="An ATCF best track (the National Hurricane Center's b-deck, e.g. bal092017.dat)">best track <input type="text" id="f15track" placeholder="bal092017.dat" style="width:150px"><button class="ic" id="f15trackb">&#8943;</button></div>
+          <div class="grid2">
+            <label title="The storm number written on the WTIMINC line">storm number</label><input type="number" id="f15storm" value="1" min="0">
+            <label title="Boundary-layer adjustment: reduces the gradient wind to the 10 m wind (BLAdj)">boundary-layer adjustment</label><input type="number" id="f15bl" value="0.9" step="0.05">
+            <label title="1: Coriolis in the vortex (geofactor); 0: without">geofactor</label><select id="f15geo"><option value="1">1 (with Coriolis)</option><option value="0">0</option></select>
+          </div>
+          <div class="small" id="f15aswip" style="display:none">NWS 20 needs the fort.22 prepared with ADCIRC's <b>aswip</b> (isotach radii and Holland B in each quadrant); OceanMeshStudio writes the best-track rows for the run, ready for it.</div>
+        </div>
+        <div id="f15owibox" style="display:none">
+          <div class="row" title="The basin wind or pressure file (Oceanweather format); its header gives the times">OWI file <input type="text" id="f15owi" placeholder="basin.win" style="width:150px"><button class="ic" id="f15owib">&#8943;</button></div>
+          <div class="grid2"><label>record interval (s)</label><input type="number" id="f15int" placeholder="from the file"><label>wind multiplier</label><input type="number" id="f15mult" value="1" step="0.05"></div>
+        </div>
+        <div class="grid2"><label title="Ramp every forcing (tides and wind) up over this many days (NRAMP 1, DRAMP); 0: no ramp">ramp (days)</label><input type="number" id="f15ramp" value="0" step="0.5" min="0"></div>
+        <div class="small" id="f15wnote"></div>
+      </div>
       <div class="row"><button id="f15go" class="primary">Write fort.15&hellip;</button></div>
     </div></details>
     <details class="acc" id="i-bc"><summary>Boundaries</summary><div class="body">
@@ -1750,7 +1768,7 @@ function drawOverlay() {
   if (S.picked) {
     path(S.picked.merc, true); ov.lineWidth = 3; ov.strokeStyle = "#000"; ov.stroke(); ov.lineWidth = 1.5; ov.strokeStyle = "#fff"; ov.stroke();
   }
-  drawDemFootprints();
+  drawDemFootprints(); drawTrack();
   if (S.flash) {
     const age = (performance.now() - S.flash.t) / 1000;
     if (age < 1.2) { const [sx, sy] = toScreen(S.flash.x, S.flash.y); ov.beginPath(); ov.arc(sx, sy, 10 + 30 * age, 0, 2 * Math.PI); ov.strokeStyle = `rgba(179,38,30,${1 - age / 1.2})`; ov.lineWidth = 3; ov.stroke(); redrawOverlay(); }
@@ -4338,6 +4356,46 @@ $("f13write").onclick = () => openBrowser({ kind: "f13", mode: "save", title: "W
     logLine(r.message); toast(r.message, r.ok ? "ok" : "err"); } });
 
 $("f15dbb").onclick = () => openBrowser({ kind: "tides", mode: "open", title: "TPXO tide model (netCDF)", okLabel: "Use", onOk: (p) => { $("f15db").value = p; } });
+// wind forcing: best track or OWI files, checked against the run and drawn on the map
+S.track = null;
+function windPayload() {
+  const nws = +$("f15nws").value; if (!nws) return { nws: 0 };
+  if (nws === 12) return { nws, owi: $("f15owi").value.trim(), interval: $("f15int").value, multiplier: +$("f15mult").value || 1 };
+  return { nws, track: $("f15track").value.trim(), storm: +$("f15storm").value || 1, bladj: +$("f15bl").value || 0.9, geofactor: +$("f15geo").value };
+}
+async function windCheck() {
+  const nws = +$("f15nws").value;
+  $("f15trk").style.display = nws === 8 || nws === 20 ? "block" : "none"; $("f15aswip").style.display = nws === 20 ? "block" : "none";
+  $("f15owibox").style.display = nws === 12 ? "block" : "none";
+  const path = nws === 12 ? $("f15owi").value.trim() : $("f15track").value.trim();
+  if (!nws || !path) { S.track = null; $("f15wnote").innerHTML = nws ? "Choose the " + (nws === 12 ? "OWI file." : "best track.") : ""; redrawOverlay(); return; }
+  const r = await post("/api/wind/info", { kind: nws === 12 ? "owi" : "track", path, start: $("f15s").value, end: $("f15e").value });
+  if (!r.ok) { S.track = null; $("f15wnote").innerHTML = `<span class="sev-error">${escHtml(r.message)}</span>`; redrawOverlay(); return; }
+  if (r.kind === "track") { S.track = r; if (r.number && +$("f15storm").value === 1) $("f15storm").value = r.number; }
+  else { S.track = null; if (r.interval && !$("f15int").value) $("f15int").placeholder = `${r.interval} (from the file)`; }
+  const probs = r.problems || [];
+  $("f15wnote").innerHTML = escHtml(r.summary) + (r.kind === "track" ? `; ${r.used} times written for the run` : "") +
+    (probs.length ? `<br><span class="sev-warning">${probs.map(escHtml).join("<br>")}</span>` : `<br><span style="color:#1a7f37">covers the run</span>`);
+  redrawOverlay();
+}
+function drawTrack() {
+  const T = S.track; if (!T || !T.points || !T.points.length) return;
+  ov.save(); ov.lineWidth = 2; ov.strokeStyle = "#7a1fa2"; ov.beginPath();
+  T.points.forEach((p, i) => { const [x, y] = toScreen(p.merc[0], p.merc[1]); i ? ov.lineTo(x, y) : ov.moveTo(x, y); }); ov.stroke();
+  let last = null; ov.font = "11px sans-serif";
+  for (const p of T.points) {
+    const [x, y] = toScreen(p.merc[0], p.merc[1]);
+    ov.beginPath(); ov.arc(x, y, p.in_run ? 4 : 3, 0, 2 * Math.PI); ov.fillStyle = p.in_run ? "#7a1fa2" : "#fff"; ov.fill(); ov.strokeStyle = "#7a1fa2"; ov.lineWidth = 1.5; ov.stroke();
+    if (!last || Math.hypot(x - last[0], y - last[1]) > 46) {
+      const s = `${p.label}${p.vmax ? " " + p.vmax.toFixed(0) + " kt" : ""}`;
+      ov.lineWidth = 3; ov.strokeStyle = "rgba(255,255,255,.85)"; ov.strokeText(s, x + 6, y - 6); ov.fillStyle = "#4a0f63"; ov.fillText(s, x + 6, y - 6); last = [x, y];
+    }
+  }
+  ov.restore();
+}
+for (const id of ["f15nws", "f15track", "f15owi", "f15s", "f15e"]) $(id).addEventListener("change", windCheck);
+$("f15trackb").onclick = () => openBrowser({ kind: "track", mode: "open", title: "Best track (ATCF)", okLabel: "Use", onOk: (p) => { $("f15track").value = p; windCheck(); } });
+$("f15owib").onclick = () => openBrowser({ kind: "owi", mode: "open", title: "Oceanweather (OWI) wind or pressure file", okLabel: "Use", onOk: (p) => { $("f15owi").value = p; windCheck(); } });
 $("f15go").onclick = () => {
   if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }
   openBrowser({ kind: "f15", mode: "save", title: "Write fort.15", okLabel: "Write", name: "fort.15",
@@ -4345,7 +4403,7 @@ $("f15go").onclick = () => {
     onOk: async (path) => {
       busy(true, "Writing fort.15...");
       let r; try { r = await post("/api/f15/write", { path, overwrite: $("overwrite").checked, start: $("f15s").value, end: $("f15e").value,
-        dt: +$("f15dt").value, constituents: $("f15c").value, database: $("f15db").value }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+        dt: +$("f15dt").value, constituents: $("f15c").value, database: $("f15db").value, wind: windPayload(), ramp_days: +$("f15ramp").value || 0 }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
       logLine(r.message); toast(r.message, r.ok ? "ok" : "err");
     } });
 };
@@ -4561,7 +4619,8 @@ if (IS_MAC) for (const el of document.querySelectorAll(".kbd")) el.textContent =
 // ---------------------------------------------------------------- projects
 S.project = null;          // path of the project file
 const FORM_IDS = { build: ["ninvert", "nblend", "nbw", "nbp", "gitmax", "gqual", "gclean", "gbc"],
-                   improve: ["bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip"],
+                   improve: ["bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
+                             "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp"],
                    display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
 function formValues(ids) { const o = {}; for (const id of ids) { const el = $(id); if (el) o[id] = el.type === "checkbox" ? el.checked : el.value; } return o; }
 function setFormValues(o) { for (const [id, v] of Object.entries(o || {})) { const el = $(id); if (!el) continue; if (el.type === "checkbox") el.checked = !!v; else el.value = v; } }
@@ -4619,7 +4678,7 @@ async function openProject(path) {
     S.nests = (st.nests || []).map(n => ({ ...n, outline: map(n.outline) ?? "extent", dems: (n.dems || []).map(map).filter(v => v !== null && v !== "extent") }));
     if (st.dem_order) { S.demOrder = st.dem_order.map(map).filter(v => v !== null && v !== "extent").map(Number); S.demOff = new Set((st.dem_off || []).map(map).filter(v => v !== null && v !== "extent").map(Number)); demSent = null; syncDemOrder(); }
     S.curNest = Math.min(st.cur_nest || 0, Math.max(0, S.nests.length - 1));
-    const f = st.forms || {}; setFormValues(f.build); setFormValues(f.improve); setFormValues(f.display);
+    const f = st.forms || {}; setFormValues(f.build); setFormValues(f.improve); setFormValues(f.display); if (+$("f15nws").value) windCheck();
     $("nblend").onchange && $("nblend").onchange();
     if (st.bc_type) { S.bcType = st.bc_type; document.querySelectorAll(".bct").forEach(x => x.classList.toggle("on", x.dataset.t === S.bcType)); }
     S.build.domain = false; S.build.efx = false;

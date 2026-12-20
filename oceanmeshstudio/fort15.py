@@ -70,11 +70,17 @@ class F15:
     notes: list = field(default_factory=list)
 
 
-def make_f15(mesh, start, end, dt, constituents=(), tidal_database=None, attr_names=(), lonlat=None, title=None):
+def make_f15(mesh, start, end, dt, constituents=(), tidal_database=None, attr_names=(), lonlat=None, title=None,
+             nws=0, wtiminc=None, wind=None, ramp_days=0.0):
     """The OceanMesh2D Make_f15 set-up for a mesh: start and end as datetimes or ISO text, dt in seconds,
     constituents (e.g. ['major8'] or ['M2', 'K1']), a TPXO file for the open boundaries, and the names of the
     nodal attributes in the fort.13.  Auxiliary lonlat coordinates do not change the coordinate system of
-    the mesh written to fort.14; tidal forcing therefore requires a geographic mesh."""
+    the mesh written to fort.14; tidal and wind forcing therefore require a geographic mesh.
+
+    Wind (Make_f15's 'NWS' and 'WTIMNC'): nws 8 (symmetric Holland vortex), 20 (generalized asymmetric Holland)
+    or 12 (OWI files), with either the WTIMINC line as text or `wind`, a dict for wind.wtiminc_line (storm,
+    bladj, geofactor for 8 and 20; interval in seconds for 12).  As in Make_f15, NWS other than 0 needs WTIMINC.
+    ramp_days > 0 ramps every forcing up over that many days (NRAMP 1, DRAMP)."""
     from . import tides
     P = F15()
     ll = mesh.xy if lonlat is None else np.asarray(lonlat, float)
@@ -82,6 +88,9 @@ def make_f15(mesh, start, end, dt, constituents=(), tidal_database=None, attr_na
     geo = bool(mesh.geographic)
     if not geo and (constituents or tidal_database):
         raise ValueError("tidal forcing requires a geographic mesh; auxiliary lonlat coordinates do not change the fort.14 coordinates")
+    if not geo and nws:
+        raise ValueError("wind forcing requires a geographic mesh (the storm track and wind files are in longitude/latitude); "
+                         "project the mesh to longitude/latitude first")
     P.ics, P.ncor = (2, 1) if geo else (1, 0)
     P.slam = (float(np.mean(mesh.xy[:, 0])), float(np.mean(mesh.xy[:, 1])))
     s = _dt.datetime.fromisoformat(str(start)) if not isinstance(start, _dt.datetime) else start
@@ -90,6 +99,18 @@ def make_f15(mesh, start, end, dt, constituents=(), tidal_database=None, attr_na
         raise ValueError("the end of the run must be after its start")
     P.dtdp = float(dt)
     P.rndy = (e - s).total_seconds() / 86400.0
+    if nws:
+        from .wind import NWS_TYPES, wtiminc_line
+        if int(nws) not in NWS_TYPES or int(nws) == 0:
+            raise ValueError(f"NWS {nws} is not supported here; choose 8, 12 or 20")
+        P.nws = int(nws)
+        P.wtiminc = str(wtiminc).strip() if wtiminc not in (None, "") else wtiminc_line(P.nws, s, **(wind or {}))
+        if not P.wtiminc:
+            raise ValueError(f"Must specify WTIMNC option with NWS = {P.nws}")
+        P.notes.append(f"wind: NWS {P.nws} ({NWS_TYPES[P.nws]}), WTIMINC {P.wtiminc}")
+    if ramp_days and float(ramp_days) > 0:
+        P.nramp, P.dramp = 1, float(ramp_days)
+        P.notes.append(f"forcing ramped up over {float(ramp_days):g} days")
     P.attr_names = list(attr_names)
     if any("primitive" in a for a in P.attr_names):
         P.tau0 = -3

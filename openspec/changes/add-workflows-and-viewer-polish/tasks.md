@@ -35,10 +35,10 @@ page errors. All parts are built in one chat, in the order A, B, C, D, E, F.
 - [x] D.5 Tests: overlap precedence (fine over coarse, then reordered); holes in the fine model filled by the coarse; memory bound (no full read); ECGC numbers unchanged with one model
 
 ## E. Wind forcing [7]
-- [ ] E.1 `wind.py`: ATCF best-track reader; fort.22 writer clipped to the run
-- [ ] E.2 `make_f15` NWS 8/12/20 (and none), WTIMINC lines as Make_f15, meteorological ramp; geographic mesh required (check against `Make_f15.m`)
-- [ ] E.3 Run control *Wind* section (NWS 20 note: prepare fort.22 with aswip); track drawn on the map with times; coverage and mesh checks; Write fort.22
-- [ ] E.4 Tests: parse a published best track; fort.22 rows; WTIMINC for each NWS; refusal on a projected mesh; State route
+- [x] E.1 `wind.py`: ATCF best-track reader; fort.22 writer clipped to the run
+- [x] E.2 `make_f15` NWS 8/12/20 (and none), WTIMINC lines as Make_f15, meteorological ramp; geographic mesh required (Make_f15 stores the user's WTIMNC line and refuses NWS > 0 without one; the line layouts follow ADCIRC)
+- [x] E.3 Run control *Wind* section (NWS 20 note: prepare fort.22 with aswip); track drawn on the map with times; coverage and mesh checks; Write fort.22
+- [x] E.4 Tests: parse a published best track; fort.22 rows; WTIMINC for each NWS; refusal on a projected mesh; State route
 
 ## F. Nested meshes with blend zones [9]
 - [ ] F.1 `meshops.merge` with a zone (width in elements or metres, or polygon), grading, smoothing with locked nodes, attributes by nearest node, weirs and boundaries kept

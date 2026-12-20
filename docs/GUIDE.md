@@ -419,8 +419,26 @@ nodal factor and correction averaged over the run, the astronomical argument at 
 TideFac (Z. Cobell) to 0.001 degrees. Given a TPXO file, the open boundaries are forced with each
 constituent's amplitude and phase, interpolated from the model's wet points near the boundary (a single file
 with every constituent, or atlas files named with `**` for the constituent, as in OceanMesh2D). Anything else
-(winds, stations, output intervals) is edited in the file. Tidal forcing requires a geographic mesh; project
+(stations, output intervals) is edited in the file. Tidal and wind forcing require a geographic mesh; project
 the mesh to longitude/latitude before writing its fort.14 and fort.15.
+
+**Wind forcing** (basic, under *Wind* in Run control) sets ADCIRC's NWS and the WTIMINC line, as OceanMesh2D's
+Make_f15 options `NWS` and `WTIMNC`:
+* *Parametric vortex from a best track*: NWS 8 (symmetric Holland) or NWS 20 (generalized asymmetric Holland).
+  Choose an ATCF best track (the National Hurricane Center's b-deck, such as `bal092017.dat`); it is drawn on the
+  map with its times and winds (filled dots are the times written for the run), its storm number is taken from the
+  file, and the panel says whether it covers the run. WTIMINC is the run start, the storm number, the
+  boundary-layer adjustment (0.9 by default) and the geofactor (1: with Coriolis): `2026 08 25 00 9 0.9 1`. Next
+  to the fort.15, a fort.22 is written with the track's rows for the run (and one time either side), unchanged.
+  For NWS 20 that fort.22 must then be prepared with ADCIRC's *aswip* (isotach radii and Holland B in each
+  quadrant), which is not part of OceanMeshStudio.
+* *Gridded winds from Oceanweather (OWI) files*: NWS 12. Choose the basin wind or pressure file; its header gives
+  the span and the record interval (WTIMINC, in seconds), which can be typed instead. A short fort.22 (one wind set,
+  no blank snaps, the wind multiplier) is written; put the pressure and wind files beside it as fort.221 and fort.222.
+
+*Ramp (days)* ramps every forcing up over that time (NRAMP 1, DRAMP). With wind on, the meteorological output lines
+(NOUTM, NOUTGM) are written too; edit them in the file. The surface canopy coefficient and directional wind
+roughness from land cover (nodal attributes) go with these winds.
 
 **Checking and fixing vector data.** Every shoreline, outline or line layer has *Check for meshing* in its
 details (&#8943;). At a given h0 it finds, in the view or the whole layer: lines that cross themselves or each

@@ -20,7 +20,10 @@ const CHROME = process.env.CHROME || '/usr/bin/google-chrome';
     await page.goto(url); await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
     await page.evaluate(() => { $("showbase").checked = false; $("showbase").dispatchEvent(new Event("change")); });
     await require(path.resolve(script))(page, h);
-  } catch (e) { console.error(String(e && e.stack || e)); code = 1; }
+  } catch (e) {
+    console.error(String(e && e.stack || e)); code = 1;
+    if (process.env.FAIL_SHOT) await page.screenshot({ path: process.env.FAIL_SHOT }).catch(() => {});
+  }
   if (errs.length) { console.error(errs.join('\n')); code = 1; }
   await browser.close();
   process.exit(code);

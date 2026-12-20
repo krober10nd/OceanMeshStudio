@@ -318,3 +318,94 @@ def test_nest_extent_from_all_its_elevation_models():
     b = _dem("b", -75.5, 39.5, 10, 10, 0.1, -10.0)
     pts = Domain._extent_points(Nest("n", dems=[a, b], h0=1000))
     assert pts[0, 0] < -75.9 and pts[1, 0] > -74.7 and pts[1, 1] > 39.4 and pts[0, 1] < 38.2
+
+
+# ----------------------------------------------------------------------------- E: wind forcing
+def _track_file(tmp_path):
+    """A made-up storm in the ATCF best-track layout (two rows at 12 UTC on the 25th: 34 and 50 knot radii)."""
+    rows = []
+    t0 = __import__("datetime").datetime(2026, 8, 24, 0)
+    for k in range(13):                                         # every 6 hours, 24 Aug 00 UTC to 27 Aug 00 UTC
+        t = t0 + __import__("datetime").timedelta(hours=6 * k)
+        lat, lon = 250 + 5 * k, 900 + 4 * k                    # tenths of a degree: 25.0N 90.0W moving north-west
+        v, p = 50 + 5 * k, 990 - 3 * k
+        for rad in ((34, 50) if k == 6 else (34,)):
+            rows.append(f"AL, 99, {t:%Y%m%d%H},   , BEST,   0, {lat:3d}N, {lon:4d}W, {v:3d}, {p:4d}, HU, {rad:3d}, NEQ,  100,  90,  60,  80, 1010,  200,  25,  65,   0,   L,   0,    ,   0,   0,     TESTSTORM, D,")
+    p = tmp_path / "bal992026.dat"
+    p.write_text("\n".join(rows) + "\n")
+    return p
+
+
+def test_read_best_track_and_fort22(tmp_path):
+    import datetime as dt
+    from oceanmeshstudio import wind as W
+    tr = W.read_best_track(_track_file(tmp_path))
+    assert len(tr.times) == 13 and tr.name == "TESTSTORM" and tr.basin == "AL" and tr.number == 99
+    assert tr.lat[0] == 25.0 and tr.lon[0] == -90.0 and tr.vmax_kt[2] == 60 and tr.pc_mb[2] == 984 and tr.rmax_nm[0] == 25
+    assert len(tr.lines[6]) == 2                                   # 34 and 50 knot rows of one time kept together
+    s, e = dt.datetime(2026, 8, 25, 0), dt.datetime(2026, 8, 26, 0)
+    assert W.track_cover(tr, s, e) == []
+    p, n = W.write_fort22_track(tmp_path / "fort.22", tr, s, e)
+    assert n == 7                                                  # 25 Aug 00..26 Aug 00 (5 times) plus one each side
+    lines = p.read_text().splitlines()
+    assert len(lines) == 8 and lines[0].split(",")[2].strip() == "2026082418"
+    probs = W.track_cover(tr, dt.datetime(2026, 8, 23, 12), dt.datetime(2026, 8, 28, 0))
+    assert "starts 12 hours after the run start" in probs[0] and "ends 24 hours before" in probs[1]
+    with pytest.raises(ValueError, match="no best-track rows"):
+        W.read_best_track(_bad(tmp_path))
+
+
+def _bad(tmp_path):
+    p = tmp_path / "bad.txt"
+    p.write_text("not a track\n")
+    return p
+
+
+def test_owi_header_and_fort22(tmp_path):
+    from oceanmeshstudio import wind as W
+    p = tmp_path / "basin.win"
+    p.write_text("Oceanweather WIN/PRE Format                            2026082400     2026082700\n"
+                 "iLat=  81iLong= 121DX=0.2500DY=0.2500SWLat=15.00000SWLon=-100.0000DT=202608240000\n"
+                 "  1.0000  2.0000\n"
+                 "iLat=  81iLong= 121DX=0.2500DY=0.2500SWLat=15.00000SWLon=-100.0000DT=202608240015\n")
+    h = W.read_owi_header(p)
+    assert h["interval"] == 900 and f"{h['start']:%Y%m%d%H}" == "2026082400" and f"{h['end']:%Y%m%d%H}" == "2026082700"
+    f = W.write_fort22_owi(tmp_path / "fort.22", multiplier=1.1)
+    assert [ln.split()[0] for ln in f.read_text().splitlines()] == ["1", "0", "1.1"]
+
+
+def test_make_f15_wind_lines(small, tmp_path):
+    from oceanmeshstudio.fort15 import make_f15, write_fort15
+    P = make_f15(small, "2026-08-25T00:00", "2026-08-27T00:00", 2.0, nws=8, wind={"storm": 1, "bladj": 0.9, "geofactor": 1}, ramp_days=0.5)
+    assert P.nws == 8 and P.wtiminc == "2026 08 25 00 1 0.9 1" and P.nramp == 1 and P.dramp == 0.5
+    text = write_fort15(tmp_path / "fort.15", P).read_text().splitlines()
+    nws = next(i for i, l in enumerate(text) if "! NWS" in l)
+    assert text[nws].split()[0] == "8"
+    assert any(l.startswith("2026 08 25 00 1 0.9 1") and "WTIMINC" in l for l in text)
+    assert any("NOUTM" in l for l in text) and any("NOUTGM" in l for l in text)
+    P20 = make_f15(small, "2026-08-25T00:00", "2026-08-27T00:00", 2.0, nws=20, wind={"storm": 9, "bladj": 0.85, "geofactor": 0})
+    assert P20.wtiminc == "2026 08 25 00 9 0.85 0"
+    P12 = make_f15(small, "2026-08-25T00:00", "2026-08-27T00:00", 2.0, nws=12, wind={"interval": 900})
+    assert P12.wtiminc == "900"
+    with pytest.raises(ValueError, match="record interval"):
+        make_f15(small, "2026-08-25", "2026-08-27", 2.0, nws=12)
+    with pytest.raises(ValueError, match="not supported"):
+        make_f15(small, "2026-08-25", "2026-08-27", 2.0, nws=19)
+    planar = small.copy(); planar.geographic = False
+    with pytest.raises(ValueError, match="wind forcing requires a geographic mesh"):
+        make_f15(planar, "2026-08-25", "2026-08-27", 2.0, nws=8, wind={})
+
+
+def test_state_writes_fort15_and_fort22(small, tmp_path):
+    from oceanmeshstudio.gui.server import State
+    st = State(small.copy(), None)
+    trk = _track_file(tmp_path)
+    info = st.wind_info({"path": str(trk), "start": "2026-08-25T00:00", "end": "2026-08-26T00:00"})
+    assert info["ok"] and info["used"] == 7 and info["problems"] == [] and len(info["points"]) == 13
+    late = st.wind_info({"path": str(trk), "start": "2026-08-23T12:00", "end": "2026-08-26T00:00"})
+    assert "starts 12 hours after" in late["problems"][0]
+    r = st.f15_write({"path": str(tmp_path / "fort.15"), "start": "2026-08-25T00:00", "end": "2026-08-26T00:00", "dt": 2,
+                      "constituents": "", "wind": {"nws": 20, "track": str(trk), "storm": 99, "bladj": 0.9}})
+    assert r["ok"] and "aswip" in r["message"], r
+    assert (tmp_path / "fort.22").read_text().count("BEST") == 8
+    assert "2026 08 25 00 99 0.9 1" in (tmp_path / "fort.15").read_text()

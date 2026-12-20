@@ -18,7 +18,7 @@ READY = bool(NODE) and Path(PLAYWRIGHT).exists() and Path(CHROME).exists()
 pytestmark = pytest.mark.skipif(not READY, reason="needs node, Playwright and Chrome")
 
 
-def run_part(name, state):
+def run_part(name, state, env=None):
     from oceanmeshstudio.gui.server import make_handler
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(state))
     th = threading.Thread(target=httpd.serve_forever, daemon=True)
@@ -27,7 +27,7 @@ def run_part(name, state):
         url = f"http://127.0.0.1:{httpd.server_address[1]}/"
         r = subprocess.run([NODE, str(HERE / "browser" / "harness.js"), url, str(HERE / "browser" / f"{name}.js")],
                            capture_output=True, text=True, timeout=600,
-                           env={**os.environ, "PLAYWRIGHT": PLAYWRIGHT, "CHROME": CHROME})
+                           env={**os.environ, "PLAYWRIGHT": PLAYWRIGHT, "CHROME": CHROME, **(env or {})})
         print(r.stdout)
         assert r.returncode == 0, r.stdout + r.stderr
     finally:
@@ -84,3 +84,10 @@ def state_with_dems(mesh_state):
 
 def test_part_d_elevation_stack(state_with_dems):
     run_part("part_d", state_with_dems)
+
+
+def test_part_e_wind(mesh_state, tmp_path):
+    from test_workflows import _track_file
+    trk = _track_file(tmp_path)
+    run_part("part_e", mesh_state, {"TRACK": str(trk), "OUTDIR": str(tmp_path)})
+    assert (tmp_path / "fort.22").exists() and "WTIMINC" in (tmp_path / "fort.15").read_text()
