@@ -133,3 +133,18 @@ def test_project_round_trip(mesh_state, tmp_path):
     poly = np.array([[c[0] - w, c[1] - w], [c[0] + w, c[1] - w], [c[0] + w, c[1] + w], [c[0] - w, c[1] + w], [c[0] - w, c[1] - w]])
     write_mesh(tmp_path / "nest.14", extract(m, poly).mesh)
     run_part("project", st, {"NEST1": str(tmp_path / "nest.14"), "PROJ": str(tmp_path / "p.om2c")})
+
+
+def test_nest_shorelines(tmp_path):
+    import json
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, INNER, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(lines("nest outline", INNER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    fine = tmp_path / "fine.geojson"
+    ring = [[-75.25, 38.4], [-75.15, 38.4], [-75.15, 38.6], [-75.25, 38.6], [-75.25, 38.4]]
+    fine.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
+                    "geometry": {"type": "Polygon", "coordinates": [ring]}}]}))
+    run_part("nest_shorelines", st, {"FINE": str(fine)})

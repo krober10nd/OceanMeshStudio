@@ -1016,6 +1016,9 @@ class State:
         mm = lonlat_to_merc(seg[:, 0], seg[:, 1]) if len(seg) else np.zeros((0, 2))
         o = mm.min(axis=0) if len(mm) else np.zeros(2)
         layer._payload = (mm - o).astype(np.float32).tobytes()
+        layer._payload_all = layer._payload                        # before any hiding inside nests
+        layer._seg_mid = (0.5 * (seg[0::2] + seg[1::2])).astype(np.float32) if len(seg) else np.zeros((0, 2), np.float32)
+        layer._mask_sig = None
         info.update(origin=[float(o[0]), float(o[1])], parts=len(layer.parts), vertices=layer.n_vertices,
                     segments=int(len(seg) // 2), bbox=layer.bbox)
         singles = [p[0] for p in layer.parts if len(p) == 1]
@@ -3039,6 +3042,42 @@ class State:
             out.append(lonlat_to_merc(ll[:, 0], ll[:, 1]).round(12).tolist())
         return out
 
+    def display_mask(self, req):
+        """Hide a line layer inside the nests that do not use it (a shoreline assigned to other nests): each
+        segment belongs to the finest nest whose outline contains its middle; it is drawn when that nest uses the
+        layer, or when no nest contains it.  req: {id, nests: [{outline: layer id | 'extent', uses: bool}]}."""
+        with self.lock:
+            L = self.layers.get(int(req["id"]))
+            if L is None or L.kind != "lines" or not hasattr(L, "_seg_mid"):
+                return {"ok": False, "message": "not a line layer"}
+            nests = req.get("nests") or []
+            sig = json.dumps(nests, sort_keys=True)
+            if sig == L._mask_sig:
+                return {"ok": True, "changed": False, "hidden": int(getattr(L, "_hidden", 0))}
+            M = L._seg_mid.astype(float)
+            gov = np.full(len(M), -1)
+            for k, n in enumerate(nests):
+                o = n.get("outline")
+                if o in (None, "", "extent"):
+                    gov[:] = k
+                    continue
+                O = self.layers.get(int(o))
+                rings = [np.asarray(q, float) for q, c in zip(getattr(O, "parts", []), getattr(O, "closed", [])) if len(q) >= 3] if O is not None else []
+                if not rings:
+                    continue
+                allr = np.vstack(rings)
+                lo, hi = allr.min(0), allr.max(0)
+                cand = np.flatnonzero((M[:, 0] >= lo[0]) & (M[:, 0] <= hi[0]) & (M[:, 1] >= lo[1]) & (M[:, 1] <= hi[1]))
+                if len(cand):
+                    ins = ED.inpoly(M[cand], ED.ring_edges(rings))
+                    gov[cand[ins]] = k
+            uses = np.array([bool(n.get("uses", True)) for n in nests] + [True])
+            show = uses[gov]                                   # gov -1 picks the last entry: shown
+            full = np.frombuffer(L._payload_all, np.float32).reshape(-1, 4)
+            L._payload = full[show].tobytes() if not show.all() else L._payload_all
+            L._mask_sig, L._hidden = sig, int((~show).sum())
+            return {"ok": True, "changed": True, "hidden": L._hidden, "shown": int(show.sum())}
+
     def nest_add(self, req):
         """Add a mesh file to the nest plan, drawn as a layer (its edges, or its outline when it is large)."""
         with self.lock:
@@ -3665,6 +3704,8 @@ def make_handler(state: State):
                     return self._json(state.build_edgefx(req))
                 if path == "/api/build/estimate":
                     return self._json(state.build_estimate(req))
+                if path == "/api/layer/display_mask":
+                    return self._json(state.display_mask(req))
                 if path == "/api/nest/add":
                     return self._json(state.nest_add(req))
                 if path == "/api/nest/remove":
