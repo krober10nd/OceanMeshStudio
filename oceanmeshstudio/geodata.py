@@ -35,6 +35,9 @@ from pathlib import Path
 
 import numpy as np
 
+from . import cancel
+from . import progress
+
 from .crs import CRS, lonlat_to_merc, merc_to_lonlat
 from .cancel import check as _stop_check
 
@@ -280,6 +283,8 @@ class RasterLayer:
     notes: list = field(default_factory=list)
     kind: str = "raster"
     _preview: tuple | None = None
+    _tiff: object = None                # tiff.TiffInfo of a GeoTIFF read by the built-in reader
+    _fast: object = None                # path of its fast copy in the cache, when one is used
 
     def read(self, row0=0, row1=None, col0=0, col1=None, step=1):
         a = np.asarray(self.reader(row0, self.height if row1 is None else row1, col0,
@@ -398,6 +403,110 @@ def topo_colours(z, shade):
     return out
 
 
+FAST_COPY_OFFER_BYTES = 1 << 30      # offer a fast copy for slow (LZW, uncompressed) files larger than this
+
+
+def _cache_dir():
+    return Path(os.environ.get("OCEANMESHSTUDIO_CACHE") or Path.home() / ".cache" / "oceanmeshstudio")
+
+
+def fast_copy_path(path):
+    """Where the fast copy of `path` lives in the cache (keyed by path, size and modification time), or None."""
+    import hashlib
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    key = hashlib.sha1(f"{os.path.abspath(path)}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:20]
+    return _cache_dir() / "fastcopy" / f"{Path(path).stem}_{key}.tif"
+
+
+def fast_copy_estimate(layer):
+    """(bytes the copy will take, bytes free in the cache folder) - an estimate: Deflate with the floating-point
+    predictor keeps elevation models at about 60 % of their decoded size, and the overviews add a third of that."""
+    import shutil
+    need = int(layer.width * layer.height * 4 * 0.6 * 1.34)
+    d = _cache_dir()
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        free = shutil.disk_usage(d).free
+    except OSError:
+        free = None
+    return need, free
+
+
+def fast_copy_offer(layer):
+    """Why a fast copy would help this layer (text), or '' when it would not."""
+    info = getattr(layer, "_tiff", None)
+    if info is None or getattr(layer, "_fast", None) is not None:
+        return ""
+    from . import tiff
+    if info.compression not in (1, 5, 32773):
+        return ""
+    if info.compression == 5 and tiff._imagecodecs is not None:
+        return ""
+    try:
+        size = os.path.getsize(layer.path)
+    except OSError:
+        return ""
+    if size < FAST_COPY_OFFER_BYTES:
+        return ""
+    kind = {1: "uncompressed", 5: "LZW-compressed", 32773: "PackBits-compressed"}[info.compression]
+    return (f"{Path(layer.path).name} is a large {kind} file ({size / 1e9:.1f} GB): reading it at full resolution "
+            "is slow. A fast copy, made once in the cache, makes every later read many times faster.")
+
+
+def _use_tiff(layer, info, label):
+    from . import tiff
+    layer.reader = lambda r0, r1, c0, c1, s: tiff.read_window(info, r0, r1, c0, c1, s, label=label)
+
+
+def fast_copy(layer, band_rows=512):
+    """Write the layer's GeoTIFF once into the cache as Deflate tiles with overviews (tiff.TiledWriter), then read
+    the layer from the copy.  Values are copied exactly (no-data included); overviews are block means.  Returns
+    the copy's path.  Stops cleanly (the partial copy is removed) at the Stop button."""
+    from . import progress, tiff
+    info = getattr(layer, "_tiff", None)
+    if info is None:
+        raise ValueError("a fast copy can only be made of a GeoTIFF layer")
+    dest = fast_copy_path(layer.path)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(".partial")
+    geo = {k: info.tags[k] for k in tiff.GEO_TAGS if k in info.tags}
+    nodata = layer.nodata
+    nb = -(-info.height // band_rows)
+    progress.stage(f"Making a fast copy of {Path(layer.path).name}: {nb:,} bands of {band_rows} rows", nb)
+    W = tiff.TiledWriter(tmp, info.width, info.height, geo, nodata=nodata, tile=band_rows)
+    try:
+        for b in range(nb):
+            cancel.check()
+            r0 = b * band_rows
+            W.write_band(tiff.read_window(info, r0, min(info.height, r0 + band_rows), overviews=False, report=False))
+            progress.advance()
+        W.close()
+    except BaseException:
+        try:
+            W.fh.close()
+            W.ex.shutdown(wait=False)
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+    os.replace(tmp, dest)
+    _attach_fast(layer, dest)
+    return dest
+
+
+def _attach_fast(layer, dest):
+    from . import tiff
+    ci = tiff.read_info(dest)
+    layer._fast = str(dest)
+    _use_tiff(layer, ci, f"Reading {Path(layer.path).name} (fast copy)")
+    note = f"read from its fast copy in the cache ({Path(dest).name})"
+    if note not in layer.notes:
+        layer.notes.append(note)
+
+
 def read_geotiff(path, crs=None):
     from . import tiff
     path = Path(path)
@@ -412,12 +521,20 @@ def read_geotiff(path, crs=None):
             if crs is None:
                 raise
             notes.append(str(exc))
-        reader = lambda r0, r1, c0, c1, s: tiff.read_window(info, r0, r1, c0, c1, s)
+        label = f"Reading {path.name}"
+        reader = lambda r0, r1, c0, c1, s: tiff.read_window(info, r0, r1, c0, c1, s, label=label)
         reader(0, 1, 0, 1, 1)                           # fail now on an unsupported compression
         w, h = info.width, info.height
         notes.append(f"{w:,} x {h:,} cells, {tiff.COMPRESSION.get(info.compression, info.compression)} compression"
                      + (", tiled" if info.tiled else "") + (", BigTIFF" if info.big else ""))
+        if info.levels:
+            fs = ", ".join(f"{f:.0f}" for f in tiff.level_factors(info))
+            notes.append(f"overviews ({info.source}): 1/{fs.replace(', ', ', 1/')} resolution, used for previews")
+        if info.compression == 5:
+            notes.append(f"LZW decoded by the {tiff.lzw_decoder_name()} decoder")
+        own = info
     except ValueError as exc:
+        own = None
         try:
             import rasterio
         except ImportError:
@@ -438,7 +555,16 @@ def read_geotiff(path, crs=None):
     notes.append(f"vertical datum: {vert}" + ("" if zunit == 1 else " (values converted from feet to metres)"))
     if c.kind != "geographic":
         notes.append(f"positions are converted from {c.label} to longitude/latitude when used")
-    return RasterLayer(path.stem, str(path), c, w, h, x0, y0, dx, dy, reader, nodata, zunit, vert, notes)
+    layer = RasterLayer(path.stem, str(path), c, w, h, x0, y0, dx, dy, reader, nodata, zunit, vert, notes)
+    if own is not None:
+        layer._tiff = own
+        fc = fast_copy_path(path)
+        if fc is not None and fc.exists():
+            try:
+                _attach_fast(layer, fc)
+            except (OSError, ValueError):
+                pass
+    return layer
 
 
 def read_ascii_grid(path, crs=None):
@@ -671,7 +797,9 @@ def _box_mean_bands(raster, r0, r1, c0, c1, max_pixels):
     out = np.full(n, np.nan)
     order = np.argsort((r0 + r1) / 2, kind="stable")
     start = 0
+    progress.stage(f"Averaging the elevation model over {n:,} nodes' cells", n)
     while start < n:
+        progress.set_done(start)
         idx = order[start:]
         rlo, rhi = np.minimum.accumulate(r0[idx]), np.maximum.accumulate(r1[idx])
         clo, chi = np.minimum.accumulate(c0[idx]), np.maximum.accumulate(c1[idx])
@@ -727,7 +855,9 @@ def _bilinear_bands(raster, c, r, max_pixels):
     r0, r1 = np.clip(rf[idx_all], 0, raster.height - 1), np.clip(rf[idx_all] + 1, 0, raster.height - 1)
     order = np.argsort(r0, kind="stable")
     start = 0
+    progress.stage(f"Interpolating the elevation model at {len(order):,} nodes", len(order))
     while start < len(order):
+        progress.set_done(start)
         idx = order[start:]
         rlo, rhi = np.minimum.accumulate(r0[idx]), np.maximum.accumulate(r1[idx])
         clo, chi = np.minimum.accumulate(c0[idx]), np.maximum.accumulate(c1[idx])

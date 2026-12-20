@@ -98,6 +98,7 @@ class ChunkTree:
 
 
 from .. import cancel as CANCEL
+from .. import progress as PROGRESS
 from .. import wind as W
 
 
@@ -1054,6 +1055,7 @@ class State:
                 layer._payload = rgba.tobytes()
                 info.update(width=int(rgba.shape[1]), height=int(rgba.shape[0]), merc_bbox=mb, cells=[layer.width, layer.height],
                             cell_size=[abs(layer.dx), abs(layer.dy)], vertical=layer.vertical, bbox=layer.lonlat_bbox())
+                self._fast_copy_info(layer, info)
             try:
                 info["resolution"] = G.layer_resolution(layer)
                 info["resolution_text"] = G.resolution_text(info["resolution"])
@@ -1068,6 +1070,39 @@ class State:
 
     def layer_list(self):
         return [l.info for l in self.layers.values()]
+
+    @staticmethod
+    def _fast_copy_info(layer, info):
+        """Whether the raster reads from a fast copy, and whether one is worth offering (with the space it needs)."""
+        info["fast_copy"] = bool(getattr(layer, "_fast", None))
+        info["fast_copy_possible"] = getattr(layer, "_tiff", None) is not None and not info["fast_copy"]
+        offer = G.fast_copy_offer(layer)
+        info["fast_copy_offer"] = offer
+        if info["fast_copy_possible"]:
+            need, free = G.fast_copy_estimate(layer)
+            info["fast_copy_need"] = need
+            info["fast_copy_free"] = free
+
+    def fast_copy_layer(self, req):
+        with self.lock:
+            L = self.layers.get(int(req.get("id", -1)))
+            if L is None or L.kind != "raster" or getattr(L, "_tiff", None) is None:
+                return {"ok": False, "message": "A fast copy can be made of a GeoTIFF elevation model layer only."}
+            if getattr(L, "_fast", None):
+                return {"ok": True, "message": f"{L.name} already reads from its fast copy."}
+            need, free = G.fast_copy_estimate(L)
+            if free is not None and free < need * 1.1:
+                return {"ok": False, "message": f"Not enough disk space in the cache folder: the copy needs about "
+                                                f"{need / 1e9:.1f} GB and {free / 1e9:.1f} GB is free."}
+            t0 = time.time()
+            dest = G.fast_copy(L)
+            L.info["notes"] = list(L.notes)
+            self._fast_copy_info(L, L.info)
+            size = os.path.getsize(dest)
+            msg = (f"Fast copy of {L.name} made in {PROGRESS.clock(time.time() - t0)} ({size / 1e9:.2f} GB in the "
+                   f"cache); it is used from now on, and whenever this file is added again.")
+            self.log.append(msg)
+            return {"ok": True, "message": msg, "layer": L.info}
 
     def remove_layer(self, lid):
         with self.lock:
@@ -2344,7 +2379,7 @@ class State:
             notes = [f"element size from {hmin:,.1f} m (purple) to {hmax:,.1f} m (yellow), logarithmic colours"]
         rgba[:, 3] = np.where(fin, 205, 0)
         self._drop_generated(("edgefx",))
-        return self._image_layer("mesh size (edgefx)", "edgefx", rgba, g["W"], g["H"], g["m0"], g["m1"], g["lo"], g["hi"],
+        return self._image_layer("mesh size", "edgefx", rgba, g["W"], g["H"], g["m0"], g["m1"], g["lo"], g["hi"],
                                  notes, {"legend": legend})
 
     # -- walking through the problems, worst first
@@ -2806,10 +2841,13 @@ class State:
         bc = req.get("bc", "domain")
 
         def work():
+            token = PROGRESS.start("/api/build/generate")
+            PROGRESS.stage("Generating the mesh: iterations", itmax)
             try:
                 def prog(it, n, msg):
                     job["progress"] = min(1.0, it / max(itmax, 1))
                     job["log"].append(msg)
+                    PROGRESS.set_done(min(it, itmax))
                 from ..constraints import build_constraints
                 cs = self.build.get("constraints")
                 if cs is not None and (cs[0] is not D or cs[1] is not S or cs[2] != (collar, cclean)):
@@ -2818,6 +2856,7 @@ class State:
                 mesh = MG.generate(D, S, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset)
                 if clean:
                     from ..pipeline import improve
+                    PROGRESS.stage("Cleaning the mesh: fixing invalid and poor elements, smoothing")
                     job["log"].append("cleaning: fixing invalid and poor elements, smoothing ...")
                     mesh = improve(mesh, thresholds=self.thresholds).mesh
                     job["log"].append(f"cleaned: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements")
@@ -2852,6 +2891,7 @@ class State:
                 job["error"] = f"{type(exc).__name__}: {exc}"
             finally:
                 job["running"] = False
+                PROGRESS.finish(token)
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True, "message": "Mesh generation started."}
 
@@ -3617,6 +3657,8 @@ def make_handler(state: State):
                 if parts[:2] == ["api", "summary"]:
                     with state.lock:
                         return self._json(state.quick_summary())
+                if parts[:2] == ["api", "progress"]:              # read without the state lock
+                    return self._json(PROGRESS.snapshot())
                 if parts[:2] == ["api", "job"]:
                     j = state.job or {}
                     return self._json({"running": bool(j.get("running")), "done": bool(j.get("done")), "error": j.get("error"),
@@ -3648,6 +3690,15 @@ def make_handler(state: State):
                 self._json({"ok": False, "message": str(exc)}, 500)
 
         def do_POST(self):
+            path = urlparse(self.path).path
+            token = PROGRESS.start(path) if path not in QUICK_PATHS else None
+            try:
+                self._do_post()
+            finally:
+                if token is not None:
+                    PROGRESS.finish(token)
+
+        def _do_post(self):
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 req = json.loads(self.rfile.read(n) or b"{}")
@@ -3666,6 +3717,8 @@ def make_handler(state: State):
                     return self._json(state.layer_from_points(req))
                 if path == "/api/layer/contours":
                     return self._json(state.contour_layer(req))
+                if path == "/api/layer/fastcopy":
+                    return self._json(state.fast_copy_layer(req))
                 if path == "/api/layer/smooth":
                     return self._json(state.smooth_layer(req))
                 if path == "/api/issues/clusters":

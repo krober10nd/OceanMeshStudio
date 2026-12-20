@@ -1,19 +1,22 @@
 ## Part A: large elevation models, progress with elapsed time
-- [ ] `tiff.read_info` walks the IFD chain; reduced-resolution levels and `<file>.ovr` levels; `read_window` picks the
+- [x] `tiff.read_info` walks the IFD chain; reduced-resolution levels and `<file>.ovr` levels; `read_window` picks the
       coarsest level at or under the step
-- [ ] Faster built-in LZW (output-slice table); imagecodecs used when importable
-- [ ] Parallel block decoding (process pool, spawn-safe workers, stop between batches)
-- [ ] Fast copy: `geodata.fast_copy()` (Deflate 512 tiles, predictor 3, overviews 2..64, in the cache), layer row
+- [x] Faster built-in LZW (numpy: codes read in bulk, entries as output slices resolved by pointer doubling);
+      imagecodecs used when importable
+- [x] Parallel block decoding (process pool, spawn-safe workers, stop between batches)
+- [x] Fast copy: `geodata.fast_copy()` (Deflate 512 tiles, predictor 3, overviews 2..64, in the cache), layer row
       menu, offer for LZW or uncompressed files over 1 GB, `oceanmeshstudio fastcopy`
-- [ ] `progress.py`; `advance` calls in raster reads, domain, size function, generation, bathymetry, contours;
+- [x] `progress.py`; `advance` calls in raster reads, domain, size function, generation, bathymetry, contours;
       `GET /api/progress` without the state lock
-- [ ] Busy box: bar, stage, elapsed, time left; Stop works while adding a raster
-- [ ] Tests: overview selection against a full read; `.ovr` pickup; parallel read equals serial read; fast copy
+- [x] Busy box: bar, stage, elapsed, time left; Stop works while adding a raster
+- [x] Tests: overview selection against a full read; `.ovr` pickup; parallel read equals serial read; fast copy
       equals the original; progress snapshot counts; a `State` test adding a raster with overviews; browser check
       `progress.js`
-- [ ] Measure and record in the guide: FEMA Region 3 file added (from overviews), from cache, fast copy, a 10 m window
-      read before and after the copy
-- [ ] Guide text
+- [x] Measure and record in the guide: decoder speeds and the fast copy on the test machine (35-45 MB/s numpy LZW
+      against 3-8 MB/s; fast copy 160 MB/s, 3.7 times)
+- [ ] Measure on Keith's machine: FEMA Region 3 file added (from its .ovr), from cache, fast copy (the file cannot
+      be copied to the build machine)
+- [x] Guide text
 
 ## Part B: empty start, plain step names
 - [ ] No group or layer row ticked, and explanations folded, while empty; rows tick when content arrives

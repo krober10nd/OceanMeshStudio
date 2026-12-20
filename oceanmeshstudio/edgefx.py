@@ -42,6 +42,7 @@ from scipy.spatial import cKDTree
 from .grid import (Grid, densify, edt, filt2, limit_gradation, mark_points, rossby_filtered_gradient,
                    elevation_on_grid)
 from .cancel import check as _stop_check
+from . import progress as _progress
 
 GRAV = 9.807
 M2 = 12.42 * 3600
@@ -347,10 +348,14 @@ def build_size(domain, blend="gradation", blend_width=None, blend_power=1.0, pro
                finer nest's edge values with weight (distance / width)^power (as oceanmesh's blend)."""
     say = progress or (lambda m: None)
     nests = []
+    _progress.stage("Building the size function", len(domain.data) + 1)
     for k in range(len(domain.data)):
         say(f"sizes for nest {k + 1}/{len(domain.data)}")
+        _progress.note(f"Building the size function: nest {k + 1} of {len(domain.data)}")
         _stop_check()
         nests.append(build_nest_size(domain, k))
+        _progress.advance()
+    _progress.note("Building the size function: transitions between nests, gradation")
     notes = []
     # transitions: fine to coarse
     for k in range(len(nests) - 1, 0, -1):

@@ -23,7 +23,8 @@ from Python and the command line.
 * **Dependencies:** Python 3.9 or later, **numpy** (1.23 or later) and **scipy** (1.12 or later). No CGAL, GDAL,
   MATLAB or compiler. The page is one self-contained file using WebGL2 (current Chrome, Edge, Firefox and
   Safari). Optional: **rasterio**, used automatically for GeoTIFF compressions the built-in reader does not
-  handle (JPEG, ZSTD); **pytest** for the tests; internet access for basemap tiles only.
+  handle (JPEG, ZSTD); **imagecodecs**, used automatically to decode LZW-compressed GeoTIFFs faster; **pytest** for
+  the tests; internet access for basemap tiles only.
 * **Platforms:** Windows and macOS (and Linux).
 * **Mesh formats:** ADCIRC (Advanced Circulation model) `fort.14` / `.grd` / `.gr3` with open, land, island and
   weir boundaries, SMS (Surface-water Modeling System) `.2dm`, SCHISM (Semi-implicit Cross-scale Hydroscience
@@ -79,10 +80,14 @@ boundaries; the stage changes if needed). Untick *show settings on click* at the
 The spacing is *automatic* (about 90 pixels apart, every 30&deg; down to every second) or one you choose, from 30&deg;
 to 1&Prime;; when a chosen spacing is too dense for the zoom, a round multiple of it is drawn until you zoom in.
 
-**Stop**: every long action (adding a large file, building the domain or the size function, generation,
-improvement, bathymetry, contours) shows a **Stop** button (and **Esc**); generation has one beside its
-progress bar. The action ends at its next step and changes nothing: results are only put in place when an
-action finishes.
+**Stop and progress**: every long action (adding a large file, building the domain or the size function,
+generation, improvement, bathymetry, contours, a fast copy) shows a box at the top of the map with what it is
+doing, a progress bar (moving back and forth until the total is known), the **time elapsed**, the share done
+and, once a few seconds and a few percent have passed, **about how long is left**; a long read inside a step
+(the blocks of a large elevation model) is shown on a line of its own under it. The box has a **Stop** button
+(and **Esc**); generation has one beside its progress bar too. The action ends at its next step and changes
+nothing: results are only put in place when an action finishes (a raster stopped while it is added is not
+added).
 
 The **layer list** is grouped by what each layer is for, and each group folds away and shows or hides all of its
 layers with one tick: **Mesh** (issue markers, the mesh, *Made from*, and its open, mainland, island and weir
@@ -226,7 +231,7 @@ all the numbers, with the change by the last edit and since the start, fold out 
 global file such as GSHHS full resolution is not scanned point by point), cuts polygons that reach far beyond the
 nest (a continent) to its surroundings in longitude/latitude before projecting them (they stay closed rings; the
 cut runs outside the nest), then clips, filters, smooths and resamples them, combines the nests (the finest containing a point decides) and computes the signed distance. |
-| 3 Mesh size (edgefx) | For each nest: **distance** (dis), **feature size** (fs, R elements across, or automatic), **wavelength** (wl, elements per M2 wavelength, period), **slope** (slp, with the bathymetry filtered first by Rossby radius, baroclinic Rossby radius, low-, band- or high-pass), **channels** (ch, bank angle, smallest channel size), **feature lines**, **max_el** (everywhere or by elevation range), **max_el_ns** near the shore, **size bounds by elevation** (oceanmesh), **gradation** g (everywhere or by elevation range) and the **Courant number** limit (dt, or automatic, with largest and smallest Courant numbers). Values marked &#8597; take elevation ranges: `value zmin zmax; ...`. **Attractors** (all nests): points clicked on the map, a drawn line, or any point or line layer, each with its own minimum, maximum and growth rate (size = min + rate &times; distance, up to max, as oceanmesh's distance_sizing_from_point/line_function); point attractors show a dashed ring where they reach their maximum. Tick **edges** on an attractor (or *also keep it as mesh edges* under Inputs) to make the same line a high-fidelity constraint as well; a constraint layer can likewise *also refine toward it*. The result is shown as a layer in **whole-metre bands** (a step that divides the range from the minimum to the maximum exactly, or one you type) with a legend giving the minimum and maximum, or in smooth logarithmic colours; the size under the cursor, and the mesh element's size there once a mesh exists, are in the status bar. **Compare** flags where the mesh differs from the size function by more than a tolerance (circled patches, and a *vs size* fill). **Save as GeoTIFF** writes the size function in metres (EPSG:4326 or the UTM zone, chosen cell size, nodata outside the region). |
+| 3 Mesh size | For each nest: **distance** (dis), **feature size** (fs, R elements across, or automatic), **wavelength** (wl, elements per M2 wavelength, period), **slope** (slp, with the bathymetry filtered first by Rossby radius, baroclinic Rossby radius, low-, band- or high-pass), **channels** (ch, bank angle, smallest channel size), **feature lines**, **max_el** (everywhere or by elevation range), **max_el_ns** near the shore, **size bounds by elevation** (oceanmesh), **gradation** g (everywhere or by elevation range) and the **Courant number** limit (dt, or automatic, with largest and smallest Courant numbers). Values marked &#8597; take elevation ranges: `value zmin zmax; ...`. **Attractors** (all nests): points clicked on the map, a drawn line, or any point or line layer, each with its own minimum, maximum and growth rate (size = min + rate &times; distance, up to max, as oceanmesh's distance_sizing_from_point/line_function); point attractors show a dashed ring where they reach their maximum. Tick **edges** on an attractor (or *also keep it as mesh edges* under Inputs) to make the same line a high-fidelity constraint as well; a constraint layer can likewise *also refine toward it*. The result is shown as a layer in **whole-metre bands** (a step that divides the range from the minimum to the maximum exactly, or one you type) with a legend giving the minimum and maximum, or in smooth logarithmic colours; the size under the cursor, and the mesh element's size there once a mesh exists, are in the status bar. **Compare** flags where the mesh differs from the size function by more than a tolerance (circled patches, and a *vs size* fill). **Save as GeoTIFF** writes the size function in metres (EPSG:4326 or the UTM zone, chosen cell size, nodata outside the region). |
 | 4 Generate mesh | Force-balance generation (section 4) with progress; optional cleaning and automatic boundaries. **Constraints (high-fidelity meshing)**: **each constraint layer applies only in the nests ticked in their cards** (by default the finest nest whose outline holds the layer's centre, else the outer nest; Inputs says where each is enforced): it is kept as edges only where those nests decide the domain (inside the outline, outside finer nests), and its lines are cut to the nests' surroundings before resampling, so even a national shoreline used as a constraint costs only the part near its nest. Line layers with the role constraint are resampled by the size function into fixed points (a 1-D mesh of each feature), cleaned (points within half a size of the boundary, points within the *collar* of another constraint or crossing it, and pieces too short are dropped, the shorter constraint giving way) and kept as element edges. **Preview** shows exactly what will be in the mesh: kept pieces in solid green with their fixed points, and every dropped piece by reason: dashed orange within half a size of the boundary, dashed red in a conflict (within the collar of another constraint, or crossing it; a cross marks each dropped point), dotted grey too short. The panel gives the counts with the same colours and a table per constraint layer (points kept and dropped for each reason; *all kept* or *all dropped* is said). While the preview is shown the original constraint lines are hidden (tick *the original lines* to see them; *collars* draws each kept point's collar). After generation, any kept segment that is not an edge of the final mesh (changed by cleaning, or where elements were removed) is marked in thick purple and counted. |
 | 5 Next steps | Interpolate bathymetry, check the boundaries, go to stage 2. |
 
@@ -243,6 +248,30 @@ appears under Mesh size.
 ![The size function in whole-metre bands, from 30 m in the New York inset to 50 km offshore](build_edgefx.png)
 ![The shape editor: a box over Chesapeake Bay turned 24 degrees, with one edge bowed outwards as an arc](shape_editor.png)
 ![The generated ECGC mesh (81,657 nodes) with its open, mainland and island boundaries](build_generated.png)
+
+### Large elevation models (regional 10 m grids)
+
+A regional model such as the FEMA Region 3 elevation model (`FEMA_R3_DEM_v1_10m_NAD83_2011.tif`, 32,556 &times;
+38,159 cells of 32-bit floats, LZW compression, 4.4 GB, with a 1.2 GB `.ovr` file beside it) used to take about
+half an hour to add: drawing it needed a preview, which decoded every block of the file with a plain Python LZW
+decoder. Now:
+
+* **Overviews.** The reduced-resolution levels a GeoTIFF carries, inside the file or in a `.ovr` file beside it
+  (as GDAL and ArcGIS write them), are found when the file is added (its details list them) and used for
+  anything read at reduced resolution, previews first: the coarsest level that is still fine enough is read, so
+  the preview of the FEMA file reads a 1/16 level of about 2,000 &times; 2,400 cells instead of the whole grid.
+* **A faster LZW decoder.** LZW is decoded with numpy: 35&ndash;45 MB/s on elevation data on the test machine,
+  against 3&ndash;8 MB/s before (6 to 13 times). If the optional package **imagecodecs** is installed, its
+  decoder (written in C) is used instead.
+* **Several cores.** Reads that touch many blocks are decoded in parallel worker processes, one fewer than the
+  computer's cores (at most 16; `OCEANMESHSTUDIO_WORKERS` sets the number, 1 turns it off).
+* **Fast copy.** A large LZW-compressed or uncompressed file can be copied once into the cache
+  (`~/.cache/oceanmeshstudio/fastcopy`, or `$OCEANMESHSTUDIO_CACHE`) as Deflate-compressed 512 &times; 512 tiles
+  with overviews at 1/2 to 1/64. After that the layer reads from the copy (about 160 MB/s on the test machine,
+  3.7 times the LZW decoder) and the copy is used again whenever the same file is added. Values are copied
+  exactly. A large slow file opens its details at the offer when it is added; **Make a fast copy&hellip;** shows
+  the disk space it needs (for the FEMA file about 3 GB) and asks first. From the command line:
+  `oceanmeshstudio fastcopy FEMA_R3_DEM_v1_10m_NAD83_2011.tif`.
 
 ### Global elevation models and the ECGC example
 
@@ -306,6 +335,7 @@ oceanmeshstudio merge    parent.14 nest1.14 [nest2.14 ...] out.14 --zone 3 [--zo
 oceanmeshstudio courant  fort.14 out.14 --dt 2 --cr 0.5
 oceanmeshstudio renumber fort.14 out.14
 oceanmeshstudio project  fort.14 out.14 --to EPSG:5070 [--from "utm 18N"]
+oceanmeshstudio fastcopy dem.tif          # a fast copy of a slow GeoTIFF in the cache, used from then on
 oceanmeshstudio list
 ```
 
@@ -610,7 +640,8 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             constraints.py (high-fidelity constraints, edge recovery)  grid.py (grids, gradation, filters)  contour.py (elevation contours)
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
-            crs.py  tiff.py  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)  cancel.py (Stop)  cli.py  synthetic.py  gui/server.py  gui/index.html
+            crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
+            cancel.py (Stop)  progress.py (progress, elapsed time, time left)  cli.py  synthetic.py  gui/server.py  gui/index.html
 tests/      python -m pytest -q   (78 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt

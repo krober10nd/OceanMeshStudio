@@ -168,7 +168,15 @@
   ul.wl { list-style:none; padding-left:2px; } ul.wl li { margin:2px 0; }
   #legend { position:absolute; right:10px; bottom:10px; background:rgba(251,250,247,.92); border:1px solid var(--line); padding:6px 8px; font-size:11px; }
   #legend canvas { display:block; width:200px; height:10px; margin:3px 0; }
-  #busy { position:absolute; left:50%; top:12px; transform:translateX(-50%); background:#1d1d1b; color:#fff; padding:4px 5px 4px 12px; border-radius:3px; display:none; z-index:6; white-space:nowrap; }
+  #busy { position:absolute; left:50%; top:12px; transform:translateX(-50%); background:#1d1d1b; color:#fff; padding:4px 5px 4px 12px; border-radius:3px; display:none; z-index:6; white-space:nowrap; max-width:min(640px, 90%); }
+  #busy .brow { display:flex; align-items:center; gap:8px; }
+  #busy #busytxt { overflow:hidden; text-overflow:ellipsis; }
+  #busyprog { display:none; padding:2px 7px 3px 0; }
+  #busy .bbar { height:6px; background:#4a4945; border-radius:3px; overflow:hidden; margin:4px 0 3px; position:relative; }
+  #busybar { height:100%; background:#8fc1ff; width:0; transition:width .4s; }
+  #busybar.ind { width:30% !important; position:absolute; animation:busyind 1.4s ease-in-out infinite; }
+  @keyframes busyind { 0% { left:-30%; } 100% { left:100%; } }
+  #busytime, #busydet { font-size:11px; color:#cfcdc6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #busystop, #genstop { margin-left:10px; background:#b3261e; color:#fff; border:none; border-radius:3px; padding:2px 9px; font-weight:bold; cursor:pointer; }
   #busystop:disabled, #genstop:disabled { background:#777; cursor:default; }
   #tip { position:absolute; pointer-events:none; background:rgba(255,255,255,.93); border:1px solid #bbb; padding:4px 7px; font-size:11px; line-height:1.35; display:none; white-space:nowrap; z-index:5; }
@@ -293,7 +301,7 @@
 
 <div id="left">
   <div class="ph" style="display:flex;align-items:center">Layers<label class="small" id="followlab" title="Clicking a layer's name brings its settings into view in the right-hand panel (and opens that stage)" style="margin-left:auto;text-transform:none;letter-spacing:0;font-weight:normal;display:flex;align-items:center;gap:3px;cursor:pointer"><input type="checkbox" id="layerfollow" checked style="margin:0"> show settings on click</label></div>
-  <div class="grp" id="g-mesh"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" checked title="Show or hide the group"><b>Mesh</b><span class="gc"></span><span class="gd">the mesh, its issues and boundaries</span></div><div class="gb">
+  <div class="grp" id="g-mesh"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" title="Show or hide the group"><b>Mesh</b><span class="gc"></span><span class="gd">the mesh, its issues and boundaries</span></div><div class="gb">
   <div class="lyr" id="ly-marks">
     <div class="lrow"><input type="checkbox" id="showmarks" checked><span class="lname">Issue markers</span><button class="ic" id="marksmore" title="Show the list">&#8943;</button></div>
     <div class="lmore" id="marksbox">
@@ -334,9 +342,9 @@
     </div>
   </div>
   <div id="layers-mesh"></div></div></div>
-  <div class="grp" id="g-in"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" checked title="Show or hide the group"><b>Mesh inputs</b><span class="gc"></span><span class="gd">what the next build uses</span></div><div class="gb"><div id="layers-in"></div></div></div>
-  <div class="grp" id="g-built"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" checked title="Show or hide the group"><b>Built</b><span class="gc"></span><span class="gd">meshing boundary, size function</span></div><div class="gb"><div id="layers-built"></div></div></div>
-  <div class="grp" id="g-oth"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" checked title="Show or hide the group"><b>Other data</b><span class="gc"></span><span class="gd">not used for the mesh</span></div><div class="gb"><div id="layers-oth"></div></div></div>
+  <div class="grp" id="g-in"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" title="Show or hide the group"><b>Mesh inputs</b><span class="gc"></span><span class="gd">what the next build uses</span></div><div class="gb"><div id="layers-in"></div></div></div>
+  <div class="grp" id="g-built"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" title="Show or hide the group"><b>Built</b><span class="gc"></span><span class="gd">meshing boundary, size function</span></div><div class="gb"><div id="layers-built"></div></div></div>
+  <div class="grp" id="g-oth"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" title="Show or hide the group"><b>Other data</b><span class="gc"></span><span class="gd">not used for the mesh</span></div><div class="gb"><div id="layers-oth"></div></div></div>
   <div class="grp" id="g-img"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" checked title="Show or hide the group"><b>Imagery</b><span class="gc"></span><span class="gd">basemap tiles</span></div><div class="gb">
   <div class="lyr" id="ly-base">
     <div class="lrow"><input type="checkbox" id="showbase" checked><span class="chip" style="background:#9fb7c9"></span><span class="lname" style="flex:0 0 auto">Basemap</span><select id="basemap" style="flex:1;min-width:0" title="Basemap tiles"></select><button class="ic" id="basemore">&#8943;</button></div>
@@ -369,7 +377,8 @@
   <div id="island"><div class="ih" title="Drag to move"><b>Mesh quality</b><span class="small" id="islandsub"></span><button class="ic" id="islandmin" title="Minimize">&#8211;</button></div><div class="ib" id="islandbody"></div></div>
   <div id="topright"><div id="marklegend" style="display:none"></div><div id="info"></div></div>
   <div id="legend"><div id="legtitle"></div><canvas id="legbar" width="200" height="10"></canvas><div class="row" style="justify-content:space-between;position:relative"><span id="legmin"></span><span id="legzero" style="display:none;position:absolute;left:50%;transform:translateX(-50%)">0 m</span><span id="legmax"></span></div></div>
-  <div id="busy"><span id="busytxt">Working...</span><button id="busystop" title="Stop this action (Esc); nothing is changed">&#9632; Stop</button></div>
+  <div id="busy"><div class="brow"><span id="busytxt">Working...</span><button id="busystop" title="Stop this action (Esc); nothing is changed">&#9632; Stop</button></div>
+    <div id="busyprog"><div class="bbar"><div id="busybar"></div></div><div id="busytime"></div><div id="busydet"></div></div></div>
   <div id="banner" title="Click to step through invalid elements"></div>
   <div id="tip"></div>
   <div id="drawhint"></div>
@@ -403,7 +412,7 @@
       <div id="bdominfo" class="small"></div>
       <div class="small" style="margin-top:4px" title="Spacing of the boundary points, shown once you zoom in: blue closer than 0.75 x h0/2, green about h0/2, red farther than 1.5 x h0/2">Boundary spacing: <span style="color:#3366f2">&#9679;</span> tight <span style="color:#1a9e4b">&#9679;</span> h0/2 <span style="color:#d62a2a">&#9679;</span> wide</div>
     </div></details>
-    <details class="acc" id="b-efx"><summary><span class="step" id="st3">3</span>Mesh size (edgefx)<span class="state" id="st3s"></span></summary><div class="body">
+    <details class="acc" id="b-efx"><summary><span class="step" id="st3">3</span>Mesh size<span class="state" id="st3s"></span></summary><div class="body">
       <div class="row">Sizes for <select id="efxnest"></select></div>
       <div class="hint" title="Every function chosen gives a size; the smallest wins, then the bounds, gradation and Courant limit apply (Roberts et al. 2019). Values marked with the arrows also take elevation ranges: value zmin zmax; ... (metres, positive up).">The smallest size wins. &#8597;: also <i>value zmin zmax; &hellip;</i> by elevation.</div>
       <div id="efxform"></div>
@@ -1224,6 +1233,11 @@ async function addLayerPath(path, crs, role) {
   const what = info.kind === "raster" ? `${info.cells[0].toLocaleString()} x ${info.cells[1].toLocaleString()} cells` : `${info.parts.toLocaleString()} parts, ${info.vertices.toLocaleString()} vertices`;
   toast(`Loaded ${info.name} (${what})`, "ok");
   if (info.merc_bbox && (!S.meta.has_mesh || !intersects(info.merc_bbox, viewBox()))) fitTo(info.merc_bbox);
+  if (info.fast_copy_offer) {                  // a slow large file: open its details at the fast copy offer
+    const L = S.layerGL.get(info.id); if (L) L.open = true;
+    logLine(info.fast_copy_offer + " Open the layer's details to make one.");
+    toast(info.fast_copy_offer + " See the layer's details.", "ok");
+  }
   afterLayersChanged();
   return info;
 }
@@ -1320,6 +1334,25 @@ function usedMark(L) {
   const chg = recipeRowState(x) !== "same";
   return `<span class="usedm${chg ? " chg" : ""}" title="${chg ? "Used for the current mesh, and changed since it was made" : "Used for the current mesh"}">&#9638;${chg ? "&#9888;" : ""}</span>`;
 }
+function gb(n) { return n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(n / 1e6)) + " MB"; }
+function fastCopyBox(i) {
+  if (i.generated || (!i.fast_copy && !i.fast_copy_possible)) return "";
+  if (i.fast_copy) return `<div class="opts" style="margin-top:4px"><b>Fast copy</b> <span class="small">in use: this file is read from its copy in the cache.</span></div>`;
+  const space = i.fast_copy_need ? `about ${gb(i.fast_copy_need)} of disk` + (i.fast_copy_free != null ? ` (${gb(i.fast_copy_free)} free)` : "") : "";
+  return `<div class="opts fcbox" style="margin-top:4px"><b>Fast copy</b>
+    <div class="small">${i.fast_copy_offer ? escHtml(i.fast_copy_offer) : "A copy in the cache, as Deflate-compressed tiles with overviews, read many times faster than a slow original. Made once; used whenever this file is added again."}</div>
+    <div class="row"><button class="fcgo" title="Read the whole file once and write the copy (Stop to cancel)">Make a fast copy&hellip;</button> <span class="small">${space}</span></div></div>`;
+}
+async function makeFastCopy(id, L) {
+  const i = L.info;
+  if (!confirm(`Make a fast copy of ${i.name}?\n\nThe whole file is read once (this can take several minutes for a large file) and the copy takes ${i.fast_copy_need ? "about " + gb(i.fast_copy_need) : "some"} of disk in the cache folder.`)) return;
+  busy(true, "Making a fast copy of " + i.name + "...");
+  let r;
+  try { r = await post("/api/layer/fastcopy", { id }); } catch (e) { r = { ok: false, message: String(e) }; }
+  busy(false);
+  logLine(r.message); toast(r.message, r.ok ? "ok" : "err");
+  if (r.ok && r.layer) { L.info = r.layer; renderLayerList(); }
+}
 function layerRow(id, L) {
   const i = L.info, d = document.createElement("div"); d.className = "lyr";
   const c = i.kind === "raster" ? (L.role === "region" ? "#4f86cf" : L.role === "edgefx" ? "linear-gradient(90deg,#440154,#21918c,#fde725)" : "linear-gradient(90deg,#2b5c8a,#b9d6a2,#8a6a3a)")
@@ -1329,7 +1362,7 @@ function layerRow(id, L) {
     <button class="ic zoom" title="Zoom to the layer">&#8982;</button><button class="ic more" title="Details">&#8943;</button><button class="ic rm" title="Remove">&#10005;</button></div>
     <div class="lmore" style="display:${L.open ? "block" : "none"}">
       <div class="notes">${i.generated ? "<b>Made here</b> from the data above" + (L.role === "bc" ? " (the mesh's boundary strings)" : "") + ".<br>" : (i.path ? `<span style="word-break:break-all">${i.path}</span><br>` : "")}${layerSize(i)}<br>${i.crs ? `<b>Coordinates:</b> ${i.crs}<br>` : ""}${i.resolution_text ? `<b>Resolution:</b> ${i.resolution_text}<br>` : ""}${(i.notes || []).join("<br>")}</div>` +
-    (i.kind === "raster" ? `<label class="row">opacity <input type="range" class="al" min="0" max="1" step="0.05" value="${L.alpha}"></label>` +
+    (i.kind === "raster" ? `<label class="row">opacity <input type="range" class="al" min="0" max="1" step="0.05" value="${L.alpha}"></label>` + fastCopyBox(i) +
       (i.generated ? "" : `<div class="opts" style="margin-top:4px"><b>Contours</b>
         <div class="row">levels <input type="text" class="cl" value="${L.contourLevels || "0"}" style="width:120px" title="Elevations in metres, positive up: '0, -50, -200' or from:to:step, e.g. -1000:0:100"> m</div>
         <div class="row">colour <input type="color" class="cc" value="${L.contourColour || "#7a3e9d"}" style="width:38px;height:22px;padding:0"> width <input type="number" class="cw" value="${L.contourWidth || 1.5}" min="0.5" max="8" step="0.5" style="width:46px"> <button class="cgo">Draw</button></div>${i.cells && i.cells[0] * i.cells[1] > 25e6 ? `<div class="small">A large grid: contours are drawn for the area in view (zoom to the region first).</div>` : ""}
@@ -1355,6 +1388,7 @@ function layerRow(id, L) {
   d.querySelector(".more").onclick = () => { L.open = !L.open; renderLayerList(); };
   d.querySelector(".rm").onclick = async () => { await post("/api/layer/remove", { id }); dropLayer(id); afterLayersChanged(); };
   if (i.kind === "raster") d.querySelector(".al").oninput = (e) => { L.alpha = +e.target.value; redraw(); };
+  if (d.querySelector(".fcgo")) d.querySelector(".fcgo").onclick = () => makeFastCopy(id, L);
   if (i.kind === "raster" && !i.generated) d.querySelector(".cgo").onclick = async () => {
     L.contourLevels = d.querySelector(".cl").value; L.contourColour = d.querySelector(".cc").value; L.contourWidth = +d.querySelector(".cw").value || 1.5;
     busy(true, "Drawing contours...");
@@ -1516,16 +1550,29 @@ function renderLayerList() {
   renderGroupHeads(); renderRecipe();
 }
 function groupMembers(g) { return [...S.layerGL.values()].filter(L => layerGroup(L) === g); }
+// with no mesh, the mesh and issue-marker rows are unticked and cannot be ticked (there is nothing to draw); they
+// take back the choice made before (ticked to start) when a mesh arrives
+function syncEmptyRows() {
+  const has = !!(S.meta && S.meta.has_mesh);
+  for (const id of ["showmesh", "showmarks"]) {
+    const cb = $(id);
+    if (!has && !cb.disabled) { cb.dataset.want = cb.checked ? "1" : "0"; cb.checked = false; cb.disabled = true; cb.title = "Nothing to show yet"; }
+    else if (has && cb.disabled) { cb.disabled = false; cb.title = ""; cb.checked = cb.dataset.want !== "0"; cb.dispatchEvent(new Event("change")); }
+  }
+  if (!has) $("marksbox").style.display = "none";
+  else if (!S.marksBoxSeen) { S.marksBoxSeen = true; $("marksbox").style.display = "block"; }
+}
 function renderGroupHeads() {
+  syncEmptyRows();
   if (typeof renderEfxLegend === "function") renderEfxLegend();
   const heads = { mesh: "g-mesh", in: "g-in", built: "g-built", oth: "g-oth", img: "g-img" };
   for (const [g, gid] of Object.entries(heads)) {
     const el = $(gid), cb = el.querySelector(".gvis"), cnt = el.querySelector(".gc");
     let vis;
     if (g === "img") { vis = [$("showbase").checked]; cnt.textContent = ""; }
-    else if (g === "mesh") { const ls = groupMembers("mesh"); vis = [$("showmesh").checked, $("showmarks").checked, ...ls.map(L => L.visible)]; cnt.textContent = S.meta && S.meta.has_mesh ? `(${1 + ls.length})` : ""; }
+    else if (g === "mesh") { const ls = groupMembers("mesh"), has = S.meta && S.meta.has_mesh; vis = [...(has ? [$("showmesh").checked, $("showmarks").checked] : []), ...ls.map(L => L.visible)]; cnt.textContent = has ? `(${1 + ls.length})` : ""; }
     else { const ls = groupMembers(g); vis = ls.map(L => L.visible); cnt.textContent = ls.length ? `(${ls.length})` : ""; }
-    cb.checked = !vis.length || vis.some(v => v); cb.indeterminate = vis.some(v => v) && !vis.every(v => v);
+    cb.checked = vis.length > 0 && vis.some(v => v); cb.indeterminate = vis.some(v => v) && !vis.every(v => v);
   }
 }
 for (const [g, gid] of Object.entries({ mesh: "g-mesh", in: "g-in", built: "g-built", oth: "g-oth", img: "g-img" })) {
@@ -1540,7 +1587,7 @@ for (const [g, gid] of Object.entries({ mesh: "g-mesh", in: "g-in", built: "g-bu
     const on = e.target.checked;
     if (g === "img") { $("showbase").checked = on; }
     else {
-      if (g === "mesh") { $("showmesh").checked = on; $("showmarks").checked = on; $("showmesh").dispatchEvent(new Event("change")); $("showmarks").dispatchEvent(new Event("change")); }
+      if (g === "mesh" && !$("showmesh").disabled) { $("showmesh").checked = on; $("showmarks").checked = on; $("showmesh").dispatchEvent(new Event("change")); $("showmarks").dispatchEvent(new Event("change")); }
       for (const L of groupMembers(g)) L.visible = on;
       renderLayerList();
     }
@@ -2641,8 +2688,35 @@ async function post(url, body) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   return r.json();
 }
+// progress of the action in hand: stage, bar, elapsed time and time left, read from /api/progress (no state lock)
+function clockText(s) { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; }
+function showProgress(p, text) {
+  const el = (performance.now() - S.busyT0) / 1000;
+  if (el < 0.6 && !(p && p.stage)) return;
+  $("busyprog").style.display = "block";
+  const stage = p && p.active && p.stage ? p.stage : "";
+  $("busytxt").textContent = stage || text || "Working...";
+  const bar = $("busybar");
+  if (p && p.active && p.fraction != null) { bar.classList.remove("ind"); bar.style.width = (100 * p.fraction).toFixed(1) + "%"; }
+  else { bar.classList.add("ind"); }
+  const elapsed = p && p.active ? Math.max(p.elapsed_s, el) : el;
+  let tt = clockText(elapsed) + " elapsed";
+  if (p && p.active && p.fraction != null && p.total) tt += ` \u00b7 ${Math.round(100 * p.fraction)} %`;
+  if (p && p.active && p.eta_s != null) tt += ` \u00b7 about ${clockText(p.eta_s)} left`;
+  $("busytime").textContent = tt;
+  $("busydet").textContent = p && p.active && p.detail ? p.detail + (p.detail_fraction != null ? ` (${Math.round(100 * p.detail_fraction)} %)` : "") : "";
+  S.lastProgress = p;
+}
+async function pollProgress(text) {
+  if ($("busy").style.display !== "block") return;
+  let p = null;
+  try { p = await (await fetch("/api/progress")).json(); } catch (e) { }
+  if ($("busy").style.display === "block") showProgress(p, text);
+}
 function busy(on, text) {
   $("busy").style.display = on ? "block" : "none"; $("busytxt").textContent = text || "Working...";
+  clearInterval(S.busyTimer); $("busyprog").style.display = "none"; $("busybar").style.width = "0"; $("busytime").textContent = ""; $("busydet").textContent = "";
+  if (on) { S.busyT0 = performance.now(); S.busyTimer = setInterval(() => pollProgress(text), 500); }
   $("busystop").disabled = false; $("busystop").innerHTML = "&#9632; Stop";
   for (const b of document.querySelectorAll("#right button, #top button")) { if (on) { b.dataset.was = b.disabled ? "1" : ""; b.disabled = true; } else b.disabled = b.dataset.was === "1"; }
   if (!on) updateButtons();

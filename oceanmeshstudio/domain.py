@@ -31,6 +31,7 @@ from .contour import contour_segments, link_segments
 from .grid import Grid, edt, elevation_on_grid, rasterize_rings, ring_edges
 from .mesh import TransverseMercator
 from .cancel import check as _stop_check
+from . import progress as _progress
 
 
 # ----------------------------------------------------------------------------- polygon helpers (planar)
@@ -285,10 +286,18 @@ class Domain:
 
     def __init__(self, nests, invert=False, progress=None, max_cells=12_000_000, need_dem=False):
         t0 = time.time()
-        say = progress or (lambda msg: None)
+        say_cb = progress or (lambda msg: None)
         nests = [n for n in nests if n.enabled]
         if not nests:
             raise ValueError("no nests to mesh")
+        _progress.stage("Building the domain", 2 * len(nests) + 1)
+
+        def say(msg):
+            say_cb(msg)
+            if msg.startswith("nest") or msg.startswith("boundary"):
+                _progress.note("Building the domain: " + msg)
+                if not msg.endswith("preparing shoreline and grid") or not msg.startswith("nest 1/"):
+                    _progress.advance()
         self.invert = bool(invert)
         self.notes = []
         # projection centred on the outermost nest

@@ -33,6 +33,8 @@ def run_part(name, state, env=None):
     finally:
         httpd.shutdown()
         httpd.server_close()
+        from oceanmeshstudio import cancel
+        cancel.clear()                        # a Stop pressed in the page must not reach the next test
 
 
 @pytest.fixture
@@ -185,3 +187,20 @@ def test_build_step_focus():
     st._register_layer(lines("domain", OUTER[:-1]), role="domain")
     st._register_layer(COARSE, role="shoreline")
     run_part("build_focus", st)
+
+
+def test_progress_box_and_stop(tmp_path, monkeypatch):
+    from oceanmeshstudio import tiff
+    from oceanmeshstudio.gui.server import State
+    z = np.cumsum(np.random.default_rng(0).normal(size=(512, 512)), axis=1).astype(np.float32)
+    p = tmp_path / "slow.tif"
+    tiff.write_tiff(p, z, -76, 39, 0.001, 0.001, epsg=4326, geographic=True, compression="deflate", tile=16)
+    real = tiff._decode_block
+
+    def slow(*a, **k):                        # about 3 s for the 1,024 blocks: time to see the box
+        import time
+        time.sleep(0.003)
+        return real(*a, **k)
+    monkeypatch.setattr(tiff, "_decode_block", slow)
+    monkeypatch.setenv("OCEANMESHSTUDIO_WORKERS", "1")
+    run_part("progress", State(None, None), {"SLOW_TIF": str(p)})

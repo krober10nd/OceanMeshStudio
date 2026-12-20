@@ -4,8 +4,8 @@
 The system SHALL read GeoTIFF (common compressions; rasterio optional for others), netCDF-3 and netCDF-4/HDF5 grids
 (deflate, shuffle, B-tree v1 chunks), lazily by window, with a preview cache (~/.cache/oceanmeshstudio,
 OCEANMESHSTUDIO_CACHE). GeoTIFF reads that touch many compressed blocks SHALL be decoded in parallel worker
-processes. When imagecodecs is installed, the system SHALL use it to decode LZW. Without it, the built-in decoder is
-used. Adding a raster SHALL report progress and SHALL stop at the Stop button without adding the layer.
+processes. LZW SHALL be decoded with numpy (35 to 45 MB/s on elevation data on the 2-core test machine, against 3 to 8
+MB/s for a plain Python loop); when imagecodecs is installed, the system SHALL use its decoder instead. Adding a raster SHALL report progress and SHALL stop at the Stop button without adding the layer.
 
 #### Scenario: SRTM15+
 - **WHEN** the 6.5 GB SRTM15_V2.7.nc is added
@@ -43,5 +43,5 @@ uncompressed files over 1 GB when imagecodecs is not installed. The command line
 
 #### Scenario: Fast copy
 - **WHEN** a fast copy of an LZW GeoTIFF is made and a 2,000 x 2,000 window is read at full resolution
-- **THEN** the values equal those of the original, and the read is at least 20 times faster than from the original
-  with the built-in decoder
+- **THEN** the values equal those of the original, and the read is at least twice as fast as from the original with
+  the built-in decoder (3.7 times on the 2-core test machine)

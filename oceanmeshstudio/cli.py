@@ -110,8 +110,46 @@ def main(argv=None):
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--to", required=True, help="target coordinate system")
     p.add_argument("--from", dest="src", help="the mesh's coordinate system (default: geographic when it looks like it)")
     p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("fastcopy", help="make a fast copy of a slow GeoTIFF elevation model in the cache (Deflate tiles "
+                                        "with overviews), used from then on whenever the file is read")
+    p.add_argument("raster")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)
+
+    if a.cmd == "fastcopy":
+        from . import geodata as G
+        from . import progress
+        t0 = time.time()
+        L = G.load_layer(a.raster)
+        if getattr(L, "_fast", None):
+            print(f"{a.raster} already has a fast copy: {L._fast}"); return 0
+        if getattr(L, "_tiff", None) is None:
+            print("a fast copy can be made of a GeoTIFF read by the built-in reader only"); return 1
+        need, free = G.fast_copy_estimate(L)
+        print(f"{L.width:,} x {L.height:,} cells; the copy needs about {need / 1e9:.1f} GB"
+              + (f" ({free / 1e9:.1f} GB free)" if free is not None else ""))
+        if free is not None and free < need * 1.1:
+            print("not enough disk space in the cache folder (set OCEANMESHSTUDIO_CACHE to use another)"); return 1
+        import threading
+        stop = threading.Event()
+
+        def report():
+            while not stop.wait(5.0):
+                s = progress.snapshot()
+                eta = f", about {progress.clock(s['eta_s'])} left" if s["eta_s"] is not None else ""
+                print(f"  {s['stage']}: {s['done']:,} of {s['total'] or 0:,} ({progress.clock(time.time() - t0)} elapsed{eta})",
+                      flush=True)
+        th = threading.Thread(target=report, daemon=True)
+        token = progress.start("fastcopy")
+        th.start()
+        try:
+            dest = G.fast_copy(L)
+        finally:
+            stop.set()
+            progress.finish(token)
+        import os
+        print(f"wrote {dest} ({os.path.getsize(dest) / 1e9:.2f} GB) in {progress.clock(time.time() - t0)}")
+        return 0
 
     if a.cmd == "list":
         from .issues import CATEGORY_INFO
