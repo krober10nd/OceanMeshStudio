@@ -102,8 +102,8 @@ Build size function and list themselves above the button.
   - `source` (layer ids and settings);
   - `built_from` (signatures of domain and size function);
   - `edited` (bool);
-  - `to_shapefile()` / `from_shapefile()` (a line shapefile of the chains, attributes nest, chain and closed, plus
-    a point shapefile of the nodes) and `geojson()` / `from_geojson()`;
+  - `write_set()` / `read_set()`: a shapefile or GeoJSON of lines (attributes nest and chain) whose vertices are
+    exactly the nodes, read back without resampling;
   - edit methods that each return a new set: `move(i, xy)`, `insert(seg, xy)`, `delete_node(i)` (joins neighbours),
     `add_edge(i, j)`, `delete_edge(k)`, `split(i)`, `add_line(xy[])` (resampled by the size function).
 - A `check()` recomputes, near the edit, the fates and three flags:

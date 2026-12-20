@@ -41,16 +41,16 @@
 - [x] Guide text
 
 ## Part E: constraints as Build step 4
-- [ ] Step 4 Constraints (Generate becomes 5, Next steps 6); badges and focus include it
-- [ ] Constraint set layers per nest; build from the nest's constraint layers and the size function; drawn kept and
+- [x] Step 4 Constraints (Generate becomes 5, Next steps 6); badges and focus include it
+- [x] Constraint set layers per nest; build from the nest's constraint layers and the size function; drawn kept and
       dropped
-- [ ] Hand editing: move, insert, delete node, add or delete edge, split, draw a line; live checks; undo
-- [ ] Out-of-date marking; rebuild asks before discarding hand edits
-- [ ] Projects keep sets; shapefile (and GeoJSON) export and import
-- [ ] Generate mesh chooses sets by layer (default: the up-to-date sets); generation uses them as given
-- [ ] Tests: build equals today's preview; each edit; checks; project round trip; generation keeps an edited set;
+- [x] Hand editing: move, insert, delete node, add or delete edge, split, draw a line; live checks; undo
+- [x] Out-of-date marking; rebuild asks before discarding hand edits
+- [x] Projects keep sets; shapefile (and GeoJSON) export and import
+- [x] Generate mesh chooses sets by layer (default: the up-to-date sets); generation uses them as given
+- [x] Tests: build equals today's preview; each edit; checks; project round trip; generation keeps an edited set;
       browser checks `constraint_step.js`, `constraint_edit.js`
-- [ ] Guide text and pictures (ECGC with a constraint)
+- [x] Guide text and pictures (ECGC with a constraint)
 
 ## Part F: layer tree grouped by mesh
 - [ ] `made_from` and `made_by` on layers; `mesh_history`; kept in projects

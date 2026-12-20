@@ -1316,10 +1316,14 @@ class State:
                     except ValueError:
                         pass
                     msg_mesh = f"; mesh referenced from {mp}"
+            csets = [{"nest": r["nest"], "ll": np.asarray(r["ll"], float).round(10).tolist(),
+                      "segs": np.asarray(r["segs"], np.int64).tolist(), "h": np.asarray(r["h"], float).round(3).tolist(),
+                      "edited": int(r.get("edited", 0))} for r in (self.build.get("csets") or {}).get("sets", [])]
             doc = {"format": self.PROJECT_FORMAT, "version": 1, "software": f"OceanMeshStudio {__version__}",
                    "commit": build_info()["commit"],
                    "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh,
-                   "state": req.get("state") or {}}
+                   "state": req.get("state") or {}, "constraint_sets": csets,
+                   "constraint_settings": {k: (self.build.get("csets") or {}).get(k) for k in ("collar", "clean")}}
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(json.dumps(doc, indent=1))
             os.replace(tmp, p)
@@ -1368,6 +1372,14 @@ class State:
             self.generated_from = None
             self.layers.clear()
             self.build = {"domain": None, "efx": None, "invert": False}
+            if doc.get("constraint_sets"):                 # kept as they were; out of date until rebuilt or used as they are
+                cst = doc.get("constraint_settings") or {}
+                C = self._csets()
+                C.update(collar=float(cst.get("collar") or 0.5), clean=bool(cst.get("clean", True)))
+                C["sets"] = [{"nest": int(r["nest"]), "ll": np.asarray(r["ll"], float).reshape(-1, 2),
+                              "segs": np.asarray(r["segs"], np.int64).reshape(-1, 2), "h": np.asarray(r["h"], float),
+                              "edited": int(r.get("edited", 0)), "undo": [], "redo": [], "built": None}
+                             for r in doc["constraint_sets"]]
             out_layers, idmap = [], {}
             for e in doc.get("layers", []):
                 try:
@@ -1398,6 +1410,7 @@ class State:
                   (f"; not found: {', '.join(missing)}" if missing else "")
             self.log.append(msg)
             return {"ok": True, "message": msg, "layers": out_layers, "idmap": idmap, "state": doc.get("state") or {},
+                    "constraint_sets": len((self.build.get("csets") or {}).get("sets", [])),
                     "has_mesh": self.mesh is not None, "missing": missing, "saved": doc.get("saved"),
                     "mesh_file": str(self.save_target) if self.mesh is not None and m else None}
 
@@ -2357,7 +2370,7 @@ class State:
             S = EF.build_size(D, blend=req.get("blend", "gradation"), blend_width=None if bw in (None, "") else float(bw),
                               blend_power=float(req.get("blend_power") or 1.0))
             self.build["efx"] = S
-            self.build.pop("constraints", None)
+            self.build.pop("constraints", None)           # constraint sets stay, marked out of date
             self.fields.pop("size_ratio", None)
             self._drop_generated(("edgefx",))
             est = S.estimate_nodes()
@@ -2644,47 +2657,232 @@ class State:
         bedges = self.merc[be].round(10).tolist()
         return ring, fix, bedges
 
-    def constraints_preview(self, req):
-        """Resample and clean the constraint layers with the size function (high-fidelity meshing) and return
-        them for the map: the kept chains, their points with the local size (collar radius = collar x size),
-        and the points dropped in conflicts."""
-        from ..constraints import build_constraints
+    # -- constraint sets (Build step 4): built per nest, edited by hand, chosen in Generate mesh
+    # A set is kept in longitude/latitude ({nest, ll, segs, h, edited, undo, redo, built}), so it survives a
+    # rebuilt domain and a project round trip; 'built' records the domain and size function it came from.
+    def _csets(self):
+        c = self.build.get("csets")
+        if c is None:
+            c = self.build["csets"] = {"sets": [], "collar": 0.5, "clean": True, "full": None, "pieces": [], "conflicts": [],
+                                       "per_layer": [], "stats": {}}
+        return c
+
+    def _cs_of(self, rec, D):
+        from ..constraints import make_set
+        P = D.from_lonlat(np.asarray(rec["ll"], float)) if len(rec["ll"]) else np.zeros((0, 2))
+        return make_set(P, np.asarray(rec["segs"], np.int64).reshape(-1, 2), np.asarray(rec["h"], float), self._csets()["collar"])
+
+    def _rec_from(self, cs, D, nest, base=None):
+        rec = dict(base or {})
+        rec.update(nest=int(nest), ll=D.to_lonlat(cs.points) if len(cs.points) else np.zeros((0, 2)),
+                   segs=np.asarray(cs.segs, np.int64), h=np.asarray(cs.h, float))
+        rec.setdefault("edited", 0)
+        rec.setdefault("undo", [])
+        rec.setdefault("redo", [])
+        return rec
+
+    def _cset_stale(self, rec):
+        D, S = self.build.get("domain"), self.build.get("efx")
+        return rec.get("built") is None or D is None or S is None or rec["built"] != (id(D), id(S))
+
+    def _cset_payload(self, message=""):
+        """Everything the page draws and lists: each set's nodes, segments and flags, and (from the last build)
+        the dropped pieces and the per-layer table."""
+        from ..constraints import check_set, chains_as_lines
+        C = self._csets()
+        D, S = self.build.get("domain"), self.build.get("efx")
+        sets, chains, closed, points, hh = [], [], [], [], []
+        for rec in C["sets"]:
+            ll = np.asarray(rec["ll"], float)
+            mm = lonlat_to_merc(ll[:, 0], ll[:, 1]) if len(ll) else np.zeros((0, 2))
+            flags = {"dense": [], "sparse": [], "cross": [], "near": []}
+            stale = self._cset_stale(rec)
+            if D is not None and len(ll):
+                cs = self._cs_of(rec, D)
+                f = check_set(cs, D, S if not stale else None)
+                flags = {k: np.flatnonzero(v).tolist() for k, v in f.items()}
+                for ln in chains_as_lines(cs):
+                    chains.append(mm[ln].round(10).tolist())
+                    closed.append(False)
+                k = D.data[0].grid.scale_factor(cs.points)
+                hh.extend((np.asarray(rec["h"], float) / np.maximum(k, 1e-12)).round(2).tolist())
+            else:
+                hh.extend(np.asarray(rec["h"], float).round(2).tolist())
+            points.extend(mm.round(10).tolist())
+            nest_name = D.data[rec["nest"]].nest.name if D is not None and rec["nest"] < len(D.data) else f"nest {rec['nest'] + 1}"
+            sets.append({"nest": rec["nest"], "name": f"constraints, nest {rec['nest'] + 1} ({nest_name})", "xy": mm.round(10).tolist(),
+                         "segs": np.asarray(rec["segs"], np.int64).tolist(), "flags": flags, "edited": int(rec.get("edited", 0)),
+                         "stale": bool(stale), "points": int(len(ll)), "segments": int(len(rec["segs"])),
+                         "can_undo": bool(rec.get("undo")), "can_redo": bool(rec.get("redo"))})
+        st = dict(C.get("stats") or {})
+        st.update(points=int(sum(s["points"] for s in sets)), segments=int(sum(s["segments"] for s in sets)), chains=len(chains))
+        return {"ok": True, "message": message, "sets": sets, "stats": st, "chains": chains, "closed": closed,
+                "points": points, "h": hh, "conflicts": C.get("conflicts", []), "collar": C["collar"],
+                "dropped": C.get("pieces", []), "per_layer": C.get("per_layer", [])}
+
+    def constraints_build(self, req):
+        """Resample and clean the constraint layers with the size function (high-fidelity meshing) and keep the
+        result as one constraint set per nest.  A set with hand edits is replaced only with discard=true."""
+        from ..constraints import FATES, build_constraints, fate_pieces, split_by_nest
         with self.lock:
             D, S = self.build.get("domain"), self.build.get("efx")
             if D is None or S is None:
                 return {"ok": False, "message": "Build the domain and the size function first: constraints are resampled with it."}
+            C = self._csets()
+            edited = sum(int(r.get("edited", 0)) for r in C["sets"])
+            if edited and not req.get("discard"):
+                return {"ok": False, "confirm": True, "edits": edited,
+                        "message": f"Discard {edited:,} hand edit{'s' if edited != 1 else ''}? Rebuilding replaces the edited constraint sets."}
             t0 = time.time()
             collar = float(req.get("collar") or 0.5)
             clean = bool(req.get("clean", True))
             cs = build_constraints(D, S, collar=collar, clean=clean)
-            self.build["constraints"] = (D, S, (collar, clean), cs)
             st = cs.stats
-            if not st["chains_in"]:
-                return {"ok": True, "stats": st, "chains": [], "points": [], "h": [], "conflicts": [],
-                        "message": "No constraints: give line layers the role constraint (Inputs)."}
-            k = D.data[0].grid.scale_factor(cs.points) if len(cs.points) else np.ones(0)
-            ll = D.to_lonlat(cs.points) if len(cs.points) else np.zeros((0, 2))
-            mm = lonlat_to_merc(ll[:, 0], ll[:, 1]) if len(ll) else np.zeros((0, 2))
-            chains = [mm[cs.chain == c].round(10).tolist() for c in range(st["chains"])]
-            closed = list(cs.closed)
+            C.update(collar=collar, clean=clean, stats=dict(st), per_layer=cs.per_layer)
             cl = D.to_lonlat(cs.conflicts) if len(cs.conflicts) else np.zeros((0, 2))
-            cm = lonlat_to_merc(cl[:, 0], cl[:, 1]) if len(cl) else np.zeros((0, 2))
+            C["conflicts"] = lonlat_to_merc(cl[:, 0], cl[:, 1]).round(10).tolist() if len(cl) else []
+            pieces = []
+            for f, name, Q in fate_pieces(cs) if st["chains_in"] else []:
+                if f in (0, 4):
+                    continue
+                qll = D.to_lonlat(Q)
+                pieces.append({"reason": FATES[f], "layer": name, "pts": lonlat_to_merc(qll[:, 0], qll[:, 1]).round(10).tolist()})
+            C["pieces"] = pieces
+            C["sets"] = [dict(self._rec_from(sub, D, k), built=(id(D), id(S))) for k, sub in split_by_nest(cs, D)]
+            self.build["constraints"] = (D, S, (collar, clean), cs)
+            if not st["chains_in"]:
+                return {**self._cset_payload("No constraints: give line layers the role constraint (Inputs)."), "stats": st}
             msg = (f"{st['chains_in']:,} constraint lines and polygons resampled to {st['points_in']:,} points by the size function; "
                    f"kept {st['points']:,} points and {st['segments']:,} segments in {st['chains']:,} chains"
                    + (f"; dropped {st['near_boundary']:,} points within {0.5:g} h of the boundary, {st['conflicts']:,} in conflicts "
                       f"(within {collar:g} h of another constraint or crossing it), {st['short']:,} in pieces too short" if clean else "; not cleaned")
-                   + f" ({time.time() - t0:.1f} s)")
+                   + f"; {len(C['sets'])} constraint set{'s' if len(C['sets']) != 1 else ''} (one per nest) ({time.time() - t0:.1f} s)")
             self.log.append(msg)
-            from ..constraints import FATES, fate_pieces
-            pieces = []
-            for f, name, Q in fate_pieces(cs):
-                if f in (0, 4):
-                    continue                                    # kept pieces are the chains above; outside its nest: not shown
-                qll = D.to_lonlat(Q)
-                pieces.append({"reason": FATES[f], "layer": name, "pts": lonlat_to_merc(qll[:, 0], qll[:, 1]).round(10).tolist()})
-            return {"ok": True, "stats": st, "message": msg, "chains": chains, "closed": closed,
-                    "h": (cs.h / np.maximum(k, 1e-12)).round(2).tolist(), "points": mm.round(10).tolist(),
-                    "conflicts": cm.round(10).tolist(), "collar": collar, "dropped": pieces, "per_layer": cs.per_layer}
+            return self._cset_payload(msg)
+
+    constraints_preview = constraints_build          # the earlier name of this action
+
+    def _cset_rec(self, req):
+        C = self._csets()
+        for rec in C["sets"]:
+            if rec["nest"] == int(req.get("nest", -1)):
+                return rec
+        return None
+
+    def constraints_edit(self, req):
+        """One hand edit of a constraint set: move, insert, delete_node, add_edge, delete_edge, add_line (positions
+        in map coordinates).  Each edit can be undone."""
+        from .. import constraints as CN
+        with self.lock:
+            D, S = self.build.get("domain"), self.build.get("efx")
+            rec = self._cset_rec(req)
+            if rec is None or D is None:
+                return {"ok": False, "message": "Build the constraint sets first (Build step 4)."}
+            cs = self._cs_of(rec, D)
+            to_p = lambda x, y: D.from_lonlat(np.array([merc_to_lonlat(np.array([x]), np.array([y]))[0]]))[0]
+            op = req.get("op")
+            try:
+                if op == "move":
+                    new = CN.move_node(cs, int(req["i"]), to_p(req["x"], req["y"]))
+                elif op == "insert":
+                    new = CN.insert_node(cs, int(req["k"]), to_p(req["x"], req["y"]))
+                elif op == "delete_node":
+                    new = CN.delete_node(cs, int(req["i"]))
+                elif op == "add_edge":
+                    if int(req["i"]) == int(req["j"]):
+                        return {"ok": False, "message": "Pick two different nodes."}
+                    new = CN.add_edge(cs, int(req["i"]), int(req["j"]))
+                elif op == "delete_edge":
+                    new = CN.delete_edge(cs, int(req["k"]))
+                elif op == "add_line":
+                    pts = np.array([to_p(x, y) for x, y in req["pts"]])
+                    if S is None:
+                        return {"ok": False, "message": "Build the size function first: a drawn line is resampled with it."}
+                    new = CN.add_line(cs, pts, S, D.data[rec["nest"]].nest.h0, snap=0.5)
+                else:
+                    return {"ok": False, "message": f"unknown edit {op!r}"}
+            except (IndexError, KeyError, ValueError) as exc:
+                return {"ok": False, "message": f"Could not {str(op).replace('_', ' ')}: {exc}"}
+            if S is not None and op in ("move", "insert"):          # sizes at new positions
+                h = np.maximum(S(new.points), S.h0) if len(new.points) else new.h
+                new = CN.make_set(new.points, new.segs, h, new.collar)
+            rec["undo"].append((rec["ll"], rec["segs"], rec["h"], rec["edited"]))
+            del rec["undo"][:-50]
+            rec["redo"] = []
+            rec.update(self._rec_from(new, D, rec["nest"], rec))
+            rec["edited"] = int(rec.get("edited", 0)) + 1
+            return self._cset_payload(f"constraint set, nest {rec['nest'] + 1}: {op.replace('_', ' ')} "
+                                      f"({len(rec['ll']):,} nodes, {len(rec['segs']):,} edges)")
+
+    def constraints_undo(self, req, redo=False):
+        with self.lock:
+            rec = self._cset_rec(req)
+            if rec is None:
+                return {"ok": False, "message": "No constraint set for that nest."}
+            src, dst = (rec["redo"], rec["undo"]) if redo else (rec["undo"], rec["redo"])
+            if not src:
+                return {"ok": False, "message": "Nothing to " + ("redo." if redo else "undo.")}
+            dst.append((rec["ll"], rec["segs"], rec["h"], rec["edited"]))
+            rec["ll"], rec["segs"], rec["h"], rec["edited"] = src.pop()
+            return self._cset_payload(("Redone" if redo else "Undone") + f": constraint set, nest {rec['nest'] + 1}")
+
+    def constraints_export(self, req):
+        from ..constraints import write_set
+        with self.lock:
+            D = self.build.get("domain")
+            rec = self._cset_rec(req)
+            if rec is None or D is None:
+                return {"ok": False, "message": "Build the constraint sets first."}
+            p = Path(clean_path(req["path"]))
+            out = write_set(p, self._cs_of(rec, D), D, nest=rec["nest"] + 1, overwrite=bool(req.get("overwrite")))
+            msg = f"Saved the constraint set of nest {rec['nest'] + 1} ({len(rec['ll']):,} nodes, {len(rec['segs']):,} edges) to {out}"
+            self.log.append(msg)
+            return {"ok": True, "message": msg}
+
+    def constraints_import(self, req):
+        """A constraint set from a line file (vertices become nodes, without resampling) for a nest (by default the
+        nest that decides the domain at its first node).  It replaces that nest's set (undoable)."""
+        from ..constraints import read_set
+        with self.lock:
+            D, S = self.build.get("domain"), self.build.get("efx")
+            if D is None:
+                return {"ok": False, "message": "Build the domain first: the set is placed in its nests."}
+            cs = read_set(clean_path(req["path"]), D, S, self._csets()["collar"])
+            if not len(cs.points):
+                return {"ok": False, "message": "No lines in that file."}
+            k = int(req["nest"]) if req.get("nest") not in (None, "") else int(np.asarray(D.nest_of(cs.points[:1]))[0])
+            C = self._csets()
+            rec = self._cset_rec({"nest": k})
+            if rec is None:
+                rec = {"nest": k, "edited": 0, "undo": [], "redo": [], "built": (id(D), id(S)) if S is not None else None,
+                       "ll": np.zeros((0, 2)), "segs": np.zeros((0, 2), np.int64), "h": np.zeros(0)}
+                C["sets"].append(rec)
+                C["sets"].sort(key=lambda r: r["nest"])
+            rec["undo"].append((rec["ll"], rec["segs"], rec["h"], rec["edited"]))
+            rec.update(self._rec_from(cs, D, k, rec))
+            rec["edited"] = int(rec.get("edited", 0)) + 1
+            msg = f"Read a constraint set for nest {k + 1} from {Path(req['path']).name}: {len(cs.points):,} nodes, {len(cs.segs):,} edges"
+            self.log.append(msg)
+            return self._cset_payload(msg)
+
+    def chosen_constraints(self, D, S, chosen=None, collar=0.5, clean=True, log=None):
+        """The ConstraintSet generation enforces: the chosen sets (nest indices; None: every up-to-date set),
+        merged; with no sets built, they are built now (as before this step existed)."""
+        from ..constraints import build_constraints, merge_sets
+        C = self.build.get("csets")
+        if not C or not C["sets"]:
+            cs = build_constraints(D, S, collar=collar, clean=clean)
+            return cs
+        recs = [r for r in C["sets"] if (chosen is None and not self._cset_stale(r)) or (chosen is not None and r["nest"] in chosen)]
+        for r in recs:
+            if self._cset_stale(r) and log is not None:
+                log.append(f"constraint set of nest {r['nest'] + 1} is out of date (built from an earlier domain or size "
+                           "function): used as it is")
+        cs = merge_sets([self._cs_of(r, D) for r in recs], collar)
+        st = {"chains_in": cs.stats["chains"], "points_in": cs.stats["points"], "near_boundary": 0, "conflicts": 0, "short": 0,
+              "outside_nest": 0}
+        cs.stats.update(st)
+        return cs
 
     def edgefx_style(self, req):
         with self.lock:
@@ -2887,11 +3085,9 @@ class State:
                     job["progress"] = min(1.0, it / max(itmax, 1))
                     job["log"].append(msg)
                     PROGRESS.set_done(min(it, itmax))
-                from ..constraints import build_constraints
-                cs = self.build.get("constraints")
-                if cs is not None and (cs[0] is not D or cs[1] is not S or cs[2] != (collar, cclean)):
-                    cs = None
-                cset = cs[3] if cs is not None else build_constraints(D, S, collar=collar, clean=cclean)
+                chosen = req.get("sets")
+                cset = self.chosen_constraints(D, S, None if chosen is None else [int(k) for k in chosen], collar, cclean,
+                                               job["log"])
                 mesh = MG.generate(D, S, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset)
                 n_seg = int(len(cset.segs))
                 n_gen = int(mesh.constraint_edges_present().sum()) if n_seg else 0
@@ -3788,7 +3984,20 @@ def make_handler(state: State):
                 if path == "/api/issues/cluster_tris":
                     return self._json(state.cluster_triangles(req))
                 if path == "/api/build/constraints":
-                    return self._json(state.constraints_preview(req))
+                    return self._json(state.constraints_build(req))
+                if path == "/api/constraints/edit":
+                    return self._json(state.constraints_edit(req))
+                if path == "/api/constraints/undo":
+                    return self._json(state.constraints_undo(req))
+                if path == "/api/constraints/redo":
+                    return self._json(state.constraints_undo(req, redo=True))
+                if path == "/api/constraints/export":
+                    return self._json(state.constraints_export(req))
+                if path == "/api/constraints/import":
+                    return self._json(state.constraints_import(req))
+                if path == "/api/constraints/sets":
+                    with state.lock:
+                        return self._json(state._cset_payload())
                 if path == "/api/build/edgefx_style":
                     return self._json(state.edgefx_style(req))
                 if path == "/api/size/compare":

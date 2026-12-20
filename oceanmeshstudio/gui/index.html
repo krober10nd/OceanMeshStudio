@@ -145,6 +145,9 @@
   .rtab select { width:118px; }
   #log { white-space:pre-wrap; font:11px/1.3 Consolas, monospace; background:#fff; border:1px solid var(--line); padding:6px; max-height:260px; overflow:auto; }
   .bar { height:8px; background:#e5e3dc; border-radius:4px; overflow:hidden; margin:4px 0; }
+  .cstab { width:100%; border-collapse:collapse; margin-top:4px; } .cstab td { border-top:1px solid #e3e1da; padding:3px 2px; vertical-align:top; }
+  .csstale { color:#b3261e; font-size:11px; } .csok { color:#1a7f37; }
+  #csedit .modes button.on { background:var(--accent); color:#fff; }
   .efxrange { margin:2px 0 6px; padding:4px 6px; background:#eef3f8; border-radius:3px; font-size:12px; }
   .grid2 .flag { grid-column:1 / -1; font-size:11px; line-height:1.3; }
   .flag:empty { display:none; }
@@ -436,23 +439,34 @@
         <div class="row"><button class="sizetiff">Save as GeoTIFF&hellip;</button></div>
         <div class="small cmpinfo"></div></div>
     </div></details>
-    <details class="acc" id="b-gen"><summary><span class="step" id="st4">4</span>Generate mesh<span class="state" id="st4s"></span></summary><div class="body">
+    <details class="acc" id="b-con"><summary><span class="step" id="stc">4</span>Constraints<span class="state" id="stcs"></span></summary><div class="body">
+      <div class="hint" title="Line layers with the role constraint (thalwegs, levees, roads, contours, shorelines...) ticked in a nest's card are cut to the nest, resampled by the size function into nodes and cleaned, as OceanMesh2D's high-fidelity meshing; generation keeps their edges as element edges">For each nest, its constraint layers resampled by the size function: a set of nodes and edges to keep in the mesh. Build, check, edit by hand, then choose them in Generate mesh.</div>
+      <div id="hfbox">
+        <div class="small"><span id="hfcount"></span></div>
+        <div class="row">collar <input type="number" id="hfcollar" value="0.5" min="0.1" max="2" step="0.05" style="width:52px"> &times; h <label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hfclean" checked> drop close, crossing and short pieces</label></div>
+        <div class="row"><button id="hfprev" class="primary">Build constraint sets</button><button id="csimport" title="Read a constraint set from a shapefile or GeoJSON of lines (its vertices become nodes, not resampled)">Read a set&hellip;</button></div>
+        <div class="row small"><label class="row" style="margin:0"><input type="checkbox" id="hfcollars"> collars</label><label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hforig"> the original lines</label></div>
+        <div class="small" id="hfinfo"></div><div id="hftable"></div>
+        <div id="csetlist"></div>
+        <div class="opts" id="csedit" style="display:none"><b>Edit by hand: <span id="csedname"></span></b>
+          <div class="modes"><button data-ct="move" title="Drag a node">Move</button><button data-ct="insert" title="Click an edge to add a node there">Insert</button><button data-ct="delete" title="Click a node (its neighbours are joined) or an edge (the chain is cut there)">Delete</button><button data-ct="join" title="Click two nodes to join them with an edge">Join</button><button data-ct="draw" title="Click along a new constraint line; double-click, Enter or right-click to finish. It is resampled by the size function; ends close to a node join it">Draw a line</button></div>
+          <div class="small" id="cshint">Choose a tool. Each edit is checked at once (flags on the map); Ctrl/&#8984;+Z undoes, Esc stops.</div>
+          <div class="row"><button id="csundo">Undo</button><button id="csredo">Redo</button><button id="csdone">Done editing</button></div>
+        </div>
+      </div>
+    </div></details>
+    <details class="acc" id="b-gen"><summary><span class="step" id="st4">5</span>Generate mesh<span class="state" id="st4s"></span></summary><div class="body">
       <div class="hint" title="Force-balance generation as OceanMesh2D's meshgen: points placed by the size function, then Delaunay triangulation and spring forces, with long bars split and short ones collapsed every 10 iterations">OceanMesh2D meshgen; stops early when mean &minus; 3&sigma; of quality reaches the target.</div>
       <div class="grid2"><label>iterations (itmax)</label><input type="number" id="gitmax" value="100" min="5" max="1000">
         <label>stop at mean &minus; 3&sigma; of</label><input type="number" id="gqual" value="0.85" min="0" max="1" step="0.05"></div>
       <label class="row" title="Fix invalid and poor elements, then smooth"><input type="checkbox" id="gclean" checked> clean afterwards</label>
       <label class="row" title="Open, land and island boundaries from the outline (ocean) and the shorelines (land); off by default: make them after looking at the mesh, under Next steps or Boundaries. Weir pairs from the nests are always made"><input type="checkbox" id="gbc"> make boundaries</label>
-      <div class="opts" id="hfbox"><b>Constraints (high-fidelity meshing)</b>
-        <div class="small" title="Line layers with the role constraint (thalwegs, levees, roads, contours...) are resampled by the size function into fixed points and kept as element edges (constrained Delaunay by edge recovery), as OceanMesh2D's high-fidelity meshing">Constraint lines become element edges. <span id="hfcount"></span></div>
-        <div class="row">collar <input type="number" id="hfcollar" value="0.5" min="0.1" max="2" step="0.05" style="width:52px"> &times; h <label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hfclean" checked> drop close, crossing and short pieces</label></div>
-        <div class="row"><button id="hfprev">Preview the resampled constraints</button></div>
-        <div class="row small"><label class="row" style="margin:0"><input type="checkbox" id="hfcollars"> collars</label><label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hforig"> the original lines</label></div>
-        <div class="small" id="hfinfo"></div><div id="hftable"></div></div>
+      <div class="opts" id="gensetbox"><b>Constraint sets to keep as element edges</b><div id="gensets" class="small"></div></div>
       <button id="bgen" class="primary">Generate mesh</button>
       <div class="row" style="align-items:center"><div class="bar" style="flex:1"><div id="gbar"></div></div><button id="genstop" style="display:none" title="Stop the generation (Esc); the mesh is not changed">&#9632; Stop</button></div>
       <div id="genlog"></div>
     </div></details>
-    <details class="acc" id="b-next"><summary><span class="step" id="st5">5</span>Next steps</summary><div class="body">
+    <details class="acc" id="b-next"><summary><span class="step" id="st5">6</span>Next steps</summary><div class="body">
       <div class="hint">Interpolate topobathymetry from an elevation model, check the boundaries, then improve the mesh in stage 2.</div>
       <button id="gobathy">Interpolate bathymetry&hellip;</button> <button id="gobc">Boundaries&hellip;</button> <button id="goimprove" class="primary">Go to 2 Improve mesh</button>
     </div></details>
@@ -1318,7 +1332,7 @@ $("ly-mesh").querySelector(".lrow").addEventListener("click", (ev) => {
 function setRole(L, role) {
   L.role = role; L.colour = ROLE_COLOUR[L.role] || "magenta";
   if (role === "feature" && L.fr === undefined) L.fr = 0.15;
-  staleDomain(); S.hf = null; afterLayersChanged();
+  staleDomain(); afterLayersChanged();
 }
 function setDemUse(L, use) {                     // "all": every nest reads it; "none": no nest does
   ensureNest();
@@ -2221,6 +2235,7 @@ mapEl.addEventListener("mousedown", (e) => {
   if (e.button === 0) { const h = nestHit(sx, sy); if (h) { e.preventDefault(); S.nestDrag = h; drag = { nestDrag: true, sx, sy, moved: false }; redrawOverlay(); return; } }
   if (S.drawing && S.drawing.kind === "box") { S.drawing.pts = [m, m]; drag = { box: true }; return; }
   if (S.shape) { const h = shapeHit(sx, sy); if (h) { S.shapeDrag = { h, sx, sy, moved: false }; drag = { shape: true }; return; } }
+  if (S.cedit && !S.drawing && e.button === 0) { const u = csMouseDown(sx, sy, m); if (u === "drag") { drag = { cedit: true }; return; } if (u) { drag = { cclick: true }; return; } }
   if (S.vedit && !S.drawing && e.button === 0) { const h = vHit(sx, sy);
     if (h) { if (e.altKey) { vectorEdit({ op: "delete", part: h.part, index: h.index }); drag = null; return; }
       S.vdrag = { part: h.part, index: h.index, local: h.local, run: h.P, m: null, sx, sy }; drag = { vedit: true }; return; } }
@@ -2242,11 +2257,14 @@ window.addEventListener("mousemove", (e) => {
   if (!drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) sizeReadout(m);
   if (!drag && S.meta && S.meta.has_mesh && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H && e.target.closest && e.target.closest("#map") && !e.target.closest("#island")) hoverAt(m, e.clientX - r.left, e.clientY - r.top);
   if (S.vedit && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) mapEl.style.cursor = vHit(sx, sy) ? "move" : "default";
+  if (S.cedit && S.cedit.tool !== "draw" && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) mapEl.style.cursor = csNodeHit(sx, sy) >= 0 ? (S.cedit.tool === "move" ? "move" : "pointer") : (csSegHit(sx, sy) >= 0 && S.cedit.tool !== "join" && S.cedit.tool !== "move" ? "pointer" : "default");
   if (!drag && S.nestZone && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = nestHit(sx, sy);
     if (h) { mapEl.style.cursor = "ew-resize"; S.nestHover = true; } else if (S.nestHover) { mapEl.style.cursor = ""; S.nestHover = false; } }
   if (!drag) return;
   if (drag.nestDrag) { if (Math.abs(sx - drag.sx) + Math.abs(sy - drag.sy) > 2) { drag.moved = true; nestDragTo(m); } return; }
   if (drag.vedit) { if (S.vdrag && (S.vdrag.m || Math.abs(sx - S.vdrag.sx) + Math.abs(sy - S.vdrag.sy) > 2)) { S.vdrag.m = m; redrawOverlay(); } return; }
+  if (drag.cedit) { if (S.cdrag && (S.cdrag.m || Math.abs(sx - S.cdrag.sx) + Math.abs(sy - S.cdrag.sy) > 2)) { S.cdrag.m = m; redrawOverlay(); } return; }
+  if (drag.cclick) return;
   if (drag.box) { S.drawing.pts[1] = m; redrawOverlay(); return; }
   if (drag.shape) { const d = S.shapeDrag; if (d && (d.moved || Math.abs(sx - d.sx) + Math.abs(sy - d.sy) > 3)) { d.moved = true; shapeDragTo(m, e); } return; }
   if (drag.node) { if (S.selNode && S.dragNode) { S.dragNode.want = m; const r = clampMove(S.selNode, m); S.dragNode.pos = r.pos; S.dragNode.t = r.t;
@@ -2262,6 +2280,11 @@ window.addEventListener("mouseup", (e) => {
   if (drag.nestDrag) { drag = null; S.nestDrag = null; scheduleNestZone(0); redrawOverlay(); return; }
   const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, m = toMerc(sx, sy);
   if (drag.box) { finishBox(); drag = null; return; }
+  if (drag.cclick) { drag = null; return; }
+  if (drag.cedit) { const d = S.cdrag; drag = null;
+    if (d && d.m) csEdit({ op: "move", i: d.i, x: d.m[0], y: d.m[1] }).then(() => { S.cdrag = null; redraw(); });
+    else { S.cdrag = null; redraw(); }
+    return; }
   if (drag.vedit) { const d = S.vdrag; drag = null;
     if (d && d.m) vectorEdit({ op: "move", part: d.part, index: d.index, x: d.m[0], y: d.m[1] }).then(() => { S.vdrag = null; redraw(); });
     else { S.vdrag = null; redraw(); }
@@ -2346,6 +2369,8 @@ window.addEventListener("keydown", (e) => {
   if (mod && key === "s") { e.preventDefault(); if ($("fdlg").style.display !== "block") (e.shiftKey ? saveAs : quickSave)(); return; }
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || $("fdlg").style.display === "block") return;
   if (S.vedit && e.key === "Escape") { e.preventDefault(); stopVectorEdit(); return; }
+  if (S.cedit && e.key === "Escape" && !(S.drawing && S.drawing.pts && S.drawing.pts.length)) { e.preventDefault(); stopCsEdit(); return; }
+  if (S.cedit && mod && key === "z") { e.preventDefault(); csUndo(e.shiftKey); return; }
   if (S.vedit && mod && key === "z" && !e.shiftKey) { e.preventDefault(); vectorEdit({ op: "undo" }); return; }
   if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); if (!$("redo").disabled) $("redo").click(); return; }
   if (!mod && key === "f" && !S.drawing) { fitAll(); return; }
@@ -2419,6 +2444,8 @@ function finishPoly() {
     if (st && pts.length >= 3) { st.settings.zone_merc = pts.map(p => [...p]); renderNestPlan(); nestChanged(st); }
     S.drawing = null; setDrawButtons(); redraw(); return;
   }
+  if (purpose === "cs-line") { if (pts.length >= 2 && S.cedit) csEdit({ op: "add_line", pts }); S.drawing = null; setDrawButtons();
+    if (S.cedit) setCsTool("draw"); redraw(); return; }
   if (purpose === "attr-points" && pts.length >= 1) attractorFromDrawing(pts, "points");
   else if (purpose === "attr-line" && pts.length >= 2) attractorFromDrawing(pts, "line");
   else if (pts.length >= 3 && purpose !== "attr-points" && purpose !== "attr-line") { if (purpose === "nest") startShapeEdit({ box: false, pts: pts.map(p => [...p]) }); else setSelection({ type: "polygon", coords: pts }); }
@@ -2807,8 +2834,10 @@ function renderSteps() {
   set("st1", haveInputs ? "done" : "todo", 1);
   set("st2", S.build.domain ? "done" : S.everBuilt.domain ? "stale" : "todo", 2);
   set("st3", S.build.efx ? "done" : S.everBuilt.efx ? "stale" : "todo", 3);
+  const cs = S.hf && S.hf.sets ? S.hf.sets : [];
+  set("stc", !cs.length ? "todo" : (cs.some(s => s.stale) || !S.build.efx) ? "stale" : "done", 4);
   const mo = meshOutOfDate();
-  set("st4", mo === null ? "todo" : mo ? "stale" : "done", 4);
+  set("st4", mo === null ? "todo" : mo ? "stale" : "done", 5);
 }
 function updateButtons() {
   const m = S.meta; if (!m) return;
@@ -3053,7 +3082,7 @@ const ROLES = { shoreline: "shoreline", domain: "outline", feature: "feature", c
 Object.assign(ROLE_COLOUR, { channel: "red", constraint: "white", weir: "magenta" });
 // When a Build step finishes, show only what that step made (and the mesh only after generation);
 // every other layer is switched off. The user can tick layers back on in the Layers panel.
-const STEP_SHOWS = { domain: ["prepared", "region"], efx: ["edgefx", "prepared"], mesh: ["bc"] };
+const STEP_SHOWS = { domain: ["prepared", "region"], efx: ["edgefx", "prepared"], con: ["prepared"], mesh: ["bc"] };
 function focusBuildStep(step) {
   const keep = STEP_SHOWS[step] || [];
   for (const L of S.layerGL.values()) L.visible = keep.includes(L.role);
@@ -3283,7 +3312,7 @@ function renderRoles() {
     tr.innerHTML = `<td title="${L.info.path || ""}">${L.info.name}<div class="small">${(L.info.vertices || 0).toLocaleString()} vertices${(L.role === "constraint" || (L.role === "feature" && L.both)) && S.nests.length > 1 ? " &middot; enforced in " + (constraintNestsOf(L.info.id).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}${L.role === "shoreline" && S.nests.length > 1 ? " &middot; used by " + (S.nests.map((n, k) => nestShorelines(n).includes(+L.info.id) && n.source !== "dem" ? k + 1 : 0).filter(Boolean).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}</div>${crsRes(L.info)}${extra}</td>
       <td><select>${Object.entries(ROLES).map(([r, lab]) => `<option value="${r}" ${r === L.role ? "selected" : ""}>${lab}</option>`).join("")}</select></td>`;
     tr.querySelector("select").onchange = (e) => setRole(L, e.target.value);
-    const bt = tr.querySelector(".both"); if (bt) bt.onchange = () => { L.both = bt.checked; if (L.both && L.fr === undefined) L.fr = 0.15; staleDomain(); S.hf = null; afterLayersChanged(); };
+    const bt = tr.querySelector(".both"); if (bt) bt.onchange = () => { L.both = bt.checked; if (L.both && L.fr === undefined) L.fr = 0.15; staleDomain(); afterLayersChanged(); };
     for (const [cls, key] of [[".fh", "fh"], [".fx", "fmax"], [".fr", "fr"], [".wc", "crest"], [".ww", "weirWidth"]]) { const el = tr.querySelector(cls); if (el) el.onchange = () => { L[key] = el.value === "" ? null : +el.value; }; }
     t.appendChild(tr);
   }
@@ -3331,7 +3360,7 @@ function renderNests() {
     q(".lv").onchange = (e) => { if (n.source === "dem") n.level = e.target.value === "" ? 0 : +e.target.value; else n.floodplain = e.target.value; staleDomain(); };
     q(".win").onchange = (e) => { n.window = +e.target.value; staleDomain(); };
     q(".ma").onchange = (e) => { n.min_area = e.target.value; staleDomain(); };
-    for (const c of d.querySelectorAll(".cn")) c.onchange = () => { n.constraints = [...d.querySelectorAll(".cn:checked")].map(x => +x.value); S.hf = null; renderHfInfo(); renderHfCount(); renderRoles(); redraw(); };
+    for (const c of d.querySelectorAll(".cn")) c.onchange = () => { n.constraints = [...d.querySelectorAll(".cn:checked")].map(x => +x.value); renderHfInfo(); renderHfCount(); renderRoles(); redraw(); };
     for (const c of d.querySelectorAll(".sl")) c.onchange = () => { n.shorelines = [...d.querySelectorAll(".sl:checked")].map(x => +x.value); staleDomain(); renderRoles(); scheduleShoreMasks(); };
     for (const a of d.querySelectorAll(".dmorder")) a.onclick = (e) => { e.preventDefault(); toggleDemWin(true); };
     for (const c of d.querySelectorAll(".dm")) c.onchange = () => { n.dems = [...d.querySelectorAll(".dm:checked")].map(x => +x.value); staleDomain(); renderLayerList(); renderRoles(); };
@@ -3383,19 +3412,130 @@ const HF_STYLE = {          // what happens to each piece of a constraint line
   short: { colour: "#7a7a7a", label: "dropped: piece too short (under 3 points)", dash: [2, 4] },
   missing: { colour: "#8e24aa", label: "kept but not an edge of the generated mesh", dash: [] },
 };
-async function hfPreview() {
+async function hfPreview(discard) {
   if (!S.build.efx) { toast("Build the domain and the size function first: constraints are resampled with it.", "err"); return; }
-  busy(true, "Resampling the constraints...");
-  let r; try { r = await post("/api/build/constraints", { collar: +$("hfcollar").value || 0.5, clean: $("hfclean").checked }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  busy(true, "Building the constraint sets...");
+  const body = { collar: +$("hfcollar").value || 0.5, clean: $("hfclean").checked, discard: !!discard };
+  let r; try { r = await post("/api/build/constraints", body); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok && r.confirm) { if (confirm(r.message)) return hfPreview(true); return; }
   if (!r.ok) { toast(r.message, "err"); return; }
-  S.hf = r; renderHfInfo(); logLine(r.message); redraw();
+  stopCsEdit(); setHf(r); logLine(r.message); focusBuildStep("con"); updateButtons();
 }
+function setHf(r) {
+  const keep = S.hf && S.hf.missing; S.hf = r; if (keep && !r.missing) S.hf.missing = keep;
+  renderHfInfo(); renderCsets(); renderGenSets(); renderSteps(); redraw();
+}
+async function refreshConstraintSets() {
+  let r; try { r = await post("/api/constraints/sets", {}); } catch (e) { return; }
+  if (r && r.ok && r.sets && r.sets.length) setHf(r); else { renderGenSets(); renderSteps(); }
+}
+// ---- the sets: one per nest, listed with their checks; edited by hand with the tools below
+const CS_FLAG = { cross: { colour: "#d32f2f", label: "crossing another edge" }, dense: { colour: "#e67e00", label: "closer than half the local size" },
+  sparse: { colour: "#1565c0", label: "longer than 1.5 times the local size" }, near: { colour: "#e67e00", label: "node within half a size of the boundary" } };
+function renderCsets() {
+  const box = $("csetlist"); const sets = (S.hf && S.hf.sets) || [];
+  if (!sets.length) { box.innerHTML = ""; return; }
+  box.innerHTML = `<table class="cstab">` + sets.map(s => {
+    const fl = Object.entries(s.flags || {}).filter(([k, v]) => v.length).map(([k, v]) => `<span style="color:${CS_FLAG[k].colour}" title="${CS_FLAG[k].label}">${v.length.toLocaleString()} ${k === "near" ? "near the boundary" : k}</span>`).join(" &middot; ");
+    const st = s.stale ? `<span class="csstale" title="Built from an earlier domain or size function: rebuild it, or use it as it is">&#10005; out of date</span>` : `<span class="csok">&#10003;</span>`;
+    return `<tr data-nest="${s.nest}"><td><b>${escHtml(s.name)}</b> ${st}<div class="small">${s.points.toLocaleString()} nodes, ${s.segments.toLocaleString()} edges${s.edited ? ` &middot; ${s.edited} hand edit${s.edited > 1 ? "s" : ""}` : ""}${fl ? "<br>" + fl : ""}</div></td>
+      <td style="white-space:nowrap"><button class="csed" title="Edit this set's nodes and edges on the map">${S.cedit && S.cedit.nest === s.nest ? "Editing" : "Edit"}</button><button class="cssave" title="Save this set as a shapefile or GeoJSON of lines (its vertices are the nodes)">Save&hellip;</button></td></tr>`;
+  }).join("") + `</table>`;
+  for (const tr of box.querySelectorAll("tr[data-nest]")) {
+    const k = +tr.dataset.nest;
+    tr.querySelector(".csed").onclick = () => { if (S.cedit && S.cedit.nest === k) stopCsEdit(); else startCsEdit(k); };
+    tr.querySelector(".cssave").onclick = () => openBrowser({ kind: "vector", mode: "save", title: "Save the constraint set as", okLabel: "Save", name: `constraints_nest${k + 1}.shp`,
+      extra: `<label class="row"><input type="checkbox" id="csow"> overwrite an existing file</label><div class="small">.shp: ESRI shapefile (lines; with .shx, .dbf and .prj); .geojson: GeoJSON. Longitude/latitude; each line's vertices are the set's nodes.</div>`,
+      onOk: async (path) => { const r = await post("/api/constraints/export", { nest: k, path, overwrite: $("csow").checked }); logLine(r.message); toast(r.message, r.ok ? "ok" : "err"); } });
+  }
+}
+function renderGenSets() {
+  const box = $("gensets"); if (!box) return;
+  const sets = (S.hf && S.hf.sets) || [];
+  if (!sets.length) {
+    const n = inputLines().filter(L => L.role === "constraint" || (L.role === "feature" && L.both)).length;
+    box.innerHTML = n ? "No constraint sets built yet: the constraint layers are resampled when the mesh is generated (step 4 shows them and lets you edit them first)." : "None: no line layer has the role constraint.";
+    S.genSets = null; return;
+  }
+  if (!S.genSets || S.genSets.sig !== sets.map(s => s.nest + (s.stale ? "s" : "")).join(",")) S.genSets = { sig: sets.map(s => s.nest + (s.stale ? "s" : "")).join(","), on: new Set(sets.filter(s => !s.stale).map(s => s.nest)) };
+  box.innerHTML = sets.map(s => `<label class="row" style="margin:1px 0"><input type="checkbox" data-nest="${s.nest}" ${S.genSets.on.has(s.nest) ? "checked" : ""}> ${escHtml(s.name)}${s.stale ? ' <span class="csstale">(out of date)</span>' : ""}${s.edited ? " &middot; edited" : ""}</label>`).join("");
+  for (const c of box.querySelectorAll("input[data-nest]")) c.onchange = () => { if (c.checked) S.genSets.on.add(+c.dataset.nest); else S.genSets.on.delete(+c.dataset.nest); };
+}
+S.cedit = null;            // { nest, tool, first } while a set is edited by hand
+function csSet() { return S.cedit && S.hf && S.hf.sets ? S.hf.sets.find(s => s.nest === S.cedit.nest) : null; }
+function startCsEdit(k) {
+  if (!S.hf || !S.hf.sets.find(s => s.nest === k)) return;
+  S.cedit = { nest: k, tool: null, first: null }; $("csedit").style.display = "block";
+  $("csedname").textContent = S.hf.sets.find(s => s.nest === k).name; setCsTool("move"); renderCsets(); redraw();
+}
+function stopCsEdit() {
+  if (!S.cedit) return;
+  if (S.drawing && S.drawing.purpose === "cs-line") { S.drawing = null; setDrawButtons(); }
+  S.cedit = null; S.cdrag = null; $("csedit").style.display = "none"; mapEl.style.cursor = "default"; renderCsets(); redraw();
+}
+const CS_HINT = { move: "Drag a node. Its edges are checked when you let go.", insert: "Click an edge to add a node there.",
+  delete: "Click a node to remove it (its two neighbours are joined), or an edge to cut the chain there.", join: "Click two nodes to join them with an edge.",
+  draw: "Click along the new line; double-click, Enter or right-click to finish. It is resampled by the size function." };
+function setCsTool(tool) {
+  if (!S.cedit) return;
+  S.cedit.tool = tool; S.cedit.first = null;
+  for (const b of document.querySelectorAll("#csedit [data-ct]")) b.classList.toggle("on", b.dataset.ct === tool);
+  $("cshint").textContent = CS_HINT[tool] + " Ctrl/\u2318+Z undoes; Esc stops.";
+  if (tool === "draw") { S.drawing = { kind: "poly", pts: [], purpose: "cs-line" }; setDrawButtons(); updateDrawHint(); }
+  else if (S.drawing && S.drawing.purpose === "cs-line") { S.drawing = null; setDrawButtons(); }
+  redraw();
+}
+for (const b of document.querySelectorAll("#csedit [data-ct]")) b.onclick = () => setCsTool(b.dataset.ct);
+function csNodeHit(sx, sy, px = 8) {
+  const s = csSet(); if (!s) return -1;
+  let best = -1, bd = px * px;
+  s.xy.forEach((p, i) => { const [x, y] = toScreen(p[0], p[1]), d = (x - sx) ** 2 + (y - sy) ** 2; if (d < bd) { bd = d; best = i; } });
+  return best;
+}
+function csSegHit(sx, sy, px = 6) {
+  const s = csSet(); if (!s) return -1;
+  let best = -1, bd = px;
+  s.segs.forEach(([a, b], k) => { const [x1, y1] = toScreen(...s.xy[a]), [x2, y2] = toScreen(...s.xy[b]);
+    const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy || 1, u = Math.max(0, Math.min(1, ((sx - x1) * dx + (sy - y1) * dy) / L2));
+    const d = Math.hypot(x1 + u * dx - sx, y1 + u * dy - sy); if (d < bd) { bd = d; best = k; } });
+  return best;
+}
+async function csEdit(body) {
+  let r; try { r = await post("/api/constraints/edit", { nest: S.cedit.nest, ...body }); } catch (e) { r = { ok: false, message: String(e) }; }
+  if (!r.ok) { toast(r.message, "err"); return; }
+  setHf(r); $("lastmsg").textContent = r.message;
+}
+async function csUndo(redo) {
+  if (!S.cedit) return;
+  const r = await post(redo ? "/api/constraints/redo" : "/api/constraints/undo", { nest: S.cedit.nest });
+  if (!r.ok) { toast(r.message, ""); return; } setHf(r); $("lastmsg").textContent = r.message;
+}
+$("csundo").onclick = () => csUndo(false); $("csredo").onclick = () => csUndo(true); $("csdone").onclick = stopCsEdit;
+// a click with a tool: true when it was used (the map does not pan or pick)
+function csMouseDown(sx, sy, m) {
+  const tool = S.cedit && S.cedit.tool; if (!tool || tool === "draw") return false;
+  const i = csNodeHit(sx, sy);
+  if (tool === "move") { if (i < 0) return false; S.cdrag = { i, sx, sy, m: null }; return "drag"; }
+  if (tool === "insert") { const k = csSegHit(sx, sy); if (k < 0) return false; csEdit({ op: "insert", k, x: m[0], y: m[1] }); return true; }
+  if (tool === "delete") { if (i >= 0) { csEdit({ op: "delete_node", i }); return true; } const k = csSegHit(sx, sy); if (k < 0) return false; csEdit({ op: "delete_edge", k }); return true; }
+  if (tool === "join") { if (i < 0) return false; if (S.cedit.first == null) { S.cedit.first = i; redrawOverlay(); return true; }
+    const a = S.cedit.first; S.cedit.first = null; if (a !== i) csEdit({ op: "add_edge", i: a, j: i }); else redrawOverlay(); return true; }
+  return false;
+}
+$("csimport").onclick = () => {
+  if (!S.build.domain) { toast("Build the domain first: a set is placed in its nests.", "err"); return; }
+  openBrowser({ kind: "vector", mode: "open", title: "Read a constraint set (lines)", okLabel: "Read",
+    extra: `<div class="row">for <select id="csimpnest"><option value="">the nest it lies in</option>${S.nests.map((n, k) => `<option value="${k}">nest ${k + 1}: ${escHtml(n.name)}</option>`).join("")}</select></div><div class="small">Every vertex becomes a node, without resampling (hand edits saved earlier are kept). It replaces that nest's set; Undo puts the old one back.</div>`,
+    onOk: async (path) => { const nest = $("csimpnest").value; busy(true, "Reading the constraint set...");
+      let r; try { r = await post("/api/constraints/import", { path, nest: nest === "" ? null : +nest }); } catch (e) { r = { ok: false, message: String(e) }; } busy(false);
+      logLine(r.message); if (!r.ok) { toast(r.message, "err"); return; } setHf(r); toast(r.message, "ok"); } });
+};
 function renderHfInfo() {
   const H = S.hf; if (!H) { $("hfinfo").innerHTML = ""; $("hftable").innerHTML = ""; return; }
   const st = H.stats || {}, f = (n) => (n || 0).toLocaleString();
   const sw = (k) => `<span class="hfsw" style="border-top:3px ${HF_STYLE[k].dash.length ? "dashed" : "solid"} ${HF_STYLE[k].colour}"></span>`;
   const SHORT = { kept: "kept (element edges)", near_boundary: "near the boundary", conflict: "conflict or crossing", short: "too short" };
-  let h = `<div>${f(st.points)} of ${f((st.points_in || 0) - (st.outside_nest || 0))} points kept, in ${f(st.chains)} pieces.</div><div class="hfleg">`;
+  let h = st.points_in ? `<div>${f(st.points)} of ${f((st.points_in || 0) - (st.outside_nest || 0))} points kept, in ${f(st.chains)} pieces.</div><div class="hfleg">` : `<div>${f(st.points)} nodes, ${f(st.segments)} edges.</div><div class="hfleg">`;
   h += [["kept", st.points], ["near_boundary", st.near_boundary], ["conflict", st.conflicts], ["short", st.short]].filter(([k, n]) => k === "kept" || n)
     .map(([k, n]) => `<div title="${HF_STYLE[k].label}">${sw(k)}<span>${SHORT[k]}</span><b>${f(n)}</b></div>`).join("");
   if (H.missing && H.missing.length) h += `<div title="${HF_STYLE.missing.label}">${sw("missing")}<span>not edges after generation</span><b>${f(H.missing.length)}</b></div>`;
@@ -3445,6 +3585,24 @@ function drawHf() {
   }
   // after generation: kept segments that are not mesh edges
   for (const s of H.missing || []) { path(s, false); ov.lineWidth = 5; ov.strokeStyle = HF_STYLE.missing.colour; ov.stroke(); }
+  // each set's checks: flagged edges and nodes
+  for (const s of H.sets || []) {
+    const F = s.flags || {};
+    for (const key of ["sparse", "dense", "cross"]) for (const k of F[key] || []) {
+      const [a, b] = s.segs[k]; path([s.xy[a], s.xy[b]], false); ov.lineWidth = 4; ov.strokeStyle = CS_FLAG[key].colour; ov.stroke(); }
+    ov.strokeStyle = CS_FLAG.near.colour; ov.lineWidth = 2;
+    for (const i of F.near || []) { const [sx, sy] = toScreen(...s.xy[i]); ov.beginPath(); ov.arc(sx, sy, 6, 0, 2 * Math.PI); ov.stroke(); }
+  }
+  // the set being edited: its nodes larger, the node being moved, the first node of a join
+  const E = csSet();
+  if (E) {
+    for (const p of E.xy) { if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue; const [sx, sy] = toScreen(p[0], p[1]);
+      ov.fillStyle = "#fff"; ov.fillRect(sx - 4, sy - 4, 8, 8); ov.strokeStyle = "#0d4f22"; ov.lineWidth = 1.5; ov.strokeRect(sx - 4, sy - 4, 8, 8); }
+    if (S.cdrag && S.cdrag.m) { const i = S.cdrag.i;
+      for (const [a, b] of E.segs) if (a === i || b === i) { path([S.cdrag.m, E.xy[a === i ? b : a]], false); ov.setLineDash([4, 3]); ov.lineWidth = 2; ov.strokeStyle = "#0d4f22"; ov.stroke(); ov.setLineDash([]); }
+      const [sx, sy] = toScreen(...S.cdrag.m); ov.fillStyle = "#1a7f37"; ov.fillRect(sx - 5, sy - 5, 10, 10); }
+    if (S.cedit.first != null) { const [sx, sy] = toScreen(...E.xy[S.cedit.first]); ov.strokeStyle = "#8e24aa"; ov.lineWidth = 3; ov.beginPath(); ov.arc(sx, sy, 9, 0, 2 * Math.PI); ov.stroke(); }
+  }
   ov.restore();
 }
 $("hfprev").onclick = hfPreview; $("hfcollars").onchange = () => redrawOverlay(); $("hforig").onchange = () => redraw();
@@ -3835,11 +3993,11 @@ function renderAttractors() {
     tr.querySelector(".amax").onchange = (e) => { L.fmax = e.target.value === "" ? null : +e.target.value; staleEfx(); redrawOverlay(); };
     tr.querySelector(".arate").onchange = (e) => { L.fr = e.target.value === "" ? 0.15 : +e.target.value; staleEfx(); redrawOverlay(); };
     tr.querySelector(".az").onclick = () => { if (L.info.merc_bbox) { const b = L.info.merc_bbox, p = Math.max(b[2] - b[0], b[3] - b[1], 1e-5) * 0.6; fitTo([b[0] - p, b[1] - p, b[2] + p, b[3] + p]); } };
-    tr.querySelector(".ax").onclick = () => { if (L.role === "constraint") L.both = false; else L.role = "ignore"; staleDomain(); S.hf = null; afterLayersChanged(); };
+    tr.querySelector(".ax").onclick = () => { if (L.role === "constraint") L.both = false; else L.role = "ignore"; staleDomain(); afterLayersChanged(); };
     tr.querySelector(".aed").onchange = (e) => {         // keep the attractor's line as mesh edges too
       if (L.role === "constraint") { if (!e.target.checked) { L.role = "feature"; L.both = false; } }
       else L.both = e.target.checked;
-      staleDomain(); S.hf = null; afterLayersChanged();
+      staleDomain(); afterLayersChanged();
     };
   }
 }
@@ -3926,7 +4084,7 @@ $("recipeback").onclick = () => {
   for (const L of inputLines()) if (!used.has(+L.info.id) && ["feature", "channel", "constraint", "weir"].includes(L.role)) L.role = "ignore";
   S.nests = JSON.parse(JSON.stringify(R.nests)).map(n => ({ ...n, outline: n.outline === "extent" || have(n.outline) ? n.outline : "extent", dems: (n.dems || []).filter(have), ...(n.shorelines ? { shorelines: n.shorelines.filter(have) } : {}), ...(n.constraints ? { constraints: n.constraints.filter(have) } : {}) }));
   S.curNest = Math.min(S.curNest, Math.max(0, S.nests.length - 1));
-  staleDomain(); S.hf = null; renderNests(); afterLayersChanged(); renderEfxNestSelect && renderEfxNestSelect();
+  staleDomain(); renderNests(); afterLayersChanged(); renderEfxNestSelect && renderEfxNestSelect();
   const gone = R.inputs.filter(x => !have(x.id)).length;
   toast("Inputs set back to how they were for this mesh" + (gone ? ` (${gone} no longer loaded: add ${gone === 1 ? "it" : "them"} again)` : "") + "; build the domain and size function to use them.", gone ? "err" : "ok");
 };
@@ -4093,7 +4251,7 @@ async function buildDomain() {
   $("st3").classList.remove("done"); $("st3s").textContent = ""; $("befxinfo").textContent = "";
   logLine("Domain: " + r.notes.join("; "));
   const reg = r.layers.find(i => i.role === "region"); if (reg && reg.merc_bbox) fitTo(reg.merc_bbox);
-  afterLayersChanged(); focusBuildStep("domain"); updateButtons(); openSection("b-efx");
+  afterLayersChanged(); focusBuildStep("domain"); updateButtons(); openSection("b-efx"); refreshConstraintSets();
 }
 async function buildEdgefx() {
   busy(true, "Building the size functions...");
@@ -4107,12 +4265,14 @@ async function buildEdgefx() {
   $("befxinfo").innerHTML = `Element sizes from <b>${Math.round(r.h_min).toLocaleString()}</b> to <b>${Math.round(r.h_max).toLocaleString()} m</b>; about <b>${r.estimate_nodes.toLocaleString()}</b> nodes expected (${r.seconds.toFixed(1)} s).<br>` + r.notes.join("<br>");
   $("st3s").textContent = `~${r.estimate_nodes.toLocaleString()} nodes`; $("st3").classList.add("done"); S.everBuilt.efx = true;
   logLine(`Size function: ${Math.round(r.h_min)}-${Math.round(r.h_max)} m, about ${r.estimate_nodes.toLocaleString()} nodes.`);
-  afterLayersChanged(); focusBuildStep("efx"); updateButtons(); openSection("b-gen");
+  afterLayersChanged(); focusBuildStep("efx"); updateButtons(); await refreshConstraintSets();
+  openSection(inputLines().some(L => L.role === "constraint" || (L.role === "feature" && L.both)) ? "b-con" : "b-gen");
 }
 async function generateMesh() {
   if (S.meta.has_mesh && S.meta.can_undo && !confirm("Replace the mesh in the viewer (and its undo history) with a newly generated one?")) return;
+  const sets = S.hf && S.hf.sets && S.hf.sets.length && S.genSets ? [...S.genSets.on] : undefined;
   const r = await post("/api/build/generate", { itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, bc: $("gbc").checked ? "domain" : "none",
-    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked });
+    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, sets });
   if (!r.ok) { toast(r.message, "err"); return; }
   S.build.running = true; updateButtons(); $("genlog").textContent = "starting..."; $("st4s").textContent = "running";
   $("genstop").style.display = "inline-block"; $("genstop").disabled = false; $("genstop").innerHTML = "&#9632; Stop";
@@ -5209,6 +5369,7 @@ async function openProject(path) {
     setStage(v.stage || (S.meta.has_mesh ? 2 : 1));
     redraw(); scheduleLabels();
     toast(r.message, r.missing && r.missing.length ? "err" : "ok"); logLine(r.message);
+    S.hf = null; if (r.constraint_sets) await refreshConstraintSets(); else { renderHfInfo(); renderCsets(); renderGenSets(); }
   } catch (e) { busy(false); toast("Opening the project stopped: " + e, "err"); logLine(String(e)); }
 }
 function saveDomainsDialog() {

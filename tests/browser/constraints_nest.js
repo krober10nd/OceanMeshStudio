@@ -7,7 +7,7 @@ module.exports = async (page, h) => {
   h.ok(/enforced in nest 2/.test(await page.$eval('#roles', e => e.textContent)), 'Inputs row says where it is enforced');
   await page.evaluate(async () => { await buildDomain(); }); await h.idle();
   await page.evaluate(async () => { await buildEdgefx(); }); await h.idle();
-  await page.evaluate(() => openSection('b-gen')); await page.click('#hfprev'); await h.idle();
+  await page.evaluate(() => openSection('b-con')); await page.click('#hfprev'); await h.idle();
   await page.waitForFunction(() => S.hf && S.hf.stats);
   const st = await page.evaluate(() => S.hf.stats);
   h.ok(st.outside_nest > 0, `points outside nest 2 left out: ${st.outside_nest}`);

@@ -79,8 +79,8 @@ Seven parts, one commit each (lettered as in `tasks.md`):
   - The set is edited by hand with the tools of Edit by hand: move nodes, insert or delete nodes, add or delete
     edges, split or join chains, draw a new constraint line. Every edit is checked live (spacing against the size
     function, too close to the boundary, crossings) and can be undone.
-  - Sets are saved in projects and can be exported or imported as shapefiles (lines, with the nodes as a point
-    shapefile beside them) or GeoJSON.
+  - Sets are saved in projects and can be exported or imported as shapefiles or GeoJSON of lines whose vertices are
+    the nodes (no resampling on the way back, so hand edits are kept).
   - Generate mesh asks which constraint set(s) to enforce (or none) by layer association.
   - A set built from an older size function or domain shows the red cross. Rebuilding a set that has been edited by
     hand asks before discarding the edits. The set can also be kept as it is.

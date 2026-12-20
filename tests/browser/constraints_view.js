@@ -3,7 +3,7 @@ module.exports = async (page, h) => {
   await page.evaluate(async () => { setStage(1); S.nests = []; ensureNest(); S.nests[0].window = 0; await buildDomain(); });
   await h.idle();
   await page.evaluate(async () => { await buildEdgefx(); }); await h.idle();
-  await page.evaluate(() => openSection('b-gen'));
+  await page.evaluate(() => openSection('b-con'));
   await page.click('#hfprev'); await h.idle();
   await page.waitForFunction(() => S.hf && S.hf.per_layer && S.hf.per_layer.length);
   const info = await page.$eval('#hfinfo', e => e.textContent);
@@ -17,6 +17,7 @@ module.exports = async (page, h) => {
   h.ok(L === true, 'the original constraint lines are hidden while previewing');
   await page.click('#hforig');
   h.ok(await page.evaluate(() => !hideConstraintLayer([...S.layerGL.values()].find(x => x.role === 'constraint'))), 'a tick shows them again');
+  await page.evaluate(() => openSection('b-gen'));
   await page.fill('#gitmax', '15');
   await page.evaluate(() => { window.confirm = () => true; generateMesh(); });
   await page.waitForFunction(() => !S.build.running && S.meta.has_mesh, null, { timeout: 120000 });

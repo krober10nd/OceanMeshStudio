@@ -225,3 +225,25 @@ def test_size_conflicts():
     st._register_layer(lines("domain", OUTER[:-1]), role="domain")
     st._register_layer(COARSE, role="shoreline")
     run_part("size_conflicts", st)
+
+
+def _constraint_state():
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    t = np.linspace(0, 1, 60)
+    st._register_layer(G.LineLayer("levee", "", CRS.geographic(), [np.c_[-75.9 + 0.45 * t, 38.55 + 0.08 * np.sin(4 * t)]], [False]),
+                       role="constraint")
+    return st
+
+
+def test_constraint_step():
+    run_part("constraint_step", _constraint_state())
+
+
+def test_constraint_edit():
+    run_part("constraint_edit", _constraint_state())

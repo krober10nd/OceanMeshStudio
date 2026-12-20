@@ -391,3 +391,254 @@ def segments_present(tri, segs):
     have = set(map(tuple, ek.tolist()))
     sk = np.sort(np.asarray(segs), axis=1)
     return float(np.mean([tuple(s) in have for s in sk.tolist()]))
+
+
+# ----------------------------------------------------------------------------- constraint sets: per nest, edited by hand
+def _components(n, segs):
+    """Chain index of each point: connected components of the segment graph (isolated points get their own)."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    if n == 0:
+        return np.zeros(0, np.int64)
+    if len(segs) == 0:
+        return np.arange(n)
+    g = coo_matrix((np.ones(len(segs)), (segs[:, 0], segs[:, 1])), shape=(n, n))
+    return connected_components(g, directed=False)[1].astype(np.int64)
+
+
+def make_set(points, segs, h, collar=0.5, stats=None):
+    """A ConstraintSet from points (projected), segments and local sizes; chains and rings found from the graph."""
+    P = np.asarray(points, float).reshape(-1, 2)
+    sg = np.asarray(segs, np.int64).reshape(-1, 2)
+    if len(sg):
+        sg = np.sort(sg, axis=1)
+        sg = sg[sg[:, 0] != sg[:, 1]]
+        sg = np.unique(sg, axis=0) if len(sg) else sg
+    ch = _components(len(P), sg)
+    nch = int(ch.max()) + 1 if len(ch) else 0
+    deg = np.bincount(sg.ravel(), minlength=len(P)) if len(sg) else np.zeros(len(P), np.int64)
+    closed = []
+    for c in range(nch):
+        idx = ch == c
+        ns = int(np.isin(sg[:, 0], np.flatnonzero(idx)).sum()) if len(sg) else 0
+        closed.append(bool(idx.sum() >= 3 and (deg[idx] == 2).all() and ns == idx.sum()))
+    st = dict(stats or {})
+    st.update(chains=nch, points=int(len(P)), segments=int(len(sg)))
+    return ConstraintSet(P, sg, ch, np.asarray(h, float).reshape(-1), collar, stats=st, closed=closed)
+
+
+def subset(cs, keep):
+    """The points in boolean mask `keep` and the segments between them."""
+    keep = np.asarray(keep, bool)
+    ren = np.full(len(cs.points), -1, np.int64)
+    ren[keep] = np.arange(int(keep.sum()))
+    sg = ren[cs.segs] if len(cs.segs) else cs.segs
+    sg = sg[(sg >= 0).all(axis=1)] if len(sg) else np.zeros((0, 2), np.int64)
+    return make_set(cs.points[keep], sg, cs.h[keep], cs.collar)
+
+
+def split_by_nest(cs, domain):
+    """[(nest index, ConstraintSet)] for the nests that hold kept points (a point belongs to the nest that decides
+    the domain where it lies)."""
+    if not len(cs.points):
+        return []
+    gov = np.asarray(domain.nest_of(cs.points))
+    return [(int(k), subset(cs, gov == k)) for k in np.unique(gov)]
+
+
+def merge_sets(sets, collar=0.5):
+    """One ConstraintSet of several (for generation); points at the same position are joined."""
+    sets = [s for s in sets if s is not None and len(s.points)]
+    if not sets:
+        return make_set(np.zeros((0, 2)), np.zeros((0, 2), np.int64), np.zeros(0), collar)
+    P = np.vstack([s.points for s in sets])
+    h = np.concatenate([s.h for s in sets])
+    off = np.cumsum([0] + [len(s.points) for s in sets[:-1]])
+    sg = np.vstack([s.segs + o for s, o in zip(sets, off) if len(s.segs)]) if any(len(s.segs) for s in sets) else np.zeros((0, 2), np.int64)
+    # join coincident points (a line drawn to end on another set's node)
+    _, first, inv = np.unique(np.round(P, 6), axis=0, return_index=True, return_inverse=True)
+    inv = np.asarray(inv).ravel()
+    keep = np.sort(first)
+    ren = np.empty(len(first), np.int64)
+    ren[np.argsort(first)] = np.arange(len(first))
+    m = ren[inv]
+    return make_set(P[keep], m[sg] if len(sg) else sg, h[keep], collar)
+
+
+def _with(cs, points=None, segs=None, h=None):
+    return make_set(cs.points if points is None else points, cs.segs if segs is None else segs,
+                    cs.h if h is None else h, cs.collar, cs.stats)
+
+
+def move_node(cs, i, xy):
+    P = cs.points.copy()
+    P[int(i)] = xy
+    return _with(cs, points=P)
+
+
+def insert_node(cs, k, xy, h=None):
+    """Split segment k at xy."""
+    a, b = cs.segs[int(k)]
+    n = len(cs.points)
+    P = np.vstack([cs.points, np.asarray(xy, float).reshape(1, 2)])
+    hh = np.r_[cs.h, h if h is not None else 0.5 * (cs.h[a] + cs.h[b])]
+    sg = np.vstack([np.delete(cs.segs, int(k), axis=0), [[a, n], [n, b]]])
+    return _with(cs, P, sg, hh)
+
+
+def delete_node(cs, i):
+    """Remove a node; a node between two others is bridged (its two neighbours are joined)."""
+    i = int(i)
+    at = np.flatnonzero((cs.segs == i).any(axis=1)) if len(cs.segs) else np.zeros(0, np.int64)
+    nb = [int(v) for s in cs.segs[at] for v in s if v != i]
+    sg = np.delete(cs.segs, at, axis=0)
+    if len(nb) == 2:
+        sg = np.vstack([sg, [nb]])
+    keep = np.ones(len(cs.points), bool)
+    keep[i] = False
+    ren = np.cumsum(keep) - 1
+    return _with(cs, cs.points[keep], ren[sg] if len(sg) else sg, cs.h[keep])
+
+
+def add_edge(cs, i, j):
+    return _with(cs, segs=np.vstack([cs.segs, [[int(i), int(j)]]]))
+
+
+def delete_edge(cs, k):
+    """Remove segment k (cutting its chain in two); nodes left without a segment are removed."""
+    sg = np.delete(cs.segs, int(k), axis=0)
+    used = np.zeros(len(cs.points), bool)
+    if len(sg):
+        used[sg.ravel()] = True
+    ren = np.cumsum(used) - 1
+    return _with(cs, cs.points[used], ren[sg] if len(sg) else sg, cs.h[used])
+
+
+def add_line(cs, xy, size, h_floor, snap=None):
+    """Add a line (projected points) resampled by the size function; ends within `snap` of an existing node are
+    joined to it."""
+    q = resample_chain(np.asarray(xy, float), size, h_floor, False)
+    if len(q) < 2:
+        return cs
+    hq = np.maximum(size(q), h_floor)
+    n = len(cs.points)
+    idx = np.arange(n, n + len(q))
+    P, hh = np.vstack([cs.points, q]), np.r_[cs.h, hq]
+    sg = np.c_[idx[:-1], idx[1:]]
+    if snap and n:
+        for end in (0, len(q) - 1):
+            d = np.hypot(*(cs.points - q[end]).T)
+            j = int(np.argmin(d))
+            if d[j] <= snap * hq[end]:
+                sg[sg == idx[end]] = j
+    out = _with(cs, P, np.vstack([cs.segs, sg]) if len(cs.segs) else sg, hh)
+    used = np.zeros(len(out.points), bool)
+    used[out.segs.ravel()] = True
+    return subset(out, used) if not used.all() else out
+
+
+def check_set(cs, domain=None, size=None, dense=0.5, sparse=1.5, gap=0.5):
+    """Flags for the map: per segment 'dense' (shorter than dense x local size), 'sparse' (longer than sparse x
+    local size) and 'cross' (crossing another segment); per point 'near' (closer than gap x local size to the
+    meshing boundary, or outside it)."""
+    P, sg = cs.points, cs.segs
+    n, m = len(P), len(sg)
+    out = {"dense": np.zeros(m, bool), "sparse": np.zeros(m, bool), "cross": np.zeros(m, bool), "near": np.zeros(n, bool)}
+    if n == 0:
+        return out
+    h = np.maximum(size(P), getattr(size, "h0", 0)) if size is not None else cs.h
+    if m:
+        L = np.hypot(*(P[sg[:, 1]] - P[sg[:, 0]]).T)
+        hs = 0.5 * (h[sg[:, 0]] + h[sg[:, 1]])
+        out["dense"] = L < dense * hs
+        out["sparse"] = L > sparse * hs
+        if m > 1:
+            mids = 0.5 * (P[sg[:, 0]] + P[sg[:, 1]])
+            cand = cKDTree(mids).query_pairs(float(L.max()), output_type="ndarray")
+            if len(cand):
+                u, v = cand[:, 0], cand[:, 1]
+                share = (sg[u, 0] == sg[v, 0]) | (sg[u, 0] == sg[v, 1]) | (sg[u, 1] == sg[v, 0]) | (sg[u, 1] == sg[v, 1])
+                u, v = u[~share], v[~share]
+
+                def orient(A, B, C):
+                    return (B[:, 0] - A[:, 0]) * (C[:, 1] - A[:, 1]) - (B[:, 1] - A[:, 1]) * (C[:, 0] - A[:, 0])
+                A, B, C, D = P[sg[u, 0]], P[sg[u, 1]], P[sg[v, 0]], P[sg[v, 1]]
+                x = (orient(A, B, C) * orient(A, B, D) < 0) & (orient(C, D, A) * orient(C, D, B) < 0)
+                out["cross"][u[x]] = True
+                out["cross"][v[x]] = True
+    if domain is not None:
+        out["near"] = domain.sdf(P) > -gap * h
+    return out
+
+
+def chains_as_lines(cs):
+    """The set's segments joined into polylines (index lists): runs between nodes that are not simple (degree other
+    than 2), and closed rings."""
+    sg = cs.segs
+    if not len(sg):
+        return []
+    n = len(cs.points)
+    adj = [[] for _ in range(n)]
+    for k, (a, b) in enumerate(sg.tolist()):
+        adj[a].append((b, k))
+        adj[b].append((a, k))
+    used = np.zeros(len(sg), bool)
+    lines = []
+    starts = [v for v in range(n) if len(adj[v]) not in (0, 2)] + [v for v in range(n) if len(adj[v]) == 2]
+    for s in starts:
+        for nb, k in adj[s]:
+            if used[k]:
+                continue
+            line = [s]
+            used[k] = True
+            cur = nb
+            while True:
+                line.append(cur)
+                if len(adj[cur]) != 2 or cur == s:
+                    break
+                nxt = [(w, kk) for w, kk in adj[cur] if not used[kk]]
+                if not nxt:
+                    break
+                cur2, kk = nxt[0]
+                used[kk] = True
+                cur = cur2
+            lines.append(line)
+    return lines
+
+
+def write_set(path, cs, domain, nest=1, overwrite=False):
+    """Write a constraint set as lines in longitude/latitude: an ESRI shapefile or GeoJSON by the extension.  The
+    lines' vertices are exactly the set's nodes (closed rings repeat their first node at the end)."""
+    from .geodata import write_features
+    ll = domain.to_lonlat(cs.points) if len(cs.points) else np.zeros((0, 2))
+    feats = [([ll[ln]], {"nest": int(nest), "chain": i}) for i, ln in enumerate(chains_as_lines(cs))]
+    return write_features(path, feats, polygons=False, overwrite=overwrite)
+
+
+def read_set(path, domain, size=None, collar=0.5):
+    """A constraint set from a line file written by write_set (or any line layer): every vertex is a node, vertices
+    at the same position are one node, and consecutive vertices are joined.  No resampling: hand edits are kept."""
+    from .geodata import load_layer
+    L = load_layer(path)
+    if L.kind != "lines":
+        raise ValueError(f"{path} is not a line layer")
+    pts, segs, base = [], [], 0
+    for part in L.parts:
+        q = domain.from_lonlat(np.asarray(part, float))
+        if len(q) < 2:
+            continue
+        pts.append(q)
+        segs.append(np.c_[base + np.arange(len(q) - 1), base + np.arange(1, len(q))])
+        base += len(q)
+    if not pts:
+        return make_set(np.zeros((0, 2)), np.zeros((0, 2), np.int64), np.zeros(0), collar)
+    P = np.vstack(pts)
+    sg = np.vstack(segs)
+    _, first, inv = np.unique(np.round(P, 4), axis=0, return_index=True, return_inverse=True)
+    inv = np.asarray(inv).ravel()
+    order = np.argsort(first)
+    ren = np.empty(len(first), np.int64)
+    ren[order] = np.arange(len(first))
+    P2 = P[np.sort(first)]
+    h = np.maximum(size(P2), getattr(size, "h0", 0)) if size is not None else np.zeros(len(P2))
+    return make_set(P2, ren[inv][sg], h, collar)
