@@ -90,7 +90,8 @@ nothing: results are only put in place when an action finishes (a raster stopped
 added).
 
 The **layer list** is grouped by what each layer is for, and each group folds away and shows or hides all of its
-layers with one tick: **Mesh** (issue markers, the mesh, *Made from*, and its open, mainland, island and weir
+layers with one tick (a group with nothing in it is unticked: on an empty viewer nothing is ticked, the mesh and
+issue-marker rows cannot be ticked until there is a mesh, and a row ticks itself when its first content arrives): **Mesh** (issue markers, the mesh, *Made from*, and its open, mainland, island and weir
 boundaries), **Mesh inputs** (what the next build uses, in four sections: *Domain* — shorelines and nest outlines;
 *Elevation* — the elevation models the nests read; *Refinement* — attractors and channels; *Kept as mesh edges* —
 constraints and weirs), **Built** (the meshing boundary, meshing region and size function made by Build mesh),

@@ -19,9 +19,9 @@
 - [x] Guide text
 
 ## Part B: empty start, plain step names
-- [ ] No group or layer row ticked, and explanations folded, while empty; rows tick when content arrives
-- [ ] "Mesh size" for step 3 and the size layer ("(edgefx)" removed everywhere a user sees it)
-- [ ] Browser check `empty_start.js`; guide text and the step table
+- [x] No group or layer row ticked, and explanations folded, while empty; rows tick when content arrives
+- [x] "Mesh size" for step 3 and the size layer ("(edgefx)" removed everywhere a user sees it)
+- [x] Browser check `empty_start.js`; guide text and the step table
 
 ## Part C: boundaries off by default; constraint segments kept with the mesh
 - [ ] "make boundaries" unticked by default; Build step focus draws boundaries only when made

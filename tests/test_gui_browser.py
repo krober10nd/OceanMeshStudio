@@ -204,3 +204,15 @@ def test_progress_box_and_stop(tmp_path, monkeypatch):
     monkeypatch.setattr(tiff, "_decode_block", slow)
     monkeypatch.setenv("OCEANMESHSTUDIO_WORKERS", "1")
     run_part("progress", State(None, None), {"SLOW_TIF": str(p)})
+
+
+def test_empty_start(tmp_path):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.io import write_mesh
+    from oceanmeshstudio.synthetic import coastal_mesh
+    shore = tmp_path / "shore.geojson"
+    G.write_features(str(shore), [([np.c_[np.linspace(-76, -75, 30), np.full(30, 38.5)]], {"name": "s"})], polygons=False)
+    mesh = tmp_path / "m.14"
+    write_mesh(str(mesh), coastal_mesh(800, seed=2, defects=False))
+    run_part("empty_start", State(None, None), {"SHORE": str(shore), "MESH": str(mesh)})
