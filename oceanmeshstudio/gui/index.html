@@ -376,32 +376,32 @@
   <!-- stage 1: build a mesh -->
   <div id="pane1" class="pane">
     <details class="acc" id="b-inputs" open><summary><span class="step" id="st1">1</span>Inputs<span class="state" id="st1s"></span></summary><div class="body">
-      <div class="hint">Add shorelines, domain or nest outlines, other lines and elevation models with <b>Add data&hellip;</b>, then choose what each layer is used for, here or in its row under <b>Mesh inputs</b> in the layer panel (the panel groups them the same way).</div>
+      <div class="hint"><b>Add data&hellip;</b>, then choose each layer's role.</div>
       <table class="rtab" id="roles"></table>
       <div class="row" style="margin-top:6px"><button id="adddata2">Add data&hellip;</button></div>
-      <div class="small" style="margin-top:4px"><b>shoreline</b>: closed land polygons &middot; <b>outline</b>: a nest's boundary &middot; <b>feature</b>: refinement toward the line (h, rate) &middot; <b>channel</b>: thalweg for channel sizing &middot; <b>constraint</b>: kept as mesh edges &middot; <b>weir</b>: cut as a thin barrier with paired nodes (crest, width)</div>
+      <div class="small" style="margin-top:4px" title="shoreline: closed land polygons; outline: a nest's boundary; feature: refinement toward the line (h, rate); channel: thalweg for channel sizing; constraint: kept as mesh edges; weir: cut as a thin barrier with paired nodes (crest, width)"><b>shoreline</b> land &middot; <b>outline</b> nest boundary &middot; <b>feature</b> refine toward &middot; <b>channel</b> thalweg &middot; <b>constraint</b> mesh edges &middot; <b>weir</b> barrier</div>
     </div></details>
     <details class="acc" id="b-nests"><summary><span class="step" id="st2">2</span>Nests and domain<span class="state" id="st2s"></span></summary><div class="body">
-      <div class="hint">Nest 1 is the outer domain; each later nest is a finer region inside it, with its own h0, shoreline source and sizes (multiscale meshing). The finest nest containing a point decides it.</div>
+      <div class="hint">Nest 1 is the outer domain; later nests are finer regions inside it. Inside a nest only its own settings and shorelines apply.</div>
       <div id="nestlist"></div>
       <div class="row"><button id="nestbox" title="Drag a box on the map">+ Nest: draw box</button><button id="nestpoly" title="Click corners; double-click to finish">+ Nest: draw polygon</button><button id="nestlayer" title="Use a line layer with role outline">+ Nest from an outline layer</button></div>
         <div class="row"><button id="nestsave" title="Write the nests' outlines (and, once built, the meshing boundary) to a shapefile or GeoJSON file, to use again or in other software">Save domains&hellip;</button></div>
       <div class="opts">
         <div class="row">Between nests <select id="nblend"><option value="gradation">grade sizes (OceanMesh2D)</option><option value="blend">blend over a width (oceanmesh)</option></select></div>
         <div class="row" id="nblendrow" style="display:none">width <input type="number" id="nbw" placeholder="automatic" style="width:80px"> m, power <input type="number" id="nbp" value="1" step="0.5" style="width:46px"></div>
-        <div class="small" id="nblendhint" style="display:none">Automatic width: wide enough to cover each size difference at the nest's gradation rate; smooth weights; the rate is enforced afterwards.</div>
+        <div class="small" id="nblendhint" style="display:none" title="Wide enough to cover each size difference at the nest's gradation rate; smooth weights; the rate is enforced afterwards">Empty width: set automatically.</div>
         <label class="row"><input type="checkbox" id="ninvert"> invert: mesh the land inside the outlines</label>
       </div>
       <div class="row"><button id="bbuild" class="primary">Build domain</button><button id="bestimate" title="How many nodes this design will have, before building anything at full resolution: built with coarser h0 and carried back (a few seconds). Uses the sizes set under Mesh size.">Estimate nodes</button></div>
       <div id="bestinfo" class="small"></div>
       <div id="bdominfo" class="small"></div>
-      <div class="small" style="margin-top:4px">Boundary points, once you zoom in: <span style="color:#3366f2">&#9679;</span> closer than 0.75 &times; h0/2, <span style="color:#1a9e4b">&#9679;</span> about h0/2, <span style="color:#d62a2a">&#9679;</span> farther than 1.5 &times; h0/2.</div>
+      <div class="small" style="margin-top:4px" title="Spacing of the boundary points, shown once you zoom in: blue closer than 0.75 x h0/2, green about h0/2, red farther than 1.5 x h0/2">Boundary spacing: <span style="color:#3366f2">&#9679;</span> tight <span style="color:#1a9e4b">&#9679;</span> h0/2 <span style="color:#d62a2a">&#9679;</span> wide</div>
     </div></details>
     <details class="acc" id="b-efx"><summary><span class="step" id="st3">3</span>Mesh size (edgefx)<span class="state" id="st3s"></span></summary><div class="body">
       <div class="row">Sizes for <select id="efxnest"></select></div>
-      <div class="hint">Every function chosen gives a size; the smallest wins, then the bounds, gradation and Courant limit apply (Roberts et al. 2019). Any value marked &#8597; also takes elevation ranges: <i>value zmin zmax; &hellip;</i> (elevation in metres, positive up).</div>
+      <div class="hint" title="Every function chosen gives a size; the smallest wins, then the bounds, gradation and Courant limit apply (Roberts et al. 2019). Values marked with the arrows also take elevation ranges: value zmin zmax; ... (metres, positive up).">The smallest size wins. &#8597;: also <i>value zmin zmax; &hellip;</i> by elevation.</div>
       <div id="efxform"></div>
-      <div class="opts" id="attrbox"><b>Attractors</b> <span class="small">(all nests): size grows from <i>min</i> at the points or lines at <i>rate</i> &times; distance, up to <i>max</i></span>
+      <div class="opts" id="attrbox"><b>Attractors</b> <span class="small" title="All nests: the size grows from min at the points or lines at rate x distance, up to max">min + rate &times; distance, up to max</span>
         <div id="attrlist"></div>
         <div class="row"><button id="attrpts" title="Click points on the map; double-click, Enter or right-click to finish">+ Points (click)</button><button id="attrline" title="Click along a line; double-click, Enter or right-click to finish">+ Line (draw)</button><button id="attrlayer" title="Use a loaded point or line layer">+ From a layer</button></div></div>
       <button id="bedgefx" class="primary">Build size function</button>
@@ -414,13 +414,13 @@
         <div class="small cmpinfo"></div></div>
     </div></details>
     <details class="acc" id="b-gen"><summary><span class="step" id="st4">4</span>Generate mesh<span class="state" id="st4s"></span></summary><div class="body">
-      <div class="hint">Force-balance generation as OceanMesh2D's meshgen: points placed by the size function, then Delaunay triangulation and spring forces, with long bars split and short ones collapsed every 10 iterations. It stops early when mean &minus; 3 std. dev. of quality reaches the target.</div>
+      <div class="hint" title="Force-balance generation as OceanMesh2D's meshgen: points placed by the size function, then Delaunay triangulation and spring forces, with long bars split and short ones collapsed every 10 iterations">OceanMesh2D meshgen; stops early when mean &minus; 3&sigma; of quality reaches the target.</div>
       <div class="grid2"><label>iterations (itmax)</label><input type="number" id="gitmax" value="100" min="5" max="1000">
-        <label>stop at mean &minus; 3&sigma; of</label><input type="number" id="gqual" value="0.75" min="0" max="1" step="0.05"></div>
-      <label class="row"><input type="checkbox" id="gclean" checked> clean afterwards (fix invalid and poor elements, smooth)</label>
-      <label class="row"><input type="checkbox" id="gbc" checked> make boundaries (outline = ocean, shorelines = land, weirs)</label>
+        <label>stop at mean &minus; 3&sigma; of</label><input type="number" id="gqual" value="0.85" min="0" max="1" step="0.05"></div>
+      <label class="row" title="Fix invalid and poor elements, then smooth"><input type="checkbox" id="gclean" checked> clean afterwards</label>
+      <label class="row" title="Outline = ocean, shorelines = land, and the weirs"><input type="checkbox" id="gbc" checked> make boundaries</label>
       <div class="opts" id="hfbox"><b>Constraints (high-fidelity meshing)</b>
-        <div class="small">Line layers with the role <i>constraint</i> (thalwegs, levees, roads, contours&hellip;) are resampled by the size function into fixed points and kept as element edges (constrained Delaunay by edge recovery), as OceanMesh2D's high-fidelity meshing. <span id="hfcount"></span></div>
+        <div class="small" title="Line layers with the role constraint (thalwegs, levees, roads, contours...) are resampled by the size function into fixed points and kept as element edges (constrained Delaunay by edge recovery), as OceanMesh2D's high-fidelity meshing">Constraint lines become element edges. <span id="hfcount"></span></div>
         <div class="row">collar <input type="number" id="hfcollar" value="0.5" min="0.1" max="2" step="0.05" style="width:52px"> &times; h <label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hfclean" checked> drop close, crossing and short pieces</label></div>
         <div class="row"><button id="hfprev">Preview the resampled constraints</button></div>
         <div class="row small"><label class="row" style="margin:0"><input type="checkbox" id="hfcollars"> collars</label><label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hforig"> the original lines</label></div>
@@ -3821,7 +3821,7 @@ function renderEfxForm() {
       if (kind === "filter") return `<label>${lab}</label><select data-k="${key}">${[["none", "none"], ["rossby", "Rossby radius / value"], ["baroclinic", "baroclinic Rossby / value"], ["lowpass", "low-pass (m)"], ["bandpass", "band-pass (m,m)"], ["highpass", "high-pass (m)"]].map(([v, l]) => `<option value="${v}" ${sz[key] === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
       return `<label>${lab}</label><input type="${kind === "text" ? "text" : "number"}" data-k="${key}" value="${sz[key] ?? ""}" ${kind === "text" ? "" : `step="${kind}"`}>`;
     }).join("") + `</div></div>`).join("") +
-    `<div class="small">Wavelength, slope, channels, the Courant limit and elevation ranges need an elevation model in the nest. Feature lines and channels come from the layer roles.</div>`;
+    `<div class="small" title="Feature lines and channels come from the layer roles">Wavelength, slope, channels, Courant and elevation ranges need an elevation model.</div>`;
   for (const el of box.querySelectorAll("[data-k]")) el.onchange = () => {
     const k = el.dataset.k;
     sz[k] = el.type === "checkbox" ? el.checked : (el.type === "number" ? (el.value === "" ? "" : +el.value) : el.value);

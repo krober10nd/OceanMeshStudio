@@ -128,3 +128,12 @@ def test_state_constraint_preview_has_pieces_and_table(tmp_path):
     r = st.constraints_preview({"collar": 0.5, "clean": True})
     assert r["ok"] and r["per_layer"][0]["layer"] == "roads" and r["dropped"]
     assert {d["reason"] for d in r["dropped"]} <= {"near_boundary", "conflict", "short"}
+
+
+# ----------------------------------------------------------------------------- C: Build stage defaults
+def test_stop_target_default_is_0_85():
+    import inspect
+    from oceanmeshstudio.meshgen import generate
+    from oceanmeshstudio.gui.server import HERE
+    assert inspect.signature(generate).parameters["qual_tol"].default == 0.85
+    assert 'id="gqual" value="0.85"' in (HERE / "index.html").read_text()

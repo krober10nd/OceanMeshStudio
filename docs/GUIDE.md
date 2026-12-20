@@ -159,6 +159,9 @@ topobathymetry colouring of a mesh without depths, nodal attributes *from a rast
 which models it reads; they are used in stack order). The order and the ticks are kept in project files. Before
 1.5, where models overlapped in a nest the first one loaded won; now the finest does unless you reorder them.
 
+**Less to read while building.** The Build stage keeps its notes to the key facts; hover over a note (or a
+control) for the full explanation, which is also in this guide.
+
 **The mesh layer** (its &#8943;) has the mesh's **name**, also reached by double-clicking the name in the layer
 list; it is the title line written in fort.14, SCHISM hgrid and 2dm files and is kept by projects, and a rename
 can be undone. **Show** chooses what is drawn: *colour and edges*, *edges only*, *edge lengths only* (no fill, no
@@ -308,7 +311,7 @@ D = Domain([
          weirs=[(weir_layer, 2.5, 50.0)], constraints=[levee_layer]),
 ], invert=False)
 S = build_size(D, blend="gradation")          # or blend="blend", blend_width=5000
-mesh = generate(D, S, itmax=100, qual_tol=0.75)
+mesh = generate(D, S, itmax=100, qual_tol=0.85)
 mesh, counts = make_bc(mesh, method="domain", domain=D)
 write_mesh("fort.14", mesh)
 ```
@@ -334,7 +337,7 @@ two raster sweeps whose step along each row is a running minimum, so its cost do
 spread (12 million cells in 1.2 s, within 2 % of the exact cone). Forces are summed with `bincount`, bars come
 from the triangulation's neighbour table without sorting, points are kept in Z-curve order, and, as in the paper,
 long bars are split and short ones collapsed every 10 iterations and the loop stops once mean &minus; 3&sigma; of
-quality reaches 0.75.
+quality reaches 0.85 (the default target; 0.75 before 1.5).
 
 **The triangulation is kept, not rebuilt.** DistMesh rebuilds the Delaunay triangulation whenever points have moved
 far enough, which is nearly every iteration. Here the triangulation and its neighbour table are kept and repaired

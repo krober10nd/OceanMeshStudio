@@ -2800,7 +2800,7 @@ class State:
         cclean = bool(req.get("clean_constraints", True))
 
         clean = bool(req.get("clean", True))
-        qual = float(req.get("qual_tol") or 0.75)
+        qual = float(req.get("qual_tol") or 0.85)
         bc = req.get("bc", "domain")
 
         def work():

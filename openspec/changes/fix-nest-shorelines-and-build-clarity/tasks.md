@@ -17,6 +17,6 @@
 - [x] B.4 Tests: reasons and per-layer counts; browser
 
 ## C. Build stage
-- [ ] C.1 Shorter hints and notes in Inputs, Nests, Mesh size, Generate (no control changes)
-- [ ] C.2 Stop target 0.85 (viewer, `generate`, server, command line where used)
-- [ ] C.3 Guide updated
+- [x] C.1 Shorter hints and notes in Inputs, Nests, Mesh size, Generate (no control changes)
+- [x] C.2 Stop target 0.85 (viewer, `generate`, server, command line where used)
+- [x] C.3 Guide updated
