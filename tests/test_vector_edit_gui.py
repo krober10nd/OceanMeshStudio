@@ -14,7 +14,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const [htmlPath, scenario, responseType] = process.argv.slice(1);
 const source = fs.readFileSync(htmlPath, "utf8");
-const match = source.match(/async function loadEditParts\(\) \{[\s\S]*?\n\}(?=\nfunction startVectorEdit)/);
+const match = source.match(/async function loadEditParts\(\) \{[\s\S]*?\r?\n\}(?=\r?\nfunction startVectorEdit)/);
 assert.ok(match, "loadEditParts must be present");
 
 const original = { id: "layer-a", parts: ["original"], warned: false };

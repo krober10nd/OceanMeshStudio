@@ -1468,7 +1468,7 @@ class State:
                 elif src and Path(src).exists():
                     e["path"] = str(Path(src).resolve())
                     try:
-                        e["path_rel"] = os.path.relpath(Path(src).resolve(), pdir.resolve())
+                        e["path_rel"] = Path(os.path.relpath(Path(src).resolve(), pdir.resolve())).as_posix()   # opens on any system
                     except ValueError:                      # another drive on Windows
                         pass
                     if getattr(L, "_crs_arg", None):
@@ -1498,7 +1498,7 @@ class State:
                     mp = Path(clean_path(req["mesh_path"]))
                     mesh = {"path": str(mp.resolve())}
                     try:
-                        mesh["path_rel"] = os.path.relpath(mp.resolve(), pdir.resolve())
+                        mesh["path_rel"] = Path(os.path.relpath(mp.resolve(), pdir.resolve())).as_posix()
                     except ValueError:
                         pass
                     msg_mesh = f"; mesh referenced from {mp}"
@@ -1531,7 +1531,8 @@ class State:
             pdir = p.parent
 
             def find(entry):
-                for c in (entry.get("path"), entry.get("path_rel") and str(pdir / entry["path_rel"]),
+                rel = entry.get("path_rel") and str(entry["path_rel"]).replace("\\", "/")   # saved on Windows before 1.5
+                for c in (entry.get("path"), rel and str(pdir / rel),
                           entry.get("file") and str(pdir / entry["file"])):
                     if c and Path(c).exists():
                         return c

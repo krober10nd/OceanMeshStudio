@@ -916,6 +916,7 @@ def test_project_round_trip_and_domain_export(bay, tmp_path):
     doc = __import__("json").loads((tmp_path / "proj2" / "work.om2c").read_text())
     for e in doc["layers"]:
         if e.get("path_rel"):
+            assert "\\" not in e["path_rel"]                      # forward slashes, whatever system saved it
             e["path_rel"] = e["path_rel"].replace("../data", "data_moved")
             e["path"] = "/nowhere/" + Path(e["path"]).name
     (tmp_path / "proj2" / "work.om2c").write_text(__import__("json").dumps(doc))
