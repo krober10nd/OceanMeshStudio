@@ -288,7 +288,9 @@ def landcover_values(mesh, lonlat, raster, table, column, max_cells=60_000_000):
     averaging), the nearest pixel where that holds none; the table's default where there is no data."""
     lut = table.lut(column)
     dflt = table.default[{"mannings": 0, "canopy": 1, "z0": 2}[column]]
-    win, (pc, pr), px_m = _window(raster, lonlat, 0.0)
+    rad = 0.5 * mean_edge_length(mesh, lonlat)
+    # the window reaches as far as the widest average, so nodes at the edge of the mesh see all their pixels
+    win, (pc, pr), px_m = _window(raster, lonlat, float(np.nanmax(rad)) if len(rad) else 0.0)
     out = np.full(mesh.n_nodes, dflt, float)
     r0, r1, c0, c1 = win
     if (r1 - r0) * (c1 - c0) > max_cells:
@@ -298,10 +300,10 @@ def landcover_values(mesh, lonlat, raster, table, column, max_cells=60_000_000):
         return out, 0
     _stop_check()
     val = np.where((cls >= 0) & (cls < len(lut)), lut[np.clip(cls, 0, len(lut) - 1)], np.nan)
+    val = np.where((cls >= 0) & ~np.isfinite(val), dflt, val)       # a class the table does not list: its default
     ok = np.isfinite(val)
     S = np.zeros((val.shape[0] + 1, val.shape[1] + 1)); S[1:, 1:] = np.cumsum(np.cumsum(np.where(ok, val, 0.0), 0), 1)
     N = np.zeros_like(S); N[1:, 1:] = np.cumsum(np.cumsum(ok, 0), 1)
-    rad = 0.5 * mean_edge_length(mesh, lonlat)
     hc = np.maximum(0, np.floor(rad / px_m[0])).astype(int)
     hr = np.maximum(0, np.floor(rad / px_m[1])).astype(int)
     ci, ri = np.rint(pc).astype(int), np.rint(pr).astype(int)
@@ -335,7 +337,7 @@ def _sector_kernels(px_m, radius=10_000.0, sigma_km=6.0):
     return K, float(w[nr, nc])
 
 
-def directional_roughness(mesh, lonlat, raster, table, work_res=90.0, tile=1500, progress=None):
+def directional_roughness(mesh, lonlat, raster, table, work_res=90.0, tile=1500, progress=None, max_pixels=40_000_000):
     """surface_directional_effective_roughness_length at each node (n, 12) from a land-cover raster, by the
     ADCIRCModules algorithm, computed as 12 convolutions of the roughness grid with the sector kernels
     (FFT), on the raster coarsened by block averaging to about `work_res` metres, in tiles."""
@@ -351,6 +353,8 @@ def directional_roughness(mesh, lonlat, raster, table, work_res=90.0, tile=1500,
     wpx = (px_m[0] * f, px_m[1] * f)
     K, w0 = _sector_kernels(wpx)
     hr, hc = (K.shape[1] - 1) // 2, (K.shape[2] - 1) // 2
+    # a tile and its halo are read at full resolution: keep that within max_pixels native pixels
+    tile = int(max(64, min(tile, math.isqrt(int(max_pixels)) // f - 2 * max(hr, hc))))
     # node positions on the coarse grid
     gc, gr = pc / f, pr / f
     nrows, ncols = int(math.ceil((r1 - r0) / f)), int(math.ceil((c1 - c0) / f))

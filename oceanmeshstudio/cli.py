@@ -208,7 +208,7 @@ def _main(argv=None):
             print("the mesh is planar: give its coordinate system with --from"); return 1
         dst = CRS.parse(a.to)
         out = reproject(mesh, src, dst).oriented()
-        write_mesh(a.out, out, overwrite=a.overwrite)
+        write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
         print(f"{mesh.n_nodes:,} nodes from {src.label} to {dst.label}; wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
@@ -221,7 +221,7 @@ def _main(argv=None):
             print(f"this patch is large (about {r.info['large']:,} elements): add --allow-large, or use generation or a nest"); return 1
         if not r.changed:
             print(r.info.get("message") or "nothing changed"); return 1
-        write_mesh(a.out, r.mesh, overwrite=a.overwrite)
+        write_mesh(a.out, r.mesh, overwrite=a.overwrite, constraints=True)
         print(f"{r.info.get('message')}; wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
@@ -245,7 +245,7 @@ def _main(argv=None):
             from .meshops import bound_courant
             r = bound_courant(mesh, a.dt, a.cr)
             print(f"{r.changed:,} edges collapsed: {mesh.n_nodes:,} -> {r.mesh.n_nodes:,} nodes"); out = r.mesh
-        write_mesh(a.out, out, overwrite=a.overwrite)
+        write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
         print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
@@ -266,7 +266,7 @@ def _main(argv=None):
             out, info = interp_depth(mesh, dem, mc, None, a.method, a.N, not a.depths, a.offset, a.min_depth, a.max_depth,
                                      a.ignore_overland, "inside" if a.fill else "ignore")
             print(info)
-        write_mesh(a.out, out, overwrite=a.overwrite)
+        write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
         print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
@@ -315,7 +315,7 @@ def _main(argv=None):
                       max_patch_elems=a.max_patch_elems, log=print, **kw)
         print(res.summary())
         out = res.mesh
-    write_mesh(a.out, out, overwrite=a.overwrite)
+    write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
     print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
     return 0
 

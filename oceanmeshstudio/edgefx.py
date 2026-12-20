@@ -468,14 +468,19 @@ def quick_estimate(nests, invert=False, blend="gradation", blend_width=None, bud
         lat = math.radians(float(np.clip((lo[1] + hi[1]) / 2, -89, 89)))
         w = (hi[0] - lo[0]) * 111_320.0 * math.cos(lat)
         h = (hi[1] - lo[1]) * 110_574.0
-        cells += min(max(w * h, 1.0) / (n.h0 / 2) ** 2, 12_000_000)      # Domain caps each grid at 12 million
+        cells += max(w * h, 1.0) / (n.h0 / 2) ** 2         # uncapped: the factor must bring the real grid within budget
     f = max(1.0, math.sqrt(cells / budget_cells))
     need_dem = any(n.size is not None and n.size.needs_dem() for n in nests)
 
     def run(k):
         _stop_check()
         say(f"estimating with h0 x {k:.1f}")
-        scaled = [dataclasses.replace(n, h0=n.h0 * k) for n in nests]
+        def coarser(n):                                     # a size-option h0 (preferred when set) scales with the nest's
+            sz = n.size
+            if sz is not None and getattr(sz, "h0", None):
+                sz = dataclasses.replace(sz, h0=sz.h0 * k)
+            return dataclasses.replace(n, h0=n.h0 * k, size=sz)
+        scaled = [coarser(n) for n in nests]
         D = Domain(scaled, invert=invert, need_dem=need_dem)
         S = build_size(D, blend=blend, blend_width=blend_width)
         return np.asarray(S.estimate_nodes(per_nest=True), float)

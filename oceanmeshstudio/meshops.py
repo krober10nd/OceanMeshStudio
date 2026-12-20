@@ -674,7 +674,8 @@ def _merge_zone(base, insert, fwd, gap=3.0, width_m=None, zone=None, lock=2.0, l
     iloops = _loops_of(insert.tri)
     iedges_poly = ring_edges([Pi[l] for l in iloops])
     ibn = np.unique(np.concatenate(iloops))
-    li = np.hypot(*np.diff(np.vstack([np.vstack([Pi[l], Pi[l[:1]]]) for l in iloops]), axis=0).T)
+    # edge lengths within each closed loop (no edge from the end of one loop to the start of the next)
+    li = np.concatenate([np.hypot(*np.diff(np.vstack([Pi[l], Pi[l[:1]]]), axis=0).T) for l in iloops]) if iloops else np.zeros(0)
     hloc = float(np.median(li)) if len(li) else 1.0
     hmax = float(li.max()) if len(li) else hloc
     d_node, _ = cKDTree(Pi[ibn]).query(Pb, workers=-1)
@@ -777,6 +778,9 @@ def merge(base: Mesh, insert: Mesh, gap=3.0, itmax=40, width_m=None, zone=None, 
     tri[q < 0] = tri[q < 0][:, [0, 2, 1]]
     xy = _back(proj, Pall) if proj else Pall
     out = Mesh(xy, tri, {}, {}, [], geographic=base.geographic, title=base.title)
+    # constraint segments (and their fixed nodes) of both meshes held from the start, so cleaning and smoothing
+    # leave them where they are
+    out = out.with_constraints_from(base).with_constraints_from(insert)
     from .operators import delete_dangling, fill_holes, hill_climb_smooth, keep_largest_piece, make_traversable
     out = make_traversable(delete_dangling(out.compact()).mesh).mesh
     out = keep_largest_piece(fill_holes(out).mesh).mesh

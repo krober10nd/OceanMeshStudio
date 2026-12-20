@@ -3,9 +3,13 @@
 // then: node ecgc_screenshots.js [build|all]   (needs Playwright and Chrome)
 // Data: GSHHS full-resolution level 1 shoreline, an SRTM15+ window as GeoTIFF, OceanMesh's EastCoast.nc.
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
-const SHORE = process.env.ECGC_SHORE || SHORE;
-const DEM = process.env.ECGC_DEM || DEM;
-const NYDEM = process.env.ECGC_NYDEM || NYDEM;
+const SHORE = process.env.ECGC_SHORE, DEM = process.env.ECGC_DEM, NYDEM = process.env.ECGC_NYDEM;
+const missing = [['ECGC_SHORE', SHORE, 'the GSHHS full-resolution level 1 shoreline (.shp)'], ['ECGC_DEM', DEM, 'an SRTM15+ window (GeoTIFF)'],
+                 ['ECGC_NYDEM', NYDEM, 'the New York inset elevation model']].filter(([, v]) => !v);
+if (missing.length) {
+  console.error('Set these first:\n' + missing.map(([k, , what]) => `  ${k}: ${what}`).join('\n'));
+  process.exit(2);
+}
 const CHROME = process.env.CHROME || '/usr/bin/google-chrome';
 const URL = process.env.VIEWER || 'http://127.0.0.1:8790/';
 const D = process.env.OUT || '/tmp/ecshots/';
@@ -29,7 +33,7 @@ const ONLY_TO = process.argv[2] || 'all';
   await shot('ecgc_example');
   await page.evaluate(() => $('exok').click()); await page.waitForTimeout(1500); await idle(); await page.waitForTimeout(800);
   // finer elevation model for the New York inset (the stack puts it after SRTM15+, so it takes precedence)
-  await page.evaluate(async () => { const i = await addLayerPath(NYDEM, null, 'auto'); S.nests[1].dems = [...S.nests[1].dems, +i.id]; renderNests(); staleDomain(); afterLayersChanged(); });
+  await page.evaluate(async (ny) => { const i = await addLayerPath(ny, null, 'auto'); S.nests[1].dems = [...S.nests[1].dems, +i.id]; renderNests(); staleDomain(); afterLayersChanged(); }, NYDEM);
   await idle();
   // ---- 2. nests and domain
   t = T(); await page.evaluate(async () => { await buildDomain(); }); console.log('domain', (T() - t) / 1000);

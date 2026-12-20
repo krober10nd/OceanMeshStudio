@@ -315,3 +315,21 @@ def test_patch_tool():
     outer = box + np.array([3 * w[0], 0])                        # an area of elements to remesh
     merc = lambda b: lonlat_to_merc(b[:, 0], b[:, 1]).tolist()
     run_part("patch", State(cut, None), {"BOX": json.dumps(merc(box)), "OUTER": json.dumps(merc(outer))})
+
+
+def test_file_text_is_escaped(tmp_path):
+    import json
+    from oceanmeshstudio.gui.server import State
+    name = "coast<img src=y onerror=window.__xss2=1>"
+    p = tmp_path / f"{name}.geojson"
+    p.write_text(json.dumps({"type": "FeatureCollection", "crs": {"type": "name", "properties": {"name": "urn:ogc:def:crs:OGC:1.3:CRS84"}},
+                             "features": [{"type": "Feature", "properties": {},
+                                           "geometry": {"type": "LineString", "coordinates": [[-75.5, 38.3], [-75.4, 38.35]]}}]}))
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    st = State(None, None)
+    # a coordinate system whose name is markup, as a crafted .prj could give
+    L = G.LineLayer("lines", "", CRS("tm", "UTM <img src=x onerror=window.__xss1=1>", -75.0, 0.9996, 500000.0, 0.0),
+                    [np.array([[-75.5, 38.3], [-75.4, 38.35]])], [False])
+    st._register_layer(L, role="shoreline")
+    run_part("escape_text", st, {"LAYER": str(p)})

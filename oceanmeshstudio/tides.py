@@ -26,9 +26,12 @@ def constants():
 
 
 def _datenum(t):
-    """MATLAB datenum (days since year 0) of a datetime, as UTide uses."""
+    """MATLAB datenum (days since year 0) of a datetime, as UTide uses.  A time with a time zone (or an ISO text
+    ending in Z or +hh:mm) is taken in UTC."""
     if isinstance(t, str):
-        t = _dt.datetime.fromisoformat(t.replace("Z", ""))
+        t = _dt.datetime.fromisoformat(t.strip().replace("Z", "+00:00"))
+    if t.tzinfo is not None:
+        t = t.astimezone(_dt.timezone.utc).replace(tzinfo=None)
     return t.toordinal() + 366 + (t - _dt.datetime(t.year, t.month, t.day)).total_seconds() / 86400.0
 
 
@@ -150,6 +153,33 @@ def _nc_vars(path):
     return {k: (lambda v=v: np.array(v[:])) for k, v in nc.variables.items()}
 
 
+class _NcReader:
+    """Variables of a netCDF-3 or netCDF-4 file read in part: shape(name) and read(name, [(start, stop), ...])."""
+
+    def __init__(self, path):
+        from . import h5lite
+        p = Path(path)
+        if h5lite.is_hdf5(p):
+            f = h5lite.File(str(p))
+            self.h5 = {k.split("/")[-1]: v for k, v in f.datasets.items()}
+            self.nc = None
+        else:
+            from scipy.io import netcdf_file
+            self.nc = netcdf_file(str(p), "r", mmap=True)      # slices read only what they cover
+            self.h5 = None
+
+    def shape(self, name):
+        return tuple(self.h5[name].shape) if self.h5 is not None else tuple(self.nc.variables[name].shape)
+
+    def read(self, name, sel=None):
+        if self.h5 is not None:
+            return np.asarray(self.h5[name].read(sel))
+        v = self.nc.variables[name]
+        if sel is None:
+            return np.array(v[:])
+        return np.array(v[tuple(slice(a, b) for a, b in sel)])
+
+
 def _con_names(arr):
     a = np.asarray(arr)
     if a.dtype.kind in "SU" and a.ndim == 2:
@@ -172,7 +202,7 @@ def boundary_tides(lon, lat, names, database):
     lon, lat = np.asarray(lon, float), np.asarray(lat, float)
     per_file = "**" in str(database)
     out = {}
-    grid_cache = {}
+    grid_cache, readers = {}, {}
     for nm in names:
         path = str(database).replace("**", nm.lower()) if per_file else str(database)
         if not Path(path).expanduser().exists():
@@ -180,34 +210,46 @@ def boundary_tides(lon, lat, names, database):
                 out[nm] = None
                 continue
             raise FileNotFoundError(f"tidal database not found: {path}")
-        V = _nc_vars(Path(path).expanduser())
+        if path not in readers:                              # each file opened once, its grid read once
+            readers[path] = _NcReader(Path(path).expanduser())
+        R = readers[path]
         if path not in grid_cache:
-            lo, la = V["lon_z"](), V["lat_z"]()
+            lo, la = R.read("lon_z"), R.read("lat_z")
             if lo.ndim == 1:
                 LA, LO = np.meshgrid(la, lo)                 # TPXO arrays are (nx, ny)
                 lo, la = LO, LA
             lo = np.where((lo > 180) & (lon.max() <= 180), lo - 360, lo)
-            grid_cache[path] = (lo, la)
-        lo, la = grid_cache[path]
-        cons = _con_names(V["con"]())
+            near = (lo >= lon.min() - 1) & (lo <= lon.max() + 1) & (la >= lat.min() - 1) & (la <= lat.max() + 1)
+            grid_cache[path] = (lo, la, near, _con_names(R.read("con")))
+        lo, la, near, cons = grid_cache[path]
         k = next((i for i, c in enumerate(cons) if c.startswith(nm.lower())), None)
         if k is None:
             out[nm] = None
             continue
-        re, im = V["hRe"](), V["hIm"]()
-        if re.ndim == 3:
-            re, im = re[k], im[k]
-            scale = 1.0
-        else:
-            scale = 1e-3                                    # atlas files: millimetres
+        if not near.any():
+            raise ValueError(f"{Path(path).name}: no wet model points near the open boundary")
+        # only the window of the grid around the boundary is read, for this constituent only
+        ii, jj = np.nonzero(near)
+        r0, r1, c0, c1 = int(ii.min()), int(ii.max()) + 1, int(jj.min()), int(jj.max()) + 1
+        shp = R.shape("hRe")
+        three = len(shp) == 3
+        flip = shp[-2:] != lo.shape and shp[-2:][::-1] == lo.shape      # stored (ny, nx)
+        win = [(c0, c1), (r0, r1)] if flip else [(r0, r1), (c0, c1)]
+        sel = ([(k, k + 1)] if three else []) + win
+        re, im = R.read("hRe", sel), R.read("hIm", sel)
+        if three:
+            re, im = re[0], im[0]
+        scale = 1.0 if three else 1e-3                      # atlas files (one constituent each): millimetres
         re = np.asarray(re, float) * scale
         im = np.asarray(im, float) * scale
-        if re.shape != lo.shape and re.T.shape == lo.shape:
+        if flip:
             re, im = re.T, im.T
-        box = ((lo >= lon.min() - 1) & (lo <= lon.max() + 1) & (la >= lat.min() - 1) & (la <= lat.max() + 1)
-               & (re != 0) & np.isfinite(re))
+        lo_w, la_w, near_w = lo[r0:r1, c0:c1], la[r0:r1, c0:c1], near[r0:r1, c0:c1]
+        # wet where the complex elevation is not zero (a zero real part alone is a valid 90 degree phase)
+        box = near_w & np.isfinite(re) & np.isfinite(im) & ((re != 0) | (im != 0))
         if not box.any():
             raise ValueError(f"{Path(path).name}: no wet model points near the open boundary")
+        lo, la = lo_w, la_w
         merc = lambda x, y: np.c_[np.radians(x), np.log(np.tan(np.pi / 4 + np.radians(np.clip(y, -89, 89)) / 2))]
         P = merc(lo[box], la[box])
         Z = re[box] - 1j * im[box]

@@ -73,13 +73,53 @@ class VectorReport:
                 + "; ".join(f"{c[k]:,} {CHECKS[k][1]}" for k in order))
 
 
-def _metric(parts):
-    """Local metres for longitude/latitude: x scaled by cos(latitude of each point)."""
+def _lon0(parts):
+    """A shared reference longitude for the parts (the middle of their longitudes)."""
+    lons = [np.asarray(q, float)[:, 0] for q in parts if len(q)]
+    return float(np.median(np.concatenate(lons))) if lons else 0.0
+
+
+def _metric(parts, lon0=None):
+    """Local metres for longitude/latitude, all parts in one frame: x is the longitude from a shared reference
+    longitude lon0 (default: the middle of the parts' longitudes) scaled by cos(latitude), y the latitude.  Measured
+    from a nearby reference, east-west distances are not sheared by the latitude (they would be if the absolute
+    longitude were scaled); _unmetric is the inverse."""
+    lon0 = _lon0(parts) if lon0 is None else lon0
     out = []
     for q in parts:
         q = np.asarray(q, float)[:, :2]
-        out.append(np.c_[q[:, 0] * M_PER_DEG * np.cos(np.radians(q[:, 1])), q[:, 1] * M_PER_DEG])
+        out.append(np.c_[(q[:, 0] - lon0) * M_PER_DEG * np.cos(np.radians(q[:, 1])), q[:, 1] * M_PER_DEG])
     return out
+
+
+def _unmetric(X, lon0):
+    X = np.atleast_2d(np.asarray(X, float))
+    lat = X[:, 1] / M_PER_DEG
+    return np.c_[lon0 + X[:, 0] / (M_PER_DEG * np.cos(np.radians(lat))), lat]
+
+
+def _dist_m(a, b):
+    """Distance in metres between longitude/latitude points (equirectangular at their middle latitude)."""
+    a, b = np.atleast_2d(a), np.atleast_2d(b)
+    k = np.cos(np.radians(0.5 * (a[:, 1] + b[:, 1])))
+    return M_PER_DEG * np.hypot((b[:, 0] - a[:, 0]) * k, b[:, 1] - a[:, 1])
+
+
+def geometry_key(q, closed):
+    """A key equal for the same line whichever end it starts from (and, for a ring, whichever point it starts at),
+    and different for lines through the same points in another order or with another closure."""
+    r = np.round(_ring(np.asarray(q, float)[:, :2], closed), 9)
+    if not len(r):
+        return (bool(closed), b"")
+    cands = [r, r[::-1]]
+    if closed and len(r) > 1:
+        out = []
+        for c in cands:
+            first = np.lexsort(c.T[::-1])[0]
+            starts = np.flatnonzero((c == c[first]).all(axis=1))
+            out += [np.roll(c, -int(k), axis=0) for k in starts]
+        cands = out
+    return (bool(closed), min(c.tobytes() for c in cands))
 
 
 def _ring(q, closed):
@@ -172,7 +212,8 @@ def segment_crossings(parts, closed, chunk=300_000):
     # neighbours within one part share a point: not a crossing
     same = P[ij[:, 0]] == P[ij[:, 1]]
     di = np.abs(I[ij[:, 0]] - I[ij[:, 1]])
-    wrap = di == nseg[P[ij[:, 0]]] - 1
+    ring = np.asarray([bool(c) for c in closed] + [False])[np.minimum(P[ij[:, 0]], len(closed))]
+    wrap = (di == nseg[P[ij[:, 0]]] - 1) & ring          # first and last segments meet only on a ring
     ij = ij[~(same & ((di == 1) | wrap))]
     _stop_check()
     hit, X = _cross(A[ij[:, 0]], B[ij[:, 0]], A[ij[:, 1]], B[ij[:, 1]])
@@ -193,7 +234,8 @@ def check_lines(parts, closed, h0=1000.0, gap=None):
     parts = [np.asarray(q, float)[:, :2] for q in parts]
     closed = [bool(c) for c in closed]
     rep = VectorReport(n_parts=len(parts), n_vertices=int(sum(len(q) for q in parts)), h0=float(h0))
-    met = _metric(parts)
+    lon0 = _lon0(parts)
+    met = _metric(parts, lon0)
     add = rep.issues.append
     # whole parts: too few points, nearly closed rings, specks, slivers, duplicates
     seen = {}
@@ -201,8 +243,7 @@ def check_lines(parts, closed, h0=1000.0, gap=None):
         if (c and len(_ring(q, c)) < 3) or len(q) < 2:
             add(VectorIssue("degenerate", k, -1, *(q[0] if len(q) else (np.nan, np.nan))))
             continue
-        key = np.round(q, 9)
-        key = key[np.lexsort(key.T[::-1])].tobytes()
+        key = geometry_key(q, c)
         if key in seen:
             add(VectorIssue("duplicate", k, -1, *q[0], other=seen[key]))
             continue
@@ -256,9 +297,8 @@ def check_lines(parts, closed, h0=1000.0, gap=None):
         cmet.append(r)
     ij, X, (A, B, P, I) = segment_crossings(cmet, closed)
     if len(ij):
-        lat = X[:, 1] / M_PER_DEG
-        lon = X[:, 0] / (M_PER_DEG * np.cos(np.radians(lat)))
-        for (a, b), lo, la in zip(ij, lon, lat):
+        XL = _unmetric(X, lon0)
+        for (a, b), lo, la in zip(ij, XL[:, 0], XL[:, 1]):
             if P[a] == P[b]:
                 add(VectorIssue("crossing_self", int(P[a]), int(I[a]), float(lo), float(la), other=int(I[b])))
             else:
@@ -270,10 +310,10 @@ def check_lines(parts, closed, h0=1000.0, gap=None):
             ends += [m[0], m[-1]]; who += [(k, 0), (k, len(m) - 1)]
     if len(ends) > 1:
         E = np.asarray(ends)
-        for a, b in cKDTree(E).query_pairs(gap, output_type="ndarray"):
+        for a, b in cKDTree(E).query_pairs(1.5 * gap, output_type="ndarray"):
             (ka, ia), (kb, ib) = who[a], who[b]
-            d = float(np.hypot(*(E[a] - E[b])))
-            if ka != kb and d > 1e-3:
+            d = float(_dist_m(parts[ka][ia], parts[kb][ib])[0])
+            if ka != kb and 1e-3 < d <= gap:
                 add(VectorIssue("gap", ka, ia, *parts[ka][ia], value=d, other=kb))
     rep.seconds = time.time() - t0
     return rep
@@ -289,15 +329,15 @@ def _remove_self_loops(q, c, max_rounds=50):
         r = _ring(q, c)
         if len(r) < 4:
             return r, cut
-        m = _metric([r])[0]
+        lon0 = _lon0([r])
+        m = _metric([r], lon0)[0]
         ij, X, (A, B, P, I) = segment_crossings([m], [c])
         if not len(ij):
             return r, cut
         cut += 1
         a, b = sorted((int(I[ij[0, 0]]), int(I[ij[0, 1]])))
         x = X[0]
-        lat = x[1] / M_PER_DEG
-        xll = np.array([x[0] / (M_PER_DEG * math.cos(math.radians(lat))), lat])
+        xll = _unmetric(x, lon0)[0]
         if c:
             inner_loop = np.vstack([x, m[a + 1:b + 1]]) - x
             outer_loop = np.vstack([x, m[b + 1:], m[:a + 1]]) - x
@@ -330,7 +370,7 @@ def fix_lines(parts, closed, h0=1000.0, kinds=None, gap=None, simplify=None):
         if "degenerate" in kinds and ((c and len(_ring(q, c)) < 3) or len(q) < 2):
             did("degenerate"); continue
         if "duplicate" in kinds and len(q):
-            key = np.round(q, 9); key = key[np.lexsort(key.T[::-1])].tobytes()
+            key = geometry_key(q, c)
             if key in seen:
                 did("duplicate"); continue
             seen.add(key)
@@ -342,13 +382,13 @@ def fix_lines(parts, closed, h0=1000.0, kinds=None, gap=None, simplify=None):
             ends, who = [], []
             for k, (q, c) in enumerate(zip(parts, closed)):
                 if not c and len(q) >= 2 and not np.allclose(q[0], q[-1]):
-                    m = _metric([q[[0, -1]]])[0]
-                    ends += [m[0], m[1]]; who += [(k, 0), (k, 1)]
+                    ends.append(q[[0, -1]]); who += [(k, 0), (k, 1)]
             if len(ends) < 2:
                 break
-            E = np.asarray(ends)
-            pr = cKDTree(E).query_pairs(gap, output_type="ndarray")
-            pr = [(a, b) for a, b in pr if who[a][0] != who[b][0]]
+            E = np.vstack(_metric(ends, _lon0(ends)))
+            pr = cKDTree(E).query_pairs(1.5 * gap, output_type="ndarray")
+            endll = lambda w: parts[w[0]][0 if w[1] == 0 else -1]
+            pr = [(a, b) for a, b in pr if who[a][0] != who[b][0] and _dist_m(endll(who[a]), endll(who[b]))[0] <= gap]
             if not pr:
                 break
             pr.sort(key=lambda ab: np.hypot(*(E[ab[0]] - E[ab[1]])))
@@ -441,8 +481,9 @@ def _dp_idx(m, tol):
         pts = m[a + 1:b]
         if L < 1e-12:
             d = np.hypot(*(pts - p).T)
-        else:
-            d = np.abs(seg[0] * (pts[:, 1] - p[1]) - seg[1] * (pts[:, 0] - p[0])) / L
+        else:                                           # to the segment itself (a line that turns back keeps its end)
+            t = np.clip(((pts - p) @ seg) / (L * L), 0.0, 1.0)
+            d = np.hypot(*(pts - (p + t[:, None] * seg)).T)
         k = int(np.argmax(d))
         if d[k] > tol:
             keep[a + 1 + k] = True

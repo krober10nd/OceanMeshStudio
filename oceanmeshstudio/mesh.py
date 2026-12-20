@@ -117,6 +117,9 @@ class Mesh:
             c = c[(c[:, 0] >= 0) & (c[:, 1] < n) & (c[:, 0] != c[:, 1])]
             c = np.unique(c, axis=0) if len(c) else c
         self.constraints = c
+        if len(c) and not self.fixed[c.ravel()].all():       # constraint nodes are never moved or removed
+            self.fixed = self.fixed.copy()
+            self.fixed[c.ravel()] = True
         for k, v in list(self.node_attrs.items()):
             self.node_attrs[k] = np.asarray(v)
             if len(self.node_attrs[k]) != n:

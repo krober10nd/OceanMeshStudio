@@ -248,6 +248,11 @@ def write_schism(path, mesh: Mesh, title=None, overwrite=False, lonlat=None, dep
     positive down.  Weirs (paired boundaries) have no SCHISM form: their front faces are written as land.
     With lonlat (node longitude/latitude), hgrid.ll is written beside it, the same file in longitude/latitude."""
     path = Path(path)
+    if lonlat is not None:
+        ll = path.with_name("hgrid.ll") if path.name == "hgrid.gr3" else path.with_suffix(".ll")
+        for f in (path, ll):
+            if f.exists() and not overwrite:
+                raise FileExistsError(f"{f} exists; pass overwrite=True")
     bnd = []
     notes = []
     for b in mesh.boundaries:
@@ -277,6 +282,9 @@ def write_ww3(path, mesh: Mesh, title=None, overwrite=False, lonlat=None):
     path = Path(path)
     if path.exists() and not overwrite:
         raise FileExistsError(f"{path} exists; pass overwrite=True")
+    if lonlat is None and not mesh.geographic:
+        raise ValueError("WAVEWATCH III grids are in longitude/latitude: give the nodes' longitude/latitude (lonlat=...) "
+                         "or project the mesh to longitude/latitude first")
     xy = mesh.xy if lonlat is None else np.asarray(lonlat, float)
     n, m = mesh.n_nodes, mesh.n_elems
     z = mesh.depth if mesh.depth is not None else np.zeros(n)

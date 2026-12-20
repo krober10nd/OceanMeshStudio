@@ -1339,7 +1339,7 @@ function afterLayersChanged() {
   const sig = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated).map(L => L.info.id).join(",");
   if (sig !== S.demSig) { const first = S.demSig === undefined; S.demSig = sig; if (!first || sig) refreshFields(); }
   renderLayerList(); renderRoles(); renderDemList(); renderAttractors(); renderHfCount(); renderDemWin(); $("empty").style.display = S.meta.has_mesh || S.layerGL.size ? "none" : "block"; redraw(); }
-function crsRes(i) { return `<div class="small lres" title="Coordinate system and horizontal resolution in the layer's own units">${i.crs || "?"}${i.resolution_text ? " &middot; " + i.resolution_text : ""}</div>`; }
+function crsRes(i) { return `<div class="small lres" title="Coordinate system and horizontal resolution in the layer's own units">${escHtml(i.crs || "?")}${i.resolution_text ? " &middot; " + escHtml(i.resolution_text) : ""}</div>`; }
 function layerSize(i) {
   if (i.kind === "raster") return i.cells ? `${i.cells[0].toLocaleString()} x ${i.cells[1].toLocaleString()} cells` : `${i.width} x ${i.height} px`;
   return `${(i.parts || 0).toLocaleString()} parts, ${(i.vertices || 0).toLocaleString()} vertices`;
@@ -1440,10 +1440,10 @@ function layerRow(id, L) {
   const c = i.kind === "raster" ? (L.role === "region" ? "#4f86cf" : L.role === "edgefx" ? "linear-gradient(90deg,#440154,#21918c,#fde725)" : "linear-gradient(90deg,#2b5c8a,#b9d6a2,#8a6a3a)")
     : `rgb(${lineRGB(L).map(v => Math.round(255 * v)).join(",")})`;
   d.innerHTML = `<div class="lrow"><input type="checkbox" class="vis" ${L.visible ? "checked" : ""}><span class="chip" style="background:${c}"></span>
-    <span class="lname2" title="${i.path || i.name}"><span class="ln">${i.name}${usedMark(L)}</span>${roleControl(L)}</span>
+    <span class="lname2" title="${escHtml(i.path || i.name)}"><span class="ln">${escHtml(i.name)}${usedMark(L)}</span>${roleControl(L)}</span>
     <button class="ic zoom" title="Zoom to the layer">&#8982;</button><button class="ic more" title="Details">&#8943;</button><button class="ic rm" title="Remove">&#10005;</button></div>
     <div class="lmore" style="display:${L.open ? "block" : "none"}">
-      <div class="notes">${i.generated ? "<b>Made here</b> from the data above" + (L.role === "bc" ? " (the mesh's boundary strings)" : "") + ".<br>" : (i.path ? `<span style="word-break:break-all">${i.path}</span><br>` : "")}${layerSize(i)}<br>${i.crs ? `<b>Coordinates:</b> ${i.crs}<br>` : ""}${i.resolution_text ? `<b>Resolution:</b> ${i.resolution_text}<br>` : ""}${(i.notes || []).join("<br>")}</div>` +
+      <div class="notes">${i.generated ? "<b>Made here</b> from the data above" + (L.role === "bc" ? " (the mesh's boundary strings)" : "") + ".<br>" : (i.path ? `<span style="word-break:break-all">${escHtml(i.path)}</span><br>` : "")}${layerSize(i)}<br>${i.crs ? `<b>Coordinates:</b> ${escHtml(i.crs)}<br>` : ""}${i.resolution_text ? `<b>Resolution:</b> ${escHtml(i.resolution_text)}<br>` : ""}${(i.notes || []).map(escHtml).join("<br>")}</div>` +
     (i.kind === "raster" ? `<label class="row">opacity <input type="range" class="al" min="0" max="1" step="0.05" value="${L.alpha}"></label>` + fastCopyBox(i) +
       (i.generated ? "" : `<div class="opts" style="margin-top:4px"><b>Contours</b>
         <div class="row">levels <input type="text" class="cl" value="${L.contourLevels || "0"}" style="width:120px" title="Elevations in metres, positive up: '0, -50, -200' or from:to:step, e.g. -1000:0:100"> m</div>
@@ -1610,7 +1610,8 @@ function vHit(sx, sy, tol = 7) {
 function vSegHit(sx, sy, tol = 6) {
   let best = null, bd = tol;
   for (const P of (S.vedit ? S.vedit.parts : [])) { const xy = P.xy, n = xy.length / 2;
-    for (let i = 0; i + 1 < n; i++) { const a = toScreen(xy[2 * i], xy[2 * i + 1]), b = toScreen(xy[2 * i + 2], xy[2 * i + 3]);
+    const rep = n > 1 && xy[0] === xy[2 * n - 2] && xy[1] === xy[2 * n - 1], last = P.closed && !rep && n > 2 ? n : n - 1;   // a ring's closing edge too
+    for (let i = 0; i < last; i++) { const j = (i + 1) % n, a = toScreen(xy[2 * i], xy[2 * i + 1]), b = toScreen(xy[2 * j], xy[2 * j + 1]);
       const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((sx - a[0]) * dx + (sy - a[1]) * dy) / L2));
       const dd = Math.hypot(a[0] + t * dx - sx, a[1] + t * dy - sy); if (dd < bd) { bd = dd; best = { part: P.part, index: (P.start || 0) + i }; } } }
   return best;
@@ -1644,6 +1645,7 @@ function drawVectorEdit() {
       if (P.closed && xy.length > 4 && P.xy[0] === P.xy[P.xy.length - 2] && P.xy[1] === P.xy[P.xy.length - 1] && (dg.local === 0 || dg.local === xy.length / 2 - 1)) { xy[0] = xy[xy.length - 2] = dg.m[0]; xy[1] = xy[xy.length - 1] = dg.m[1]; } }
     ov.beginPath();
     for (let i = 0; i < xy.length; i += 2) { const [sx, sy] = toScreen(xy[i], xy[i + 1]); i ? ov.lineTo(sx, sy) : ov.moveTo(sx, sy); }
+    if (P.closed) ov.closePath();
     ov.lineWidth = dg ? 2 : 1; ov.strokeStyle = dg ? "#d9822b" : "rgba(20,22,51,0.6)"; ov.stroke();
     for (let i = 0; i < xy.length; i += 2) { const [sx, sy] = toScreen(xy[i], xy[i + 1]); if (sx < -5 || sy < -5 || sx > S.W + 5 || sy > S.H + 5) continue;
       ov.fillStyle = dg && i / 2 === dg.local ? "#d9822b" : "#fff"; ov.fillRect(sx - 3, sy - 3, 6, 6); ov.strokeStyle = "#141633"; ov.lineWidth = 1; ov.strokeRect(sx - 3, sy - 3, 6, 6); }
@@ -1720,7 +1722,7 @@ function renderBranches(box, rows) {
     if (gen) {
       for (const id of gen.layers) { const L = S.layerGL.get(+id);
         if (L) items.push({ row: layerRow(+id, L), from: fromText(L.info.made_from, gen.names, L.info.removed_inputs), hl: stepUses(L.info.made_from) });
-        else items.push({ html: `<span class="faded">${escHtml(layerName(id, gen.names))}</span> <span class="small">(replaced by a newer build)</span>`, faded: true }); }
+        else items.push({ html: `<span class="faded">${escHtml(layerName(id, gen.names))}</span> <span class="small">${+id < 0 ? "(not kept in the project file: build it again to see it)" : "(replaced by a newer build)"}</span>`, faded: true }); }
       for (const it of setLine(gen.sets || [])) items.push(it);
     }
     for (const s of hist) items.push({ html: escHtml(s.label) + (s.time ? ` <span class="small">${escHtml(s.time)}</span>` : ""), from: fromText(s.inputs, gen && gen.names, s.removed),
@@ -3093,7 +3095,8 @@ async function reloadMesh(fit = true) {
 S.everBuilt = { domain: false, efx: false };
 function meshOutOfDate() {
   const R = S.recipe; if (!R || !S.meta || !S.meta.has_mesh) return null;
-  const changed = (R.inputs || []).some(x => recipeRowState(x) !== "same") || nestSig(S.nests) !== R.nestsSig;
+  const changed = (R.inputs || []).some(x => recipeRowState(x) !== "same") || nestSig(S.nests) !== R.nestsSig ||
+    (R.stack !== undefined && JSON.stringify(stackNow()) !== JSON.stringify(R.stack));       // the models' order decides which wins
   return changed;
 }
 function renderSteps() {
@@ -3376,6 +3379,7 @@ function demLayers() {
   return all.sort((a, b) => (rank.get(+a.info.id) ?? 1e9) - (rank.get(+b.info.id) ?? 1e9));
 }
 function stackLayers() { return demLayers().filter(L => !S.demOff.has(+L.info.id)); }
+function stackNow() { return stackLayers().map(L => +L.info.id); }      // the stack in force, in order of precedence
 function stackOrder(ids) { const set = new Set((ids || []).map(Number)); return demLayers().map(L => +L.info.id).filter(i => set.has(i)); }
 function syncDemOrder() {
   const all = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated);
@@ -3569,7 +3573,7 @@ function renderRoles() {
       h.querySelector("button").onclick = () => toggleDemWin(true);
       for (const D of dems) {
         const tr = document.createElement("tr"), k = demNests(D); tr.dataset.id = D.info.id;
-        tr.innerHTML = `<td>${D.info.name}<div class="small">${layerSize(D.info)}</div>${crsRes(D.info)}</td><td class="small">${!S.nests.length ? "all nests" : k.length ? "nest " + k.join(", ") : "<i>not used</i> (choose in a nest's card)"}</td>`;
+        tr.innerHTML = `<td>${escHtml(D.info.name)}<div class="small">${layerSize(D.info)}</div>${crsRes(D.info)}</td><td class="small">${!S.nests.length ? "all nests" : k.length ? "nest " + k.join(", ") : "<i>not used</i> (choose in a nest's card)"}</td>`;
         t.appendChild(tr);
       }
       continue;
@@ -3580,7 +3584,7 @@ function renderRoles() {
     const extra = L.role === "feature" ? att + `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also keep it as mesh edges (constraint)</label>`
       : L.role === "constraint" ? `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also refine toward it (attractor)</label>` + (L.both ? att : "")
       : L.role === "weir" ? `<div class="row small">crest <input type="number" class="wc" value="${L.crest ?? 1}" step="0.1" style="width:48px"> m, width <input type="number" class="ww" value="${L.weirWidth ?? ""}" placeholder="h0/2" style="width:52px"> m</div>` : "";
-    tr.innerHTML = `<td title="${L.info.path || ""}">${L.info.name}<div class="small">${(L.info.vertices || 0).toLocaleString()} vertices${(L.role === "constraint" || (L.role === "feature" && L.both)) && S.nests.length > 1 ? " &middot; enforced in " + (constraintNestsOf(L.info.id).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}${L.role === "shoreline" && S.nests.length > 1 ? " &middot; used by " + (S.nests.map((n, k) => nestShorelines(n).includes(+L.info.id) && n.source !== "dem" ? k + 1 : 0).filter(Boolean).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}</div>${crsRes(L.info)}${extra}</td>
+    tr.innerHTML = `<td title="${escHtml(L.info.path || "")}">${escHtml(L.info.name)}<div class="small">${(L.info.vertices || 0).toLocaleString()} vertices${(L.role === "constraint" || (L.role === "feature" && L.both)) && S.nests.length > 1 ? " &middot; enforced in " + (constraintNestsOf(L.info.id).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}${L.role === "shoreline" && S.nests.length > 1 ? " &middot; used by " + (S.nests.map((n, k) => nestShorelines(n).includes(+L.info.id) && n.source !== "dem" ? k + 1 : 0).filter(Boolean).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}</div>${crsRes(L.info)}${extra}</td>
       <td><select>${Object.entries(ROLES).map(([r, lab]) => `<option value="${r}" ${r === L.role ? "selected" : ""}>${lab}</option>`).join("")}</select></td>`;
     tr.querySelector("select").onchange = (e) => setRole(L, e.target.value);
     const bt = tr.querySelector(".both"); if (bt) bt.onchange = () => { L.both = bt.checked; if (L.both && L.fr === undefined) L.fr = 0.15; staleDomain(); afterLayersChanged(); };
@@ -3603,8 +3607,8 @@ function renderNests() {
         <span><label class="row" style="display:inline-flex;margin:0"><input type="checkbox" class="en" ${n.enabled ? "checked" : ""}> on</label>
         <button class="ic up" title="Earlier (coarser)">&#9650;</button><button class="ic dn" title="Later (finer)">&#9660;</button><button class="ic sz" title="Edit its sizes">sizes</button><button class="ic rm" title="Remove">&#10005;</button></span></div>
       <div class="grid2">
-        <label>name</label><input type="text" class="nm" value="${n.name}">
-        <label>outline</label><select class="ol"><option value="extent">extent of the data</option>${outlines.map(L => `<option value="${L.info.id}" ${String(n.outline) === String(L.info.id) ? "selected" : ""}>${L.info.name}</option>`).join("")}</select>
+        <label>name</label><input type="text" class="nm" value="${escHtml(n.name)}">
+        <label>outline</label><select class="ol"><option value="extent">extent of the data</option>${outlines.map(L => `<option value="${L.info.id}" ${String(n.outline) === String(L.info.id) ? "selected" : ""}>${escHtml(L.info.name)}</option>`).join("")}</select>
         <label>h0, smallest element (m)</label><input type="number" class="h0" value="${n.h0}" min="0.1" step="any">
         <label>shoreline from</label><select class="src"><option value="vector" ${n.source === "vector" ? "selected" : ""}>shoreline layers</option><option value="dem" ${n.source === "dem" ? "selected" : ""}>elevation contour</option></select>
         <label class="lvl">${n.source === "dem" ? "contour level (m)" : "floodplain up to (m)"}</label><input type="number" class="lv" step="any" value="${n.source === "dem" ? n.level : n.floodplain}" placeholder="${n.source === "dem" ? "0" : "off"}">
@@ -3619,9 +3623,9 @@ function renderNests() {
           <div class="row">point every <input type="number" class="sms" min="0" step="any" style="width:70px" value="${n.h0}"> m <span class="small">(about h0)</span></div>
           <div class="row"><button class="primary sma">Use the smoothed outline</button><button class="smc">Cancel</button></div>
           <div class="small smi2"></div></div></div>
-      ${n.source === "dem" ? "" : `<div class="small" title="Only these shorelines shape this nest; inside it, other shorelines are ignored and not drawn">shorelines: ${shorelineLayers().length ? shorelineLayers().map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="sl" value="${L.info.id}" ${nestShorelines(n).includes(+L.info.id) ? "checked" : ""}> ${L.info.name}</label>`).join("") : "none loaded"}</div>`}
-      ${constraintLayers().length ? `<div class="small" title="Constraint lines are kept as element edges only where this nest decides the domain (inside its outline, outside finer nests)">constraints: ${constraintLayers().map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="cn" value="${L.info.id}" ${nestConstraints(n).includes(+L.info.id) ? "checked" : ""}> ${L.info.name}</label>`).join("")}</div>` : ""}
-      <div class="small">elevation models${dems.length > 1 ? ' <span title="Later ones take precedence where they have data; change the order with Order&hellip;">(in stack order, later wins)</span> <a href="#" class="dmorder">Order&hellip;</a>' : ""}: ${dems.length ? dems.map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="dm" value="${L.info.id}" ${n.dems.map(Number).includes(+L.info.id) ? "checked" : ""}> ${L.info.name}</label>`).join("") : "none loaded"}</div>`;
+      ${n.source === "dem" ? "" : `<div class="small" title="Only these shorelines shape this nest; inside it, other shorelines are ignored and not drawn">shorelines: ${shorelineLayers().length ? shorelineLayers().map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="sl" value="${L.info.id}" ${nestShorelines(n).includes(+L.info.id) ? "checked" : ""}> ${escHtml(L.info.name)}</label>`).join("") : "none loaded"}</div>`}
+      ${constraintLayers().length ? `<div class="small" title="Constraint lines are kept as element edges only where this nest decides the domain (inside its outline, outside finer nests)">constraints: ${constraintLayers().map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="cn" value="${L.info.id}" ${nestConstraints(n).includes(+L.info.id) ? "checked" : ""}> ${escHtml(L.info.name)}</label>`).join("")}</div>` : ""}
+      <div class="small">elevation models${dems.length > 1 ? ' <span title="Later ones take precedence where they have data; change the order with Order&hellip;">(in stack order, later wins)</span> <a href="#" class="dmorder">Order&hellip;</a>' : ""}: ${dems.length ? dems.map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="dm" value="${L.info.id}" ${n.dems.map(Number).includes(+L.info.id) ? "checked" : ""}> ${escHtml(L.info.name)}</label>`).join("") : "none loaded"}</div>`;
     const q = (c) => d.querySelector(c);
     q(".en").onchange = (e) => { n.enabled = e.target.checked; staleDomain(); };
     q(".nm").onchange = (e) => { n.name = e.target.value; renderEfxNestSelect(); redraw(); };
@@ -3631,7 +3635,7 @@ function renderNests() {
     q(".lv").onchange = (e) => { if (n.source === "dem") n.level = e.target.value === "" ? 0 : +e.target.value; else n.floodplain = e.target.value; staleDomain(); };
     q(".win").onchange = (e) => { n.window = +e.target.value; staleDomain(); };
     q(".ma").onchange = (e) => { n.min_area = e.target.value; staleDomain(); };
-    for (const c of d.querySelectorAll(".cn")) c.onchange = () => { n.constraints = [...d.querySelectorAll(".cn:checked")].map(x => +x.value); renderHfInfo(); renderHfCount(); renderRoles(); redraw(); };
+    for (const c of d.querySelectorAll(".cn")) c.onchange = () => { n.constraints = [...d.querySelectorAll(".cn:checked")].map(x => +x.value); staleDomain(); renderHfInfo(); renderHfCount(); renderRoles(); redraw(); };   // the domain holds each nest's constraints
     for (const c of d.querySelectorAll(".sl")) c.onchange = () => { n.shorelines = [...d.querySelectorAll(".sl:checked")].map(x => +x.value); staleDomain(); renderRoles(); scheduleShoreMasks(); };
     for (const a of d.querySelectorAll(".dmorder")) a.onclick = (e) => { e.preventDefault(); toggleDemWin(true); };
     for (const c of d.querySelectorAll(".dm")) c.onchange = () => { n.dems = [...d.querySelectorAll(".dm:checked")].map(x => +x.value); staleDomain(); renderLayerList(); renderRoles(); };
@@ -3896,7 +3900,7 @@ function drawHf() {
   }
   ov.restore();
 }
-$("hfprev").onclick = hfPreview; $("hfcollars").onchange = () => redrawOverlay(); $("hforig").onchange = () => redraw();
+$("hfprev").onclick = () => hfPreview(false); $("hfcollars").onchange = () => redrawOverlay(); $("hforig").onchange = () => redraw();
 for (const id of ["hfcollar", "hfclean"]) $(id).onchange = () => { if (S.hf) hfPreview(); };
 
 // ---------------------------------------------------------------- walking through the issues, worst first
@@ -4272,7 +4276,7 @@ function renderAttractors() {
   if (!A.length) { box.innerHTML = "<div class='small'>None: add points or a line, or give a line or point layer the role <i>feature</i>.</div>"; return; }
   const h0 = Math.min(...S.nests.map(n => +n.h0 || Infinity));
   box.innerHTML = `<table style="width:100%;font-size:11.5px"><tr class="small"><td>layer</td><td>min m</td><td>max m</td><td>rate</td><td></td></tr>` + A.map(L => `<tr data-id="${L.info.id}">
-      <td title="${L.info.name}" style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:${rgbHex(lineRGB(L))}"></span> ${L.info.name}<br><span class="small">${L.info.n_points && L.info.segments === 0 ? L.info.n_points + " point" + (L.info.n_points > 1 ? "s" : "") : (L.info.parts || 1) + " line" + (L.info.parts > 1 ? "s" : "")}</span></td>
+      <td title="${escHtml(L.info.name)}" style="max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"><span style="display:inline-block;width:8px;height:8px;border-radius:4px;background:${rgbHex(lineRGB(L))}"></span> ${escHtml(L.info.name)}<br><span class="small">${L.info.n_points && L.info.segments === 0 ? L.info.n_points + " point" + (L.info.n_points > 1 ? "s" : "") : (L.info.parts || 1) + " line" + (L.info.parts > 1 ? "s" : "")}</span></td>
       <td><input type="number" class="amin" value="${L.fh ?? ""}" placeholder="h0" min="0" step="any" style="width:54px"></td>
       <td><input type="number" class="amax" value="${L.fmax ?? ""}" placeholder="none" min="0" step="any" style="width:58px"></td>
       <td><input type="number" class="arate" value="${L.fr ?? 0.15}" min="0" step="0.01" style="width:46px"></td>
@@ -4311,7 +4315,7 @@ function snapshotInputs() {
     outlineOf: S.nests.map((n, k) => String(n.outline) === String(L.info.id) ? k + 1 : 0).filter(Boolean) }));
   const order = ["domain", "shoreline", "dem", "feature", "channel", "constraint", "weir"];
   inputs.sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
-  return { inputs, nests: JSON.parse(JSON.stringify(S.nests)), nestsSig: nestSig(S.nests),
+  return { inputs, nests: JSON.parse(JSON.stringify(S.nests)), nestsSig: nestSig(S.nests), stack: stackNow(),
            options: { blend: $("nblend").value, invert: $("ninvert").checked } };
 }
 function recipeRowState(x) {
@@ -4341,7 +4345,7 @@ function renderRecipe() {
     const L = S.layerGL.get(+x.id), s0 = st[k];
     const now = L && s0 === "changed" ? `<br><span class="st-changed">now: ${L.info.kind === "raster" ? describeInput("dem", {}, demNests(L)) : describeInput(L.role, inputParams(L))}</span>` : "";
     return `<tr><td><span class="st-${s0}">${s0 === "same" ? "&#10003;" : s0 === "changed" ? "&#9888;" : "&#10005;"}</span></td>
-      <td><b>${x.name}</b>${x.outlineOf && x.outlineOf.length ? ` <span class="small">outline of nest ${x.outlineOf.join(", ")}</span>` : ""}<br><span class="small">${describeInput(x.role, x.params, x.nests)}</span>${now}${s0 === "removed" ? "<br><span class='st-removed'>no longer loaded</span>" : ""}</td>
+      <td><b>${escHtml(x.name)}</b>${x.outlineOf && x.outlineOf.length ? ` <span class="small">outline of nest ${x.outlineOf.join(", ")}</span>` : ""}<br><span class="small">${describeInput(x.role, x.params, x.nests)}</span>${now}${s0 === "removed" ? "<br><span class='st-removed'>no longer loaded</span>" : ""}</td>
       <td>${L ? `<button class="ic rz" data-id="${x.id}" title="Zoom to it">&#8982;</button>` : ""}</td></tr>`;
   }).join("") + `</table>` +
     (nestChanged ? `<div class="small st-changed" style="margin-top:3px">&#9888; Nest settings (h0, outlines, sizes) differ from when the mesh was made.</div>` : "") +
@@ -4997,8 +5001,8 @@ document.querySelectorAll(".sizetiff").forEach(b => b.onclick = () => {
 // ---------------------------------------------------------------- bathymetry from an elevation model
 function renderDemList() {
   const sel = $("idem"), keep = sel.value; sel.innerHTML = "";
-  const st = stackLayers();
-  if (st.length > 1) sel.add(new Option(`the stack (${st.length} models, later ones win)`, "stack"));
+  const st = stackLayers();             // offered while there are several models, however many are included
+  if (demLayers().length > 1) sel.add(new Option(`the stack (${st.length} of ${demLayers().length} models included, later ones win)`, "stack"));
   for (const L of demLayers()) sel.add(new Option(L.info.name, L.info.id));
   if (!sel.options.length) sel.add(new Option("(add an elevation model with Add data\u2026)", ""));
   if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
@@ -5057,7 +5061,7 @@ function f13Panes() {
   $("f13tabrow").style.display = $("f13tab").value === "file" ? "flex" : "none";
   $("f13wres").style.display = $("f13name").value === "surface_directional_effective_roughness_length" ? "flex" : "none";
   const rasters = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated);
-  for (const id of ["f13lc", "f13ras"]) { const s = $(id), k = s.value; s.innerHTML = ""; if (id === "f13ras" && stackLayers().length > 1) s.add(new Option(`the elevation model stack (${stackLayers().length})`, "stack")); for (const L of rasters) s.add(new Option(L.info.name, L.info.id)); if (!s.options.length) s.add(new Option("(add one with Add data\u2026)", "")); if ([...s.options].some(o => o.value === k)) s.value = k; }
+  for (const id of ["f13lc", "f13ras"]) { const s = $(id), k = s.value; s.innerHTML = ""; if (id === "f13ras" && demLayers().length > 1) s.add(new Option(`the elevation model stack (${stackLayers().length} of ${demLayers().length} included)`, "stack")); for (const L of rasters) s.add(new Option(L.info.name, L.info.id)); if (!s.options.length) s.add(new Option("(add one with Add data\u2026)", "")); if ([...s.options].some(o => o.value === k)) s.value = k; }
   const ps = $("f13poly"), pk = ps.value; ps.innerHTML = "";
   if (S.sel) ps.add(new Option("the selected area (Select an area)", "sel"));
   for (const L of S.layerGL.values()) if (L.info.kind !== "raster" && !L.info.generated) ps.add(new Option(L.info.name, L.info.id));
@@ -5096,6 +5100,7 @@ function renderLcTable() {
 function lcState() { const L = S.lc; $("lctabstate").textContent = L ? `${L.name}, ${L.rows.length} classes${L.edited ? " (edited)" : ""}` : ""; $("lctabreset").disabled = !(L && L.edited); }
 $("lctabreset").onclick = () => { if (!S.lc) return; const o = JSON.parse(S.lc.orig); S.lc.rows = o[0]; S.lc.default = o[1]; S.lc.edited = false; renderLcTable(); };
 $("lctabsave").onclick = () => { if (!S.lc) return; openBrowser({ kind: "table", mode: "save", title: "Save the land-cover table", okLabel: "Save", name: S.lc.name.replace(/ \(edited\)$/, "") + "_edited.txt",
+  extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label>`,
   onOk: async (path) => { const r = await post("/api/landcover/save_table", { path, rows: S.lc.rows, default: S.lc.default, source: S.lc.key, overwrite: $("overwrite").checked });
     toast(r.message, r.ok ? "ok" : "err"); logLine(r.message); return r.ok; } }); };
 async function setF13Default(reset) {
@@ -5105,7 +5110,7 @@ async function setF13Default(reset) {
 $("f13defset").onclick = () => setF13Default(false); $("f13defreset").onclick = () => setF13Default(true);
 $("f13def").addEventListener("keydown", (e) => { if (e.key === "Enter") setF13Default(false); });
 $("i-f13").addEventListener("toggle", () => { if ($("i-f13").open) loadF13(); });
-$("f13tabbrowse").onclick = () => openBrowser({ kind: "table", mode: "open", title: "Land-cover table", okLabel: "Use", onOk: (p) => { $("f13tabpath").value = p; } });
+$("f13tabbrowse").onclick = () => openBrowser({ kind: "table", mode: "open", title: "Land-cover table", okLabel: "Use", onOk: (p) => { $("f13tabpath").value = p; loadLcTable(true); } });   // shown at once (replaces edits of the old table)
 $("f13go").onclick = async () => {
   if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }
   const name = $("f13name").value, mode = $("f13mode").value, req = { name, mode };
@@ -5123,11 +5128,13 @@ $("f13go").onclick = async () => {
   await loadF13();
   const a = (S.f13 || []).find(x => x.name === r.name);
   if (a && a.present) await showField("f13:" + a.name + (a.n > 1 ? ":max" : ""));
-  else { S.meta = await (await fetch("/api/meta")).json(); updateMeta(); buildControls(); }
+  else { S.meta = await (await fetch("/api/meta")).json(); updateMeta(); buildControls(); await reloadShownField(); }
 };
+// the colouring on the map read again (after its values changed, or after it was removed and quality is shown)
+async function reloadShownField() { if (!S.meta || !S.meta.has_mesh) return; await setRangeDefault(); await loadAllChunks(null, false); updateFillButtons(); legend(); redraw(); }
 $("f13read").onclick = () => openBrowser({ kind: "f13", mode: "open", title: "Read a fort.13 onto the mesh", okLabel: "Read",
   onOk: async (path) => { busy(true, "Reading fort.13..."); let r; try { r = await post("/api/f13/io", { op: "read", path }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
-    logLine(r.message); toast(r.message, r.ok ? "ok" : "err"); if (r.ok) { await loadF13(); S.meta = await (await fetch("/api/meta")).json(); updateMeta(); buildControls(); } } });
+    logLine(r.message); toast(r.message, r.ok ? "ok" : "err"); if (r.ok) { await loadF13(); S.meta = await (await fetch("/api/meta")).json(); updateMeta(); buildControls(); await reloadShownField(); } } });
 $("f13write").onclick = () => openBrowser({ kind: "f13", mode: "save", title: "Write fort.13", okLabel: "Write", name: "fort.13",
   extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">Every attribute on the mesh is written; each attribute's most common value is its default, so only the other nodes are listed.</div>`,
   onOk: async (path) => { busy(true, "Writing fort.13..."); let r; try { r = await post("/api/f13/io", { op: "write", path, overwrite: $("overwrite").checked }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
@@ -5231,6 +5238,7 @@ async function loadNestZone() {
   const st = S.nestPlan.find(x => x.step === S.nestActive); if (!st) { S.nestZone = null; redrawOverlay(); return; }
   const want = JSON.stringify([st.step, nestSettings(st), nestBefore(st)]);
   const r = await post("/api/nest/zone", { step: st.step, settings: nestSettings(st), before: nestBefore(st) });
+  if (S.nestActive !== st.step || !S.nestPlan.includes(st)) return;                     // another nest chosen, or this one removed
   if (JSON.stringify([st.step, nestSettings(st), nestBefore(st)]) !== want) return;      // settings moved on meanwhile
   if (!r.ok) { toast(r.message, "err"); return; }
   S.nestZone = { step: st.step, ...r };
@@ -5425,7 +5433,7 @@ async function fbList(dir) {
     el.onclick = () => fbList(r.dir.replace(/[\\/]+$/, "") + r.sep + d); box.appendChild(el);
   }
   for (const f of r.files) {
-    const el = document.createElement("div"); el.innerHTML = `<span>&#128196;</span><span>${f.name}</span><span class="sz">${kb(f.size)}</span>`;
+    const el = document.createElement("div"); el.innerHTML = `<span>&#128196;</span><span>${escHtml(f.name)}</span><span class="sz">${kb(f.size)}</span>`;
     el.onclick = () => { for (const o of box.querySelectorAll(".sel")) o.classList.remove("sel"); el.classList.add("sel"); $("fname").value = f.name; };
     el.ondblclick = () => { $("fname").value = f.name; fbOk(); };
     box.appendChild(el);
@@ -5643,7 +5651,8 @@ async function openProject(path) {
       const R = st.recipe, mp = (id) => map(id);
       const nests = (R.nests || []).map(n => ({ ...n, outline: mp(n.outline) ?? "extent", dems: (n.dems || []).map(mp).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.constraints ? { constraints: n.constraints.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}) }));
       const inputs = (R.inputs || []).map(x => { const id = mp(x.id); return { ...x, id: id === null || id === "extent" ? -1 - Math.abs(+x.id) : +id }; });
-      S.recipe = { ...R, inputs, nests, nestsSig: nestSig(nests), version: S.meta.version };
+      const stack = R.stack === undefined ? undefined : R.stack.map(mp).filter(v => v !== null && v !== "extent").map(Number);
+      S.recipe = { ...R, inputs, nests, nestsSig: nestSig(nests), stack, version: S.meta.version };
       for (const x of inputs) { const L = S.layerGL.get(+x.id); if (!L) continue;
         // a signature from this session (layer ids for elevation models changed when reopened)
         if (L.info.kind === "raster") x.sig = JSON.stringify(nests.map((n, k) => n.enabled && n.dems.map(Number).includes(+x.id) ? k + 1 : 0).filter(Boolean));

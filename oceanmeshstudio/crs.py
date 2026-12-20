@@ -451,7 +451,12 @@ class CRS:
             return None
         if c.is_geographic:
             return CRS.geographic(c.datum.name if c.datum else "WGS84", c.to_epsg())
-        return CRS("pyproj", f"{c.name} (pyproj)", epsg=c.to_epsg(), proj=c,
+        unit = 1.0                              # metres per native unit (US survey feet for EPSG:2263, say)
+        try:
+            unit = float(c.axis_info[0].unit_conversion_factor or 1.0)
+        except Exception:
+            pass
+        return CRS("pyproj", f"{c.name} (pyproj)", epsg=c.to_epsg(), proj=c, unit=unit,
                    text=(f"EPSG:{c.to_epsg()}" if c.to_epsg() else c.to_wkt()))
 
     @staticmethod
@@ -523,7 +528,15 @@ class CRS:
 
     @staticmethod
     def from_wkt(wkt):
-        """Read a .prj file or other well-known-text (WKT 1 or 2) definition."""
+        """Read a .prj file or other well-known-text (WKT 1 or 2) definition.  A projected system read without an EPSG
+        code keeps its WKT as its text, so it can be written out and read back (spec(), projects)."""
+        c = CRS._from_wkt(wkt)
+        if c is not None and c.kind != "geographic" and not c.text and not c.epsg:
+            c.text = " ".join(wkt.split())
+        return c
+
+    @staticmethod
+    def _from_wkt(wkt):
         w = wkt.replace("\n", " ")
         low = w.lower()
         m = re.search(r'(?:authority|id)\s*\[\s*"epsg"\s*,\s*"?(\d+)"?\s*\]\s*\]\s*$', low)

@@ -1581,7 +1581,7 @@ def test_douglas_peucker_keeps_within_tolerance():
     out = douglas_peucker(ring, True, 250.0)
     assert 20 < len(out) < 400
     # every original point is within the tolerance (plus a little for the metric approximation) of the thinned ring
-    m, o = _metric([ring])[0], _metric([np.vstack([out, out[:1]])])[0]
+    m, o = _metric([ring, np.vstack([out, out[:1]])])                  # one frame for both
     A, B = o[:-1], o[1:]
     d = np.full(len(m), np.inf)
     for a, b in zip(A, B):

@@ -46,9 +46,22 @@ class ConstraintSet:
 FATES = ("kept", "near_boundary", "conflict", "short", "outside_nest")
 
 
+def _to_box_edge(p, q, box):
+    """Point p moved along the segment p-q to where it enters the box (Liang-Barsky); p itself if inside."""
+    d = q - p
+    t0 = 0.0
+    for k, lo, hi in ((0, box[0], box[2]), (1, box[1], box[3])):
+        if abs(d[k]) < 1e-300:
+            continue
+        ta, tb = (lo - p[k]) / d[k], (hi - p[k]) / d[k]
+        t0 = max(t0, min(ta, tb))
+    return p + min(max(t0, 0.0), 1.0) * d
+
+
 def _clip_to_box(q, box):
-    """Pieces of a polyline (projected) that run inside box (x0, y0, x1, y1), each with the vertex on either side so
-    that the cut lands outside the box."""
+    """Pieces of a polyline (projected) that run inside box (x0, y0, x1, y1).  A piece's end vertex outside the box
+    is moved to where its segment meets the box's edge, so a long sparse line crossing a small nest is cut to the
+    nest's surroundings too."""
     q = np.asarray(q, float)
     ins = (q[:, 0] >= box[0]) & (q[:, 0] <= box[2]) & (q[:, 1] >= box[1]) & (q[:, 1] <= box[3])
     if ins.all():
@@ -59,10 +72,16 @@ def _clip_to_box(q, box):
         seg_in = (hi[:, 0] >= box[0]) & (lo[:, 0] <= box[2]) & (hi[:, 1] >= box[1]) & (lo[:, 1] <= box[3])
         ins = ins | np.r_[seg_in, False] | np.r_[False, seg_in]
     out, cuts = [], np.flatnonzero(np.diff(np.r_[0, ins.astype(int), 0]))
+    inside = lambda v: box[0] <= v[0] <= box[2] and box[1] <= v[1] <= box[3]
     for s, e in zip(cuts[0::2], cuts[1::2]):
-        piece = q[max(s - 1, 0):min(e + 1, len(q))]
+        piece = q[max(s - 1, 0):min(e + 1, len(q))].copy()
         if len(piece) >= 2:
-            out.append(piece)
+            if not inside(piece[0]):
+                piece[0] = _to_box_edge(piece[0], piece[1], box)
+            if not inside(piece[-1]):
+                piece[-1] = _to_box_edge(piece[-1], piece[-2], box)
+            if np.hypot(*(piece[-1] - piece[0])) > 0 or len(piece) > 2:
+                out.append(piece)
     return out
 
 
@@ -443,7 +462,16 @@ def split_by_nest(cs, domain):
     if not len(cs.points):
         return []
     gov = np.asarray(domain.nest_of(cs.points))
-    return [(int(k), subset(cs, gov == k)) for k in np.unique(gov)]
+    out = []
+    for k in np.unique(gov):
+        keep = gov == k
+        if len(cs.segs):                      # a segment across a nest edge stays in both sets (sharing its ends)
+            a, b = keep[cs.segs[:, 0]], keep[cs.segs[:, 1]]
+            cross = a ^ b
+            keep = keep.copy()
+            keep[cs.segs[cross].ravel()] = True
+        out.append((int(k), subset(cs, keep)))
+    return out
 
 
 def merge_sets(sets, collar=0.5):

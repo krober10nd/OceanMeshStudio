@@ -218,6 +218,8 @@ def _lzw_segment(c):
     K = len(c)
     par = c - 258
     par[c < 258] = -1
+    if K and (par >= np.arange(K)).any():          # a code naming itself or a later entry: corrupt data (would loop)
+        raise ValueError("corrupt LZW data: a code refers to a table entry not made yet")
     acc = (par >= 0).astype(np.int64)
     jump = par.copy()
     m = np.flatnonzero(jump >= 0)

@@ -318,6 +318,7 @@ class State:
 
     def _push_undo(self):
         self.mesh.drop_caches()                  # memory: rebuilt on demand if the edit is undone
+        self.mesh._f13_state = (dict(self.f13_meta), set(self.f13_default_set))   # attribute metadata goes with the mesh
         self.undo.append((self.mesh, self.report))
         self.undo = self.undo[-self.undo_depth:]
         self.redo = []
@@ -1491,6 +1492,7 @@ class State:
                     mp = p.with_name(p.stem + "_mesh.14")
                     write_mesh(mp, self.mesh, overwrite=True, constraints=True)
                     mesh = {"file": mp.name, "nodes": self.mesh.n_nodes, "source": str(self.path) if self.path else ""}
+                    mesh.update(self._save_nodal(p.with_name(p.stem + "_mesh.13")))
                     msg_mesh = f"; mesh written to {mp.name} ({self.mesh.n_nodes:,} nodes)"
                 elif req.get("mesh_path"):
                     mp = Path(clean_path(req["mesh_path"]))
@@ -1543,6 +1545,7 @@ class State:
                 mp = find(m)
                 if mp:
                     self.set_mesh(read_mesh(mp), mp)
+                    notes += self._load_nodal(m, pdir)
                     if doc.get("mesh_history"):
                         self.mesh_history = list(doc["mesh_history"])
                     self.earlier_meshes = list(doc.get("earlier_meshes") or [])
@@ -1610,9 +1613,23 @@ class State:
                     missing.append(f"{e.get('path') or e.get('name')} ({ex})")
             def remap(steps):                              # layer ids are new in this session
                 for s in steps or []:
+                    names = s.get("names") if isinstance(s.get("names"), dict) else {}
+                    newnames = {}
                     for k in ("inputs", "layers"):
                         if s.get(k):
-                            s[k] = [idmap[str(i)] for i in s[k] if str(i) in idmap]
+                            out = []
+                            for i in s[k]:
+                                if str(i) in idmap:
+                                    out.append(idmap[str(i)])
+                                    if str(i) in names:
+                                        newnames[str(idmap[str(i)])] = names[str(i)]
+                                elif k == "layers" and str(i) in names:
+                                    # a built layer (boundary, size function) is not kept in projects: its record is
+                                    out.append(-1 - abs(int(i)))    # kept by name, under an id no layer has
+                                    newnames[str(-1 - abs(int(i)))] = names[str(i)]
+                            s[k] = out
+                    if names:
+                        s["names"] = newnames
             remap(self.mesh_history)
             for e in self.earlier_meshes:
                 remap(e.get("history"))
@@ -1970,12 +1987,12 @@ class State:
             if mc is None:
                 raise ValueError("The mesh has no coordinate system, so a layer cannot be laid over it.")
             for q, c in zip(L.parts, L.closed):
-                if len(q) >= 3:
+                if c and len(q) >= 3:                       # polygons only: an open line encloses nothing
                     rings.append(mc.from_lonlat(q[:, 0], q[:, 1]) if not self.mesh.geographic else np.asarray(q, float))
         if req.get("ring"):
             rings.append(self.view.from_merc(np.asarray(req["ring"], float)))
         if not rings:
-            raise ValueError("Choose a polygon layer or draw a polygon.")
+            raise ValueError("Choose a polygon layer (one with closed rings) or draw a polygon.")
         return rings
 
     def f13_set(self, req):
@@ -2010,6 +2027,9 @@ class State:
                     msg = f"{a.label}: {k:,} nodes {'inside' if req.get('inside', True) not in (False, 'false', 'outside') else 'outside'} the polygons set to {' '.join(f'{x:g}' for x in val)}"
                 elif mode == "raster":
                     mc = mesh_crs(self.view)
+                    if mc is None:
+                        return {"ok": False, "message": "Set the mesh's coordinate system first (Mesh is in, under the mesh layer): "
+                                                        "a raster cannot be laid over the mesh without it."}
                     if req.get("layer") == "stack":
                         members = self._dem_stack(req.get("layers"))
                         if not members:
@@ -2096,6 +2116,38 @@ class State:
         self.log.append(msg)
         return {"ok": True, "message": msg, "path": str(p)}
 
+    def _save_nodal(self, path):
+        """The mesh's nodal attributes for a project: a fort.13 beside its mesh, and their metadata (units, values per
+        node, labels, defaults the user set).  {} when the mesh has none (an old file of that name is removed)."""
+        from .. import nodal as N
+        names = N.present(self.mesh)
+        if not names:
+            if path.exists():
+                path.unlink()
+            return {}
+        defaults = {nm: self.f13_meta[nm].default for nm in names if nm in self.f13_default_set and nm in self.f13_meta}
+        N.write_fort13(path, self.mesh, names, defaults=defaults, meta=self.f13_meta, overwrite=True, fmt="%.10g")
+        meta = {nm: [a.units, a.n, list(a.default), a.label, a.note] for nm, a in self.f13_meta.items()}
+        return {"nodal": {"file": path.name, "names": names, "meta": meta, "default_set": sorted(self.f13_default_set)}}
+
+    def _load_nodal(self, m, pdir):
+        """Put a project's nodal attributes back on its mesh (see _save_nodal)."""
+        from .. import nodal as N
+        nd = m.get("nodal") if isinstance(m, dict) else None
+        self.f13_meta, self.f13_default_set = {}, set()
+        if not nd:
+            return []
+        f = pdir / nd.get("file", "")
+        if not f.exists():
+            return [f"nodal attributes not found: {f.name}"]
+        try:
+            N.read_fort13(f, self.mesh)
+        except (ValueError, OSError, IndexError) as e:
+            return [f"nodal attributes not read ({e})"]
+        self.f13_meta = {nm: N.Attribute(u, int(n), tuple(d), lab, note) for nm, (u, n, d, lab, note) in (nd.get("meta") or {}).items()}
+        self.f13_default_set = set(nd.get("default_set") or [])
+        return []
+
     def f13_default(self, req):
         """Change an attribute's default value: used for nodes nothing else sets, for 'one value everywhere'
         and as the default written in fort.13."""
@@ -2133,8 +2185,11 @@ class State:
                 if req.get("op") == "read":
                     new = self.mesh.copy()
                     meta = N.read_fort13(p, new)
+                    self._push_undo()
                     self.f13_meta.update({k: v for k, v in meta.items()})
-                    self._push_undo(); self.mesh = new; self.version += 1
+                    self.mesh = new; self.version += 1
+                    for k in [k for k in self.fields if k.startswith("f13")]:
+                        self.fields.pop(k)             # the values shown before the read
                     msg = f"read {len(meta)} nodal attributes from {p.name}: " + ", ".join(meta)
                 else:
                     names = req.get("names") or N.present(self.mesh)
@@ -2250,11 +2305,9 @@ class State:
         if not bbox:
             return np.arange(len(L.parts))
         x0, y0, x1, y1 = map(float, bbox)
-        keep = []
-        for k, q in enumerate(L.parts):
-            if len(q) and q[:, 0].max() >= x0 and q[:, 0].min() <= x1 and q[:, 1].max() >= y0 and q[:, 1].min() <= y1:
-                keep.append(k)
-        return np.asarray(keep, int)
+        from ..domain import part_boxes
+        B = part_boxes(L)                                  # kept with the layer until its points change
+        return np.flatnonzero((B[:, 2] >= x0) & (B[:, 0] <= x1) & (B[:, 3] >= y0) & (B[:, 1] <= y1))
 
     def _req_bbox(self, req):
         b = req.get("bbox_merc")
@@ -2482,7 +2535,7 @@ class State:
                 elif op == "insert":                 # after point i
                     pieces = [(np.insert(q, i + 1, ll, axis=0), ring)]
                 elif op == "delete":
-                    if len(q) <= (4 if rep else 2):
+                    if len(q) <= (4 if rep else 3 if ring else 2):      # a ring keeps three points, a line two
                         return {"ok": False, "message": "That would leave too few points; delete the part instead."}
                     q = np.delete(q, i, axis=0)
                     if rep and i in (0, len(q)):
@@ -2532,7 +2585,7 @@ class State:
             if "(edited)" not in L.info["name"]:
                 L.info["name"] += " (edited)"
             L.info["edited"] = True
-            for key in ("_vcheck",):
+            for key in ("_vcheck", "_part_boxes"):         # part extents change with the points
                 L.__dict__.pop(key, None)
             return {"ok": True, "info": L.info, "undo": len(hist), "message": note, "stale": sorted(feeds)}
 
@@ -2789,7 +2842,7 @@ class State:
         out = []
         rings = []
         for s in specs:
-            L = self.layers.get(int(s["outline"])) if s.get("outline") not in (None, "") else None
+            L = self.layers.get(int(s["outline"])) if str(s.get("outline")).lstrip("-").isdigit() else None   # "extent": no outline layer
             rings.append([np.asarray(p, float) for p, c in zip(L.parts, L.closed) if c and len(p) >= 3] if L is not None and L.kind == "lines" else [])
         homes = []                      # the nests each attractor lies in (the outer nest when none holds it)
         for f in feats:
@@ -3388,6 +3441,10 @@ class State:
         if C and not C["sets"] and C.get("none"):           # every set was deleted: no constraints
             if log is not None:
                 log.append("constraints: none (the constraint sets were deleted)")
+            return merge_sets([], collar)
+        if chosen is not None and len(chosen) == 0:         # nothing ticked: generate without constraints
+            if log is not None:
+                log.append("constraints: none chosen")
             return merge_sets([], collar)
         if not C or not C["sets"]:
             cs = build_constraints(D, S, collar=collar, clean=clean)
@@ -4325,8 +4382,13 @@ class State:
             src, dst = (self.undo, self.redo) if which == "undo" else (self.redo, self.undo)
             if not src:
                 return {"ok": False, "message": f"Nothing to {which}."}
+            self.mesh._f13_state = (dict(self.f13_meta), set(self.f13_default_set))
             dst.append((self.mesh, self.report))
             self.mesh, self.report = src.pop()
+            if getattr(self.mesh, "_f13_state", None) is not None:
+                self.f13_meta, self.f13_default_set = dict(self.mesh._f13_state[0]), set(self.mesh._f13_state[1])
+            for k in [k for k in self.fields if k.startswith("f13")]:
+                self.fields.pop(k)
             if hasattr(self.mesh, "crs_text") and (self.mesh.geographic != self.view.geographic or
                                                      (not self.mesh.geographic and self.mesh.crs_text != self.utm)):
                 self.utm = self.mesh.crs_text               # undoing or redoing a projection
@@ -4362,7 +4424,10 @@ class State:
                 if p.suffix.lower() == ".msh" and ll is None:
                     return {"ok": False, "message": "WAVEWATCH III needs longitude/latitude: say which coordinate system the mesh is in first."}
             if fmt == "schism":
-                files, notes = write_mesh(p, self.mesh, fmt="schism", overwrite=True,
+                llp = p.with_name("hgrid.ll") if p.name == "hgrid.gr3" else p.with_suffix(".ll")
+                if not self.mesh.geographic and ll is not None and llp.exists() and not overwrite:
+                    return {"ok": False, "message": f"{llp} exists; tick overwrite to replace it."}
+                files, notes = write_mesh(p, self.mesh, fmt="schism", overwrite=overwrite,
                                           lonlat=None if self.mesh.geographic else ll)
                 msg = "Saved SCHISM " + " and ".join(str(f) for f in files) + ("; " + "; ".join(notes) if notes else "")
             elif p.suffix.lower() == ".msh":

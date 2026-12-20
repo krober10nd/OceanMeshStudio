@@ -137,7 +137,7 @@ later: the data layers with their roles and display settings (each file by its f
 to the project, so a project folder can be moved or copied to another computer together with its data; lines drawn
 on the map are kept in the project file itself), the nests and every size, generation, boundary and display
 setting, the view, and the mesh, written next to the project as *name*_mesh.14 with its depths and boundary
-strings. *Open project* restores all of it, rebuilds the domain and size function if they had been built, and
+strings, and its nodal attributes as *name*_mesh.13 (with each attribute's units and any default you set). *Open project* restores all of it, rebuilds the domain and size function if they had been built, and
 lists any file it cannot find. Ctrl+Alt+S saves the project again.
 
 **Clearing.** *File &#9662; Clear the mesh* removes the mesh and its boundary layers but keeps the data layers,
