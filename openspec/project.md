@@ -36,11 +36,13 @@ Guiding principle: everything is done in the visual viewer; the command line and
   `post()`, `busy()`, `toast()`, `logLine()`, `openBrowser()` (file dialog, `FILE_KINDS` on the server).
 
 ### Testing Strategy
-- `python -m pytest -q` (130 tests, about 50 s). Each feature gets library tests and a `State` (server) test.
+- `python -m pytest -q` (163 tests, about 2 minutes). Each feature gets library tests and a `State` (server) test.
 - Numerics are checked against references: Snyder's worked examples (projections), an exact copy of
   ADCIRCModules' loop (directional wind roughness), TideFac's published values (tidal factors).
 - Viewer checks: headless Chrome through Playwright (`/opt/npm-tools/node_modules/playwright`,
   `--use-angle=swiftshader`), waiting for `window.__ready`; no page errors allowed.
+  `tests/test_gui_browser.py` serves a `State` on a free port and runs `tests/browser/<part>.js` through
+  `tests/browser/harness.js` (page errors fail the test; FAIL_SHOT=path saves a screenshot on failure).
   `docs/tools/ecgc_screenshots.js` retakes the guide's pictures on the ECGC example.
 - CI: `.github/workflows/tests.yml` (Ubuntu 3.9 and 3.13, macOS, Windows).
 
@@ -49,7 +51,8 @@ Guiding principle: everything is done in the visual viewer; the command line and
   `.github/CODEOWNERS` = @krober10nd). Work on a feature branch (`dev-v1.5` now) and merge by pull request.
 - Commits authored "Keith Roberts <krober10nd@users.noreply.github.com>". One commit per feature with tests
   and guide text. Releases are made by Keith on the GitHub release page (not possible from Claude sessions).
-- Spec-driven: changes are proposed in `openspec/changes/<id>/` before building (see `openspec/AGENTS.md`).
+- Spec-driven: changes are proposed in `openspec/changes/<id>/` before building (see `openspec/AGENTS.md`); a batch of
+  related requests is one change with lettered parts, built in one chat, one commit per part.
 
 ## Domain Context
 - OceanMesh2D concepts: h0 (minimum element size), nests (multiscale), size functions (distance, feature

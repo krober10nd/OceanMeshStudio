@@ -16,12 +16,16 @@ fixes the obvious ones for you. It runs on your own computer and needs only Pyth
 - **Estimate it first**: how many nodes a design will have, in seconds, before building it.
 - **Check your data**: shorelines and outlines checked for meshing (crossings, gaps, spikes, specks), fixed
   copies, point editing, and saving as shapefile or GeoJSON.
-- **Finish it**: interpolate topography and bathymetry, set boundaries by clicking, remesh, extract or
-  merge regions, project to any coordinate system, and save as ADCIRC (Advanced Circulation model)
-  `fort.14`, SCHISM `hgrid.gr3`, WAVEWATCH III `.msh` or SMS (Surface-water Modeling System) `.2dm`.
+- **Finish it**: interpolate topography and bathymetry from a stack of elevation models (coarsest to
+  finest, the finest winning, nothing mosaicked), set boundaries by clicking, remesh or extract regions,
+  nest finished meshes into a parent with blend zones you see and drag on the map, project to any
+  coordinate system, and save as ADCIRC (Advanced Circulation model) `fort.14`, SCHISM `hgrid.gr3`,
+  WAVEWATCH III `.msh` or SMS (Surface-water Modeling System) `.2dm`.
+- **Inspect it**: hover to read the value of whatever the mesh is coloured by (press X), at nodes and elements.
 - **Set up the run**: ADCIRC nodal attributes (fort.13) from defaults, polygons, rasters or land cover
-  (Manning's n, canopy, directional wind roughness; NLCD, C-CAP, ESA WorldCover or your own table), and
-  run control (fort.15) with tides from TPXO.
+  (Manning's n, canopy, directional wind roughness; NLCD, C-CAP, ESA WorldCover or your own table, shown
+  and editable), and run control (fort.15) with tides from TPXO and hurricane winds (a parametric vortex
+  from a best track, or Oceanweather wind files).
 
 ## The automated walkthrough
 

@@ -14,14 +14,16 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
   viewer work, a headless-browser check with no page errors.
 
 ## Working on it
-- Tests: `python -m pytest -q` (130 tests, about 50 s).
+- Tests: `python -m pytest -q` (163 tests, about 2 minutes on 2 cores). `tests/test_gui_browser.py` runs one
+  headless-browser script per feature from `tests/browser/` (skipped without node, Playwright and Chrome).
 - Run: `python -m oceanmeshstudio gui [mesh] --port 8765 --no-browser`, then open http://127.0.0.1:8765/.
 - Browser checks: Playwright with Chrome (`--use-gl=angle --use-angle=swiftshader`); wait for
   `window.__ready === true`; the page exposes `S` (state), `$` (getElementById), `post`, `openSection`,
   `setStage`, `fitTo`, `llToMerc`, `toScreen`. Example: `docs/tools/ecgc_screenshots.js`.
 - Code map: `gui/server.py` (State, all `/api/...` routes), `gui/index.html` (viewer), `mesh.py`, `io.py`,
-  `crs.py`, `geodata.py`, `domain.py`, `edgefx.py`, `meshgen.py`, `operators.py`, `issues.py`, `vectors.py`,
-  `nodal.py`, `tides.py`, `fort15.py`, `boundary.py`, `meshops.py`, `h5lite.py`, `tiff.py`.
+  `crs.py`, `geodata.py` (layers, elevation model stacks), `domain.py`, `edgefx.py`, `meshgen.py`, `operators.py`,
+  `issues.py`, `vectors.py`, `nodal.py`, `tides.py`, `fort15.py`, `wind.py`, `boundary.py`, `meshops.py` (merge, nests),
+  `h5lite.py`, `tiff.py`.
 
 ## Git
 - Branch: `dev-v1.5` (pull request #1 into `main`, open). `main` needs a pull request approved by

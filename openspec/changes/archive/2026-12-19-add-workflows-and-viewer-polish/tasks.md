@@ -50,5 +50,5 @@ page errors. All parts are built in one chat, in the order A, B, C, D, E, F.
   filler (slow, too few gap nodes); both fixed (a small merge 8 s -> 1 s)
 
 ## G. Specs and docs
-- [ ] G.1 Guide sections for every part; pictures retaken on ECGC where they change
-- [ ] G.2 On merge: archive this change and fold the deltas into `openspec/specs/` (including the new `mesh-merging`)
+- [x] G.1 Guide sections for every part; pictures retaken on ECGC where they change
+- [x] G.2 Archived on dev-v1.5 (as the 1.5 plan was): this change and fold the deltas into `openspec/specs/` (including the new `mesh-merging`)

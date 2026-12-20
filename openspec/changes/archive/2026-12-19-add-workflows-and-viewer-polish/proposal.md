@@ -1,6 +1,6 @@
 # Change: Workflows and viewer polish (elevation model stacks, wind forcing, mesh nesting, inspection)
 
-Status: agreed 2026-12-19 (decisions in `design.md`); part of 1.5.0 on `dev-v1.5`. Nothing built yet.
+Status: built 2026-12-19 on `dev-v1.5` as part of 1.5.0, parts A to F one commit each; tested (161 tests, with headless-browser checks of every part) and in the guide; folded into `openspec/specs/`.
 
 ## Why
 Using 1.5 on real projects showed gaps in three everyday workflows and a set of viewer rough edges:

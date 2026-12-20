@@ -110,3 +110,26 @@ def test_part_f_nest_meshes(tmp_path):
     n2 = nest(0.05 * span, 150.0, n1)
     write_mesh(tmp_path / "n1.14", n1); write_mesh(tmp_path / "n2.14", n2)
     run_part("part_f", State(base, None), {"NEST1": str(tmp_path / "n1.14"), "NEST2": str(tmp_path / "n2.14")})
+
+
+def test_smoke_empty_viewer():
+    from oceanmeshstudio.gui.server import State
+    run_part("smoke", State(None, None))
+
+
+def test_project_round_trip(mesh_state, tmp_path):
+    from oceanmeshstudio.io import write_mesh
+    from oceanmeshstudio.meshops import extract
+    from oceanmeshstudio.tiff import write_tiff
+    st = mesh_state
+    m = st.mesh
+    lo, hi = m.xy.min(0), m.xy.max(0)
+    write_tiff(tmp_path / "fine.tif", np.full((400, 400), -5.0, np.float32), lo[0] - 0.01, hi[1] + 0.01, 1 / 300, 1 / 300, geographic=True)
+    write_tiff(tmp_path / "coarse.tif", np.full((60, 60), -100.0, np.float32), lo[0] - 1, hi[1] + 1, 1 / 15, 1 / 15, geographic=True)
+    st.add_layer(str(tmp_path / "fine.tif")); st.add_layer(str(tmp_path / "coarse.tif"))
+    state_with_dems = st
+    lo, hi = m.xy.min(0), m.xy.max(0)
+    c, w = (lo + hi) / 2, (hi - lo).min() * 0.1
+    poly = np.array([[c[0] - w, c[1] - w], [c[0] + w, c[1] - w], [c[0] + w, c[1] + w], [c[0] - w, c[1] + w], [c[0] - w, c[1] - w]])
+    write_mesh(tmp_path / "nest.14", extract(m, poly).mesh)
+    run_part("project", st, {"NEST1": str(tmp_path / "nest.14"), "PROJ": str(tmp_path / "p.om2c")})
