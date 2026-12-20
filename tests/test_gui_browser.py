@@ -271,3 +271,17 @@ def test_debug_report(tmp_path, monkeypatch):
     assert ("console error", "test: a drawing call failed") in kinds
     assert any(k == "failed" and m.startswith("Could not load file.shp") for k, m in kinds)
     assert "/api/layer/add" in txt
+
+
+def test_layer_remove(tmp_path):
+    import json
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, INNER, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(lines("nest outline", INNER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    spare = tmp_path / "spare.geojson"
+    spare.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
+                     "geometry": {"type": "LineString", "coordinates": [[-75.6, 38.3], [-75.5, 38.35]]}}]}))
+    run_part("layer_remove", st, {"SPARE": str(spare)})

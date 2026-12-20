@@ -1172,12 +1172,115 @@ class State:
             self.log.append(msg)
             return {"ok": True, "message": msg, "layer": L.info}
 
-    def remove_layer(self, lid):
+    @staticmethod
+    def _ids(v):
+        return [int(i) for i in (v or []) if str(i).lstrip("-").isdigit()]
+
+    @classmethod
+    def clean_nests(cls, nests, lid):
+        """Nest specs (as the page sends them) without layer `lid`: a nest whose outline it was is dropped; it is
+        taken out of every nest's shorelines, elevation models, constraints, attractors, channels and weirs."""
+        out = []
+        for n in nests or []:
+            if str(n.get("outline")) == str(lid):
+                continue
+            n = dict(n)
+            for k in ("shorelines", "dems", "constraints", "channels"):
+                if n.get(k) is not None:
+                    n[k] = [i for i in n[k] if str(i) != str(lid)]
+            for k in ("features", "weirs"):
+                if n.get(k) is not None:
+                    n[k] = [f for f in n[k] if str((f or {}).get("id")) != str(lid)]
+            out.append(n)
+        return out
+
+    def layer_uses(self, lid, nests=None):
+        """What depends on layer `lid`, in plain words (the question asked before removing it).  `nests` are the
+        page's nests; the server's copy of the last build is used without them."""
+        L = self.layers.get(int(lid))
+        if L is None:
+            return []
+        uses = []
+        role_of = {"outline": "outline", "shorelines": "shoreline", "dems": "elevation model", "constraints": "constraint",
+                   "channels": "channel"}
+        for k, n in enumerate(nests if nests is not None else (self.build.get("nests") or [])):
+            if not n.get("enabled", True):
+                continue
+            what = [w for key, w in role_of.items()
+                    if (str(n.get(key)) == str(lid) if key == "outline" else str(lid) in map(str, n.get(key) or []))]
+            what += [w for key, w in (("features", "attractor"), ("weirs", "weir"))
+                     if any(str((f or {}).get("id")) == str(lid) for f in n.get(key) or [])]
+            if what:
+                uses.append(f"nest {k + 1} ({', '.join(what)})" + (": the nest is removed with it" if "outline" in what else ""))
+        if self.dem_order is not None and int(lid) in self.dem_order and len(self.dem_order) > 1:
+            uses.append("the elevation model stack")
+        D = self.build.get("domain")
+        if D is not None:
+            sets = [r["nest"] + 1 for r in (self.build.get("csets") or {}).get("sets", [])
+                    if r["nest"] < len(D.data) and any(c is L for c in D.data[r["nest"]].nest.constraints)]
+            if sets:
+                uses.append("the constraint set" + ("s" if len(sets) > 1 else "") + " of nest " + ", ".join(map(str, sets)))
+        steps = [sid for sid, st in self.nest_plan.items() if st.get("layer") == int(lid)]
+        if steps:
+            uses.append("the nest merge plan")
+        made = [M.name for M in self.layers.values() if int(lid) in self._ids(M.info.get("made_from"))]
+        if made:
+            uses.append("made from it: " + ", ".join(made[:4]) + (" ..." if len(made) > 4 else "") + " (kept)")
+        if getattr(L, "edited", False) and not getattr(L, "saved_edits", False):
+            uses.append("it has edits not saved to a file")
+        return uses
+
+    def remove_layer(self, lid, dry_run=False, nests=None):
+        """Remove a layer and every reference to it: the nests (the server's copy of the last build), the elevation
+        model stack, colourings, the nest merge plan, other layers' and the mesh history's records (which keep only
+        its name, marked removed).  Constraint sets made from it and the steps it fed are out of date afterwards.
+        dry_run: only list its uses (the question the viewer asks first)."""
         with self.lock:
-            L = self.layers.pop(int(lid), None)
-            if L is not None and L.kind == "raster":
+            lid = int(lid)
+            L = self.layers.get(lid)
+            if L is None:
+                return {"ok": True, "uses": [], "removed": False}
+            uses = self.layer_uses(lid, nests)
+            if dry_run:
+                return {"ok": True, "uses": uses, "name": L.name}
+            D = self.build.get("domain")
+            used_by_sets = D is not None and any(c is L for d in D.data for c in d.nest.constraints)
+            used_by_domain = D is not None and (any(x is L for d in D.data for x in list(d.nest.shorelines) + list(d.nest.dems)
+                                                     + list(d.nest.channels)) or
+                                                 any(str(n.get("outline")) == str(lid) for n in self.build.get("nests") or []))
+            self.layers.pop(lid)
+            if L.kind == "raster":
                 self.fields.pop("elevation", None)
-            return {"ok": True}
+            if self.dem_order is not None:
+                self.dem_order = [i for i in self.dem_order if i != lid] or None
+            if self.build.get("nests") is not None:
+                self.build["nests"] = self.clean_nests(self.build["nests"], lid)
+            for sid in [sid for sid, st in self.nest_plan.items() if st.get("layer") == lid]:
+                self.nest_plan.pop(sid)
+            name = L.name
+            for M in self.layers.values():
+                for d in (M.info,):
+                    if lid in self._ids(d.get("made_from")):
+                        d["made_from"] = [i for i in self._ids(d["made_from"]) if i != lid]
+                        d["removed_inputs"] = sorted(set(d.get("removed_inputs", [])) | {name})
+            for H in [self.mesh_history] + [e.get("history") or [] for e in self.earlier_meshes]:
+                for st in H:
+                    hit = False
+                    for k in ("inputs", "layers"):
+                        if lid in self._ids(st.get(k)):
+                            st[k] = [i for i in self._ids(st[k]) if i != lid]
+                            hit = True
+                    if isinstance(st.get("names"), dict) and str(lid) in st["names"]:
+                        st["names"].pop(str(lid))
+                        hit = True
+                    if hit:
+                        st["removed"] = sorted(set(st.get("removed", [])) | {name})
+            if used_by_sets or used_by_domain:
+                for r in (self.build.get("csets") or {}).get("sets", []):
+                    r["built"] = None                      # made from inputs that changed: out of date
+            msg = f"Removed {name}" + (f" (it was used by {'; '.join(uses)})" if uses else "")
+            self.log.append(msg)
+            return {"ok": True, "removed": True, "uses": uses, "message": msg}
 
     def interp(self, req):
         with self.lock:
@@ -4286,7 +4389,7 @@ def make_handler(state: State):
                 if path == "/api/layer/add":
                     return self._json(state.add_layer(req["path"], req.get("crs")))
                 if path == "/api/layer/remove":
-                    return self._json(state.remove_layer(req["id"]))
+                    return self._json(state.remove_layer(req["id"], bool(req.get("dry_run")), req.get("nests")))
                 if path == "/api/interp":
                     return self._json(state.interp(req))
                 if path == "/api/delete":

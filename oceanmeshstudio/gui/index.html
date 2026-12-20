@@ -1251,6 +1251,47 @@ function dropLayer(id) {
   if (L.sbuf) gl.deleteBuffer(L.sbuf); if (L.svao) gl.deleteVertexArray(L.svao);
   S.layerGL.delete(id);
 }
+// the cross on a layer row: the layer and every reference to it go (nests, stack, checks, edits, records)
+function cleanNests(id) {
+  const k0 = S.nests.length, cur = S.nests[S.curNest];
+  S.nests = S.nests.filter(n => String(n.outline) !== String(id));
+  const dropped = k0 - S.nests.length;
+  for (const n of S.nests) {
+    for (const k of ["shorelines", "dems", "constraints", "channels"]) if (Array.isArray(n[k])) n[k] = n[k].filter(i => String(i) !== String(id));
+    for (const k of ["features", "weirs"]) if (Array.isArray(n[k])) n[k] = n[k].filter(f => String((f || {}).id) !== String(id));
+  }
+  S.curNest = Math.max(0, cur && S.nests.includes(cur) ? S.nests.indexOf(cur) : Math.min(S.curNest, S.nests.length - 1));
+  return dropped;
+}
+function layerFeedsBuild(id) {
+  const n2 = S.nests.filter(n => n.enabled);
+  return n2.some(n => String(n.outline) === String(id) || (n.dems || []).map(Number).includes(+id) || nestShorelines(n).includes(+id) || nestConstraints(n).includes(+id))
+    || inputLines().some(L => +L.info.id === +id && ["feature", "channel", "constraint", "weir"].includes(L.role));
+}
+async function removeLayer(id, ask = true) {
+  const L = S.layerGL.get(id); if (!L) return;
+  const nests = S.nests.map(n => ({ ...n, shorelines: nestShorelines(n), constraints: nestConstraints(n) }));
+  let q; try { q = await post("/api/layer/remove", { id, dry_run: true, nests }); } catch (e) { q = { ok: false, message: String(e) }; }
+  if (!q.ok) { toast(q.message, "err"); return; }
+  if (ask && q.uses && q.uses.length && !confirm(`Remove ${L.info.name}?\n\nUsed by ${q.uses.join("; ")}.\n\nEvery reference to it is removed too, and the steps it fed will need running again.`)) return;
+  const feeds = layerFeedsBuild(id), cons = constraintLayers().some(C => +C.info.id === +id);
+  const r = await post("/api/layer/remove", { id, nests });
+  if (!r.ok) { toast(r.message, "err"); return; }
+  const dropped = cleanNests(id);
+  S.shoreSeen.delete(+id); S.consSeen.delete(+id);
+  if (S.demOrder) S.demOrder = S.demOrder.filter(i => +i !== +id);
+  if (S.demOff) S.demOff.delete(+id);
+  if (S.curLayer === id) S.curLayer = null;
+  if (S.hlInput != null && +S.hlInput === +id) S.hlInput = null;
+  if (S.shapes) delete S.shapes[id];
+  if (S.recipe) S.recipe.inputs = (S.recipe.inputs || []).map((x, k) => +x.id === +id ? { ...x, id: -1000 - k, removed: true } : x);   // the record keeps its name only
+  dropLayer(id);
+  if (feeds || dropped) staleDomain();
+  if (cons) await refreshConstraintSets();
+  if (dropped) { renderNests(); toast(`${L.info.name} removed, with the nest it outlined.`, ""); }
+  logLine(r.message || `Removed ${L.info.name}.`);
+  afterLayersChanged(); updateButtons();
+}
 function dropGenerated(roles) { for (const [id, L] of [...S.layerGL]) if (L.info.generated && roles.includes(L.role)) dropLayer(id); }
 const intersects = (a, b) => !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
 async function addLayerPath(path, crs, role) {
@@ -1418,7 +1459,7 @@ function layerRow(id, L) {
   if (rs) rs.onchange = (e) => { if (i.kind === "raster") { if (e.target.value !== "some") setDemUse(L, e.target.value); } else setRole(L, e.target.value); };
   d.querySelector(".zoom").onclick = () => { if (i.merc_bbox) fitTo(i.merc_bbox); };
   d.querySelector(".more").onclick = () => { L.open = !L.open; renderLayerList(); };
-  d.querySelector(".rm").onclick = async () => { await post("/api/layer/remove", { id }); dropLayer(id); afterLayersChanged(); };
+  d.querySelector(".rm").onclick = () => removeLayer(id);
   if (i.kind === "raster") d.querySelector(".al").oninput = (e) => { L.alpha = +e.target.value; redraw(); };
   if (d.querySelector(".fcgo")) d.querySelector(".fcgo").onclick = () => makeFastCopy(id, L);
   if (i.kind === "raster" && !i.generated) d.querySelector(".cgo").onclick = async () => {
@@ -1589,7 +1630,10 @@ function groupMembers(g) { return [...S.layerGL.values()].filter(L => layerGroup
 const BUILD_ROLES = ["prepared", "region", "edgefx"];
 S.branchOpen = {}; S.hlInput = null;
 function layerName(id, names) { const L = S.layerGL.get(+id); return L ? L.info.name : (names && names[String(id)]) || "a removed layer"; }
-function fromText(ids, names) { return ids && ids.length ? "from " + ids.map(i => escHtml(layerName(i, names))).join(", ") : ""; }
+function fromText(ids, names, removed) {
+  const t = (ids || []).map(i => escHtml(layerName(i, names))).concat((removed || []).map(n => escHtml(n) + " (removed)"));
+  return t.length ? "from " + t.join(", ") : "";
+}
 function stepUses(ids) { return S.hlInput != null && (ids || []).map(Number).includes(+S.hlInput); }
 function renderBranches(box, rows) {
   const m = S.meta || {}, hist = m.has_mesh ? (m.history || []) : [];
@@ -1621,24 +1665,24 @@ function renderBranches(box, rows) {
     const items = [];
     if (gen) {
       for (const id of gen.layers) { const L = S.layerGL.get(+id);
-        if (L) items.push({ row: layerRow(+id, L), from: fromText(L.info.made_from, gen.names), hl: stepUses(L.info.made_from) });
+        if (L) items.push({ row: layerRow(+id, L), from: fromText(L.info.made_from, gen.names, L.info.removed_inputs), hl: stepUses(L.info.made_from) });
         else items.push({ html: `<span class="faded">${escHtml(layerName(id, gen.names))}</span> <span class="small">(replaced by a newer build)</span>`, faded: true }); }
       for (const it of setLine(gen.sets || [])) items.push(it);
     }
-    for (const s of hist) items.push({ html: escHtml(s.label) + (s.time ? ` <span class="small">${escHtml(s.time)}</span>` : ""), from: fromText(s.inputs, gen && gen.names),
+    for (const s of hist) items.push({ html: escHtml(s.label) + (s.time ? ` <span class="small">${escHtml(s.time)}</span>` : ""), from: fromText(s.inputs, gen && gen.names, s.removed),
       hl: stepUses(s.inputs) });
     branch("mesh", `Mesh '${escHtml(m.title || "mesh")}'`, ` ${(m.nodes || 0).toLocaleString()} nodes`, true, items);
   }
   const fresh = build.filter(([id]) => !used.has(+id)).sort(order);
   const freshSets = sets.filter(s => !(gen && (gen.sets || []).includes(s.nest)) || !m.has_mesh).map(s => s.nest);
   if (fresh.length || freshSets.length) {
-    const items = fresh.map(([id, L]) => ({ row: layerRow(id, L), from: fromText(L.info.made_from), hl: stepUses(L.info.made_from) }));
+    const items = fresh.map(([id, L]) => ({ row: layerRow(id, L), from: fromText(L.info.made_from, null, L.info.removed_inputs), hl: stepUses(L.info.made_from) }));
     for (const it of setLine(freshSets)) items.push(it);
     branch("current", "Current build", " no mesh from it yet", true, items);
   }
   (m.earlier || []).forEach((e, k) => branch("earlier" + k, `Earlier mesh '${escHtml(e.title || "mesh")}'`, ` ${(e.nodes || 0).toLocaleString()} nodes`, false,
-    (e.history || []).map(s => ({ html: escHtml(s.label) + (s.time ? ` <span class="small">${escHtml(s.time)}</span>` : ""), from: fromText(s.inputs, s.names), hl: stepUses(s.inputs) }))));
-  if (others.length) branch("other", "Other layers made here", "", true, others.map(([id, L]) => ({ row: layerRow(id, L), from: fromText(L.info.made_from), hl: stepUses(L.info.made_from) })));
+    (e.history || []).map(s => ({ html: escHtml(s.label) + (s.time ? ` <span class="small">${escHtml(s.time)}</span>` : ""), from: fromText(s.inputs, s.names, s.removed), hl: stepUses(s.inputs) }))));
+  if (others.length) branch("other", "Other layers made here", "", true, others.map(([id, L]) => ({ row: layerRow(id, L), from: fromText(L.info.made_from, null, L.info.removed_inputs), hl: stepUses(L.info.made_from) })));
   for (const c of box.querySelectorAll(".hfvis")) c.onchange = () => { S.hfHidden = !c.checked; renderLayerList(); redraw(); };
 }
 // with no mesh, the mesh and issue-marker rows are unticked and cannot be ticked (there is nothing to draw); they

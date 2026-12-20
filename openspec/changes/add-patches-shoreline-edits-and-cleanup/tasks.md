@@ -17,14 +17,14 @@
 - [ ] Guide text and a picture (a creek gap filled)
 
 ## Part B: removing a layer removes everything about it
-- [ ] `remove_layer(lid, dry_run)` with `uses`; clean-up of nests, stack, fields, nest plan, checks, edit history, lineage
+- [x] `remove_layer(lid, dry_run)` with `uses`; clean-up of nests, stack, fields, nest plan, checks, edit history, lineage
       (name marked removed); stale flags
-- [ ] Page: question naming the uses; `S.nests` and settings cleaned; nest dropped with its outline; red crosses
-- [ ] Tests:
-  - [ ] removed layer absent from `/api/state`, the reloaded page, the debug report and a saved project
-  - [ ] the project reopens with the nest holding neither layer
-  - [ ] browser check `layer_remove.js` (including a page reload)
-- [ ] Guide text (what removal does; fast copies stay in the cache)
+- [x] Page: question naming the uses; `S.nests` and settings cleaned; nest dropped with its outline; red crosses
+- [x] Tests:
+  - [x] removed layer absent from `/api/state`, the reloaded page, the debug report and a saved project
+  - [x] the project reopens with the nest holding neither layer
+  - [x] browser check `layer_remove.js` (including a page reload)
+- [x] Guide text (what removal does; fast copies stay in the cache)
 
 ## Part C: shoreline smoothing off by default
 - [x] `window` default 0 in `domain.Nest`, the server and new nests on the page; tooltip

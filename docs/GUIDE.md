@@ -76,6 +76,13 @@ since the start.
 **Clicking a layer's name** brings its settings into view in the right-hand panel, highlighted for a moment (a
 shoreline's row under Inputs, a nest outline's card, an attractor's row, the constraints, the size function, the
 boundaries; the stage changes if needed). Untick *show settings on click* at the top of the layer list to stop it.
+**Removing a layer** (&#10005; on its row) removes it and everything about it: it is taken out of every nest (a nest
+whose outline it was is removed with it), the elevation model stack, constraint ticks, checks and edits, and project
+files saved afterwards. When something uses the layer, you are asked first, with its uses listed (for example "nest 1
+(shoreline); the elevation model stack"); a layer nothing uses goes at once. The steps it fed show a red cross. The
+mesh's branch in the layer list keeps only its name, marked *(removed)*, so the history stays true. Layers made from
+it (a smoothed copy, contours, the meshing boundary) are kept. A fast copy of a raster stays in the cache folder and
+is used again if the same file is added later.
 **Latitude and longitude lines** (Imagery group; **G**) are drawn faintly with labels on the left and bottom edges.
 The spacing is *automatic* (about 90 pixels apart, every 30&deg; down to every second) or one you choose, from 30&deg;
 to 1&Prime;; when a chosen spacing is too dense for the zoom, a round multiple of it is drawn until you zoom in.
