@@ -22,10 +22,10 @@ page errors. All parts are built in one chat, in the order A, B, C, D, E, F.
 - [x] B.5 Tests: resolution numbers for a degree raster, a metre raster and GSHHS-like lines; rename round trip; browser script
 
 ## C. Manning's n mapping and inspect mode [1, 8]
-- [ ] C.1 `/api/landcover/table`; editable table in the land-cover panel; `nodal.table_from_rows`; Save table as; Reset
-- [ ] C.2 Attribute defaults shown and editable; used by fort.13 writing
-- [ ] C.3 Inspect mode (`X`, toolbar button): `/api/hover` with `field`; node and element values; click to pin
-- [ ] C.4 Tests: edited table used by Apply and round-trips through a file; hover values for depth, an f13 attribute, quality; browser script
+- [x] C.1 `/api/landcover/table`; editable table in the land-cover panel; `nodal.table_from_rows`; Save table as; Reset
+- [x] C.2 Attribute defaults shown and editable; used by fort.13 writing
+- [x] C.3 Inspect mode (`X`, toolbar button): `/api/hover` with `field`; node and element values; click to pin
+- [x] C.4 Tests: edited table used by Apply and round-trips through a file; hover values for depth, an f13 attribute, quality; browser script
 
 ## D. Elevation model stacks [6]
 - [ ] D.1 `geodata.RasterStack`; last-wins `elevation_on_grid`, `grid_data`, `interp_depth` over a stack; windowed reads per member

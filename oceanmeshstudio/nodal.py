@@ -210,6 +210,53 @@ def read_table(which):
     return LandCoverTable(p.stem, np.asarray(cls, int), np.asarray(n), np.asarray(c), np.asarray(z), lab, default)
 
 
+def table_rows(T):
+    """A table as plain rows for the viewer: [{class, name, mannings, canopy, z0}], and the default row."""
+    rows = [{"class": int(c), "name": lab, "mannings": float(n), "canopy": float(cp), "z0": float(z)}
+            for c, lab, n, cp, z in zip(T.classes, T.labels, T.mannings, T.canopy, T.z0)]
+    d = T.default
+    return rows, {"mannings": float(d[0]), "canopy": float(d[1]), "z0": float(d[2])}
+
+
+def table_from_rows(rows, default=None, name="edited"):
+    """A LandCoverTable from rows as table_rows gives them (edited in the viewer).  Classes must be whole numbers
+    without repeats and the values finite."""
+    cls, n, c, z, lab = [], [], [], [], []
+    for r in rows:
+        try:
+            k = int(float(r["class"]))
+            vals = [float(r[key]) for key in ("mannings", "canopy", "z0")]
+        except (KeyError, TypeError, ValueError):
+            raise ValueError(f"each row needs a class and numbers for Manning's n, canopy and z0: {r!r}")
+        if not all(np.isfinite(vals)):
+            raise ValueError(f"class {k}: values must be numbers")
+        if k < 0 or k in cls:
+            raise ValueError(f"class {k} is negative or listed twice")
+        cls.append(k); n.append(vals[0]); c.append(vals[1]); z.append(vals[2]); lab.append(str(r.get("name") or ""))
+    if not cls:
+        raise ValueError("the table has no classes")
+    d = (np.nan, np.nan, np.nan)
+    if default:
+        d = tuple(float(default[k]) for k in ("mannings", "canopy", "z0"))
+    return LandCoverTable(name, np.asarray(cls, int), np.asarray(n), np.asarray(c), np.asarray(z), lab, d)
+
+
+def write_table(path, T, source=None, overwrite=False):
+    """Write a land-cover table in the text form read_table reads."""
+    p = Path(path).expanduser()
+    if p.exists() and not overwrite:
+        raise FileExistsError(f"{p} exists; tick overwrite to replace it")
+    lines = [f"# {T.name} land-cover lookup table for OceanMeshStudio" + (f" (edited from {source})" if source else ""),
+             "# columns: class  mannings_n  canopy  z0_m  name",
+             "# default: the row used for classes not listed and for no data"]
+    if all(np.isfinite(T.default)):
+        lines.append("default  %.6g  %.6g  %.6g  (classes not listed)" % tuple(T.default))
+    for k, n, c, z, lab in zip(T.classes, T.mannings, T.canopy, T.z0, T.labels):
+        lines.append(f"{int(k)}  {n:.6g}  {c:.6g}  {z:.6g}  {lab}".rstrip())
+    p.write_text("\n".join(lines) + "\n")
+    return p
+
+
 def _window(raster, lonlat, margin_m):
     """Rows and columns of the raster that cover the nodes plus a margin, and the node positions in pixels."""
     xy = raster.crs.from_lonlat(lonlat[:, 0], lonlat[:, 1])

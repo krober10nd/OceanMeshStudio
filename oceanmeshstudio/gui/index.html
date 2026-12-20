@@ -58,6 +58,7 @@
   #left { position:absolute; left:0; top:var(--top); bottom:var(--status); width:var(--left); overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
   #right { position:absolute; right:0; top:var(--top); bottom:var(--status); width:var(--right); overflow-y:auto; border-left:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
   #map { position:absolute; left:var(--left); right:var(--right); top:var(--top); bottom:var(--status); }
+  #map.inspecting, #map.inspecting canvas { cursor:crosshair; }
   #map.spacepan, #map.spacepan canvas { cursor:grab !important; } #map.grabbing, #map.grabbing canvas { cursor:grabbing !important; }
   .grip { position:absolute; top:var(--top); bottom:var(--status); width:7px; cursor:col-resize; z-index:8; }
   .grip:hover, .grip.on { background:rgba(31,95,139,.25); }
@@ -149,6 +150,8 @@
   #topright { position:absolute; right:10px; top:10px; z-index:5; display:flex; flex-direction:column; align-items:flex-end; gap:6px; max-height:calc(100% - 60px); pointer-events:none; }
   #topright > div { pointer-events:auto; }
   #info { position:relative; width:270px; max-height:60vh; overflow:auto; background:rgba(251,250,247,.97); border:1px solid var(--line); padding:8px 10px; display:none; font-size:12px; z-index:3; }
+  #lctab { font-size:11px; border-collapse:collapse; width:100%; } #lctab td, #lctab th { padding:1px 2px; } #lctab input { width:54px; font-size:11px; padding:1px 2px; box-sizing:border-box; }
+  #lctab td:nth-child(2) { max-width:78px; font-size:10px; }
   #info.min .ibody { display:none; } #info .ihead { display:flex; align-items:center; gap:4px; } #info .ihead b { flex:1; }
   #marklegend { position:relative; background:rgba(251,250,247,.94); border:1px solid var(--line); border-radius:4px; padding:5px 8px; font-size:11px; max-width:250px; box-shadow:0 1px 4px rgba(0,0,0,.12); }
   #marklegend .mlh { display:flex; align-items:center; gap:6px; } #marklegend .mlh .small { flex:1; color:#777; }
@@ -242,6 +245,7 @@
     <button id="tbready" title="Whether every required check is clear; click to walk through the problem areas, worst first (N)" style="display:none"></button>
     <span class="sep"></span>
     <button id="tbfit" title="Zoom to fit the whole mesh (F)">&#10530;<span class="lbl"> Fit</span></button>
+ <button id="tbinspect" title="Inspect: the value of the colouring under the cursor (X); click to pin it">&#128269;<span class="lbl"> Inspect</span></button>
     <button id="tbmeasure" title="Measure distances: click points on the map, snapping to nodes (M); Esc clears">&#128207;<span class="lbl"> Measure</span></button>
     <span class="sep"></span>
     <button id="tblen" title="Edge lengths along the edges when zoomed in (E)">&#128208;<span class="lbl"> Lengths</span></button>
@@ -509,6 +513,7 @@
       <div id="f13list" class="small"></div>
       <label>Attribute <select id="f13name"></select></label>
       <div class="small" id="f13note"></div>
+      <div class="row" id="f13defrow" title="Used for nodes nothing else sets, for 'one value everywhere', and written to fort.13 as the default">default <input type="text" id="f13def" style="width:120px"><button id="f13defset">Set</button><button id="f13defreset" title="Back to the built-in default">Reset</button></div>
       <label>Set by <select id="f13mode"><option value="default">one value everywhere</option><option value="polygon">polygons</option><option value="landcover">land cover</option><option value="raster">a raster's values</option><option value="tau0">calculation (OceanMesh2D Calc_tau0)</option><option value="remove">remove it</option></select></label>
       <div id="f13p-default" class="f13p"><div class="row">value <input type="text" id="f13val" style="width:140px" placeholder="the default"></div></div>
       <div id="f13p-polygon" class="f13p" style="display:none">
@@ -520,7 +525,12 @@
         <div class="row">table <select id="f13tab"><option value="nlcd">NLCD (United States)</option><option value="ccap">C-CAP (United States coast)</option><option value="esa_worldcover">ESA WorldCover (global)</option><option value="file">a table file&hellip;</option></select></div>
         <div class="row" id="f13tabrow" style="display:none"><input type="text" id="f13tabpath" placeholder="path of the table (.txt)" style="width:170px"><button class="ic" id="f13tabbrowse">&#8943;</button></div>
         <div class="row" id="f13wres" title="Directional roughness is computed on the land cover averaged to this cell size; Gaussian weights with sigma 6 km make it insensitive below about 200 m">working cell <input type="number" id="f13res" value="90" style="width:60px"> m</div>
-        <div class="small">Table files: one row per class: class, Manning's n, canopy (0/1), z0 (m), name; a row starting <i>default</i> is used for classes not listed. Copy a built-in table to adapt it to another region.</div>
+        <details id="lctabbox" open><summary class="small"><b>Lookup table</b> <span id="lctabstate"></span></summary>
+          <div class="small">Each land-cover class gives Manning's n, the canopy coefficient (0: a canopy blocks the wind) and the roughness length z0 for directional wind roughness. Edit any value; Apply uses the table as shown.</div>
+          <div id="lctabwrap" style="max-height:260px;overflow:auto;border:1px solid var(--line);margin:4px 0"><table class="rtab" id="lctab"></table></div>
+          <div class="row"><button id="lctabsave">Save table as&hellip;</button><button id="lctabreset" disabled>Reset</button></div>
+        </details>
+        <div class="small">Table files: one row per class: class, Manning's n, canopy (0/1), z0 (m), name; a row starting <i>default</i> is used for classes not listed. Save an edited table to use it for another region.</div>
       </div>
       <div id="f13p-raster" class="f13p" style="display:none"><div class="row">raster <select id="f13ras"></select></div></div>
       <div id="f13p-tau0" class="f13p" style="display:none"><div class="row">depth cut <input type="number" id="f13dc" value="10" style="width:50px"> m, node spacing <input type="number" id="f13dist" value="2" style="width:46px"> km</div>
@@ -1721,6 +1731,10 @@ function drawOverlay() {
     path(h.element.merc, true); ov.lineWidth = 2; ov.strokeStyle = h.element.invalid.length ? "#b3261e" : "rgba(0,0,0,0.75)"; ov.stroke();
     if (h.node) { const [sx, sy] = toScreen(h.node.merc[0], h.node.merc[1]); ov.beginPath(); ov.arc(sx, sy, 5, 0, 2 * Math.PI); ov.lineWidth = 2; ov.strokeStyle = "#000"; ov.stroke(); }
   }
+  if (S.inspect && S.inspectHit && !drag) {
+    const h = S.inspectHit; path(h.merc, true); ov.lineWidth = 2; ov.strokeStyle = "#1f5f8b"; ov.stroke();
+    if (h.kind === "node" && h.nearestMerc) { const [sx, sy] = toScreen(h.nearestMerc[0], h.nearestMerc[1]); ov.beginPath(); ov.arc(sx, sy, 5, 0, 2 * Math.PI); ov.lineWidth = 2; ov.strokeStyle = "#1f5f8b"; ov.stroke(); }
+  }
   if (S.picked) {
     path(S.picked.merc, true); ov.lineWidth = 3; ov.strokeStyle = "#000"; ov.stroke(); ov.lineWidth = 1.5; ov.strokeStyle = "#fff"; ov.stroke();
   }
@@ -2162,6 +2176,7 @@ window.addEventListener("mouseup", (e) => {
     else if (S.flipMode) doFlip();
     else if (S.createMode) createClick(m);
     else if (S.deleteMode) deleteAt(m);
+    else if (S.inspect && !S.drawing && !S.moveMode && S.meta.has_mesh) pinInspect(m);
     else if (!S.drawing && !S.moveMode && S.meta.has_mesh) pick(m[0], m[1]);
   }
   drag = null;
@@ -2245,6 +2260,7 @@ window.addEventListener("keydown", (e) => {
     if (toggle && !S.drawing) { const c = $(toggle); c.checked = !c.checked; c.dispatchEvent(new Event("change")); if (toggle !== "hoveron") redraw(); toast(`${KEY_NAMES[key]}: ${c.checked ? "on" : "off"}`, ""); return; }
     if (key === "q") { $("islandmin").click(); return; }
     if (key === "l" && !S.drawing) { toggleElementLabels(); return; }
+    if (key === "x" && !S.drawing && S.meta.has_mesh) { setInspect(!S.inspect); return; }
     if (S.walkPreview && !S.drawing) {
       if (e.key === "Enter") { e.preventDefault(); walkKeep(); return; }
       if (e.key === "Backspace" || e.key === "Delete") { e.preventDefault(); walkUndoChange(); return; }
@@ -2260,6 +2276,7 @@ window.addEventListener("keydown", (e) => {
   }
   if (S.shape && (e.key === "Escape" || e.key === "Enter")) { e.preventDefault(); if (e.key === "Enter") applyShape(); else cancelShape(); return; }
   if (e.key === "Escape" && !S.drawing && !S.createNodes.length && $("info").style.display === "block") { closeInfo(); return; }
+  if (e.key === "Escape" && S.inspect && !S.drawing) { setInspect(false); return; }
   if (e.key === "Escape") { if (!S.drawing && !S.createNodes.length) setMode(null); S.drawing = null; S.createNodes = []; setDrawButtons(); redraw(); }
   if (e.key === "Backspace" && S.drawing && S.drawing.kind === "poly" && S.drawing.pts.length) { e.preventDefault(); S.drawing.pts.pop(); updateDrawHint(); redraw(); }
   if (e.key === "Enter" && S.drawing && S.drawing.kind === "poly") finishPoly();
@@ -2349,7 +2366,12 @@ async function hoverAt(m, sx, sy) {
                         : (only ? `<span class="sev-error">does not improve: refused</span>` : `<span class="sev-warning">lowers quality: click to flip anyway</span>`))
           : `<span class="sev-error">cannot flip (${f.reason})</span>`);
       }
-      if ($("hoveron").checked || S.deleteMode) {
+      if (S.inspect && !S.deleteMode) {
+        const r = await post("/api/inspect", { x: h.m[0], y: h.m[1], field: inspectField() });
+        if (drag || !S.inspect) { S.inspectHit = null; $("tip").style.display = "none"; }
+        else { S.inspectHit = r.ok ? r : null; S.hover = null; showInspectTip(h.sx, h.sy); }
+      }
+      else if ($("hoveron").checked || S.deleteMode) {
         const hv = await post("/api/hover", { x: h.m[0], y: h.m[1], r: 10 / scale() });
         if (drag) { S.hover = null; $("tip").style.display = "none"; } else { S.hover = hv; if ($("hoveron").checked) showTip(h.sx, h.sy); }
       }
@@ -2360,6 +2382,47 @@ async function hoverAt(m, sx, sy) {
   hoverBusy = false;
 }
 function triAreaM(l) { const s = (l[0] + l[1] + l[2]) / 2; return Math.sqrt(Math.max(0, s * (s - l[0]) * (s - l[1]) * (s - l[2]))); }
+// ---------------------------------------------------------------- inspect mode (X): values of the colouring
+S.inspect = false; S.inspectHit = null;
+function inspectField() { return S.field || "quality"; }
+function fmtVal(v) { if (v === null || v === undefined || !isFinite(v)) return "no value"; const a = Math.abs(v); return a !== 0 && (a < 1e-3 || a >= 1e6) ? v.toExponential(3) : a >= 100 ? v.toFixed(1) : (+v.toPrecision(4)).toString(); }
+function inspectHtml(r, pinned) {
+  if (!r) return "";
+  const u = r.units ? " " + escHtml(r.units) : "";
+  let h = `<div class="small" style="color:#555">${escHtml(r.label)}</div>`;
+  if (r.kind === "node") {
+    h += `here <b>${fmtVal(r.at_point)}${u}</b> &middot; nearest node <b>${r.nearest.node.toLocaleString()}</b>: ${fmtVal(r.nearest.value)}${u}`;
+    h += `<br>element ${r.element.toLocaleString()}, nodes ` + r.nodes.map((n, i) => `${n.toLocaleString()}: ${fmtVal(r.node_values[i])}`).join(", ");
+    if (r.all_values) { const k = r.nodes.indexOf(r.nearest.node); if (k >= 0) h += `<br>node ${r.nearest.node.toLocaleString()} values: ${r.all_values[k].map(fmtVal).join(" ")}`; }
+    if (r.source) h += `<div class="small">from ${escHtml(r.source)}; the colour shows each element's mean</div>`;
+  } else if (r.issues) {
+    h += `element <b>${r.element.toLocaleString()}</b>: ${r.issues.length ? escHtml(r.issues.join("; ")) : "no issues"}`;
+  } else {
+    h += `element <b>${r.element.toLocaleString()}</b>: <b>${fmtVal(r.value)}</b>`;
+    h += `<br>nodes ${r.nodes.map(n => n.toLocaleString()).join(", ")}`;
+  }
+  return h;
+}
+function showInspectTip(sx, sy) {
+  const t = $("tip"), r = S.inspectHit;
+  if (!r) { t.style.display = "none"; redrawOverlay(); return; }
+  r.nearestMerc = r.kind === "node" ? r.merc[r.nodes.indexOf(r.nearest.node)] : null;
+  t.innerHTML = inspectHtml(r); t.style.display = "block";
+  t.style.left = Math.min(sx + 14, S.W - t.offsetWidth - 6) + "px"; t.style.top = Math.min(sy + 14, S.H - t.offsetHeight - 6) + "px";
+}
+function setInspect(on) {
+  S.inspect = on; S.inspectHit = null; $("tbinspect").classList.toggle("on", on); mapEl.classList.toggle("inspecting", on);
+  if (!on) $("tip").style.display = "none"; else { S.hover = null; }
+  toast(on ? `Inspect: hover to read ${($("field").selectedOptions[0] || {}).text || "the colouring"}; click to pin (X or Esc to stop)` : "Inspect: off", "");
+  redrawOverlay();
+}
+async function pinInspect(m) {
+  const r = await post("/api/inspect", { x: m[0], y: m[1], field: inspectField() }); if (!r.ok) return;
+  S.picked = { merc: r.merc }; S.pinned = r;
+  showInfoBox(`<div class="ihead"><b>Inspect: element ${r.element.toLocaleString()}</b><button class="ic" id="infomin" title="Minimize">&#8211;</button><button class="ic" id="infoclose" title="Close (Esc)">&#10005;</button></div><div class="ibody">${inspectHtml(r, true)}</div>`);
+  redrawOverlay();
+}
+$("tbinspect").onclick = () => { if (!S.meta.has_mesh) { toast("Open or build a mesh first.", "err"); return; } setInspect(!S.inspect); };
 function showTip(sx, sy) {
   S.tipX = sx; S.tipY = sy;
   const h = S.hover, t = $("tip"); if (!h) { t.style.display = "none"; return; }
@@ -4088,7 +4151,10 @@ async function showField(name) {
 function f13Panes() {
   const mode = $("f13mode").value, a = (S.f13 || []).find(x => x.name === $("f13name").value);
   for (const el of document.querySelectorAll(".f13p")) el.style.display = el.id === "f13p-" + mode ? "block" : "none";
-  $("f13note").textContent = a ? `${a.units}; default ${a.default.slice(0, 3).join(" ")}${a.n > 3 ? " ..." : ""}${a.note ? "; " + a.note : ""}` : "";
+  $("f13note").textContent = a ? `${a.units}${a.note ? "; " + a.note : ""}` : "";
+  if (a && document.activeElement !== $("f13def")) $("f13def").value = a.default.slice(0, a.n).join(" ");
+  if (a) { $("f13defreset").disabled = !a.default_set; $("f13def").style.fontWeight = a.default_set ? "bold" : ""; }
+  if (mode === "landcover") loadLcTable(); else if (S.lc) renderLcTable();
   $("f13tabrow").style.display = $("f13tab").value === "file" ? "flex" : "none";
   $("f13wres").style.display = $("f13name").value === "surface_directional_effective_roughness_length" ? "flex" : "none";
   const rasters = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated);
@@ -4099,7 +4165,46 @@ function f13Panes() {
   if (!ps.options.length) ps.add(new Option("(draw one with Select an area, or add a polygon layer)", ""));
   if ([...ps.options].some(o => o.value === pk)) ps.value = pk;
 }
-$("f13mode").onchange = f13Panes; $("f13name").onchange = f13Panes; $("f13tab").onchange = f13Panes;
+$("f13mode").onchange = f13Panes; $("f13name").onchange = f13Panes; $("f13tab").onchange = () => { f13Panes(); loadLcTable(); };
+$("f13tabpath").onchange = () => loadLcTable();
+// the land-cover lookup table, shown and editable
+S.lc = null;           // {key, name, rows, default, orig, edited}
+async function loadLcTable(force) {
+  const key = $("f13tab").value === "file" ? $("f13tabpath").value.trim() : $("f13tab").value;
+  if (!key) { $("lctab").innerHTML = "<tr><td class='small'>Choose a table file.</td></tr>"; S.lc = null; return; }
+  if (S.lc && S.lc.key === key && !force) return renderLcTable();
+  const r = await post("/api/landcover/table", { table: key });
+  if (!r.ok) { $("lctab").innerHTML = `<tr><td class="small sev-error">${escHtml(r.message)}</td></tr>`; S.lc = null; return; }
+  S.lc = { key, name: r.name, rows: r.rows, default: r.default, orig: JSON.stringify([r.rows, r.default]), edited: false };
+  renderLcTable();
+}
+function renderLcTable() {
+  const L = S.lc; if (!L) return;
+  const num = (v, k, i) => `<input type="number" step="any" data-i="${i}" data-k="${k}" value="${v}">`;
+  const focus = $("f13name").value === "surface_canopy_coefficient" ? "canopy" : $("f13name").value === "surface_directional_effective_roughness_length" ? "z0" : "mannings";
+  const hd = (k, lab) => `<th${k === focus ? ' style="background:#eef2f6"' : ""}>${lab}</th>`;
+  let h = `<tr><th>class</th><th>name</th>${hd("mannings", "Manning's n")}${hd("canopy", "canopy")}${hd("z0", "z0 (m)")}</tr>`;
+  h += `<tr><td class="small"><i>default</i></td><td class="small">classes not listed, no data</td>${["mannings", "canopy", "z0"].map(k => `<td>${num(L.default[k], k, -1)}</td>`).join("")}</tr>`;
+  L.rows.forEach((r, i) => { h += `<tr><td>${r.class}</td><td class="small">${escHtml(r.name)}</td>${["mannings", "canopy", "z0"].map(k => `<td>${num(r[k], k, i)}</td>`).join("")}</tr>`; });
+  $("lctab").innerHTML = h;
+  for (const el of $("lctab").querySelectorAll("input")) el.onchange = () => {
+    const v = +el.value, i = +el.dataset.i; if (!isFinite(v) || el.value === "") { el.value = i < 0 ? L.default[el.dataset.k] : L.rows[i][el.dataset.k]; return; }
+    if (i < 0) L.default[el.dataset.k] = v; else L.rows[i][el.dataset.k] = v;
+    L.edited = JSON.stringify([L.rows, L.default]) !== L.orig; lcState();
+  };
+  lcState();
+}
+function lcState() { const L = S.lc; $("lctabstate").textContent = L ? `${L.name}, ${L.rows.length} classes${L.edited ? " (edited)" : ""}` : ""; $("lctabreset").disabled = !(L && L.edited); }
+$("lctabreset").onclick = () => { if (!S.lc) return; const o = JSON.parse(S.lc.orig); S.lc.rows = o[0]; S.lc.default = o[1]; S.lc.edited = false; renderLcTable(); };
+$("lctabsave").onclick = () => { if (!S.lc) return; openBrowser({ kind: "table", mode: "save", title: "Save the land-cover table", okLabel: "Save", name: S.lc.name.replace(/ \(edited\)$/, "") + "_edited.txt",
+  onOk: async (path) => { const r = await post("/api/landcover/save_table", { path, rows: S.lc.rows, default: S.lc.default, source: S.lc.key, overwrite: $("overwrite").checked });
+    toast(r.message, r.ok ? "ok" : "err"); logLine(r.message); return r.ok; } }); };
+async function setF13Default(reset) {
+  const name = $("f13name").value, r = await post("/api/f13/default", { name, value: $("f13def").value, reset: !!reset });
+  toast(r.message, r.ok ? "ok" : "err"); if (r.ok) { logLine(r.message); await loadF13(); }
+}
+$("f13defset").onclick = () => setF13Default(false); $("f13defreset").onclick = () => setF13Default(true);
+$("f13def").addEventListener("keydown", (e) => { if (e.key === "Enter") setF13Default(false); });
 $("i-f13").addEventListener("toggle", () => { if ($("i-f13").open) loadF13(); });
 $("f13tabbrowse").onclick = () => openBrowser({ kind: "table", mode: "open", title: "Land-cover table", okLabel: "Use", onOk: (p) => { $("f13tabpath").value = p; } });
 $("f13go").onclick = async () => {
@@ -4108,7 +4213,8 @@ $("f13go").onclick = async () => {
   if (mode === "default") req.value = $("f13val").value;
   if (mode === "polygon") { const v = $("f13poly").value; if (!v) { toast("Draw an area with Select an area, or add a polygon layer.", "err"); return; }
     if (v === "sel") req.ring = S.sel.coords; else req.layer = +v; req.inside = $("f13in").value === "inside"; req.value = $("f13pval").value; }
-  if (mode === "landcover") { req.layer = +$("f13lc").value; req.table = $("f13tab").value === "file" ? $("f13tabpath").value : $("f13tab").value; req.work_res = +$("f13res").value || 90; }
+  if (mode === "landcover") { req.layer = +$("f13lc").value; req.table = $("f13tab").value === "file" ? $("f13tabpath").value : $("f13tab").value; req.work_res = +$("f13res").value || 90;
+    if (S.lc && S.lc.edited) { req.table_rows = S.lc.rows; req.table_default = S.lc.default; } }
   if (mode === "raster") req.layer = +$("f13ras").value;
   if (mode === "tau0") { req.depth = +$("f13dc").value; req.distance = +$("f13dist").value; }
   busy(true, "Setting " + (($("f13name").selectedOptions[0] || {}).text || "the attribute") + "...");
@@ -4319,6 +4425,7 @@ const SHORTCUTS = [        // [what, Windows/Linux, Mac]; [x] is a key
   ["Element edges", "[W]", "[W]"], ["Edge lengths", "[E]", "[E]"],
   ["Issue markers", "[I]", "[I]"], ["Hover read-out", "[H]", "[H]"],
   ["Values inside elements (quality)", "[L]", "[L]"],
+  ["Inspect the colouring's values under the cursor (click pins)", "[X]", "[X]"],
   ["Basemap", "[B]", "[B]"], ["Quality panel", "[Q]", "[Q]"], ["Latitude / longitude lines", "[G]", "[G]"],
   ["This list", "[?]", "[?]"],
 ];

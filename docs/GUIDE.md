@@ -124,6 +124,14 @@ measure edges. Zoomed in, **each edge shows its length** along it; the **Lengths
 turns them on and off, and they fade in as you zoom in, faint where they first appear and clear once the edges are
 long on screen. The hover read-out gives an element's three edge lengths and its equal-area size.
 
+**Inspect** (the magnifier in the task bar, or **X**) reads the values of the colouring under the cursor. For
+quantities held at the nodes (topobathymetry, depth, any nodal attribute) it gives the value at the cursor
+(linear in the element), the nearest node and its value, and the element's three nodes with theirs (all twelve
+values of the nearest node for directional wind roughness); the colour itself is each element's mean of its
+nodes. For element quantities (quality, size, Courant number, angles, size against the size function, issues) it
+gives the element's value. Clicking pins the read-out in the element box; Esc closes the box, then leaves
+Inspect. Change the colouring (the Fill buttons or *Colour by*) to read another quantity.
+
 **Fill** in the task bar shades the mesh by **Quality**, by **vs size** (mesh size over the size function, once
 one is built: blue finer, white as intended, red coarser), by **Size** (each element's equivalent edge length, with
 logarithmic colours from its 1st to 99th percentile) or **Off** (element edges only). With the Size fill on, each
@@ -376,9 +384,16 @@ counter-clockwise. It is computed as twelve FFT correlations on the land cover a
 Built-in tables: NLCD and C-CAP (Manning's n and canopy from OceanMesh2D's tables, roughness from SMS's
 Directional Roughness Tool tables) and ESA WorldCover (global; carried over from the closest NLCD class, so a
 starting point to adjust). Any other land cover works with a text table: one row per class with Manning's n,
-canopy (0 or 1), roughness z0 in metres and a name, plus a `default` row. Attributes follow the mesh through
+canopy (0 or 1), roughness z0 in metres and a name, plus a `default` row. The chosen table is shown under
+*Lookup table*: every class with its name, Manning's n, canopy and z0, and the default row used for classes not
+listed and for cells without data. Any value can be edited there (the column of the attribute being set is
+shaded); *Apply* uses the table as shown, marked *(edited)*; *Reset* goes back to the file, and *Save table
+as&hellip;* writes it as a table file to use again or for another region. Each attribute's **default** is shown
+under its name and can be changed (*Set*, *Reset*): it is the value *one value everywhere* uses, the value nodes
+get where nothing else sets them, and, once set, the default written to fort.13. Attributes follow the mesh through
 every edit and can be undone; *show* colours the mesh by one. *Read fort.13* puts a file's attributes on the
-mesh; *Write fort.13* writes them all, each with its most common value as the default.
+mesh; *Write fort.13* writes them all, each with the default you set or else its most common value as the
+default.
 
 **Run control (fort.15).** *Run control* in Improve mesh writes a fort.15 the way OceanMesh2D's Make_f15 and
 writefort15 do: Make_f15's defaults, the run's start, end (RNDAY) and time step, the nodal attributes on the

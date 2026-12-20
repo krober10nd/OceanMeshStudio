@@ -121,3 +121,96 @@ def test_rename_mesh_is_undoable_and_written(small, tmp_path):
     assert read_mesh(tmp_path / "out.14").title == "Delaware Bay v3"
     st.undo_redo("undo")
     assert st.mesh.title == old
+
+
+# ----------------------------------------------------------------------------- C: Manning's n table, inspect
+def test_table_rows_round_trip_and_edits(tmp_path):
+    from oceanmeshstudio import nodal as N
+    T = N.read_table("nlcd")
+    rows, default = N.table_rows(T)
+    assert default == {"mannings": 0.02, "canopy": 1.0, "z0": 0.001}
+    assert {"class": 41, "name": "Deciduous forest", "mannings": 0.1, "canopy": 0.0, "z0": 0.65} in rows
+    for r in rows:
+        if r["class"] == 90:
+            r["mannings"] = 0.12
+    T2 = N.table_from_rows(rows, default, name="nlcd (edited)")
+    assert T2.lut("mannings")[90] == 0.12 and T2.lut("mannings")[41] == 0.1
+    p = N.write_table(tmp_path / "mine.txt", T2, source="nlcd")
+    T3 = N.read_table(str(p))
+    assert np.allclose(T3.lut("mannings")[T3.classes], T2.lut("mannings")[T2.classes]) and T3.default == T2.default
+    assert T3.labels[list(T3.classes).index(90)] == "Woody wetlands"
+    with pytest.raises(ValueError, match="twice"):
+        N.table_from_rows(rows + [rows[0]], default)
+    with pytest.raises(FileExistsError):
+        N.write_table(p, T2)
+
+
+def test_state_landcover_with_an_edited_table(tmp_path):
+    from test_oceanmeshstudio import _landcover_case
+    from oceanmeshstudio import nodal as N
+    from oceanmeshstudio.gui.server import State
+    R, cls, m, ll, rc = _landcover_case()
+    st = State(m, None, utm="18N")
+    lid = st._register_layer(R)["id"]
+    r = st.landcover_table({"table": "nlcd"})
+    assert r["ok"] and r["builtin"] and len(r["rows"]) > 15
+    rows = r["rows"]
+    for row in rows:
+        if row["class"] == 42:
+            row["mannings"] = 0.5                               # evergreen forest made very rough
+    base = st.f13_set({"name": "mannings_n_at_sea_floor", "mode": "landcover", "layer": lid, "table": "nlcd"})
+    assert base["ok"], base
+    n0 = N.get(st.mesh, "mannings_n_at_sea_floor")[:, 0].copy()
+    ed = st.f13_set({"name": "mannings_n_at_sea_floor", "mode": "landcover", "layer": lid, "table": "nlcd",
+                     "table_rows": rows, "table_default": r["default"]})
+    assert ed["ok"] and "edited" in ed["message"]
+    n1 = N.get(st.mesh, "mannings_n_at_sea_floor")[:, 0]
+    forest = rc[1] < 420 // 3 - 5
+    assert (n1[forest] > n0[forest] + 0.2).all() and np.allclose(n1[~forest & (rc[1] > 2 * 420 // 3 + 5)], n0[~forest & (rc[1] > 2 * 420 // 3 + 5)])
+    s = st.landcover_save_table({"path": str(tmp_path / "t.txt"), "rows": rows, "default": r["default"], "source": "nlcd"})
+    assert s["ok"] and N.read_table(str(tmp_path / "t.txt")).lut("mannings")[42] == 0.5
+
+
+def test_attribute_default_is_shown_set_and_written(small, tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio import nodal as N
+    st = State(small.copy(), None)
+    info = {a["name"]: a for a in st.f13_info()["attributes"]}
+    assert info["mannings_n_at_sea_floor"]["default"] == [0.02] and not info["mannings_n_at_sea_floor"]["default_set"]
+    assert st.f13_default({"name": "mannings_n_at_sea_floor", "value": "0.025"})["ok"]
+    info = {a["name"]: a for a in st.f13_info()["attributes"]}
+    assert info["mannings_n_at_sea_floor"]["default"] == [0.025] and info["mannings_n_at_sea_floor"]["default_set"]
+    st.f13_set({"name": "mannings_n_at_sea_floor", "mode": "default"})          # one value everywhere = the default
+    assert np.allclose(N.get(st.mesh, "mannings_n_at_sea_floor"), 0.025)
+    v = N.get(st.mesh, "mannings_n_at_sea_floor").copy(); v[:10] = 0.05
+    N.set_values(st.mesh, "mannings_n_at_sea_floor", v)
+    # the default is written even though 0.025 is also the most common value; force a less common one
+    assert st.f13_default({"name": "mannings_n_at_sea_floor", "value": "0.05"})["ok"]
+    st.f13_io({"op": "write", "path": str(tmp_path / "fort.13")})
+    lines = (tmp_path / "fort.13").read_text().splitlines()
+    assert lines[6].strip() == "0.05"                       # name, units, count, default
+    assert st.f13_default({"name": "mannings_n_at_sea_floor", "reset": True})["default"] == [0.02]
+
+
+def test_inspect_values(small):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio import nodal as N
+    st = State(small.copy(), None)
+    e = 250
+    t = st.mesh.tri[e]
+    c = st.merc[t].mean(axis=0)
+    q = st.inspect({"x": c[0], "y": c[1], "field": "quality"})
+    assert q["ok"] and q["kind"] == "element" and q["element"] == e + 1
+    assert abs(q["value"] - float(st.field("quality")[e])) < 1e-6
+    d = st.inspect({"x": c[0], "y": c[1], "field": "depth"})
+    assert d["kind"] == "node" and np.allclose(d["node_values"], st.mesh.depth[t])
+    assert abs(d["at_point"] - st.mesh.depth[t].mean()) < 1e-6                # centroid: the mean of the three
+    z = st.inspect({"x": c[0], "y": c[1], "field": "elevation"})
+    assert np.allclose(z["node_values"], -st.mesh.depth[t])
+    near = st.merc[t[1]] * 0.9 + c * 0.1
+    assert st.inspect({"x": near[0], "y": near[1], "field": "depth"})["nearest"]["node"] == t[1] + 1
+    v = np.zeros((st.mesh.n_nodes, 12)); v[:, 3] = np.arange(st.mesh.n_nodes)
+    N.set_values(st.mesh, "surface_directional_effective_roughness_length", v)
+    w = st.inspect({"x": c[0], "y": c[1], "field": "f13:surface_directional_effective_roughness_length:max"})
+    assert w["kind"] == "node" and np.allclose(w["node_values"], t) and len(w["all_values"][0]) == 12
+    assert not st.inspect({"x": 99.0, "y": 99.0, "field": "quality"})["ok"]

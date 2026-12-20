@@ -106,7 +106,7 @@ def _build():
 
 
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
-QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels",
+QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels",
                "/api/bc/hover", "/api/files", "/api/examples/find"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
@@ -121,6 +121,7 @@ class State:
         self.path = Path(path) if path else None
         self.utm = utm
         self.f13_meta = {}                       # nodal attributes read from a fort.13 that are not built in
+        self.f13_default_set = set()             # attributes whose default the user set (written as the fort.13 default)
         self.thresholds = thresholds or Thresholds()
         self.undo, self.redo = [], []
         self.undo_depth = undo_depth
@@ -658,6 +659,85 @@ class State:
                 nd["depth"] = float(m.depth[v])
             out["node"] = nd
         return out
+
+    def inspect(self, req):
+        """Values of the colouring field at a point (map coordinates): for quantities held at nodes (elevation,
+        depth, nodal attributes) the element's three node values, the nearest node's and the linear value at the
+        point; for element quantities the element's value."""
+        m = self.mesh
+        x, y = float(req["x"]), float(req["y"])
+        name = req.get("field") or "quality"
+        hits = self.elements_at(x, y)                   # only elements under the point (none off the mesh)
+        if not hits:
+            return {"ok": False}
+        e = int(hits[0])
+        t = m.tri[e]
+        P = self.merc[t]
+        out = {"ok": True, "element": int(e) + 1, "nodes": [int(v) + 1 for v in t], "field": name,
+               "label": self.meta_field_label(name), "merc": [[float(a), float(b)] for a, b in P]}
+        node_vals, units = None, ""
+        if name in ("elevation", "depth") or name.startswith("f13:"):
+            if name.startswith("f13:"):
+                from .. import nodal as N
+                nm, _, part = name[4:].partition(":")
+                v = N.get(m, nm, self.f13_meta)
+                if v is not None:
+                    node_vals = v.max(axis=1) if part == "max" else (v.mean(axis=1) if part in ("mean", "") else v[:, int(part)])
+                    node_vals = node_vals[t]
+                    units = N.attribute_info(nm, self.f13_meta).units
+                    if v.shape[1] > 1:
+                        out["all_values"] = [[float(z) for z in v[k]] for k in t]
+            elif name == "depth" or self._real_depth(m) is not None:
+                if m.depth is not None:
+                    node_vals = np.asarray(m.depth, float)[t] * (1 if name == "depth" else -1)
+                    units = "m"
+                    out["source"] = "the mesh's depths"
+            else:                                            # elevation from the elevation models
+                mc = mesh_crs(self.view)
+                if mc is not None:
+                    node_vals = np.full(3, np.nan)
+                    for L in self._topobathy_layers():
+                        miss = np.flatnonzero(~np.isfinite(node_vals))
+                        if not len(miss):
+                            break
+                        K, vv = G.grid_data(m, L, mc, nodes=t[miss], method="linear")
+                        slot = {int(n): j for j, n in enumerate(t)}
+                        for n, z in zip(K, np.asarray(vv, float)):
+                            if np.isfinite(z) and not np.isfinite(node_vals[slot[int(n)]]):
+                                node_vals[slot[int(n)]] = z
+                    units = "m"
+                    out["source"] = "the elevation models at the nodes"
+        if node_vals is not None:
+            a, b, c = P
+            det = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+            if abs(det) > 0:
+                l1 = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / det
+                l2 = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / det
+                w = np.array([l1, l2, 1 - l1 - l2])
+            else:
+                w = np.full(3, 1 / 3)
+            k = int(np.argmin(np.hypot(P[:, 0] - x, P[:, 1] - y)))
+            fin = np.isfinite(node_vals)
+            out.update(kind="node", units=units, node_values=[None if not np.isfinite(z) else float(z) for z in node_vals],
+                       nearest={"node": int(t[k]) + 1, "value": None if not fin[k] else float(node_vals[k])},
+                       at_point=float(w @ node_vals) if fin.all() else None)
+        else:
+            v = float(self.field(name)[e]) if name != "issues" else None
+            out.update(kind="element", value=v if v is None or np.isfinite(v) else None)
+            if name == "issues":
+                out["issues"] = [CATEGORY_INFO[k][1] for k in ISSUE_ORDER if k in self.report.issues and self.issue_hit(k, e)]
+        return out
+
+    def meta_field_label(self, name):
+        if name.startswith("f13:"):
+            return self._f13_fields(self.mesh).get(name, name)
+        if name == "elevation":
+            return "Elevation (m, positive up)"
+        if name == "size_ratio":
+            return "Mesh size / intended size (size function)"
+        if name == "issues":
+            return "Worst issue"
+        return Q.ELEMENT_FIELDS[name][0] if name in Q.ELEMENT_FIELDS else name
 
     def selection(self, region, rings=0, limit=20000):
         """Counts of the elements and nodes a region selects, and their outlines when there are few enough."""
@@ -1537,7 +1617,8 @@ class State:
             for nm in names:
                 a = N.attribute_info(nm, self.f13_meta)
                 row = {"name": nm, "label": a.label, "units": a.units, "n": a.n, "default": list(a.default),
-                       "note": a.note, "present": nm in have}
+                       "note": a.note, "present": nm in have, "default_set": nm in self.f13_default_set,
+                       "builtin_default": list(N.ATTRIBUTES[nm].default) if nm in N.ATTRIBUTES else None}
                 if m is not None and nm in have:
                     v = N.get(m, nm, self.f13_meta)
                     row.update(min=float(np.nanmin(v)), max=float(np.nanmax(v)), mean=float(np.nanmean(v)))
@@ -1617,7 +1698,11 @@ class State:
                     ll = self.view.lonlat(new.xy)
                     if ll is None:
                         return {"ok": False, "message": "The mesh has no coordinate system: say which it is in first."}
-                    T = N.read_table(req.get("table") or "nlcd")
+                    if req.get("table_rows"):            # the table as edited in the viewer
+                        T = N.table_from_rows(req["table_rows"], req.get("table_default"),
+                                              name=f"{Path(str(req.get('table') or 'nlcd')).stem} (edited)")
+                    else:
+                        T = N.read_table(req.get("table") or "nlcd")
                     what = req.get("what") or {"mannings_n_at_sea_floor": "mannings", "surface_canopy_coefficient": "canopy",
                                                "surface_directional_effective_roughness_length": "wind"}.get(nm)
                     if what == "wind":
@@ -1645,6 +1730,55 @@ class State:
             self.log.append(msg)
             return {"ok": True, "message": msg, "name": nm}
 
+    def landcover_table(self, req):
+        """A land-cover lookup table's rows (built-in name or a file), to show and edit in the viewer."""
+        from .. import nodal as N
+        which = req.get("table") or "nlcd"
+        try:
+            T = N.read_table(which if which in N.BUILTIN_TABLES else clean_path(which))
+        except (OSError, ValueError) as e:
+            return {"ok": False, "message": str(e)}
+        rows, default = N.table_rows(T)
+        return {"ok": True, "name": T.name, "rows": rows, "default": default, "builtin": which in N.BUILTIN_TABLES}
+
+    def landcover_save_table(self, req):
+        """Save an edited land-cover table as a text file (the form read_table reads)."""
+        from .. import nodal as N
+        try:
+            T = N.table_from_rows(req.get("rows") or [], req.get("default"), name=Path(str(req["path"])).stem)
+            p = N.write_table(clean_path(req["path"]), T, source=req.get("source"), overwrite=bool(req.get("overwrite")))
+        except (OSError, ValueError, KeyError) as e:
+            return {"ok": False, "message": str(e).strip("'\"")}
+        msg = f"saved the land-cover table ({len(T.classes)} classes) to {p}"
+        self.log.append(msg)
+        return {"ok": True, "message": msg, "path": str(p)}
+
+    def f13_default(self, req):
+        """Change an attribute's default value: used for nodes nothing else sets, for 'one value everywhere'
+        and as the default written in fort.13."""
+        import dataclasses
+        from .. import nodal as N
+        nm = req.get("name")
+        try:
+            a = N.attribute_info(nm, self.f13_meta)
+            vals = [float(x) for x in str(req.get("value", "")).replace(",", " ").split()]
+        except (KeyError, ValueError) as e:
+            return {"ok": False, "message": str(e).strip("'\"")}
+        if req.get("reset"):
+            if nm in N.ATTRIBUTES:
+                self.f13_meta.pop(nm, None)
+                self.f13_default_set.discard(nm)
+            a = N.attribute_info(nm, self.f13_meta)
+            return {"ok": True, "default": list(a.default), "message": f"{a.label}: default back to {' '.join(f'{x:g}' for x in a.default)}"}
+        if not vals or not all(np.isfinite(vals)):
+            return {"ok": False, "message": "Give the default as a number (or one per value)."}
+        d = tuple(float(x) for x in np.resize(np.asarray(vals, float), a.n))
+        self.f13_meta[nm] = dataclasses.replace(a, default=d)
+        self.f13_default_set.add(nm)
+        msg = f"{a.label}: default {' '.join(f'{x:g}' for x in d)} (written to fort.13 as the default)"
+        self.log.append(msg)
+        return {"ok": True, "default": list(d), "message": msg}
+
     def f13_io(self, req):
         """Read a fort.13 onto the mesh, or write the chosen attributes to one."""
         from .. import nodal as N
@@ -1663,7 +1797,8 @@ class State:
                     names = req.get("names") or N.present(self.mesh)
                     if not names:
                         return {"ok": False, "message": "The mesh has no nodal attributes yet."}
-                    N.write_fort13(p, self.mesh, names, meta=self.f13_meta, title=req.get("title"),
+                    defaults = {nm: self.f13_meta[nm].default for nm in names if nm in self.f13_default_set}
+                    N.write_fort13(p, self.mesh, names, defaults=defaults, meta=self.f13_meta, title=req.get("title"),
                                    overwrite=bool(req.get("overwrite")))
                     msg = f"wrote {len(names)} nodal attributes to {p}"
             except (ValueError, OSError, IndexError) as e:
@@ -3103,7 +3238,7 @@ def list_dir(d, kind="data"):
 MESH_PATHS = {"/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
-              "/api/crs_info", "/api/mesh/title"}
+              "/api/crs_info", "/api/mesh/title", "/api/inspect"}
 
 
 def make_handler(state: State):
@@ -3253,6 +3388,15 @@ def make_handler(state: State):
                     return self._json(state.build_edgefx(req))
                 if path == "/api/build/estimate":
                     return self._json(state.build_estimate(req))
+                if path == "/api/landcover/table":
+                    return self._json(state.landcover_table(req))
+                if path == "/api/landcover/save_table":
+                    return self._json(state.landcover_save_table(req))
+                if path == "/api/f13/default":
+                    return self._json(state.f13_default(req))
+                if path == "/api/inspect":
+                    with state.lock:
+                        return self._json(state.inspect(req))
                 if path == "/api/f13/info":
                     return self._json(state.f13_info())
                 if path == "/api/f13/set":

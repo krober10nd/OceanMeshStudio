@@ -62,3 +62,7 @@ def state_with_layers(mesh_state):
 
 def test_part_b_layers_and_mesh_layer(state_with_layers):
     run_part("part_b", state_with_layers)
+
+
+def test_part_c_table_and_inspect(state_with_layers):
+    run_part("part_c", state_with_layers)
