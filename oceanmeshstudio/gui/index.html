@@ -1446,8 +1446,10 @@ function layerRow(id, L) {
           <div class="row" title="Problems are judged against this element size: specks smaller than (4 h0)^2, slivers narrower than h0/2, gaps and nearly closed rings within h0">h0 <input type="number" class="vh0" value="${L.vh0 || suggestH0()}" min="1" style="width:64px"> m in <select class="vwhere"><option value="view" ${L.vwhere !== "all" ? "selected" : ""}>the view</option><option value="all" ${L.vwhere === "all" ? "selected" : ""}>the whole layer</option></select> <button class="vchk">Check</button></div>
           <div class="vres small">${L.vres || ""}</div>
           <div class="row"><button class="vfix" title="A new layer with the ticked problems repaired (this layer is kept)">Fixed copy</button> thin to <input type="number" class="vsimp" placeholder="off" min="0" style="width:56px" title="Douglas-Peucker: drop points within this many metres of the line"> m</div>
-          <div class="row"><button class="vedit">${S.vedit && S.vedit.id === id ? "Stop editing points" : "Edit points"}</button><button class="vsave">Save as&hellip;</button></div>
-          <div class="small">Edit points: drag a point; double-click a line to add one; Alt-click a point to delete it; Ctrl+Z undoes; Esc stops.</div></div>`)) + `</div>`;
+          <div class="row"><button class="vedit">${S.vedit && S.vedit.id === id ? "Stop editing points" : "Edit points"}</button></div>
+          ${S.vedit && S.vedit.id === id ? `<div class="row"><button class="vrange ${S.vedit.tool === "range" ? "on" : ""}" title="Click two points of the same line: the points between them are deleted (a line is split in two, a ring is opened; the shorter way round, Shift-click the second point for the other way)">Delete a section</button><button class="varea ${S.vedit.tool === "area" ? "on" : ""}" title="Draw a polygon (double-click, Enter or right-click to close): every point of this layer inside it is deleted, also those not drawn at this zoom">Delete in an area</button><button class="vbox ${S.vedit.tool === "box" ? "on" : ""}" title="Drag a box: every point of this layer inside it is deleted">&hellip; box</button></div>` : ""}
+          <div class="row"><button class="vsavego" ${i.edited ? "" : "disabled"} title="Write the edited layer in its own format and coordinate system, with its attributes">Save</button><select class="vsavemode" title="Where Save writes"><option value="beside">next to the original (${escHtml(savedName(i))})</option><option value="over">over the original (a copy is kept once)</option></select><button class="vsave">Save as&hellip;</button></div>
+          <div class="small">Edit points: drag a point; double-click a line to add one; Alt-click a point to delete it; Ctrl+Z undoes (up to 100 edits); Esc stops.${i.edited ? " <b>Edited, not saved to a file</b> (a project keeps the edits)." : ""}</div></div>`)) + `</div>`;
   d.querySelector(".vis").onchange = (e) => { L.visible = e.target.checked; renderGroupHeads(); redraw(); };
   d.querySelector(".lrow").addEventListener("click", (ev) => {
     if (ev.target.closest("input, select, button, a, label")) return;
@@ -1490,6 +1492,10 @@ function wireVectorPanel(d, id, L) {
   q(".vfix").onclick = () => vectorFix(id, L, d);
   q(".vedit").onclick = () => { if (S.vedit && S.vedit.id === id) stopVectorEdit(); else startVectorEdit(id); };
   q(".vsave").onclick = () => vectorSaveDialog(id, L);
+  q(".vsavego").onclick = () => vectorSaveTo(id, L, q(".vsavemode").value);
+  if (q(".vrange")) { q(".vrange").onclick = () => setVTool(S.vedit.tool === "range" ? null : "range");
+    q(".varea").onclick = () => setVTool(S.vedit.tool === "area" ? null : "area");
+    q(".vbox").onclick = () => setVTool(S.vedit.tool === "box" ? null : "box"); }
   for (const a of d.querySelectorAll(".vgo")) a.onclick = (e) => { e.preventDefault(); const it = S.vmarks && S.vmarks.issues[+a.dataset.k]; if (it) goToIssue(it); };
 }
 function vectorReq(id, L, d) {
@@ -1553,7 +1559,38 @@ function startVectorEdit(id) {
   S.vedit = { id, parts: [] }; loadEditParts(); renderLayerList();
   toast("Editing points: drag a point; double-click a line to add one; Alt-click a point to delete it; Ctrl+Z undoes; Esc stops.", "ok");
 }
-function stopVectorEdit() { S.vedit = null; S.vdrag = null; mapEl.style.cursor = "default"; renderLayerList(); redraw(); }
+function stopVectorEdit() { if (S.drawing && String(S.drawing.purpose || "").startsWith("vedit")) { S.drawing = null; setDrawButtons(); } S.vedit = null; S.vdrag = null; mapEl.style.cursor = "default"; renderLayerList(); redraw(); }
+// deleting sections of a line layer: two points of one line (range), or every point in a drawn area
+function setVTool(t) {
+  if (!S.vedit) return;
+  S.vedit.tool = t; S.vedit.first = null;
+  if (S.drawing && String(S.drawing.purpose || "").startsWith("vedit")) S.drawing = null;
+  if (t === "area") { S.drawing = { kind: "poly", pts: [], purpose: "vedit-area" }; toast("Click around the points to delete; double-click, Enter or right-click to finish.", ""); }
+  else if (t === "box") { S.drawing = { kind: "box", pts: [], purpose: "vedit-area" }; toast("Drag a box over the points to delete.", ""); }
+  else if (t === "range") toast("Click the first point, then the second (Shift: the other way round a ring).", "");
+  setDrawButtons(); if (typeof updateDrawHint === "function") updateDrawHint(); renderLayerList(); redraw();
+}
+async function vedArea(pts) {
+  const tool = S.vedit && S.vedit.tool; S.drawing = null; setDrawButtons();
+  if (S.vedit && pts.length >= 3) await vectorEdit({ op: "delete_area", polygon: pts.map(p => [p[0], p[1]]) });
+  if (S.vedit && (tool === "area" || tool === "box")) setVTool(tool);       // ready for another area
+}
+function savedName(i) {
+  const src = String(i.edited_from || i.path || "").split(/[\\/]/).pop();
+  if (!src) return "Save as";
+  const m = src.match(/^(.*?)(_edited\d*)?(\.[^.]+)$/); if (!m) return src + "_edited";
+  const ext = [".shp", ".geojson", ".json"].includes(m[3].toLowerCase()) ? m[3] : ".shp";
+  return m[2] ? m[1] + m[2] + ext : m[1] + "_edited" + ext;
+}
+async function vectorSaveTo(id, L, mode) {
+  const i = L.info, src = String(i.edited_from || i.path || "");
+  if (!src) { vectorSaveDialog(id, L); return; }
+  if (mode === "over" && !confirm(`Overwrite ${src.split(/[\\/]/).pop()} with the edited layer?\n\nThe original is copied once to <name>.original first.`)) return;
+  busy(true, "Saving " + i.name + "...");
+  let r; try { r = await post("/api/vector/save", { id, mode }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  toast(r.message, r.ok ? "ok" : "err"); logLine(r.message);
+  if (r.ok && r.info) { L.info = { ...L.info, ...r.info }; renderLayerList(); }
+}
 function vHit(sx, sy, tol = 7) {
   if (!S.vedit) return null;
   let best = null, bd = tol;
@@ -1577,9 +1614,14 @@ async function reloadLayerGeometry(id, info) {
   L.n = buf.byteLength / 8; S.sceneDirty = true;
 }
 async function vectorEdit(req) {
-  const r = await post("/api/vector/edit", { id: S.vedit.id, ...req });
-  if (!r.ok) { toast(r.message, "err"); return; }
-  await reloadLayerGeometry(S.vedit.id, r.info); await loadEditParts(); renderLayerList(); redraw();
+  const id = S.vedit.id;
+  const r = await post("/api/vector/edit", { id, ...req });
+  if (!r.ok) { toast(r.message, "err"); return r; }
+  if (r.message) toast(r.message, "ok");
+  if ((r.stale || []).includes("domain") || layerFeedsBuild(id)) staleDomain();
+  if ((r.stale || []).includes("constraints")) await refreshConstraintSets();
+  await reloadLayerGeometry(id, r.info); if (S.vedit) await loadEditParts(); renderLayerList(); redraw();
+  return r;
 }
 function drawVectorEdit() {
   if (S.vmarks) for (const it of S.vmarks.issues) {
@@ -1597,6 +1639,9 @@ function drawVectorEdit() {
     for (let i = 0; i < xy.length; i += 2) { const [sx, sy] = toScreen(xy[i], xy[i + 1]); if (sx < -5 || sy < -5 || sx > S.W + 5 || sy > S.H + 5) continue;
       ov.fillStyle = dg && i / 2 === dg.local ? "#d9822b" : "#fff"; ov.fillRect(sx - 3, sy - 3, 6, 6); ov.strokeStyle = "#141633"; ov.lineWidth = 1; ov.strokeRect(sx - 3, sy - 3, 6, 6); }
   }
+  const f = S.vedit && S.vedit.first;
+  if (f) { const P = S.vedit.parts.find(x => x.part === f.part && x.start === f.P.start) || f.P, xy = P.xy;
+    if (xy && 2 * f.local + 1 < xy.length) { const [sx, sy] = toScreen(xy[2 * f.local], xy[2 * f.local + 1]); ov.beginPath(); ov.arc(sx, sy, 7, 0, 2 * Math.PI); ov.lineWidth = 2.5; ov.strokeStyle = "#d32f2f"; ov.stroke(); } }
 }
 function renderLayerList() {
   const boxes = { mesh: $("layers-mesh"), in: $("layers-in"), built: $("layers-built"), oth: $("layers-oth") };
@@ -2349,6 +2394,12 @@ mapEl.addEventListener("mousedown", (e) => {
   if (S.drawing && S.drawing.kind === "box") { S.drawing.pts = [m, m]; drag = { box: true }; return; }
   if (S.shape) { const h = shapeHit(sx, sy); if (h) { S.shapeDrag = { h, sx, sy, moved: false }; drag = { shape: true }; return; } }
   if (S.cedit && !S.drawing && e.button === 0) { const u = csMouseDown(sx, sy, m); if (u === "drag") { drag = { cedit: true }; return; } if (u) { drag = { cclick: true }; return; } }
+  if (S.vedit && !S.drawing && e.button === 0 && S.vedit.tool === "range") { const h = vHit(sx, sy);
+    if (h) { e.preventDefault(); const f = S.vedit.first;
+      if (!f) { S.vedit.first = h; redrawOverlay(); }
+      else if (f.part !== h.part) { toast("Click a second point on the same line.", "err"); }
+      else { S.vedit.first = null; vectorEdit({ op: "delete_range", part: h.part, index: f.index, index2: h.index, way: e.shiftKey ? "long" : "short" }); }
+      drag = null; return; } }
   if (S.vedit && !S.drawing && e.button === 0) { const h = vHit(sx, sy);
     if (h) { if (e.altKey) { vectorEdit({ op: "delete", part: h.part, index: h.index }); drag = null; return; }
       S.vdrag = { part: h.part, index: h.index, local: h.local, run: h.P, m: null, sx, sy }; drag = { vedit: true }; return; } }
@@ -2557,6 +2608,7 @@ function finishPoly() {
     if (st && pts.length >= 3) { st.settings.zone_merc = pts.map(p => [...p]); renderNestPlan(); nestChanged(st); }
     S.drawing = null; setDrawButtons(); redraw(); return;
   }
+  if (purpose === "vedit-area") { vedArea(pts); redraw(); return; }
   if (purpose === "cs-line") { if (pts.length >= 2 && S.cedit) csEdit({ op: "add_line", pts }); S.drawing = null; setDrawButtons();
     if (S.cedit) setCsTool("draw"); redraw(); return; }
   if (purpose === "attr-points" && pts.length >= 1) attractorFromDrawing(pts, "points");
@@ -2566,6 +2618,7 @@ function finishPoly() {
 }
 function finishBox() {
   const [a, b] = S.drawing.pts;
+  if (S.drawing.purpose === "vedit-area") { if (Math.abs(a[0] - b[0]) * scale() > 4 && Math.abs(a[1] - b[1]) * scale() > 4) vedArea(boxPts(a, b)); else setVTool("box"); redraw(); return; }
   if (Math.abs(a[0] - b[0]) * scale() > 4 && Math.abs(a[1] - b[1]) * scale() > 4) {
     if (S.drawing.purpose === "nest") startShapeEdit({ box: true, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], hw: Math.abs(a[0] - b[0]) / 2, hh: Math.abs(a[1] - b[1]) / 2, angle: 0 });
     else setSelection({ type: "polygon", coords: boxPts(a, b) });

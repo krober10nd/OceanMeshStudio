@@ -289,3 +289,13 @@ def test_layer_remove(tmp_path):
 
 def test_constraint_set_delete():
     run_part("cset_delete", _constraint_state())
+
+
+def test_shoreline_edit(tmp_path):
+    import json
+    from oceanmeshstudio.gui.server import State
+    coast = tmp_path / "coast.geojson"
+    coast.write_text(json.dumps({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {"name": "shore"},
+                     "geometry": {"type": "LineString", "coordinates": [[-75.5 + 0.01 * k, 38.3 + 0.002 * (k % 3)] for k in range(60)]}}]}))
+    run_part("shoreline_edit", State(None, None), {"COAST": str(coast)})
+    assert (tmp_path / "coast_edited.geojson").exists()

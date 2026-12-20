@@ -16,6 +16,8 @@ Author: Keith Roberts.
 from __future__ import annotations
 
 import json
+import re
+import shutil
 import math
 import threading
 import time
@@ -1450,7 +1452,19 @@ class State:
                 info = L.info
                 e = {"id": lid, "kind": info["kind"], "name": info["name"], "ui": ui.get(str(lid), {})}
                 src = info.get("path") or ""
-                if src and Path(src).exists():
+                if L.kind == "lines" and getattr(L, "edited", False):    # edits not saved to a file: kept in the project
+                    e["parts"] = [np.asarray(q, float).round(10).tolist() for q in L.parts]
+                    e["closed"] = [bool(c) for c in L.closed]
+                    e["notes"] = ["edited, not saved to a file"]
+                    e["edited_from"] = info.get("edited_from") or src
+                    if L.records is not None and L.rec_of is not None:
+                        e["records"], e["rec_of"], e["fields"] = L.records, list(L.rec_of), L.fields
+                    try:
+                        e["crs_spec"] = L.crs.spec() if L.crs is not None else None
+                    except ValueError:
+                        e["crs_spec"] = None
+                    embedded += 1
+                elif src and Path(src).exists():
                     e["path"] = str(Path(src).resolve())
                     try:
                         e["path_rel"] = os.path.relpath(Path(src).resolve(), pdir.resolve())
@@ -1565,8 +1579,19 @@ class State:
                         L._crs_arg = e.get("crs")
                         L.name = e.get("name") or L.name
                     elif e.get("parts"):
-                        L = G.LineLayer(e.get("name") or "lines", "", G.CRS.geographic(),
-                                        [np.asarray(q, float) for q in e["parts"]], list(e.get("closed") or []), list(e.get("notes") or []))
+                        crs = G.CRS.geographic()
+                        if e.get("crs_spec"):
+                            try:
+                                crs = G.CRS.parse(e["crs_spec"]) or crs
+                            except Exception:
+                                pass
+                        L = G.LineLayer(e.get("name") or "lines", "", crs,
+                                        [np.asarray(q, float).reshape(-1, 2) for q in e["parts"]], list(e.get("closed") or []), list(e.get("notes") or []))
+                        if e.get("records") is not None and e.get("rec_of") is not None:
+                            L.records, L.rec_of = e["records"], list(e["rec_of"])
+                            L.fields = [tuple(f) for f in e["fields"]] if e.get("fields") else None
+                        if e.get("edited_from"):
+                            L.edited, L.saved_edits = True, False
                     else:
                         missing.append(e.get("path") or e.get("name"))
                         continue
@@ -1576,6 +1601,9 @@ class State:
                     info = {k: v for k, v in info.items() if k != "ok"}
                     if e.get("contour_labels"):
                         info["contour_labels"] = e["contour_labels"]; info["levels"] = e.get("levels")
+                    if e.get("edited_from"):                   # unsaved edits: Save still writes beside or over the original
+                        info["edited_from"] = L.info["edited_from"] = e["edited_from"]
+                        info["edited"] = L.info["edited"] = True
                     idmap[str(e["id"])] = info["id"]
                     out_layers.append({"info": info, "ui": e.get("ui") or {}, "old_id": e["id"]})
                 except Exception as ex:                    # one bad layer should not stop the rest
@@ -2333,9 +2361,77 @@ class State:
                                 "xy": m.round(12).ravel().tolist()})
             return {"ok": True, "parts": out, "n": int(n)}
 
+    # -- editing a line layer's points: every edit replaces some parts by pieces; undo restores those parts only
+    @staticmethod
+    def _replace_parts(L, repl):
+        """repl: {part index: [(points, closed), ...]} (an empty list deletes the part).  Returns the undo record."""
+        K = sorted(repl)
+        rec_of = L.rec_of
+        old = [(L.parts[k], L.closed[k], rec_of[k] if rec_of is not None else None) for k in K]
+        parts, closed, recs, npieces = [], [], [] if rec_of is not None else None, []
+        last = 0
+        for k in K:
+            parts += L.parts[last:k]; closed += L.closed[last:k]
+            if recs is not None:
+                recs += rec_of[last:k]
+            pieces = repl[k]
+            npieces.append(len(pieces))
+            for q, c in pieces:
+                parts.append(q); closed.append(bool(c))
+                if recs is not None:
+                    recs.append(rec_of[k])
+            last = k + 1
+        parts += L.parts[last:]; closed += L.closed[last:]
+        if recs is not None:
+            recs += rec_of[last:]
+        L.parts, L.closed, L.rec_of = parts, closed, recs
+        return (K, old, npieces)
+
+    @staticmethod
+    def _undo_parts(L, rec):
+        K, old, npieces = rec
+        parts, closed, recs = [], [], [] if L.rec_of is not None else None
+        pos, shift = 0, 0
+        for k, (q, c, r), n in zip(K, old, npieces):
+            new_k = k + shift                       # where the pieces of part k start now
+            parts += L.parts[pos:new_k]; closed += L.closed[pos:new_k]
+            if recs is not None:
+                recs += L.rec_of[pos:new_k]
+            parts.append(q); closed.append(c)
+            if recs is not None:
+                recs.append(r)
+            pos = new_k + n
+            shift += n - 1
+        parts += L.parts[pos:]; closed += L.closed[pos:]
+        if recs is not None:
+            recs += L.rec_of[pos:]
+        L.parts, L.closed, L.rec_of = parts, closed, recs
+
+    @staticmethod
+    def _open_runs(q, keep, ring):
+        """The runs of kept points of a part (at least two points each); a ring with points removed is opened,
+        starting after a removed run."""
+        n = len(q)
+        if keep.all():
+            return None
+        if ring:
+            first_gone = int(np.flatnonzero(~keep)[0])
+            order = np.roll(np.arange(n), -(first_gone + 1))
+            q, keep = q[order], keep[order]
+        runs = []
+        edges = np.flatnonzero(np.diff(np.r_[0, keep.astype(np.int8), 0]))
+        for a, b in zip(edges[::2], edges[1::2]):
+            if b - a >= 2:
+                runs.append((q[a:b].copy(), False))
+        return runs
+
     def vector_edit(self, req):
-        """Move, insert or delete one point of a line layer, or undo the last such edit.  For a closed ring
-        stored with its first point repeated at the end, both copies move together."""
+        """Edit the points of a line layer, or undo the last edit (up to 100):
+        move / insert / delete one point; delete_part; delete_range (the points between two points of a part:
+        an open line is split in two, a ring is opened, by default the shorter way round, way='long' the other);
+        delete_area (every point inside a polygon given in map coordinates, over the whole layer: lines split and
+        rings opened where points go).  Pieces of fewer than two points are dropped; each piece keeps its part's
+        attributes.  For a closed ring stored with its first point repeated at the end, both copies move together."""
         with self.lock:
             try:
                 L = self._line_layer(req["id"])
@@ -2343,79 +2439,232 @@ class State:
                 return {"ok": False, "message": str(e)}
             op = req.get("op")
             hist = L.__dict__.setdefault("_edits", [])
+            note = ""
             if op == "undo":
                 if not hist:
                     return {"ok": False, "message": "No point edit to undo on this layer."}
-                L.parts, L.closed = hist.pop()
+                self._undo_parts(L, hist.pop())
+            elif op == "delete_area":
+                poly = np.asarray(req.get("polygon") or [], float)
+                if len(poly) < 3:
+                    return {"ok": False, "message": "Draw an area first."}
+                pl = merc_to_lonlat(poly[:, 0], poly[:, 1])
+                box = [float(pl[:, 0].min()), float(pl[:, 1].min()), float(pl[:, 0].max()), float(pl[:, 1].max())]
+                repl, n_gone = {}, 0
+                for k in self._parts_in(L, box):
+                    q = np.asarray(L.parts[k], float)
+                    ins = points_in_polygon(q, pl)
+                    if not ins.any():
+                        continue
+                    ring = bool(L.closed[k])
+                    if ring and len(q) > 1 and np.array_equal(q[0], q[-1]):
+                        q, ins = q[:-1], ins[:-1]
+                    n_gone += int(ins.sum())
+                    repl[int(k)] = self._open_runs(q, ~ins, ring) or []
+                if not repl:
+                    return {"ok": False, "message": "No point of this layer lies in the drawn area."}
+                hist.append(self._replace_parts(L, repl))
+                note = f"deleted {n_gone:,} points in the area ({len(repl):,} parts changed)"
             else:
                 k, i = int(req["part"]), int(req.get("index", 0))
                 if not 0 <= k < len(L.parts):
                     return {"ok": False, "message": "No such part."}
                 q = np.asarray(L.parts[k], float).copy()
-                rep = len(q) > 1 and bool(L.closed[k]) and np.array_equal(q[0], q[-1])
-                hist.append(([p for p in L.parts], list(L.closed)))
-                del hist[:-30]
+                ring = bool(L.closed[k])
+                rep = len(q) > 1 and ring and np.array_equal(q[0], q[-1])
                 if op in ("move", "insert"):
                     ll = merc_to_lonlat(np.array([req["x"]]), np.array([req["y"]]))[0]
                 if op == "move":
                     q[i] = ll
                     if rep and i in (0, len(q) - 1):
                         q[0] = q[-1] = ll
+                    pieces = [(q, ring)]
                 elif op == "insert":                 # after point i
-                    q = np.insert(q, i + 1, ll, axis=0)
+                    pieces = [(np.insert(q, i + 1, ll, axis=0), ring)]
                 elif op == "delete":
                     if len(q) <= (4 if rep else 2):
-                        hist.pop()
                         return {"ok": False, "message": "That would leave too few points; delete the part instead."}
                     q = np.delete(q, i, axis=0)
-                    if rep and i == 0:
+                    if rep and i in (0, len(q)):
                         q[-1] = q[0]
-                    elif rep and i == len(q):
-                        q[-1] = q[0]
+                    pieces = [(q, ring)]
                 elif op == "delete_part":
-                    parts = [p for j, p in enumerate(L.parts) if j != k]
-                    closed = [c for j, c in enumerate(L.closed) if j != k]
-                    L.parts, L.closed = parts, closed
-                    q = None
+                    pieces = []
+                elif op == "delete_range":
+                    j = int(req["index2"])
+                    if rep:
+                        q = q[:-1]
+                    n = len(q)
+                    i, j = i % n, j % n
+                    if i == j:
+                        return {"ok": False, "message": "Click two different points of the same line."}
+                    keep = np.ones(n, bool)
+                    if ring:
+                        fwd = (j - i) % n - 1                 # points strictly between i and j going forward
+                        back = (i - j) % n - 1
+                        go_fwd = (fwd <= back) != (req.get("way") == "long")
+                        a, b = (i, j) if go_fwd else (j, i)
+                        idx = (a + 1 + np.arange((b - a) % n - 1)) % n
+                    else:
+                        a, b = min(i, j), max(i, j)
+                        idx = np.arange(a + 1, b)
+                    if not len(idx):
+                        return {"ok": False, "message": "There are no points between those two."}
+                    keep[idx] = False
+                    if ring:                              # the ring becomes one line from b round to a
+                        order = (b + np.arange(n - len(idx))) % n
+                        pieces = [(q[order], False)] if len(order) >= 2 else []
+                    else:
+                        pieces = self._open_runs(q, keep, False)
+                        # the two clicked points stay as the ends of the two pieces (a run of one point is dropped)
+                    note = f"deleted {len(idx):,} points"
                 else:
-                    hist.pop()
                     return {"ok": False, "message": f"unknown edit {op!r}"}
-                if q is not None:
-                    parts = list(L.parts); parts[k] = q; L.parts = parts
+                hist.append(self._replace_parts(L, {k: pieces}))
+            del hist[:-100]
+            feeds = self._layer_feeds(L)
+            if "constraints" in feeds:                    # sets made from it are out of date
+                for r in (self.build.get("csets") or {}).get("sets", []):
+                    r["built"] = None
             L.edited = True
+            L.saved_edits = False
             self._pack_lines(L, L.info)
             if "(edited)" not in L.info["name"]:
                 L.info["name"] += " (edited)"
+            L.info["edited"] = True
             for key in ("_vcheck",):
                 L.__dict__.pop(key, None)
-            return {"ok": True, "info": L.info, "undo": len(hist)}
+            return {"ok": True, "info": L.info, "undo": len(hist), "message": note, "stale": sorted(feeds)}
+
+    def _layer_feeds(self, L):
+        """Which built steps used a layer: 'domain' (an outline, shoreline, channel or elevation model of a nest in
+        the last domain build) and/or 'constraints' (a constraint line of a nest)."""
+        out = set()
+        D = self.build.get("domain")
+        if D is not None:
+            for d in D.data:
+                if any(x is L for x in list(d.nest.shorelines) + list(d.nest.dems) + list(d.nest.channels)):
+                    out.add("domain")
+                if any(x is L for x in d.nest.constraints):
+                    out.add("constraints")
+        lid = next((i for i, M in self.layers.items() if M is L), None)
+        if any(str(n.get("outline")) == str(lid) for n in self.build.get("nests") or []):
+            out.add("domain")
+        return out
+
+    SIDE_FILES = (".shp", ".shx", ".dbf", ".prj", ".cpg", ".sbn", ".sbx", ".qix", ".shp.xml")
+
+    @staticmethod
+    def _prj_text(L, source):
+        """The coordinate system definition to write a layer back in its own coordinates: the original .prj, else
+        one from pyproj (optional); None when neither exists (the file is then written in longitude/latitude)."""
+        crs = L.crs
+        if crs is None or crs.kind == "geographic":
+            return None
+        if source is not None:
+            prj = Path(source).with_suffix(".prj")
+            if prj.exists():
+                return prj.read_text(errors="replace")
+        try:
+            import pyproj
+            c = getattr(crs, "_proj", None) or (pyproj.CRS.from_epsg(crs.epsg) if crs.epsg else None)
+            return pyproj.CRS(c).to_wkt("WKT1_ESRI") if c is not None else None
+        except Exception:
+            return None
 
     def vector_save(self, req):
-        """Write a line layer to a shapefile or GeoJSON file (longitude/latitude, WGS84): rings as polygons,
-        open lines as lines (in a second file named ..._lines when the layer has both)."""
+        """Write a line layer to a shapefile or GeoJSON file, rings as polygons and open lines as lines (in a second
+        file named ..._lines when the layer has both), each feature with its attributes.
+        mode 'beside' (Save): next to the original as <name>_edited (then the layer reads from that file, and later
+        Saves write there); 'over': over the original after copying it once to <name>.original.*; 'as' (default):
+        to req['path'].  The file is in the layer's own coordinate system (the original .prj, or pyproj's
+        definition), else in longitude/latitude, which the message says."""
         with self.lock:
             try:
                 L = self._line_layer(req["id"])
             except ValueError as e:
                 return {"ok": False, "message": str(e)}
-            p = Path(clean_path(req["path"]))
+            mode = req.get("mode") or "as"
+            src = L.info.get("edited_from") or L.info.get("path") or L.path or ""
+            src = Path(src) if src else None
             over = bool(req.get("overwrite"))
-            rings = [q for q, c in zip(L.parts, L.closed) if c and len(q) >= 3]
-            lines = [q for q, c in zip(L.parts, L.closed) if not (c and len(q) >= 3) and len(q) >= 2]
+            note = ""
+            if mode in ("beside", "over"):
+                if src is None:
+                    return {"ok": False, "message": "This layer has no file of its own: use Save as."}
+                ext = src.suffix.lower() if src.suffix.lower() in (".shp", ".geojson", ".json") else ".shp"
+                if mode == "beside":
+                    target = getattr(L, "save_target", None)
+                    if target is None and re.search(r"_edited\d*$", src.stem):
+                        target = src.with_suffix(ext)       # already an edited copy (a reopened project): save there
+                    if target is None:
+                        stem = src.stem
+                        k = 1
+                        while True:
+                            cand = src.with_name(f"{stem}_edited{'' if k == 1 else k}{ext}")
+                            if not cand.exists() and not cand.with_name(cand.stem + "_lines" + ext).exists():
+                                break
+                            k += 1
+                        target = cand
+                    p, over = Path(target), True
+                else:
+                    p, over = src.with_suffix(ext), True
+                    backup = [f for f in (src.with_suffix(x) for x in self.SIDE_FILES if not x.startswith(".shp.")) if f.exists()]
+                    if not any(f.with_name(src.stem + ".original" + f.suffix).exists() for f in backup):
+                        for f in backup:
+                            shutil.copy2(f, f.with_name(src.stem + ".original" + f.suffix))
+                        note = f"; the original was copied once to {src.stem}.original{src.suffix}"
+            else:
+                if not req.get("path"):
+                    return {"ok": False, "message": "Choose a file to save to."}
+                p = Path(clean_path(req["path"]))
+            prj = self._prj_text(L, src)
+            crs = L.crs if prj else None
+            recs, rec_of = L.records, L.rec_of
+            def feats(want_ring):
+                out, by_rec = [], {}
+                for k, (q, c) in enumerate(zip(L.parts, L.closed)):
+                    ring = bool(c) and len(q) >= 3
+                    if ring != want_ring or len(q) < (3 if ring else 2):
+                        continue
+                    q = np.asarray(q, float)
+                    if ring and len(q) > 1 and np.array_equal(q[0], q[-1]):
+                        q = q[:-1]
+                    if recs is not None and rec_of is not None:
+                        r = rec_of[k]
+                        if r in by_rec:                  # parts of one feature stay one feature (rings and holes)
+                            out[by_rec[r]][0].append(q)
+                        else:
+                            by_rec[r] = len(out)
+                            out.append(([q], dict(recs[r])))
+                    else:
+                        out.append(([q], {"part": k + 1}))
+                return out
+            rings, lines = feats(True), feats(False)
             written = []
             try:
                 if rings:
-                    written.append(G.write_features(p, [([q], {"part": k + 1}) for k, q in enumerate(rings)], polygons=True, overwrite=over))
+                    written.append(G.write_features(p, rings, polygons=True, overwrite=over, crs=crs, prj=prj, fields=L.fields))
                 if lines:
                     lp = p if not rings else p.with_name(p.stem + "_lines" + (p.suffix or ".shp"))
-                    written.append(G.write_features(lp, [([q], {"part": k + 1}) for k, q in enumerate(lines)], polygons=False, overwrite=over))
+                    written.append(G.write_features(lp, lines, polygons=False, overwrite=over, crs=crs, prj=prj, fields=L.fields))
             except FileExistsError as e:
                 return {"ok": False, "message": str(e)}
             if not written:
                 return {"ok": False, "message": "The layer has nothing to save."}
-            msg = f"Saved {L.info['name']} to " + " and ".join(map(str, written))
+            where = "in " + L.crs.label if prj else "in longitude/latitude (WGS84)" + (
+                " because its coordinate system could not be written (install pyproj to keep it)" if L.crs is not None and L.crs.kind != "geographic" else "")
+            if mode in ("beside", "over"):
+                L.save_target = Path(written[0])
+                if src is not None:
+                    L.info["edited_from"] = str(src)
+                L.path = L.info["path"] = str(written[0])
+                L.edited, L.saved_edits = False, True
+                L.info["name"] = L.name = L.info["name"].replace(" (edited)", "")
+                L.info["edited"] = False
+            msg = f"Saved {L.info['name']} to " + " and ".join(map(str, written)) + f", {where}" + note
             self.log.append(msg)
-            return {"ok": True, "message": msg, "files": [str(w) for w in written]}
+            return {"ok": True, "message": msg, "files": [str(w) for w in written], "info": L.info}
 
     @staticmethod
     def parse_levels(text):

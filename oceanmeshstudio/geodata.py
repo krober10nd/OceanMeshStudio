@@ -81,6 +81,9 @@ class LineLayer:
     closed: list                # True for polygon rings
     notes: list = field(default_factory=list)
     kind: str = "lines"
+    records: list | None = None # attributes of each feature (shapefile .dbf record, GeoJSON properties)
+    rec_of: list | None = None  # the feature (index into records) each part belongs to
+    fields: list | None = None  # the .dbf field definitions read: (name, type, size, decimals)
 
     @property
     def n_vertices(self):
@@ -125,10 +128,11 @@ def read_shapefile(path, crs=None):
     if len(data) < 100 or struct.unpack(">i", data[:4])[0] != 9994:
         raise ValueError(f"{path} is not a shapefile")
     shape_type = struct.unpack("<i", data[32:36])[0]
-    parts, closed = [], []
+    parts, closed, rec_of = [], [], []
     pos = 100
     n = len(data)
     nrec = 0
+    nrec_shapes = 0
     while pos + 8 <= n:
         nrec += 1
         if nrec % 5000 == 0:
@@ -138,9 +142,12 @@ def read_shapefile(path, crs=None):
         pos += 8 + 2 * clen
         if len(rec) < 4:
             continue
+        nrec_shapes += 1
+        rk = nrec_shapes - 1
         st = struct.unpack("<i", rec[:4])[0]
         if st == 0:
             continue
+        n0 = len(parts)
         if st in (3, 5, 13, 15, 23, 25):
             nparts, npts = struct.unpack("<ii", rec[36:44])
             idx = np.frombuffer(rec[44:44 + 4 * nparts], "<i4")
@@ -158,8 +165,50 @@ def read_shapefile(path, crs=None):
             npts = struct.unpack("<i", rec[36:40])[0]
             for p in np.frombuffer(rec[40:40 + 16 * npts], "<f8").reshape(npts, 2):
                 parts.append(p.reshape(1, 2).copy()); closed.append(False)
+        rec_of += [rk] * (len(parts) - n0)
     notes = [f"{len(parts):,} parts read (shape type {shape_type})"]
-    return _finish_lines(path.stem, path, parts, closed, _prj_for(path), crs, notes, "the .prj file")
+    L = _finish_lines(path.stem, path, parts, closed, _prj_for(path), crs, notes, "the .prj file")
+    try:
+        fields, records = read_dbf(path.with_suffix(".dbf"))
+    except (OSError, ValueError, struct.error):
+        fields, records = None, None
+    if records is not None and len(records) == nrec_shapes and rec_of:
+        L.fields, L.records, L.rec_of = fields, records, rec_of
+    return L
+
+
+def read_dbf(path):
+    """A dBASE III attribute table: ([(name, type, size, decimals)], [record dicts]).  Types C (text), N and F
+    (numbers: int without decimals), L (True/False/None) and D (YYYYMMDD text); deleted records are kept empty
+    so that records stay in step with the shapes."""
+    data = Path(path).read_bytes()
+    n, hdr, rlen = struct.unpack("<IHH", data[4:12])
+    fields, pos = [], 32
+    while pos < hdr - 1 and data[pos] != 0x0D:
+        name = data[pos:pos + 11].split(b"\0")[0].decode("latin-1").strip()
+        typ, size, dec = chr(data[pos + 11]), data[pos + 16], data[pos + 17]
+        fields.append((name, typ, int(size), int(dec)))
+        pos += 32
+    recs = []
+    for k in range(n):
+        r = data[hdr + k * rlen:hdr + (k + 1) * rlen]
+        if len(r) < rlen:
+            break
+        out, o = {}, 1
+        for name, typ, size, dec in fields:
+            raw = r[o:o + size].decode("latin-1").strip()
+            o += size
+            if typ in "NF":
+                try:
+                    out[name] = None if raw in ("", "*" * len(raw)) else (int(float(raw)) if dec == 0 and "." not in raw and "e" not in raw.lower() else float(raw))
+                except ValueError:
+                    out[name] = None
+            elif typ == "L":
+                out[name] = True if raw[:1] in "YyTt" and raw else False if raw[:1] in "NnFf" and raw else None
+            else:
+                out[name] = raw
+        recs.append(out)
+    return fields, recs
 
 
 def read_geojson(path, crs=None):
@@ -198,18 +247,24 @@ def read_geojson(path, crs=None):
             a = np.array(c, float).reshape(-1, len(c) if t == "Point" else len(c[0]))[:, :2]
             for p in a:
                 parts.append(p.reshape(1, 2)); closed.append(False)
-    if g.get("type") == "FeatureCollection":
-        for f in g.get("features", []):
+    records, rec_of = [], []
+    feats = g.get("features", []) if g.get("type") == "FeatureCollection" else [g] if g.get("type") == "Feature" else None
+    if feats is not None:
+        for f in feats:
+            n0 = len(parts)
             geom(f.get("geometry"))
-    elif g.get("type") == "Feature":
-        geom(g.get("geometry"))
+            rec_of += [len(records)] * (len(parts) - n0)
+            records.append(dict(f.get("properties") or {}))
     else:
         geom(g)
     # RFC 7946 GeoJSON is always longitude/latitude unless an older crs member says otherwise
     if declared is None:
         declared = CRS.geographic() if parts and np.all(np.abs(np.vstack(parts)) <= 360) else None
-    return _finish_lines(path.stem, path, parts, closed, declared, crs, [f"{len(parts):,} parts read"],
-                         "the GeoJSON crs member" if name else "the GeoJSON standard (longitude/latitude)")
+    L = _finish_lines(path.stem, path, parts, closed, declared, crs, [f"{len(parts):,} parts read"],
+                      "the GeoJSON crs member" if name else "the GeoJSON standard (longitude/latitude)")
+    if feats is not None and len(rec_of) == len(parts):
+        L.records, L.rec_of = records, rec_of
+    return L
 
 
 def read_kml(path, crs=None):
@@ -708,11 +763,18 @@ def _ring_ccw(p):
     return 0.5 * float(np.sum(x * np.roll(y, -1) - np.roll(x, -1) * y)) > 0
 
 
-def write_features(path, features, polygons=True, overwrite=False):
-    """Write features in longitude/latitude (WGS84) to an ESRI shapefile (.shp with .shx, .dbf and .prj) or a
-    GeoJSON file, chosen by the extension.  Each feature is (parts, properties): parts a list of (k, 2) arrays
-    (polygon rings, or lines when polygons is False), properties a dict of text or numbers."""
+def write_features(path, features, polygons=True, overwrite=False, crs=None, prj=None, fields=None):
+    """Write features to an ESRI shapefile (.shp with .shx, .dbf and .prj) or a GeoJSON file, chosen by the
+    extension.  Each feature is (parts, properties): parts a list of (k, 2) arrays of longitude/latitude (polygon
+    rings, or lines when polygons is False), properties a dict of text or numbers.  The file is in longitude/latitude
+    (WGS84) unless `crs` (projected) and `prj` (its .prj text, e.g. the original file's) are given: the points are
+    then projected to it and `prj` is written.  `fields` (as read_dbf gives them) keeps the original attribute columns."""
     p = Path(path).expanduser()
+    if crs is not None and (getattr(crs, "kind", "geographic") == "geographic" or not prj):
+        crs = None                                # longitude/latitude, or no definition to write: WGS84
+    if crs is not None:
+        features = [([crs.from_lonlat(np.asarray(q, float)[:, 0], np.asarray(q, float)[:, 1]) for q in parts], props)
+                    for parts, props in features]
     ext = p.suffix.lower()
     if ext not in (".shp", ".geojson", ".json"):
         p, ext = p.with_suffix(".shp"), ".shp"
@@ -735,7 +797,10 @@ def write_features(path, features, polygons=True, overwrite=False):
                 lines = [q.round(9).tolist() for q in parts]
                 geom = {"type": "LineString", "coordinates": lines[0]} if len(lines) == 1 else {"type": "MultiLineString", "coordinates": lines}
             out.append({"type": "Feature", "properties": props, "geometry": geom})
-        p.write_text(json.dumps({"type": "FeatureCollection", "features": out}))
+        doc = {"type": "FeatureCollection", "features": out}
+        if crs is not None and getattr(crs, "epsg", None):
+            doc["crs"] = {"type": "name", "properties": {"name": f"urn:ogc:def:crs:EPSG::{crs.epsg}"}}
+        p.write_text(json.dumps(doc))
         return str(p)
     # shapefile: polygons (type 5, outer rings clockwise) or polylines (type 3)
     st = 5 if polygons else 3
@@ -765,8 +830,12 @@ def write_features(path, features, polygons=True, overwrite=False):
         for k in props:
             if k not in keys:
                 keys.append(k)
+    if fields:                                   # the original columns first, as they were
+        known = [f[0] for f in fields]
+        keys = known + [k for k in keys if k not in known]
     numeric = {k: all(isinstance(pr.get(k), (int, float)) and not isinstance(pr.get(k), bool) for _, pr in feats if pr.get(k) is not None) for k in keys}
-    fields = [(k[:10], "N" if numeric[k] else "C", 19 if numeric[k] else 80, 6 if numeric[k] else 0) for k in keys]
+    given = {f[0]: f for f in fields or []}
+    fields = [given.get(k) or (k[:10], "N" if numeric[k] else "C", 19 if numeric[k] else 80, 6 if numeric[k] else 0) for k in keys]
     rec_len = 1 + sum(f[2] for f in fields)
     hdr_len = 32 + 32 * len(fields) + 1
     t = time.gmtime()
@@ -778,14 +847,16 @@ def write_features(path, features, polygons=True, overwrite=False):
         dbf += b" "
         for (name, typ, size, dec), k in zip(fields, keys):
             v = props.get(k)
-            if typ == "N":
-                txt = "" if v is None else f"{float(v):{size}.{dec}f}"
+            if typ in "NF":
+                txt = "" if v is None else (f"{int(v):{size}d}" if dec == 0 and float(v).is_integer() else f"{float(v):{size}.{dec}f}")
                 dbf += txt[:size].rjust(size).encode("ascii")
+            elif typ == "L":
+                dbf += (b"?" if v is None else b"T" if v else b"F")
             else:
                 dbf += ("" if v is None else str(v)).encode("latin-1", "replace")[:size].ljust(size)
     dbf += b"\x1a"
     p.with_suffix(".dbf").write_bytes(bytes(dbf))
-    p.with_suffix(".prj").write_text(WGS84_PRJ)
+    p.with_suffix(".prj").write_text(prj if crs is not None else WGS84_PRJ)
     return str(p)
 
 

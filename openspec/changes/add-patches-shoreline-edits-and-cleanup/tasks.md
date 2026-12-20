@@ -35,20 +35,20 @@
 - [x] Guide text
 
 ## Part D: edit imported shorelines
-- [ ] .dbf attributes read and written; GeoJSON properties kept; records follow splits and deletions
-- [ ] `delete_range` and `delete_area` (server side, any size); 100 undo steps storing changed parts only
-- [ ] Page: Delete a section (two clicks, Shift for the other way), Delete in an area (polygon or box), counts in a toast
-- [ ] Save (beside as `<name>_edited` by default, over with a one-time backup, as), in the layer's own coordinate system; layer reads
+- [x] .dbf attributes read and written; GeoJSON properties kept; records follow splits and deletions
+- [x] `delete_range` and `delete_area` (server side, any size); 100 undo steps storing changed parts only
+- [x] Page: Delete a section (two clicks, Shift for the other way), Delete in an area (polygon or box), counts in a toast
+- [x] Save (beside as `<name>_edited` by default, over with a one-time backup, as), in the layer's own coordinate system; layer reads
       from the saved file
-- [ ] Projects embed unsaved edits; edits and saves mark steps out of date
-- [ ] Tests:
-  - [ ] section deletion on an open line and on a ring
-  - [ ] area deletion on a 1-million-point layer
-  - [ ] round trip of a UTM shapefile with attributes (same coordinates to 1 mm, same records)
-  - [ ] project keeps unsaved edits
-  - [ ] staleness
-  - [ ] browser check `shoreline_edit.js`
-- [ ] Guide text
+- [x] Projects embed unsaved edits; edits and saves mark steps out of date
+- [x] Tests:
+  - [x] section deletion on an open line and on a ring
+  - [x] area deletion on a 1-million-point layer
+  - [x] round trip of a UTM shapefile with attributes (same coordinates to 1 mm, same records)
+  - [x] project keeps unsaved edits
+  - [x] staleness
+  - [x] browser check `shoreline_edit.js`
+- [x] Guide text
 
 ## Part E: delete constraint sets
 - [x] `/api/constraints/delete` (one nest or all), undoable; question for hand edits

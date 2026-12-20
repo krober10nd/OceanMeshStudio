@@ -555,8 +555,24 @@ on the map (red: errors, orange: warnings, grey: notes) and the first ones are l
 itself; ends are joined; rings closed; spikes, repeats, copies and specks removed), optionally thinned with
 the Douglas-Peucker rule to a tolerance in metres; crossings between different lines are reported, not fixed,
 because they need a decision. *Edit points* edits the layer itself: drag a point, double-click a line to add
-one, Alt-click a point to delete it, Ctrl+Z to undo, Esc to stop (zoom in until the view holds fewer than
-30,000 points). *Save as* writes the layer to a shapefile or GeoJSON file in longitude/latitude. The whole
+one, Alt-click a point to delete it, Ctrl+Z to undo (up to 100 edits), Esc to stop (zoom in until the view holds
+fewer than 30,000 points). While editing, two more tools delete whole stretches:
+- **Delete a section**: click two points of the same line; the points between them go. An open line is split in
+  two (the clicked points become the new ends); a ring is opened into a line, the shorter way round (Shift-click
+  the second point for the other way).
+- **Delete in an area** (or *&hellip; box*): draw a polygon (or drag a box); every point of the layer inside it is
+  deleted, including points not drawn at the current zoom, so it works on a whole GSHHS file. Lines are split and
+  rings opened where points go; pieces left with a single point are dropped.
+
+Each deletion is one Ctrl+Z step. Every piece keeps the attributes of the part it came from. An edited layer says
+*Edited, not saved to a file*; a project saved then keeps the edits in the project file. Editing a shoreline that
+a nest uses marks the domain and later steps out of date (a constraint layer: the constraint sets).
+**Save** writes the edited layer in its own format (shapefile or GeoJSON) and its own coordinate system, with the
+original .prj and attribute table: by default *next to the original* as `<name>_edited` (the layer then reads
+from that file, and later Saves write there), or *over the original*, which first copies the original once to
+`<name>.original.*`. Rings are written as polygons and lines as lines (a second `_lines` file when a layer has
+both, as when a ring was opened). When the coordinate system has no .prj and pyproj (optional) is not installed,
+the file is written in longitude/latitude and the message says so. *Save as* writes to a file you choose. The whole
 GSHHS full-resolution shoreline (9.3 million points) is checked in about a minute; a view in a few seconds.
 
 **Projecting a mesh.** Under the mesh layer, *Coordinates* shows the system the mesh is in. For a planar mesh
