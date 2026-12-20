@@ -1,20 +1,25 @@
 ## Part A: patches in Edit by hand
-- [ ] `meshops.patch(mesh, polygon, mode, size, domain, max_elems)`: removal, region to fill (mesh edges, meshing
+- [x] `meshops.patch(mesh, polygon, mode, size, domain, max_elems)`: removal, region to fill (mesh edges, meshing
       boundary, drawn edge), sizes (size function, neighbours, typed), fill, local flips and smoothing, stitch,
       boundaries, size warning above 20,000 elements (`allow_large`)
-- [ ] `remesh_patch` calls `patch(mode="remesh")`; Mesh operations uses it
-- [ ] `/api/patch` preview and accept; one undo step; mesh history entry
-- [ ] Edit by hand: Patch tool (mode, size, draw polygon or box, Preview, Accept, Discard, Esc)
-- [ ] `oceanmeshstudio patch mesh.14 out.14 --polygon poly.csv [--mode fill|remesh|both] [--size M] [--project p.om2c] [--allow-large]`
-- [ ] Tests:
-  - [ ] fill a gap between a mesh and its meshing boundary: valid, edge to edge, follows the boundary
-  - [ ] remesh poor elements: smallest quality rises
-  - [ ] sizes follow the size function to within 25 %
-  - [ ] constraint edges and weirs kept
-  - [ ] warning and confirmation above 20,000 elements
-  - [ ] `State` preview, accept, undo
-  - [ ] browser check `patch.js`
-- [ ] Guide text and a picture (a creek gap filled)
+- [x] `patch(mode="remesh")` is `remesh_patch` (now with the size function, constraint segments kept, weirs left alone);
+      Mesh operations calls `patch`, so both give the same result
+- [x] Fill density fixed: the patch fill started with four times too many points, so remeshed areas came out about
+      half the asked size; `fill_region(oversample=1)` for patches (the merge gap filler keeps 4)
+- [x] `/api/patch` preview and accept; one undo step; mesh history entry
+- [x] Edit by hand: Patch tool (mode, size, draw polygon or box, Preview, Accept, Discard, Esc)
+- [x] `oceanmeshstudio patch mesh.14 out.14 --polygon poly.csv [--mode fill|remesh|both] [--size M] [--allow-large]` (sizes typed or
+      from the neighbours; the size function and meshing boundary live in the viewer's build, and `meshops.patch` takes
+      them as `size_fn` and `domain`)
+- [x] Tests:
+  - [x] fill a gap between a mesh and its meshing boundary: valid, edge to edge, follows the boundary
+  - [x] remesh poor elements: smallest quality rises
+  - [x] sizes follow the size function to within 25 %
+  - [x] constraint edges kept (weirs: the existing remesh test keeps every boundary type and the weir)
+  - [x] warning and confirmation above 20,000 elements
+  - [x] `State` preview, accept, undo
+  - [x] browser check `patch.js`
+- [x] Guide text
 
 ## Part B: removing a layer removes everything about it
 - [x] `remove_layer(lid, dry_run)` with `uses`; clean-up of nests, stack, fields, nest plan, checks, edit history, lineage

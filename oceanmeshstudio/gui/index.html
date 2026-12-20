@@ -508,7 +508,7 @@
       <div id="seldesc" class="small">No selection.</div>
     </div></details>
     <details class="acc" id="i-hand"><summary>Edit by hand</summary><div class="body">
-      <div class="modes"><button id="movemode">Move nodes</button><button id="flipmode">Flip edges</button><button id="createmode">Create elements</button><button id="delmode">Delete by clicking</button></div>
+      <div class="modes"><button id="movemode">Move nodes</button><button id="flipmode">Flip edges</button><button id="createmode">Create elements</button><button id="delmode">Delete by clicking</button><button id="patchmode" title="Fill empty space or remesh a small area: draw it, preview, accept">Patch</button></div>
       <div class="hint" id="nomode" style="margin-top:6px">Choose a tool; its options appear here. Esc or clicking the tool again turns it off.</div>
       <div class="opts" id="opt-move">
         <div class="hint">Drag a node, or click it and nudge with the arrow keys (Shift: 10 px). A move stops before any element around the node becomes invalid.</div>
@@ -526,6 +526,15 @@
       <div class="opts" id="opt-create">
         <label class="row"><input type="checkbox" id="insertnode" checked> clicking empty space inserts a node</label>
         <div id="createinfo" class="small">Click three nodes (boundary nodes or inserted nodes) to make an element; it is refused if it would overlap the mesh.</div>
+      </div>
+      <div class="opts" id="opt-patch">
+        <div class="hint">For quick fixes in small areas. Draw the area, check the preview (new elements coloured by quality, removed ones outlined in red), then Accept (one undo step) or Discard.</div>
+        <div class="row"><label class="row" style="margin:0" title="Mesh the part of the area inside the meshing region that has no elements (a gap between the mesh and the shoreline, say)"><input type="radio" name="pmode" value="fill"> fill empty space</label>
+          <label class="row" style="margin:0 0 0 6px" title="Replace the elements whose centres are inside the area"><input type="radio" name="pmode" value="remesh"> remesh</label>
+          <label class="row" style="margin:0 0 0 6px"><input type="radio" name="pmode" value="both" checked> both</label></div>
+        <div class="row">sizes <select id="psize"><option value="sizefx">from the size function</option><option value="neighbours">like the neighbouring elements</option><option value="typed">this size:</option></select> <input type="number" id="ph" min="0" step="any" style="width:70px;display:none" placeholder="m"> <span id="phu" style="display:none">m</span></div>
+        <div class="row"><button id="pdraw">Draw polygon</button><button id="pbox">Draw box</button><button id="pprev">Preview</button><button id="pok" class="primary" disabled>Accept</button><button id="pno" disabled>Discard</button></div>
+        <div id="pinfo" class="small">The new elements join the mesh edge to edge and follow the meshing boundary where the area reaches past it.</div>
       </div>
       <div class="opts" id="opt-delete">
         <label class="row"><input type="checkbox" id="deldang" checked> also delete elements left dangling</label>
@@ -2015,7 +2024,7 @@ function drawOverlay() {
     if (age < 1.2) { const [sx, sy] = toScreen(S.flash.x, S.flash.y); ov.beginPath(); ov.arc(sx, sy, 10 + 30 * age, 0, 2 * Math.PI); ov.strokeStyle = `rgba(179,38,30,${1 - age / 1.2})`; ov.lineWidth = 3; ov.stroke(); redrawOverlay(); }
   }
   drawNestLabels();
-  drawVectorEdit();
+  drawVectorEdit(); drawPatch();
   drawShape();
   drawBcPick(path);
   if (S.smoothPreview) for (const part of S.smoothPreview.parts) {
@@ -2609,6 +2618,7 @@ function finishPoly() {
     S.drawing = null; setDrawButtons(); redraw(); return;
   }
   if (purpose === "vedit-area") { vedArea(pts); redraw(); return; }
+  if (purpose === "patch") { S.drawing = null; setDrawButtons(); if (pts.length >= 3) { S.patchArea = pts.map(p => [p[0], p[1]]); patchPreview(false); } redraw(); return; }
   if (purpose === "cs-line") { if (pts.length >= 2 && S.cedit) csEdit({ op: "add_line", pts }); S.drawing = null; setDrawButtons();
     if (S.cedit) setCsTool("draw"); redraw(); return; }
   if (purpose === "attr-points" && pts.length >= 1) attractorFromDrawing(pts, "points");
@@ -2618,6 +2628,7 @@ function finishPoly() {
 }
 function finishBox() {
   const [a, b] = S.drawing.pts;
+  if (S.drawing.purpose === "patch") { S.drawing = null; setDrawButtons(); if (Math.abs(a[0] - b[0]) * scale() > 4 && Math.abs(a[1] - b[1]) * scale() > 4) { S.patchArea = boxPts(a, b); patchPreview(false); } redraw(); return; }
   if (S.drawing.purpose === "vedit-area") { if (Math.abs(a[0] - b[0]) * scale() > 4 && Math.abs(a[1] - b[1]) * scale() > 4) vedArea(boxPts(a, b)); else setVTool("box"); redraw(); return; }
   if (Math.abs(a[0] - b[0]) * scale() > 4 && Math.abs(a[1] - b[1]) * scale() > 4) {
     if (S.drawing.purpose === "nest") startShapeEdit({ box: true, c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], hw: Math.abs(a[0] - b[0]) / 2, hh: Math.abs(a[1] - b[1]) / 2, angle: 0 });
@@ -2762,11 +2773,63 @@ function setMode(mode) {
   if (!S.createMode) S.createNodes = [];
   if (!S.moveMode) { S.selNode = null; $("nodeinfo").textContent = ""; }
   if (!S.flipMode) { S.flipPreview = null; $("flipinfo").textContent = ""; }
-  for (const k of ["move", "flip", "create", "delete"]) $("opt-" + k).style.display = mode === k || (!mode && k === "delete") ? "block" : "none";
+  S.patchMode = mode === "patch"; $("patchmode").classList.toggle("on", S.patchMode);
+  if (!S.patchMode) { if (S.patchPrev) patchDiscard(true); if (S.drawing && S.drawing.purpose === "patch") { S.drawing = null; setDrawButtons(); } }
+  for (const k of ["move", "flip", "create", "delete", "patch"]) $("opt-" + k).style.display = mode === k || (!mode && k === "delete") ? "block" : "none";
   $("nomode").style.display = mode ? "none" : "block";
   mapEl.style.cursor = S.moveMode || S.flipMode || S.createMode || S.deleteMode ? "pointer" : "default"; redraw();
 }
 $("createmode").onclick = () => setMode(S.createMode ? null : "create");
+// ---- Patch: fill empty space and/or remesh a drawn area, previewed before it is accepted
+S.patchArea = null; S.patchPrev = null;
+$("patchmode").onclick = () => setMode(S.patchMode ? null : "patch");
+$("psize").onchange = () => { const t = $("psize").value === "typed"; $("ph").style.display = t ? "" : "none"; $("phu").style.display = t ? "" : "none"; };
+$("pdraw").onclick = () => { patchDiscard(true); S.drawing = { kind: "poly", pts: [], purpose: "patch" }; setDrawButtons(); };
+$("pbox").onclick = () => { patchDiscard(true); S.drawing = { kind: "box", pts: [], purpose: "patch" }; setDrawButtons(); };
+$("pprev").onclick = () => patchPreview(false);
+$("pok").onclick = () => patchAccept();
+$("pno").onclick = () => patchDiscard(false);
+function patchReq() {
+  const mode = (document.querySelector('input[name="pmode"]:checked') || {}).value || "both";
+  const sz = $("psize").value, size = sz === "typed" ? (+$("ph").value || null) : sz;
+  return { region: { type: "polygon", coords: S.patchArea }, mode, size: size === null ? "neighbours" : size };
+}
+async function patchPreview(allowLarge) {
+  if (!S.patchArea) { toast("Draw the area first (polygon or box).", "err"); return; }
+  busy(true, "Making the patch...");
+  let r; try { r = await post("/api/patch", { ...patchReq(), allow_large: !!allowLarge }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok && r.large && !allowLarge) { if (confirm(r.message)) return patchPreview(true); return; }
+  if (!r.ok) { S.patchPrev = null; $("pinfo").textContent = r.message; toast(r.message, "err"); $("pok").disabled = true; $("pno").disabled = !S.patchArea; redraw(); return; }
+  S.patchPrev = r;
+  const f = (v) => v == null ? "-" : v.toFixed(2);
+  $("pinfo").innerHTML = `${r.added.toLocaleString()} new element${r.added === 1 ? "" : "s"}${r.n_removed ? `, ${r.n_removed.toLocaleString()} replaced` : ""}. Quality of the new elements: smallest ${f(r.q_after && r.q_after[0])}, mean ${f(r.q_after && r.q_after[1])}` +
+    (r.q_before ? ` (replaced: smallest ${f(r.q_before[0])}, mean ${f(r.q_before[1])})` : "") + `.<br>${escHtml(r.message)}`;
+  $("pok").disabled = false; $("pno").disabled = false; redraw();
+}
+async function patchAccept() {
+  if (!S.patchPrev) return;
+  busy(true, "Adding the patch...");
+  let r; try { r = await post("/api/patch", { accept: true }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { toast(r.message, "err"); return; }
+  S.patchPrev = null; S.patchArea = null; $("pok").disabled = true; $("pno").disabled = true;
+  $("pinfo").textContent = "Patch added (undo with Ctrl+Z). Draw another area for the next one.";
+  await afterWholeMeshEdit(r);
+}
+function patchDiscard(quiet) {
+  if (S.patchPrev) post("/api/patch", { discard: true }).catch(() => {});
+  S.patchPrev = null; if (!quiet) S.patchArea = null;
+  $("pok").disabled = true; $("pno").disabled = !S.patchArea; if (!quiet) $("pinfo").textContent = "Discarded.";
+  redraw();
+}
+function drawPatch() {
+  if (S.patchArea && S.patchMode) { ov.beginPath(); S.patchArea.forEach((m, k) => { const [sx, sy] = toScreen(m[0], m[1]); k ? ov.lineTo(sx, sy) : ov.moveTo(sx, sy); }); ov.closePath();
+    ov.setLineDash([6, 4]); ov.lineWidth = 1.5; ov.strokeStyle = "#1565c0"; ov.stroke(); ov.setLineDash([]); }
+  const P = S.patchPrev; if (!P) return;
+  for (let k = 0; k < P.tris.length; k++) { const t = P.tris[k];
+    const a = toScreen(t[0], t[1]), b = toScreen(t[2], t[3]), c = toScreen(t[4], t[5]);
+    ov.beginPath(); ov.moveTo(a[0], a[1]); ov.lineTo(b[0], b[1]); ov.lineTo(c[0], c[1]); ov.closePath();
+    const col = qualityColour(P.q[k]); ov.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},0.75)`; ov.fill(); ov.lineWidth = 0.8; ov.strokeStyle = "#222"; ov.stroke(); }
+}
 $("delmode").onclick = () => setMode(S.deleteMode ? null : "delete");
 
 // ---------------------------------------------------------------- node moves

@@ -7,6 +7,7 @@
   python -m oceanmeshstudio interp  mesh.14 dem.tif out.14 [--method ca|linear] [--N 1] [--offset 0] [--utm 18N]
   python -m oceanmeshstudio renumber mesh.14 out.14
   python -m oceanmeshstudio merge   parent.14 nest1.14 [nest2.14 ...] out.14 [--zone 3 | --zone-m 2000] [--lock 2 | --lock-m 5000] [--grade 0.15] [--smooth 6]
+  python -m oceanmeshstudio patch   mesh.14 out.14 --polygon poly.csv [--mode fill|remesh|both] [--size 200] [--allow-large]
   python -m oceanmeshstudio list
 
 Polygons are CSV or whitespace files of x y (or lon lat) rows in the mesh's own coordinates.
@@ -119,6 +120,13 @@ def _main(argv=None):
     p.add_argument("--grade", type=float, default=0.15, help="size gradation across the gap (default 0.15)")
     p.add_argument("--smooth", type=int, default=6, help="smoothing passes in the lock distance (default 6; 0: none)")
     p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("patch", help="fill empty space and/or remesh the elements in a polygon (Edit by hand, Patch); "
+                                     "sizes from --size or the neighbouring elements")
+    p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--polygon", required=True, help="x y (or lon lat) rows")
+    p.add_argument("--mode", choices=("fill", "remesh", "both"), default="both")
+    p.add_argument("--size", type=float, help="element size in metres (default: like the neighbouring elements)")
+    p.add_argument("--allow-large", action="store_true", help="allow a patch of more than 20,000 elements")
+    p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("courant", help="remove nodes until the Courant number is at most --cr for time step --dt")
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--dt", type=float, required=True); p.add_argument("--cr", type=float, default=0.5)
     p.add_argument("--overwrite", action="store_true")
@@ -202,6 +210,19 @@ def _main(argv=None):
         out = reproject(mesh, src, dst).oriented()
         write_mesh(a.out, out, overwrite=a.overwrite)
         print(f"{mesh.n_nodes:,} nodes from {src.label} to {dst.label}; wrote {a.out} ({time.time() - t0:.1f} s)")
+        return 0
+
+    if a.cmd == "patch":
+        from .meshops import patch
+        t0 = time.time()
+        mesh = read_mesh(a.mesh).oriented()
+        r = patch(mesh, _poly(a.polygon), mode=a.mode, size=a.size, allow_large=a.allow_large)
+        if r.info.get("large"):
+            print(f"this patch is large (about {r.info['large']:,} elements): add --allow-large, or use generation or a nest"); return 1
+        if not r.changed:
+            print(r.info.get("message") or "nothing changed"); return 1
+        write_mesh(a.out, r.mesh, overwrite=a.overwrite)
+        print(f"{r.info.get('message')}; wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
     if a.cmd in ("bc", "merge", "courant"):

@@ -285,7 +285,7 @@ class State:
     HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/meshop": "mesh operation",
                "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit",
                "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
-               "/api/mesh/title": "renamed"}
+               "/api/mesh/title": "renamed", "/api/patch": "patch"}
 
     def note_history(self, path, req, res):
         """Add a step to the mesh's history after an action that changed it (hand edits are counted together)."""
@@ -3822,6 +3822,98 @@ class State:
             out.append(info)
         return out
 
+    # -- patches (Edit by hand): fill empty space and/or remesh a drawn area, previewed then accepted
+    def patch_area(self, req):
+        """Preview (default) or accept (accept=true, the preview just shown) a patch in a drawn polygon (map
+        coordinates): mode fill / remesh / both; size 'sizefx' (the size function, when built), 'neighbours' or a
+        number of metres.  Above 20,000 elements it answers large=N until allow_large=true."""
+        with self.lock:
+            m = self.mesh
+            if m is None:
+                return {"ok": False, "message": "No mesh to patch."}
+            if req.get("accept"):
+                pend = getattr(self, "_patch_pending", None)
+                if pend is None or pend["version"] != self.version:
+                    return {"ok": False, "message": "Preview the patch again: the mesh changed since."}
+                self._patch_pending = None
+                res = self._replace_mesh(pend["mesh"], pend["message"])
+                res["message"] = pend["message"]
+                return res
+            if req.get("discard"):
+                self._patch_pending = None
+                return {"ok": True, "changed": 0}
+            reg = req.get("region") or {}
+            if reg.get("type") != "polygon" or len(reg.get("coords") or []) < 3:
+                return {"ok": False, "message": "Draw a polygon or box first."}
+            poly = self.view.from_merc(np.array(reg["coords"], float))
+            mode = req.get("mode") or "both"
+            size_req = req.get("size", "sizefx")
+            D, S = self.build.get("domain"), self.build.get("efx")
+            to_ll = (lambda xy: np.asarray(xy, float)) if m.geographic else (lambda xy: self.view.lonlat(np.asarray(xy, float)))
+            size_fn, size, note = None, None, ""
+            if size_req == "sizefx":
+                if S is not None:
+                    size_fn = lambda ll: self.intended_size_lonlat(ll, inside_only=False)
+                else:
+                    note = " (no size function built: sizes from the neighbouring elements)"
+            elif size_req not in (None, "", "neighbours"):
+                size = float(size_req)
+            ll_to_mesh = None
+            if not m.geographic:
+                mc = mesh_crs(self.view)
+                if mc is not None:
+                    ll_to_mesh = lambda ll: mc.from_lonlat(ll[:, 0], ll[:, 1])
+                elif size_fn is not None or D is not None:
+                    note += " (the mesh's coordinate system is not known: the meshing boundary and size function are not used)"
+                    size_fn = None
+            t0 = time.time()
+            try:
+                r = MO.patch(m, poly, mode=mode, size=size, size_fn=size_fn, domain=D, allow_large=bool(req.get("allow_large")),
+                             mesh_to_ll=None if m.geographic or ll_to_mesh is None else to_ll, ll_to_mesh=ll_to_mesh)
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            if r.info.get("large"):
+                n = int(r.info["large"])
+                return {"ok": False, "large": n, "message": f"This patch is large (about {n:,} elements); Generate mesh or a nest "
+                                                           f"may suit it better. Go ahead?"}
+            if not r.changed:
+                return {"ok": False, "message": (r.info.get("message") or "nothing changed").capitalize()}
+            new = r.mesh
+            # depths of nodes that are new here, from the elevation models when there are any
+            if new.depth is not None:
+                from scipy.spatial import cKDTree
+                members = self._dem_stack(None)
+                mc = mesh_crs(self.view)
+                if members and mc is not None:
+                    d, _ = cKDTree(m.xy).query(new.xy)
+                    nodes = np.flatnonzero(d > 0)
+                    if len(nodes):
+                        layer = G.RasterStack("the elevation model stack", members) if len(members) > 1 else members[0]
+                        try:
+                            new2, info = G.interp_depth(new, layer, mc, nodes, "ca", 1.0, True, 0.0, -np.inf, np.inf, False, "ignore")
+                            if info.get("set"):
+                                new = new2
+                                note += f"; depths of {info['set']:,} new nodes from the elevation models"
+                        except Exception:
+                            pass
+            msg = (r.info.get("message") or "patch") + note + f" ({time.time() - t0:.1f} s)"
+            self._patch_pending = {"version": self.version, "mesh": new, "message": msg}
+            n_kept = m.n_elems - int(r.info.get("removed", 0))
+            tri = new.tri[n_kept:]
+            mm = self.view.to_merc(new.xy)
+            from ..operators import _quality
+            q = _quality(MO._frame(new)[1], tri)
+            cen = m.xy[m.tri].mean(axis=1)
+            removed = []
+            if r.info.get("removed"):
+                removed = np.flatnonzero(points_in_polygon(cen, poly)).tolist()
+            qa = _quality(MO._frame(m)[1], m.tri[removed]) if removed else np.zeros(0)
+            return {"ok": True, "changed": 0, "preview": True, "message": msg, "mode": r.info.get("mode", mode),
+                    "tris": mm[tri].round(10).reshape(-1, 6).tolist(), "q": q.round(3).tolist(), "removed": removed,
+                    "added": int(len(tri)), "n_removed": int(r.info.get("removed", 0)),
+                    "q_before": [float(qa.min()), float(qa.mean())] if len(qa) else None,
+                    "q_after": [float(q.min()), float(q.mean())] if len(q) else None}
+
     def mesh_op(self, req):
         with self.lock:
             op = req.get("op")
@@ -3833,9 +3925,9 @@ class State:
                 poly = np.vstack([poly, poly[:1]])
             if op in ("remesh", "extract") and poly is None:
                 return {"ok": False, "message": "Draw a polygon or box first (Select an area)."}
-            if op == "remesh":
+            if op == "remesh":                   # the same code as the Patch tool's Remesh
                 h = req.get("h")
-                r = MO.remesh_patch(m, poly, h=None if h in (None, "") else float(h))
+                r = MO.patch(m, poly, mode="remesh", size=None if h in (None, "") else float(h), max_elems=None)
             elif op == "extract":
                 r = MO.extract(m, poly, keep=req.get("keep", "inside"))
             elif op == "merge":
@@ -4595,6 +4687,8 @@ def make_handler(state: State):
                 if path == "/api/bc_layers":
                     with state.lock:
                         return self._json({"ok": True, "layers": state._bc_layers() if state.mesh is not None else []})
+                if path == "/api/patch":
+                    return self._json(state.patch_area(req))
                 if path == "/api/meshop":
                     return self._json(state.mesh_op(req))
                 if path == "/api/build/invert":

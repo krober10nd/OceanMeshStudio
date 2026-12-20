@@ -299,3 +299,19 @@ def test_shoreline_edit(tmp_path):
                      "geometry": {"type": "LineString", "coordinates": [[-75.5 + 0.01 * k, 38.3 + 0.002 * (k % 3)] for k in range(60)]}}]}))
     run_part("shoreline_edit", State(None, None), {"COAST": str(coast)})
     assert (tmp_path / "coast_edited.geojson").exists()
+
+
+def test_patch_tool():
+    import json
+    from oceanmeshstudio.crs import lonlat_to_merc
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.meshops import extract
+    from oceanmeshstudio.synthetic import coastal_mesh
+    m = coastal_mesh(3000, seed=4, defects=False)
+    lo, hi = m.xy.min(0), m.xy.max(0)
+    c, w = 0.5 * (lo + hi), 0.08 * (hi - lo)
+    box = np.array([[c[0] - w[0], c[1] - w[1]], [c[0] + w[0], c[1] - w[1]], [c[0] + w[0], c[1] + w[1]], [c[0] - w[0], c[1] + w[1]]])
+    cut = extract(m, box, keep="outside").mesh                   # a hole to fill
+    outer = box + np.array([3 * w[0], 0])                        # an area of elements to remesh
+    merc = lambda b: lonlat_to_merc(b[:, 0], b[:, 1]).tolist()
+    run_part("patch", State(cut, None), {"BOX": json.dumps(merc(box)), "OUTER": json.dumps(merc(outer))})
