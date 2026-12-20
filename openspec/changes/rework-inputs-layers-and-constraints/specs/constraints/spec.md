@@ -11,7 +11,8 @@ Building follows OceanMesh2D high-fidelity meshing:
 - they are cleaned with the collar, the gap to the meshing boundary and the shortest piece (settings in the step).
 A constraint is enforced only where its nest decides the domain. By default a layer is assigned to the finest nest
 whose outline holds the layer's centre, else to the outer nest. Each set SHALL be a layer of nodes and edges, kept in
-project files and exportable and importable as GeoJSON.
+project files and exportable and importable as shapefiles (a line shapefile of the chains and a point shapefile of
+the nodes) or GeoJSON.
 
 #### Scenario: Build for a nest
 - **WHEN** a shoreline layer is given the constraint role and ticked for nest 2, and step 4 is run after the size
@@ -25,7 +26,7 @@ project files and exportable and importable as GeoJSON.
   outside its nest and not drawn
 
 #### Scenario: Round trip
-- **WHEN** a constraint set is exported as GeoJSON and imported into a new project with the same domain
+- **WHEN** a constraint set is exported as shapefiles and imported into a new project with the same domain
 - **THEN** its nodes and edges are identical
 
 ### Requirement: Kept and dropped pieces

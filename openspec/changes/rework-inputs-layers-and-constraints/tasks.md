@@ -43,16 +43,16 @@
       dropped
 - [ ] Hand editing: move, insert, delete node, add or delete edge, split, draw a line; live checks; undo
 - [ ] Out-of-date marking; rebuild asks before discarding hand edits
-- [ ] Projects keep sets; GeoJSON export and import
+- [ ] Projects keep sets; shapefile (and GeoJSON) export and import
 - [ ] Generate mesh chooses sets by layer (default: the up-to-date sets); generation uses them as given
 - [ ] Tests: build equals today's preview; each edit; checks; project round trip; generation keeps an edited set;
       browser checks `constraint_step.js`, `constraint_edit.js`
 - [ ] Guide text and pictures (ECGC with a constraint)
 
-## Part F: layer tree by input
+## Part F: layer tree grouped by mesh
 - [ ] `made_from` and `made_by` on layers; `mesh_history`; kept in projects
-- [ ] Layers panel: inputs, then a collapsible tree of what came from each; linked entries for layers with several
-      inputs; the mesh row expands into its history in order
+- [ ] Layers panel: flat inputs; one branch per mesh with its history in build order; "Current build (no mesh yet)";
+      clicking an input highlights the steps that used it; reused layers shown once
 - [ ] Tests: lineage after an ECGC build; project round trip; browser check `layer_tree.js`
 - [ ] Guide text and pictures
 

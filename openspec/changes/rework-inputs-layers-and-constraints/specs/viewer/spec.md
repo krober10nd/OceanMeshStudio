@@ -17,7 +17,8 @@ No step name SHALL carry an abbreviation in parentheses.
   and no step name contains "(edgefx)"
 
 ### Requirement: Layers
-The system SHALL list layers as a tree by input (see Layer tree by input), with Imagery and Other data groups, and
+The system SHALL list layers as inputs and mesh branches (see Layer tree grouped by mesh), with Imagery and Other data
+groups, and
 with per-layer settings. With 'follow' on, clicking a layer SHALL move the right pane to the matching section (it can
 be turned off).
 - Every vector and raster input layer SHALL show its coordinate system and horizontal resolution in its own units:
@@ -109,24 +110,28 @@ latitude/longitude lines follow the user's last choice.
 - **WHEN** a shoreline is then added
 - **THEN** its row and its group are ticked and drawn; the mesh row stays unticked
 
-### Requirement: Layer tree by input
-The system SHALL list each input layer at the top level of the Layers panel, with a collapsible tree under it of what
-was made from it: shorelines or contours from an elevation model, meshing boundary, size function, constraint sets,
-meshes. A layer made from several inputs SHALL appear under each of them as a linked entry with one shared tick. Each
-mesh row SHALL expand into the record of how it was made, in order:
-- its inputs;
-- domain;
-- size function;
-- constraint sets;
+### Requirement: Layer tree grouped by mesh
+The system SHALL list input layers as a flat list at the top of the Layers panel. Below it the system SHALL show one
+collapsible branch per mesh, listing in build order what the mesh was made from and what was done to it:
+- meshing boundary, size function and constraint sets, each with its tick and settings;
 - generation, with its settings;
 - each later step (bathymetry, boundaries, edits, improvements).
-The tree and the records SHALL be kept in project files.
+Built layers not yet used by a mesh SHALL sit in a branch "Current build (no mesh yet)", which becomes the new mesh's
+branch when it is generated. Each step SHALL name the inputs it used. Clicking an input SHALL highlight, and expand,
+the steps that used it in every branch. No layer SHALL be listed twice: a branch that reuses a layer from a newer
+branch shows it as one faded line naming that branch. The branches and records SHALL be kept in project files.
 
-#### Scenario: ECGC tree
+#### Scenario: ECGC branch
 - **WHEN** the ECGC example has been built and generated
-- **THEN** the SRTM15+ row expands to show the meshing boundary, the size function and the mesh beneath it, and the
-  mesh row expands to list GSHHS, SRTM15+, the outlines, domain, size function and generation in that order
+- **THEN** the inputs list GSHHS, SRTM15+ and the outlines, and the mesh's branch lists the meshing boundary, size
+  function and generation in that order, each naming its inputs
 
-#### Scenario: Linked entry
-- **WHEN** the meshing boundary is unticked under the shoreline
-- **THEN** it is also unticked under the outline, and it is hidden on the map
+#### Scenario: Before generation
+- **WHEN** the domain and size function are built but no mesh is generated
+- **THEN** they are listed under "Current build (no mesh yet)", and after generation they are listed under the new
+  mesh's branch
+
+#### Scenario: Highlight an input's uses
+- **WHEN** SRTM15+ is clicked in the inputs list
+- **THEN** the size function and generation steps of each mesh branch that used it are highlighted and their branches
+  expanded

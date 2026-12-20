@@ -1,6 +1,8 @@
-# Change: Fast large elevation models, a layer tree by input, and constraints as their own Build step
+# Change: Fast large elevation models, a layer tree grouped by mesh, and constraints as their own Build step
 
-Status: proposed 2026-12-20 on `dev-v1.5` (for 1.5.0), at Keith's request. Not built yet.
+Status: agreed 2026-12-20 on `dev-v1.5` (for 1.5.0), at Keith's request. Decisions: distance and feature size are one
+exclusive choice; the fast copy goes in the cache folder; constraint sets export and import as shapefiles (GeoJSON
+too); the layer tree is grouped by mesh.
 
 ## Why
 1. **Large elevation models take far too long to add.** The FEMA Region 3 elevation model
@@ -77,24 +79,26 @@ Seven parts, one commit each (lettered as in `tasks.md`):
   - The set is edited by hand with the tools of Edit by hand: move nodes, insert or delete nodes, add or delete
     edges, split or join chains, draw a new constraint line. Every edit is checked live (spacing against the size
     function, too close to the boundary, crossings) and can be undone.
-  - Sets are saved in projects and can be exported or imported as GeoJSON.
+  - Sets are saved in projects and can be exported or imported as shapefiles (lines, with the nodes as a point
+    shapefile beside them) or GeoJSON.
   - Generate mesh asks which constraint set(s) to enforce (or none) by layer association.
   - A set built from an older size function or domain shows the red cross. Rebuilding a set that has been edited by
     hand asks before discarding the edits. The set can also be kept as it is.
-- **F. Layer tree by input.**
-  - The Layers panel lists inputs at the top level. Under each input is a collapsible tree of what was made from it:
-    shoreline from an elevation model, meshing boundary, size function, constraint set, mesh.
-  - A layer made from several inputs (a meshing boundary from an outline and shorelines) appears under each of them
-    as a linked entry. Ticking any entry shows or hides the one layer.
-  - Each mesh row expands into its lineage in the order it was made: inputs, domain, size function, constraint set,
-    generation (with settings), then later steps (bathymetry, boundaries, edits).
+- **F. Layer tree grouped by mesh** (Keith's choice among three layouts, to avoid repeating layers).
+  - Inputs stay a flat list at the top.
+  - Each mesh is a collapsible branch listing, in build order, what it was made from and what was done to it:
+    meshing boundary, size function, constraint sets (each with its tick and settings), generation (with its
+    settings), then later steps (bathymetry, boundaries, edits). Each layer appears once.
+  - Built layers not yet used by a mesh sit in a branch "Current build (no mesh yet)", which becomes the new mesh's
+    branch when it is generated.
+  - Selecting an input highlights every step in every mesh branch that used it; each step names its inputs.
   - Basemap and graticule stay in Imagery. Layers with no role stay in Other data.
 
 ## Impact
 - Specs:
   - `data-readers`: Rasters (modified); Overviews and fast copy (added).
   - `viewer`: Two stages, Layers, Build step focus and Build step status (modified); Progress and elapsed time, Empty
-    start, Layer tree by input (added).
+    start, Layer tree grouped by mesh (added).
   - `mesh-generation`: Generate (modified); Constraints kept and dropped (removed, moved to `constraints`).
   - `constraints` (new capability).
   - `sizing-and-domain`: Size functions (modified); Size settings checked against each other (added).
@@ -103,7 +107,7 @@ Seven parts, one commit each (lettered as in `tasks.md`):
   - `tiff.py`: overviews, `.ovr`, parallel blocks, imagecodecs hook.
   - `geodata.py`: preview from overviews, fast copy, progress.
   - New `progress.py`.
-  - `constraints.py`: `ConstraintSet` editing, saving and GeoJSON.
+  - `constraints.py`: `ConstraintSet` editing, saving, shapefile and GeoJSON.
   - `mesh.py`: `constraints` field.
   - `operators.py` and `meshops.py`: constraint segments carried through.
   - `edgefx.py`: settings check.

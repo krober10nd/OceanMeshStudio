@@ -102,7 +102,8 @@ Build size function and list themselves above the button.
   - `source` (layer ids and settings);
   - `built_from` (signatures of domain and size function);
   - `edited` (bool);
-  - `geojson()` / `from_geojson()`;
+  - `to_shapefile()` / `from_shapefile()` (a line shapefile of the chains, attributes nest, chain and closed, plus
+    a point shapefile of the nodes) and `geojson()` / `from_geojson()`;
   - edit methods that each return a new set: `move(i, xy)`, `insert(seg, xy)`, `delete_node(i)` (joins neighbours),
     `add_edge(i, j)`, `delete_edge(k)`, `split(i)`, `add_line(xy[])` (resampled by the size function).
 - A `check()` recomputes, near the edit, the fates and three flags:
@@ -111,7 +112,7 @@ Build size function and list themselves above the button.
   - crossings.
   This is so the colours update at once.
 - The server keeps sets as layers (role `constraint set`) with their own undo stack while step 4 is open.
-  Routes: `/api/constraints/build`, `/edit`, `/undo`, `/export`, `/import`.
+  Routes: `/api/constraints/build`, `/edit`, `/undo`, `/export`, `/import` (shapefile or GeoJSON).
 - Hand-edit modes reuse the Edit by hand interaction:
   - drag, with arrow keys to nudge;
   - click to insert on an edge;
@@ -122,21 +123,26 @@ Build size function and list themselves above the button.
 - Generate mesh lists constraint-set layers with ticks (by default the up-to-date sets for each nest). `generate()`
   takes the merged set in place of building one.
 
-## F. Lineage
-- Every layer and the mesh get `info["made_from"]`, a list of layer ids, and `info["made_by"]` (`{step, settings,
-  time}`).
-- The server keeps the log of each mesh's history (`mesh_history`: generation, then each later step). It is kept in
-  projects.
-- The page builds the tree:
-  - top level: inputs (layers with no `made_from`);
-  - children: layers whose `made_from` holds the parent;
-  - a layer with several parents appears under each, drawn in italics after the first place, with the same tick.
-  - The mesh row expands into its `mesh_history` in order.
-- Built layers with no inputs (a drawn outline) are top-level inputs.
-- Collapsed or expanded state is kept per session.
+## F. Lineage, grouped by mesh
+- Every built layer and the mesh get `info["made_from"]` (layer ids) and `info["made_by"]` (`{step, settings,
+  time}`). The server keeps each mesh's history (`mesh_history`: its built layers in build order, generation with its
+  settings, then each later step). Kept in projects.
+- The panel shows:
+  - INPUTS: a flat list of input layers (as now, with their resolution and nests);
+  - one branch per mesh (the current mesh first, then earlier meshes kept in the session or project), listing its
+    history in order; built layers have their tick and settings in the branch, other steps are one line each;
+  - "Current build (no mesh yet)": built layers not yet used by any mesh; on generation they move into the new
+    mesh's branch;
+  - Imagery and Other data, as now.
+- Each step line names its inputs in small text ("from NY shoreline, ECGC outline"). Clicking an input highlights the
+  steps that used it in every branch and expands those branches.
+- Each layer appears once. A built layer that a later mesh reuses unchanged is listed in the newest branch, and older
+  branches show it as one faded line ("same as in 'NY v3'").
+- Collapsed or expanded state is kept per session; the current mesh's branch starts expanded, older ones collapsed.
 
-## Open questions for Keith
-1. Distance and feature size: one exclusive choice (as proposed), or both allowed with a warning?
-2. Fast copy: the cache folder by default (proposed), or beside the original file when that folder can be written?
-3. Constraint set export: GeoJSON (proposed), or also a shapefile of lines and a fort.14-style node list?
-4. Layer tree: a layer with several inputs shown under each (proposed), or under its first input only?
+## Decisions (Keith, 2026-12-20)
+1. Distance and feature size: one exclusive choice.
+2. Fast copy: in the cache folder.
+3. Constraint set export and import: shapefile preferred (GeoJSON kept as well).
+4. Layer tree: grouped by mesh (chosen over full rows under the first input with links elsewhere, and over input chips
+   on each derived layer), so no layer is repeated.
