@@ -15,11 +15,11 @@ page errors. All parts are built in one chat, in the order A, B, C, D, E, F.
 - [x] A.6 Tests: `build_info` sources; State `meta`; browser script (close button, Space pan in draw mode, `L`, icon)
 
 ## B. Layers and the mesh layer [5, 8b]
-- [ ] B.1 Raster resolution (native units, metres for degrees) and vector point spacing (median, 1st percentile) in layer info
-- [ ] B.2 Inputs rows and layer details show coordinate system and resolution
-- [ ] B.3 Rename the mesh layer (`/api/mesh/title`, undo, project file; written as the fort.14, SCHISM and 2dm title)
-- [ ] B.4 *Show* choice: colour and edges / edges only / edge lengths only / nothing
-- [ ] B.5 Tests: resolution numbers for a degree raster, a metre raster and GSHHS-like lines; rename round trip; browser script
+- [x] B.1 Raster resolution (native units, metres for degrees) and vector point spacing (median, 1st percentile) in layer info
+- [x] B.2 Inputs rows and layer details show coordinate system and resolution
+- [x] B.3 Rename the mesh layer (`/api/mesh/title`, undo, project file; written as the fort.14, SCHISM and 2dm title)
+- [x] B.4 *Show* choice: colour and edges / edges only / edge lengths only / nothing
+- [x] B.5 Tests: resolution numbers for a degree raster, a metre raster and GSHHS-like lines; rename round trip; browser script
 
 ## C. Manning's n mapping and inspect mode [1, 8]
 - [ ] C.1 `/api/landcover/table`; editable table in the land-cover panel; `nodal.table_from_rows`; Save table as; Reset

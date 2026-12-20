@@ -241,6 +241,23 @@ class State:
         self.undo = self.undo[-self.undo_depth:]
         self.redo = []
 
+    def set_title(self, req):
+        """Rename the mesh: the layer's name and the title line of fort.14, SCHISM and 2dm files (undoable)."""
+        import dataclasses
+        name = " ".join(str(req.get("title") or "").split())[:80]
+        if not name:
+            return {"ok": False, "message": "Give the mesh a name."}
+        with self.lock:
+            if name == self.mesh.title:
+                return {"ok": True, "title": name, "changed": False}
+            old = self.mesh.title
+            self._push_undo()
+            self.mesh = dataclasses.replace(self.mesh, title=name)     # shares the arrays; only the title differs
+            self.version += 1
+            msg = f"renamed the mesh from {old!r} to {name!r} (the title line written in its files)"
+            self.log.append(msg)
+            return {"ok": True, "title": name, "changed": True, "message": msg}
+
     # -- colour fields
     def issue_codes(self, elems=None):
         m, rep = self.mesh, self.report
@@ -924,6 +941,11 @@ class State:
                 layer._payload = rgba.tobytes()
                 info.update(width=int(rgba.shape[1]), height=int(rgba.shape[0]), merc_bbox=mb, cells=[layer.width, layer.height],
                             cell_size=[abs(layer.dx), abs(layer.dy)], vertical=layer.vertical, bbox=layer.lonlat_bbox())
+            try:
+                info["resolution"] = G.layer_resolution(layer)
+                info["resolution_text"] = G.resolution_text(info["resolution"])
+            except Exception as exc:                     # never let the summary stop a layer from loading
+                info["resolution_text"] = f"resolution not measured ({exc})"
             if role:
                 info["role"] = role
             layer.info = info
@@ -3081,7 +3103,7 @@ def list_dir(d, kind="data"):
 MESH_PATHS = {"/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
-              "/api/crs_info"}
+              "/api/crs_info", "/api/mesh/title"}
 
 
 def make_handler(state: State):
@@ -3198,6 +3220,8 @@ def make_handler(state: State):
                     return self._json(state.clear_mesh(bool(req.get("everything"))))
                 if path == "/api/project/save":
                     return self._json(state.save_project(req))
+                if path == "/api/mesh/title":
+                    return self._json(state.set_title(req))
                 if path == "/api/project/open":
                     return self._json(state.load_project(req))
                 if path == "/api/export/domains":

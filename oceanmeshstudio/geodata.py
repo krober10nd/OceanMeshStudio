@@ -861,6 +861,95 @@ def _grid_data_ignore_overland(mesh, raster, mesh_crs, nodes, method, N, elevati
     return K, z
 
 
+# ----------------------------------------------------------------------------- resolution of a layer
+M_PER_DEG_LAT = 110_574.0           # metres per degree of latitude (at 0 degrees; 111,694 at the poles)
+M_PER_DEG_LON = 111_320.0           # metres per degree of longitude at the equator
+
+
+def unit_name(crs):
+    """Name of a coordinate system's horizontal unit."""
+    if not crs.projected:
+        return "degrees"
+    u = float(crs.unit or 1.0)
+    if abs(u - 1.0) < 1e-9:
+        return "m"
+    if abs(u - 1200 / 3937) < 1e-9:
+        return "US survey feet"
+    if abs(u - 0.3048) < 1e-9:
+        return "feet"
+    return f"units of {u:g} m"
+
+
+def layer_resolution(layer, max_segments=1_000_000):
+    """Horizontal resolution of a layer in its own coordinates.  Rasters: cell size (dx, dy).  Line layers: the
+    median and smallest (1st percentile, so one repeated point does not decide it) spacing between points, from up
+    to `max_segments` segments.  For degrees the sizes in metres are given too (at the layer's middle latitude for a
+    raster, at each segment's latitude for lines)."""
+    units = unit_name(layer.crs)
+    out = {"units": units, "crs": layer.crs.label}
+    if layer.kind == "raster":
+        dx, dy = abs(float(layer.dx)), abs(float(layer.dy))
+        out.update(kind="cells", dx=dx, dy=dy)
+        if units == "degrees":
+            bb = layer.lonlat_bbox()
+            lat = 0.5 * (bb[1] + bb[3])
+            out.update(dx_m=dx * M_PER_DEG_LON * math.cos(math.radians(lat)), dy_m=dy * M_PER_DEG_LAT, at_lat=lat)
+            out["arcsec"] = dx * 3600.0
+        else:
+            out.update(dx_m=dx * layer.crs.unit, dy_m=dy * layer.crs.unit)
+        return out
+    counts = [max(0, len(q) - 1) + (1 if c and len(q) > 2 else 0) for q, c in zip(layer.parts, layer.closed)]
+    total = sum(counts)
+    if total == 0:
+        return {**out, "kind": "points", "median": None, "smallest": None}
+    frac = min(1.0, max_segments / total)
+    A, B = [], []
+    for q, c, n in zip(layer.parts, layer.closed, counts):   # evenly spaced segments of each part, no full copy
+        if n == 0:
+            continue
+        k = n if frac >= 1.0 else max(1, int(math.ceil(n * frac)))
+        i = np.unique(np.linspace(0, n - 1, k).astype(np.int64))
+        A.append(q[i, :2]); B.append(q[(i + 1) % len(q), :2])
+    a, b = np.vstack(A), np.vstack(B)
+    lat = np.radians(0.5 * (a[:, 1] + b[:, 1]))
+    dlon = (b[:, 0] - a[:, 0] + 180.0) % 360.0 - 180.0
+    metres = np.hypot(dlon * M_PER_DEG_LON * np.cos(lat), (b[:, 1] - a[:, 1]) * M_PER_DEG_LAT)
+    if units == "degrees":
+        native = np.hypot(dlon, b[:, 1] - a[:, 1])
+    else:
+        pa, pb = layer.crs.from_lonlat(a[:, 0], a[:, 1]), layer.crs.from_lonlat(b[:, 0], b[:, 1])
+        native = np.hypot(*(pb - pa).T)
+    keep = native > 0
+    if not keep.any():
+        return {**out, "kind": "spacing", "median": 0.0, "smallest": 0.0, "median_m": 0.0, "smallest_m": 0.0}
+    native, metres = native[keep], metres[keep]
+    out.update(kind="spacing", median=float(np.median(native)), smallest=float(np.percentile(native, 1)),
+               median_m=float(np.median(metres)), smallest_m=float(np.percentile(metres, 1)), segments=int(keep.sum()))
+    return out
+
+
+def resolution_text(r):
+    """One line for the layer list, e.g. '15 arc-seconds (0.00417 degrees; about 460 x 430 m)'."""
+    def num(v):
+        return f"{v:.3g}" if v < 1000 else f"{v:,.0f}"
+    def m(v):
+        return f"{v:,.0f} m" if v >= 10 else f"{v:.2g} m"
+    if r["kind"] == "cells":
+        if r["units"] == "degrees":
+            a = r["arcsec"]
+            head = f"{a:.3g} arc-second cells" if a < 60 else f"{num(r['dx'])} degree cells"
+            dxy = num(r["dx"]) if abs(r["dx"] - r["dy"]) < 1e-12 else f"{num(r['dx'])} x {num(r['dy'])}"
+            return f"{head} ({dxy} degrees; about {m(r['dy_m'])} north-south, {m(r['dx_m'])} east-west)"
+        dxy = num(r["dx"]) if abs(r["dx"] - r["dy"]) < 1e-9 else f"{num(r['dx'])} x {num(r['dy'])}"
+        return f"{dxy} {r['units']} cells" + ("" if r["units"] == "m" else f" (about {m(r['dx_m'])})")
+    if r.get("median") is None:
+        return "points"
+    if r["units"] == "degrees":
+        return (f"point spacing median {num(r['median'])} degrees (about {m(r['median_m'])}), "
+                f"smallest {num(r['smallest'])} degrees (about {m(r['smallest_m'])})")
+    return f"point spacing median {num(r['median'])} {r['units']}, smallest {num(r['smallest'])} {r['units']}"
+
+
 # ----------------------------------------------------------------------------- container (toward edgefx / meshgen)
 @dataclass
 class GeoData:

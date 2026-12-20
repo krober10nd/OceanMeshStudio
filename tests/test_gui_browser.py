@@ -7,6 +7,7 @@ import threading
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 HERE = Path(__file__).resolve().parent
@@ -44,3 +45,20 @@ def mesh_state():
 
 def test_part_a_viewer_fixes(mesh_state):
     run_part("part_a", mesh_state)
+
+
+@pytest.fixture
+def state_with_layers(mesh_state):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    z = -np.linspace(0, 50, 100 * 100, dtype=np.float32).reshape(100, 100)
+    R = G.RasterLayer("dem", "", CRS.geographic(), 100, 100, -76.2, 38.8, 1 / 240, -1 / 240,
+                      lambda r0, r1, c0, c1, s: z[r0:r1:s, c0:c1:s])
+    mesh_state._register_layer(R)
+    L = G.LineLayer("coast", "", CRS.geographic(), [np.c_[np.linspace(-76.1, -75.6, 60), np.full(60, 38.6)]], [False])
+    mesh_state._register_layer(L, role="shoreline")
+    return mesh_state
+
+
+def test_part_b_layers_and_mesh_layer(state_with_layers):
+    run_part("part_b", state_with_layers)

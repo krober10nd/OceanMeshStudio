@@ -287,6 +287,8 @@
     <div class="lrow"><input type="checkbox" id="showmesh" checked><span class="chip" style="background:linear-gradient(90deg,#d6302a,#e9d33b,#2e9b4b)"></span><span class="lname" id="meshname">Mesh</span><button class="ic" id="fit" title="Zoom to the mesh">&#8982;</button><button class="ic" id="meshmore" title="Display options">&#8943;</button></div>
     <div class="small" id="meshinfo" style="margin:2px 0 0 20px">Loading...</div>
     <div class="lmore" id="meshbox">
+      <div class="row" title="The mesh's name: shown here and written as the title line of fort.14, SCHISM and 2dm files">Name <input type="text" id="meshtitle" maxlength="80" style="width:170px"></div>
+      <label title="What is drawn of the mesh; it can still be picked and inspected">Show <select id="meshshow"><option value="all">colour and edges</option><option value="edges">edges only</option><option value="lengths">edge lengths only</option><option value="nothing">nothing</option><option value="custom" disabled>(as set below)</option></select></label>
       <label>Colour by <select id="field"></select></label>
       <div class="row"><select id="cmap"><option value="viridis">viridis</option><option value="turbo">turbo</option><option value="ryg">red-yellow-green</option><option value="bwr">blue-white-red</option><option value="gray">grey</option><option value="topobathy">topobathy (water / land at 0 m)</option></select>
         <label class="row" style="margin:0"><input type="checkbox" id="rev"> reversed</label></div>
@@ -1188,8 +1190,9 @@ function afterLayersChanged() {
   const sig = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated).map(L => L.info.id).join(",");
   if (sig !== S.demSig) { const first = S.demSig === undefined; S.demSig = sig; if (!first || sig) refreshFields(); }
   renderLayerList(); renderRoles(); renderDemList(); renderAttractors(); renderHfCount(); $("empty").style.display = S.meta.has_mesh || S.layerGL.size ? "none" : "block"; redraw(); }
+function crsRes(i) { return `<div class="small lres" title="Coordinate system and horizontal resolution in the layer's own units">${i.crs || "?"}${i.resolution_text ? " &middot; " + i.resolution_text : ""}</div>`; }
 function layerSize(i) {
-  if (i.kind === "raster") return i.cell_size && i.cell_size[0] ? `${i.cells[0].toLocaleString()} x ${i.cells[1].toLocaleString()} cells of ${(+i.cell_size[0]).toPrecision(3)}` : `${i.width} x ${i.height} px`;
+  if (i.kind === "raster") return i.cells ? `${i.cells[0].toLocaleString()} x ${i.cells[1].toLocaleString()} cells` : `${i.width} x ${i.height} px`;
   return `${(i.parts || 0).toLocaleString()} parts, ${(i.vertices || 0).toLocaleString()} vertices`;
 }
 const IN_SUBS = [["domain", "Domain", "shorelines and nest outlines"], ["elev", "Elevation", "elevation models used by the nests"],
@@ -1271,7 +1274,7 @@ function layerRow(id, L) {
     <span class="lname2" title="${i.path || i.name}"><span class="ln">${i.name}${usedMark(L)}</span>${roleControl(L)}</span>
     <button class="ic zoom" title="Zoom to the layer">&#8982;</button><button class="ic more" title="Details">&#8943;</button><button class="ic rm" title="Remove">&#10005;</button></div>
     <div class="lmore" style="display:${L.open ? "block" : "none"}">
-      <div class="notes">${i.generated ? "<b>Made here</b> from the data above" + (L.role === "bc" ? " (the mesh's boundary strings)" : "") + ".<br>" : (i.path ? `<span style="word-break:break-all">${i.path}</span><br>` : "")}${layerSize(i)}<br>${(i.notes || []).join("<br>")}</div>` +
+      <div class="notes">${i.generated ? "<b>Made here</b> from the data above" + (L.role === "bc" ? " (the mesh's boundary strings)" : "") + ".<br>" : (i.path ? `<span style="word-break:break-all">${i.path}</span><br>` : "")}${layerSize(i)}<br>${i.crs ? `<b>Coordinates:</b> ${i.crs}<br>` : ""}${i.resolution_text ? `<b>Resolution:</b> ${i.resolution_text}<br>` : ""}${(i.notes || []).join("<br>")}</div>` +
     (i.kind === "raster" ? `<label class="row">opacity <input type="range" class="al" min="0" max="1" step="0.05" value="${L.alpha}"></label>` +
       (i.generated ? "" : `<div class="opts" style="margin-top:4px"><b>Contours</b>
         <div class="row">levels <input type="text" class="cl" value="${L.contourLevels || "0"}" style="width:120px" title="Elevations in metres, positive up: '0, -50, -200' or from:to:step, e.g. -1000:0:100"> m</div>
@@ -1788,7 +1791,27 @@ function fieldT(v) {          // where a value sits on the colour bar (0..1), as
   return Math.min(1, Math.max(0, (v - S.vmin) / Math.max(S.vmax - S.vmin, 1e-30)));
 }
 function cmapRGB(t) { const f = CMAPS[$("cmap").value] || CMAPS.viridis, c = f($("rev").checked ? 1 - t : t); return c.map(x => Math.round(255 * Math.max(0, Math.min(1, x)))); }
+function meshShowValue() {
+  const w = $("wire").checked, l = $("edgelen").checked, lab = $("labels").value !== "off";
+  if (!S.fillOff && w) return "all";
+  if (S.fillOff && w) return "edges";
+  if (S.fillOff && !w && l && !lab) return "lengths";
+  if (S.fillOff && !w && !l && !lab) return "nothing";
+  return "custom";
+}
+async function setMeshShow(v) {
+  const set = (id, on) => { const c = $(id); if (c.checked !== on) { c.checked = on; c.dispatchEvent(new Event("change")); } };
+  if (v === "all") { if (S.fillOff) await setFill(S.field || "quality"); set("wire", true); }
+  else {
+    S.fillOff = true;
+    set("wire", v === "edges");
+    if (v === "lengths") { set("edgelen", true); if ($("labels").value !== "off") toggleElementLabels(); }
+    if (v === "nothing") { set("edgelen", false); if ($("labels").value !== "off") toggleElementLabels(); }
+  }
+  updateFillButtons(); legend(); redraw(); scheduleLabels();
+}
 function updateFillButtons() {
+  if ($("meshshow")) $("meshshow").value = meshShowValue();
   $("fillq").classList.toggle("on", !S.fillOff && S.field === "quality");
   $("fills").classList.toggle("on", !S.fillOff && S.field === "size");
   $("fill0").classList.toggle("on", !!S.fillOff);
@@ -1807,6 +1830,19 @@ async function setFill(which) {
 }
 $("fillr").onclick = () => setFill("size_ratio"); $("fillz").onclick = () => setFill("elevation"); $("fillq").onclick = () => setFill("quality"); $("fills").onclick = () => setFill("size"); $("fill0").onclick = () => setFill("off");
 $("tblen").onclick = () => { const c = $("edgelen"); c.checked = !c.checked; c.dispatchEvent(new Event("change")); };
+$("meshshow").onchange = (e) => setMeshShow(e.target.value);
+$("wire").addEventListener("change", () => updateFillButtons());
+$("labels").addEventListener("change", () => updateFillButtons());
+async function renameMesh(name) {
+  name = (name || "").trim(); if (!name || !S.meta.has_mesh || name === S.meta.title) { $("meshtitle").value = S.meta.title || ""; return; }
+  const r = await post("/api/mesh/title", { title: name });
+  if (!r.ok) { toast(r.message, "err"); $("meshtitle").value = S.meta.title || ""; return; }
+  if (r.changed) { logLine(r.message); await refresh(null, null, true); markUnsaved(); }
+}
+$("meshtitle").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } if (e.key === "Escape") { e.target.value = S.meta.title || ""; e.target.blur(); } });
+$("meshtitle").onchange = (e) => renameMesh(e.target.value);
+$("meshname").ondblclick = (e) => { e.stopPropagation(); if (!S.meta.has_mesh) return; $("meshbox").style.display = "block"; $("meshtitle").focus(); $("meshtitle").select(); };
+$("meshname").title = "Double-click to rename";
 
 // ---------------------------------------------------------------- lengths: measuring and edge lengths
 const R_EARTH = 6378137.0;           // as the mesh statistics (great-circle lengths)
@@ -2572,7 +2608,8 @@ function updateMeta() {
     $("meshname").textContent = "Mesh (none yet)";
     $("meshinfo").innerHTML = "Build one in stage 1, or <b>File &#9662; Open mesh&hellip;</b>.";
   } else {
-    $("meshname").textContent = m.title || "Mesh"; $("meshname").title = m.path;
+    $("meshname").textContent = m.title || "Mesh"; $("meshname").title = (m.path ? m.path + "\n" : "") + "Double-click to rename";
+    if (document.activeElement !== $("meshtitle")) $("meshtitle").value = m.title || "";
     $("meshinfo").innerHTML = `${m.nodes.toLocaleString()} nodes, ${m.elements.toLocaleString()} elements` +
       (m.georeferenced ? "" : "<br><span class='sev-warning'>Planar coordinates: set the UTM zone below for a basemap.</span>");
   }
@@ -2825,7 +2862,7 @@ function renderRoles() {
       const h = document.createElement("tr"); h.className = "rsec"; h.innerHTML = `<td colspan="2">Elevation</td>`; t.appendChild(h);
       for (const D of dems) {
         const tr = document.createElement("tr"), k = demNests(D); tr.dataset.id = D.info.id;
-        tr.innerHTML = `<td>${D.info.name}<div class="small">${layerSize(D.info)}</div></td><td class="small">${!S.nests.length ? "all nests" : k.length ? "nest " + k.join(", ") : "<i>not used</i> (choose in a nest's card)"}</td>`;
+        tr.innerHTML = `<td>${D.info.name}<div class="small">${layerSize(D.info)}</div>${crsRes(D.info)}</td><td class="small">${!S.nests.length ? "all nests" : k.length ? "nest " + k.join(", ") : "<i>not used</i> (choose in a nest's card)"}</td>`;
         t.appendChild(tr);
       }
       continue;
@@ -2836,7 +2873,7 @@ function renderRoles() {
     const extra = L.role === "feature" ? att + `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also keep it as mesh edges (constraint)</label>`
       : L.role === "constraint" ? `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also refine toward it (attractor)</label>` + (L.both ? att : "")
       : L.role === "weir" ? `<div class="row small">crest <input type="number" class="wc" value="${L.crest ?? 1}" step="0.1" style="width:48px"> m, width <input type="number" class="ww" value="${L.weirWidth ?? ""}" placeholder="h0/2" style="width:52px"> m</div>` : "";
-    tr.innerHTML = `<td title="${L.info.path || ""}">${L.info.name}<div class="small">${(L.info.vertices || 0).toLocaleString()} vertices</div>${extra}</td>
+    tr.innerHTML = `<td title="${L.info.path || ""}">${L.info.name}<div class="small">${(L.info.vertices || 0).toLocaleString()} vertices</div>${crsRes(L.info)}${extra}</td>
       <td><select>${Object.entries(ROLES).map(([r, lab]) => `<option value="${r}" ${r === L.role ? "selected" : ""}>${lab}</option>`).join("")}</select></td>`;
     tr.querySelector("select").onchange = (e) => setRole(L, e.target.value);
     const bt = tr.querySelector(".both"); if (bt) bt.onchange = () => { L.both = bt.checked; if (L.both && L.fr === undefined) L.fr = 0.15; staleDomain(); S.hf = null; afterLayersChanged(); };
@@ -4326,7 +4363,7 @@ function projectPayload() {
     state: { nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest,
              built: { domain: !!S.build.domain, efx: !!S.build.efx },
              forms: { build: formValues(FORM_IDS.build), improve: formValues(FORM_IDS.improve), display: formValues(FORM_IDS.display) },
-             bc_type: S.bcType, view: { cx: S.cx, cy: S.cy, zoom: S.zoom, basemap: S.basemap, stage: S.stage, field: S.field },
+             bc_type: S.bcType, view: { cx: S.cx, cy: S.cy, zoom: S.zoom, basemap: S.basemap, stage: S.stage, field: S.field, fill_off: !!S.fillOff },
              mesh_save: S.save, recipe: S.recipe || null, shapes: S.shapes },
   };
 }
@@ -4399,6 +4436,7 @@ async function openProject(path) {
     const v = st.view || {};
     if (v.basemap && $("basemap").querySelector(`option[value="${v.basemap}"]`)) { $("basemap").value = v.basemap; $("basemap").onchange(); }
     if (v.zoom !== undefined) { S.cx = v.cx; S.cy = v.cy; S.zoom = v.zoom; } else fitAll();
+    if (v.fill_off && S.meta.has_mesh) { S.fillOff = true; updateFillButtons(); legend(); }
     setStage(v.stage || (S.meta.has_mesh ? 2 : 1));
     redraw(); scheduleLabels();
     toast(r.message, r.missing && r.missing.length ? "err" : "ok"); logLine(r.message);

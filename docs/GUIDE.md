@@ -136,6 +136,19 @@ low ground keep detail), with a sharp step at 0 m. Elevations come from the mesh
 all zero), otherwise from the loaded elevation models sampled at the nodes, the finest first; elements beyond
 them are grey. The range is set from the 1st and 99th percentiles and can be typed in under the mesh layer.
 
+**The mesh layer** (its &#8943;) has the mesh's **name**, also reached by double-clicking the name in the layer
+list; it is the title line written in fort.14, SCHISM hgrid and 2dm files and is kept by projects, and a rename
+can be undone. **Show** chooses what is drawn: *colour and edges*, *edges only*, *edge lengths only* (no fill, no
+edges, lengths along the edges once zoomed in) or *nothing*; the mesh can still be clicked and inspected in every
+choice, and the mesh's tick box hides it altogether. The choice follows the Fill buttons and the switches below it.
+
+**Coordinate system and resolution of the data.** Each vector and raster row under Build &rsaquo; 1 Inputs, and
+each layer's details, gives its coordinate system and its horizontal resolution in its own units: an elevation
+model's cell size (in degrees, with arc-seconds and the size in metres at the model's middle latitude, or in
+metres or feet), and a line layer's point spacing, the median and the smallest (the 1st percentile, so a single
+repeated point does not decide it), with metres alongside degrees. Large layers are measured on up to a million
+evenly spread segments.
+
 **Shortcuts** (the button in the task bar, or **?**; it scrolls, and Esc closes it) lists every key, mouse and trackpad action, your platform's keys first (tick to see the other's too), for
 Windows/Linux and Mac, your own highlighted. On a **Mac trackpad**, swipe with two fingers to pan and pinch to zoom
 at the fingers; a mouse wheel zooms (the panel can make scrolling always zoom or always pan). **Hold Space and
