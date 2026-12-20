@@ -433,7 +433,7 @@
       <div class="grid2"><label>iterations (itmax)</label><input type="number" id="gitmax" value="100" min="5" max="1000">
         <label>stop at mean &minus; 3&sigma; of</label><input type="number" id="gqual" value="0.85" min="0" max="1" step="0.05"></div>
       <label class="row" title="Fix invalid and poor elements, then smooth"><input type="checkbox" id="gclean" checked> clean afterwards</label>
-      <label class="row" title="Outline = ocean, shorelines = land, and the weirs"><input type="checkbox" id="gbc" checked> make boundaries</label>
+      <label class="row" title="Open, land and island boundaries from the outline (ocean) and the shorelines (land); off by default: make them after looking at the mesh, under Next steps or Boundaries. Weir pairs from the nests are always made"><input type="checkbox" id="gbc"> make boundaries</label>
       <div class="opts" id="hfbox"><b>Constraints (high-fidelity meshing)</b>
         <div class="small" title="Line layers with the role constraint (thalwegs, levees, roads, contours...) are resampled by the size function into fixed points and kept as element edges (constrained Delaunay by edge recovery), as OceanMesh2D's high-fidelity meshing">Constraint lines become element edges. <span id="hfcount"></span></div>
         <div class="row">collar <input type="number" id="hfcollar" value="0.5" min="0.1" max="2" step="0.05" style="width:52px"> &times; h <label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hfclean" checked> drop close, crossing and short pieces</label></div>
@@ -5207,11 +5207,12 @@ $("pjclear").onclick = () => clearMesh(false); $("pjnew").onclick = () => clearM
 $("nestsave").onclick = saveDomainsDialog;
 
 S.save = null;            // {path, renumber} of the last save
-async function saveTo(path, overwrite, renumber, format) {
+async function saveTo(path, overwrite, renumber, format, constraints) {
   busy(true, "Saving...");
-  let r; try { r = await post("/api/save", { path, overwrite, renumber, format }); } catch (e) { r = { ok: false, message: String(e) }; }
+  if (constraints === undefined) constraints = S.save && S.save.constraints !== undefined ? S.save.constraints : true;
+  let r; try { r = await post("/api/save", { path, overwrite, renumber, format, constraints }); } catch (e) { r = { ok: false, message: String(e) }; }
   busy(false); logLine(r.message); toast(r.message, r.ok === false ? "err" : "ok");
-  if (r.ok !== false) { S.save = { path, renumber, format }; S.savedVersion = S.meta.version; markUnsaved(); }
+  if (r.ok !== false) { S.save = { path, renumber, format, constraints }; S.savedVersion = S.meta.version; markUnsaved(); }
   if (r.renumbered) { await refresh(null); S.savedVersion = S.meta.version; markUnsaved(); }
   return r;
 }
@@ -5224,14 +5225,15 @@ async function saveAs() {
   openBrowser({ kind: "mesh", mode: "save", title: "Save the mesh as", okLabel: "Save", dir: dir || null, name,
     extra: `<label class="row"><input type="checkbox" id="saverenum" ${!S.save || S.save.renumber ? "checked" : ""}> renumber nodes to minimise the bandwidth (reverse Cuthill&ndash;McKee)</label>
       <div class="row">Format <select id="savefmt"><option value="">by the extension</option><option value="schism" ${S.save && S.save.format === "schism" ? "selected" : ""}>SCHISM hgrid.gr3 (+ hgrid.ll)</option></select></div>
+      ${S.meta.n_constraints ? `<label class="row" title="The mesh's ${S.meta.n_constraints.toLocaleString()} constraint edges, as pairs of node numbers, in a file beside the mesh (fort.14 and .2dm); read back when the mesh is opened, so they stay edges through later improvement"><input type="checkbox" id="saveconstr" ${!S.save || S.save.constraints !== false ? "checked" : ""}> also save the constraint edges (<i>file</i>.constraints.txt)</label>` : ""}
       <label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">.14 / .grd / .gr3: ADCIRC fort.14; .2dm: SMS; .msh: WAVEWATCH III (Gmsh, longitude/latitude). SCHISM: hgrid.gr3 with land (0) and island (1) boundaries, and hgrid.ll beside it when the mesh is projected. Later, <b>Save</b> (Ctrl+S) writes to this file again.</div>`,
-    onOk: async (path) => { await saveTo(path, $("overwrite").checked, $("saverenum").checked, $("savefmt").value || null); } });
+    onOk: async (path) => { await saveTo(path, $("overwrite").checked, $("saverenum").checked, $("savefmt").value || null, $("saveconstr") ? $("saveconstr").checked : true); } });
 }
 async function quickSave() {
   if (!S.meta.has_mesh) { toast("There is no mesh to save yet.", "err"); return; }
   if (!(await confirmReadyToSave())) return;
   if (!S.save) { saveAs(); return; }
-  saveTo(S.save.path, true, S.save.renumber, S.save.format);
+  saveTo(S.save.path, true, S.save.renumber, S.save.format, S.save.constraints);
 }
 function fitAll() {
   if (S.meta && S.meta.has_mesh && S.meta.bbox) { fitTo(S.meta.bbox); return; }

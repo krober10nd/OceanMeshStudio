@@ -24,13 +24,13 @@
 - [x] Browser check `empty_start.js`; guide text and the step table
 
 ## Part C: boundaries off by default; constraint segments kept with the mesh
-- [ ] "make boundaries" unticked by default; Build step focus draws boundaries only when made
-- [ ] `Mesh.constraints`, carried by `derive`/`subset_elements`, every operator, merge, extract, remesh, undo, projects
-- [ ] Flip guard uses `mesh.constraints`; constraint counts after generation and after cleaning in the log
-- [ ] Optional `.constraints.txt` sidecar for fort.14 and 2dm
-- [ ] Tests: constraint edges survive cleaning and a project round trip; a non-constraint edge between two fixed
+- [x] "make boundaries" unticked by default; Build step focus draws boundaries only when made
+- [x] `Mesh.constraints`, carried by `derive`/`subset_elements`, every operator, merge, extract, remesh, undo, projects
+- [x] Flip guard uses `mesh.constraints`; constraint counts after generation and after cleaning in the log
+- [x] Optional `.constraints.txt` sidecar for fort.14 and 2dm
+- [x] Tests: constraint edges survive cleaning and a project round trip; a non-constraint edge between two fixed
       nodes can flip; generation makes no boundaries by default
-- [ ] Guide text (and the answer: cleaning does not move, delete or flip constraint nodes and edges)
+- [x] Guide text (and the answer: cleaning does not move, delete or flip constraint nodes and edges)
 
 ## Part D: size settings checked against each other
 - [ ] One choice for distance or feature size; old projects with both keep feature size and say so

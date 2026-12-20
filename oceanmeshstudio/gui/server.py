@@ -403,6 +403,7 @@ class State:
                           for k, v in O.OPERATORS.items()},
             "default_sequence": list(DEFAULT_SEQUENCE), "thresholds": asdict(self.thresholds),
             "can_undo": bool(self.undo), "can_redo": bool(self.redo), "log": self.log[-30:],
+            "n_constraints": int(len(m.constraints)) if m is not None else 0,
             "start_dir": str(self.path.parent) if self.path else str(Path.home()),
             "build": _build(),
         }
@@ -1304,7 +1305,7 @@ class State:
             if self.mesh is not None:
                 if req.get("include_mesh", True):
                     mp = p.with_name(p.stem + "_mesh.14")
-                    write_mesh(mp, self.mesh, overwrite=True)
+                    write_mesh(mp, self.mesh, overwrite=True, constraints=True)
                     mesh = {"file": mp.name, "nodes": self.mesh.n_nodes, "source": str(self.path) if self.path else ""}
                     msg_mesh = f"; mesh written to {mp.name} ({self.mesh.n_nodes:,} nodes)"
                 elif req.get("mesh_path"):
@@ -2838,7 +2839,7 @@ class State:
 
         clean = bool(req.get("clean", True))
         qual = float(req.get("qual_tol") or 0.85)
-        bc = req.get("bc", "domain")
+        bc = req.get("bc", "none")
 
         def work():
             token = PROGRESS.start("/api/build/generate")
@@ -2854,12 +2855,24 @@ class State:
                     cs = None
                 cset = cs[3] if cs is not None else build_constraints(D, S, collar=collar, clean=cclean)
                 mesh = MG.generate(D, S, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset)
+                n_seg = int(len(cset.segs))
+                n_gen = int(mesh.constraint_edges_present().sum()) if n_seg else 0
                 if clean:
                     from ..pipeline import improve
                     PROGRESS.stage("Cleaning the mesh: fixing invalid and poor elements, smoothing")
                     job["log"].append("cleaning: fixing invalid and poor elements, smoothing ...")
                     mesh = improve(mesh, thresholds=self.thresholds).mesh
                     job["log"].append(f"cleaned: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements")
+                if n_seg:
+                    n_end = int(mesh.constraint_edges_present().sum())
+                    msg = f"constraint edges: {n_gen:,} of {n_seg:,} after generation"
+                    if n_gen < n_seg:
+                        msg += " (the rest could not be recovered by edge flips, or lay where elements were removed)"
+                    if clean:
+                        msg += f", {n_end:,} of {n_seg:,} after cleaning"
+                        if n_end < n_gen:
+                            msg += f" ({n_gen - n_end:,} removed by cleaning)"
+                    job["log"].append(msg)
                 if len(cset.segs):                       # every kept constraint segment should be an element edge
                     from scipy.spatial import cKDTree
                     d, idx = cKDTree(mesh.xy).query(D.to_lonlat(cset.points))
@@ -2869,8 +2882,8 @@ class State:
                     present = np.array([tuple(sorted((int(idx[a]), int(idx[b])))) in E for a, b in cset.segs.tolist()], bool)
                     present &= ok[cset.segs[:, 0]] & ok[cset.segs[:, 1]]
                     have = int(present.sum())
-                    job["log"].append(f"constraint edges in the final mesh: {have:,} of {len(cset.segs):,}"
-                                      + ("" if have == len(cset.segs) else f"; {len(cset.segs) - have:,} are not edges (changed by cleaning, or where elements were removed): marked on the map"))
+                    if have < len(cset.segs):
+                        job["log"].append(f"{len(cset.segs) - have:,} constraint segments are not mesh edges: marked on the map")
                     miss = cset.segs[~present]
                     mll = D.to_lonlat(cset.points)
                     mm = lonlat_to_merc(mll[:, 0], mll[:, 1])
@@ -3477,7 +3490,7 @@ class State:
             self.version += 1
             return {"ok": True}
 
-    def save(self, path, overwrite=False, renumber=False, fmt=None):
+    def save(self, path, overwrite=False, renumber=False, fmt=None, constraints=True):
         """Save the mesh: by extension (.14/.grd/.gr3 ADCIRC, .2dm SMS, .msh WAVEWATCH III), or fmt 'schism'
         (hgrid.gr3 in the mesh's coordinates, plus hgrid.ll in longitude/latitude when it is projected)."""
         with self.lock:
@@ -3500,8 +3513,11 @@ class State:
                 write_mesh(p, self.mesh, overwrite=overwrite, lonlat=ll)
                 msg = f"Saved WAVEWATCH III grid {p} (Gmsh, longitude/latitude, open boundary nodes as points)"
             else:
-                write_mesh(p, self.mesh, overwrite=overwrite)
+                write_mesh(p, self.mesh, overwrite=overwrite, constraints=constraints)
                 msg = f"Saved {p}"
+                if constraints and len(self.mesh.constraints):
+                    from ..io import constraints_path
+                    msg += f", with its {len(self.mesh.constraints):,} constraint edges in {constraints_path(p).name}"
             self.log.append(msg)
             return {"ok": True, "message": msg + extra, "renumbered": bool(renumber)}
 
@@ -3860,7 +3876,8 @@ def make_handler(state: State):
                 if path == "/api/thresholds":
                     return self._json(state.set_thresholds(req))
                 if path == "/api/save":
-                    return self._json(state.save(req["path"], bool(req.get("overwrite")), bool(req.get("renumber")), req.get("format")))
+                    return self._json(state.save(req["path"], bool(req.get("overwrite")), bool(req.get("renumber")), req.get("format"),
+                                                 bool(req.get("constraints", True))))
                 if path == "/api/layer/add":
                     return self._json(state.add_layer(req["path"], req.get("crs")))
                 if path == "/api/layer/remove":

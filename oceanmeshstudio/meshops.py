@@ -222,7 +222,8 @@ def _stitch(mesh: Mesh, P_plan, proj, keep_elems, hole_nodes_global, p, t, nfix,
     xy_new = _back(proj, p[nfix:])
     from .operators import _locate
     base = Mesh(mesh.xy, mesh.tri[keep_elems], dict(mesh.node_attrs), {k: v[keep_elems] for k, v in mesh.elem_attrs.items()},
-                mesh.boundaries, mesh.fixed, mesh.frozen[keep_elems], mesh.geographic, mesh.projection, mesh.title)
+                mesh.boundaries, mesh.fixed, mesh.frozen[keep_elems], mesh.geographic, mesh.projection, mesh.title,
+                mesh.constraints)
     # depths of new nodes: barycentric in the old mesh
     attrs = {}
     if len(xy_new):
@@ -463,6 +464,8 @@ def merge(base: Mesh, insert: Mesh, gap=3.0, itmax=40, width_m=None, zone=None, 
                 v = None
             if v is not None:
                 out.node_attrs[k] = np.asarray(v)
+    # constraint segments of both meshes whose nodes are kept where they were
+    out = out.with_constraints_from(base).with_constraints_from(insert)
     # quality where the meshes were stitched
     zone_el = np.flatnonzero(region_nodes[out.tri].any(axis=1)) if len(region_nodes) == out.n_nodes else np.zeros(0, int)
     Pq = fwd(out.xy)
@@ -593,5 +596,5 @@ def reproject(mesh, src, dst):
         raise ValueError(f"some nodes cannot be shown in {dst.label} (for example beyond a pole or the antimeridian)")
     out = Mesh(np.ascontiguousarray(xy, float), mesh.tri.copy(), {k: v.copy() for k, v in mesh.node_attrs.items()},
                {k: v.copy() for k, v in mesh.elem_attrs.items()}, [b.copy() for b in mesh.boundaries],
-               mesh.fixed.copy(), mesh.frozen.copy(), dst.kind == "geographic", None, mesh.title)
+               mesh.fixed.copy(), mesh.frozen.copy(), dst.kind == "geographic", None, mesh.title, mesh.constraints.copy())
     return out

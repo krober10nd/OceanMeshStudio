@@ -101,6 +101,7 @@ class Mesh:
     geographic: bool | None = None
     projection: TransverseMercator | None = None    # set on planar copies made from geographic meshes
     title: str = "mesh"
+    constraints: np.ndarray | None = None           # (k, 2) node pairs that must stay element edges
 
     def __post_init__(self):
         self.xy = np.ascontiguousarray(self.xy, dtype=float)[:, :2]
@@ -110,6 +111,12 @@ class Mesh:
         n, m = len(self.xy), len(self.tri)
         self.fixed = np.zeros(n, bool) if self.fixed is None else np.asarray(self.fixed, bool)
         self.frozen = np.zeros(m, bool) if self.frozen is None else np.asarray(self.frozen, bool)
+        c = np.zeros((0, 2), np.int64) if self.constraints is None else np.asarray(self.constraints, np.int64).reshape(-1, 2)
+        if len(c):
+            c = np.sort(c, axis=1)
+            c = c[(c[:, 0] >= 0) & (c[:, 1] < n) & (c[:, 0] != c[:, 1])]
+            c = np.unique(c, axis=0) if len(c) else c
+        self.constraints = c
         for k, v in list(self.node_attrs.items()):
             self.node_attrs[k] = np.asarray(v)
             if len(self.node_attrs[k]) != n:
@@ -140,7 +147,8 @@ class Mesh:
     def copy(self):
         return Mesh(self.xy.copy(), self.tri.copy(), {k: v.copy() for k, v in self.node_attrs.items()},
                     {k: v.copy() for k, v in self.elem_attrs.items()}, [b.copy() for b in self.boundaries],
-                    self.fixed.copy(), self.frozen.copy(), self.geographic, self.projection, self.title)
+                    self.fixed.copy(), self.frozen.copy(), self.geographic, self.projection, self.title,
+                    self.constraints.copy())
 
     TOPOLOGY_KEYS = ("edges", "nbr", "bedges", "bnodes", "valence", "used", "vtoe", "adj", "locked")
 
@@ -148,7 +156,7 @@ class Mesh:
         """Same connectivity, new node positions (and optionally attributes).  The topology caches are shared,
         so moving nodes of a multi-million node mesh costs only the copy of the coordinate array."""
         out = Mesh(xy, self.tri, dict(self.node_attrs) if node_attrs is None else node_attrs, self.elem_attrs,
-                   self.boundaries, self.fixed, self.frozen, self.geographic, self.projection, self.title)
+                   self.boundaries, self.fixed, self.frozen, self.geographic, self.projection, self.title, self.constraints)
         for k in self.TOPOLOGY_KEYS:
             if k in self._cache:
                 out._cache[k] = self._cache[k]
@@ -167,7 +175,7 @@ class Mesh:
         old = tri[idx].copy()
         tri[idx] = rows
         out = Mesh(self.xy, tri, self.node_attrs, self.elem_attrs, self.boundaries, self.fixed, self.frozen,
-                   self.geographic, self.projection, self.title)
+                   self.geographic, self.projection, self.title, self.constraints)
         for k in ("used", "bnodes", "bedges", "locked", "P"):
             if k in self._cache:
                 out._cache[k] = self._cache[k]
@@ -216,7 +224,7 @@ class Mesh:
             eattrs[name] = np.concatenate([v, np.asarray(add, v.dtype)])
         out = Mesh(np.vstack([self.xy, xy_new]), np.vstack([self.tri, tri_new]), attrs, eattrs, self.boundaries,
                    np.r_[self.fixed, np.zeros(k, bool)], np.r_[self.frozen, np.zeros(len(tri_new), bool)],
-                   self.geographic, self.projection, self.title)
+                   self.geographic, self.projection, self.title, self.constraints)
         if "vtoe" in self._cache:
             ptr, el = self._cache["vtoe"]
             cnt = np.r_[np.diff(ptr), np.zeros(k, np.int64)]
@@ -275,8 +283,10 @@ class Mesh:
         nidx = np.unique(self.tri[es].ravel())
         ren = np.full(self.n_nodes, -1, np.int64)
         ren[nidx] = np.arange(len(nidx))
+        cs = ren[self.constraints] if len(self.constraints) else self.constraints
         sub = Mesh(self.xy[nidx], ren[self.tri[es]], {k: v[nidx] for k, v in self.node_attrs.items()},
-                   {}, [], self.fixed[nidx], None, self.geographic, self.projection, self.title)
+                   {}, [], self.fixed[nidx], None, self.geographic, self.projection, self.title,
+                   cs[(cs >= 0).all(axis=1)] if len(cs) else None)
         return sub, es, nidx
 
     def drop_caches(self):
@@ -482,7 +492,51 @@ class Mesh:
                 nb.extra = [e for e, k in zip(nb.extra, keep) if k]
             if len(nb.nodes):
                 bnds.append(nb)
-        return Mesh(xy, tri, node_attrs, elem_attrs, bnds, fixed, frozen, self.geographic, self.projection, self.title)
+        cs = old2new[self.constraints] if len(self.constraints) else self.constraints
+        cs = cs[(cs >= 0).all(axis=1)] if len(cs) else None
+        return Mesh(xy, tri, node_attrs, elem_attrs, bnds, fixed, frozen, self.geographic, self.projection, self.title, cs)
+
+    # -- constraint segments (high-fidelity edges that must stay element edges)
+    def _edge_keys(self, a, b):
+        a, b = np.asarray(a, np.int64), np.asarray(b, np.int64)
+        return np.minimum(a, b) * self.n_nodes + np.maximum(a, b)
+
+    def is_constraint_edge(self, a, b):
+        """For node pairs (a[i], b[i]): whether the pair is a recorded constraint segment."""
+        if not len(self.constraints):
+            return np.zeros(np.broadcast(np.asarray(a), np.asarray(b)).shape, bool)
+        return np.isin(self._edge_keys(a, b), self._edge_keys(self.constraints[:, 0], self.constraints[:, 1]))
+
+    def constraint_edges_present(self):
+        """(k,) bool: which recorded constraint segments are element edges of this mesh."""
+        if not len(self.constraints):
+            return np.zeros(0, bool)
+        e = self.edges
+        return np.isin(self._edge_keys(self.constraints[:, 0], self.constraints[:, 1]), self._edge_keys(e[:, 0], e[:, 1]))
+
+    def with_constraints_from(self, other: "Mesh", tol=1e-9):
+        """This mesh with the constraint segments of `other` whose two nodes are found here at the same position
+        (for operations that build a new numbering, such as merging and remeshing a patch)."""
+        if not len(other.constraints):
+            return self
+        from scipy.spatial import cKDTree
+        idx = np.unique(other.constraints)
+        d, j = cKDTree(self.xy).query(other.xy[idx])
+        scale = max(1.0, float(np.abs(self.xy).max())) if len(self.xy) else 1.0
+        m = np.full(other.n_nodes, -1, np.int64)
+        ok = d <= tol * scale
+        m[idx[ok]] = j[ok]
+        c = m[other.constraints]
+        c = c[(c >= 0).all(axis=1)]
+        if not len(c):
+            return self
+        out = self.with_positions(self.xy)
+        out.constraints = np.unique(np.sort(np.vstack([self.constraints, c]), axis=1), axis=0)
+        fx = out.fixed.copy()
+        fx[np.unique(c)] = True
+        out.fixed = fx
+        out._cache.pop("locked", None)
+        return out
 
     def compact(self):
         """Drop nodes no element uses."""
@@ -521,7 +575,7 @@ class Mesh:
         else:
             proj, P = None, self.xy.copy()
         return Mesh(P, self.tri.copy(), attrs, dict(self.elem_attrs), [b.copy() for b in self.boundaries],
-                    self.fixed.copy(), self.frozen.copy(), False, proj, self.title)
+                    self.fixed.copy(), self.frozen.copy(), False, proj, self.title, self.constraints.copy())
 
     def native(self, original: "Mesh"):
         """Map a planar copy (made by original.planar() and then modified) back to original's coordinates."""
@@ -540,6 +594,6 @@ class Mesh:
                 idx = np.flatnonzero(has)[same]
                 xy[idx] = original.xy[origin[idx]]
         out = Mesh(xy, self.tri, attrs, dict(self.elem_attrs), self.boundaries, self.fixed, self.frozen,
-                   original.geographic, None, original.title)
+                   original.geographic, None, original.title, self.constraints)
         out._origin = origin          # kept for callers that need the node correspondence
         return out

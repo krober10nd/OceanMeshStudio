@@ -673,10 +673,10 @@ def flip_edges(mesh: Mesh, criterion: str = "quality", max_iter: int = 30, min_g
         else:
             raise ValueError("criterion must be 'quality', 'delaunay' or 'valence'")
         # an edge c-d must not already exist, and no new element may hang on by one edge (two boundary edges);
-        # an edge between two fixed nodes is a constraint (high-fidelity feature or weir) and is never flipped
+        # a recorded constraint segment (high-fidelity feature) is never flipped; other edges between fixed nodes may be
         ok = valid & (gain > min_gain)
-        if mesh.fixed is not None and mesh.fixed.any():
-            ok &= ~(mesh.fixed[a] & mesh.fixed[b])
+        if len(mesh.constraints):
+            ok &= ~mesh.is_constraint_edge(a, b)
         if ok.any():
             n = mesh.n_nodes
             key = lambda u, v: np.minimum(u, v).astype(np.int64) * n + np.maximum(u, v)
@@ -1253,6 +1253,9 @@ def edge_flip_info(mesh: Mesh, a, b):
     f, g = int(pair[0]), int(pair[1])
     if mesh.frozen[f] or mesh.frozen[g]:
         out["reason"] = "frozen element"
+        return out
+    if len(mesh.constraints) and bool(mesh.is_constraint_edge(a, b)):
+        out["reason"] = "constraint edge (kept as a mesh edge)"
         return out
     tf = mesh.tri[f]
     k = [i for i in range(3) if tf[i] not in (a, b)][0]

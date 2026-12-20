@@ -30,27 +30,83 @@ def _numbers(lines, ncol):
     return a.reshape(len(lines), ncol)
 
 
+CONSTRAINTS_SUFFIX = ".constraints.txt"
+
+
+def constraints_path(path):
+    """The file beside a mesh file that keeps its constraint edges: <file>.constraints.txt."""
+    p = Path(path)
+    return p.with_name(p.name + CONSTRAINTS_SUFFIX)
+
+
+def write_constraints(path, mesh: Mesh):
+    """Write the mesh's constraint edges beside the mesh file, as pairs of node numbers (1-based, as in fort.14 and
+    2dm files written here).  Returns the path, or None when the mesh has none."""
+    if not len(mesh.constraints):
+        return None
+    c = constraints_path(path)
+    with open(c, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(f"# OceanMeshStudio constraint edges of {Path(path).name}: node pairs that must stay element edges\n")
+        fh.write(f"{len(mesh.constraints)}\n")
+        np.savetxt(fh, mesh.constraints + 1, fmt="%d")
+    return c
+
+
+def read_constraints(path, mesh: Mesh) -> Mesh:
+    """The mesh with the constraint edges from <file>.constraints.txt, if that file exists (its nodes are fixed)."""
+    c = constraints_path(path)
+    if not c.exists():
+        return mesh
+    rows = [ln.split() for ln in c.read_text(encoding="utf-8", errors="replace").splitlines()
+            if ln.strip() and not ln.lstrip().startswith("#")]
+    pairs = np.array([[int(a), int(b)] for r in rows if len(r) >= 2 for a, b in [r[:2]]], np.int64).reshape(-1, 2)
+    if not len(pairs):
+        return mesh
+    ids = getattr(mesh, "node_ids", None)
+    if ids is not None and len(ids) == mesh.n_nodes:
+        lookup = np.full(max(int(ids.max()), int(pairs.max())) + 1, -1, np.int64)
+        lookup[ids] = np.arange(mesh.n_nodes)
+        idx = lookup[np.clip(pairs, 0, len(lookup) - 1)]
+    else:
+        idx = pairs - 1
+    idx = idx[(idx >= 0).all(axis=1) & (idx < mesh.n_nodes).all(axis=1)]
+    mesh.constraints = np.unique(np.sort(idx, axis=1), axis=0) if len(idx) else np.zeros((0, 2), np.int64)
+    fx = mesh.fixed.copy()
+    fx[np.unique(mesh.constraints)] = True
+    mesh.fixed = fx
+    mesh._cache.pop("locked", None)
+    return mesh
+
+
 def read_mesh(path, **kw) -> Mesh:
     p = Path(path)
     if p.suffix.lower() == ".2dm":
-        return read_2dm(p, **kw)
+        return read_constraints(p, read_2dm(p, **kw))
     if p.suffix.lower() == ".msh":
         return read_gmsh(p, **kw)
-    return read_fort14(p, **kw)          # .14, .grd, .gr3 (ADCIRC and SCHISM), .ll
+    return read_constraints(p, read_fort14(p, **kw))          # .14, .grd, .gr3 (ADCIRC and SCHISM), .ll
 
 
-def write_mesh(path, mesh: Mesh, fmt=None, **kw):
+def write_mesh(path, mesh: Mesh, fmt=None, constraints=False, **kw):
     """Write by extension (.2dm, .msh: WAVEWATCH III Gmsh, else fort.14), or fmt 'schism' for hgrid.gr3
-    (with hgrid.ll when given lonlat=...)."""
+    (with hgrid.ll when given lonlat=...).  constraints=True also writes the mesh's constraint edges to
+    <file>.constraints.txt (fort.14 and 2dm); without them, a constraints file left from an earlier save of
+    the same file is removed, since it would no longer match."""
     p = Path(path)
     if fmt == "schism":
         return write_schism(p, mesh, **kw)
-    if p.suffix.lower() == ".2dm":
-        return write_2dm(p, mesh, **kw)
     if p.suffix.lower() == ".msh":
         return write_ww3(p, mesh, **kw)
-    kw.pop("lonlat", None)
-    return write_fort14(p, mesh, **kw)
+    if p.suffix.lower() == ".2dm":
+        out = write_2dm(p, mesh, **kw)
+    else:
+        kw.pop("lonlat", None)
+        out = write_fort14(p, mesh, **kw)
+    if constraints and len(mesh.constraints):
+        write_constraints(p, mesh)
+    elif constraints_path(p).exists():
+        constraints_path(p).unlink()
+    return out
 
 
 # ----------------------------------------------------------------------------- ADCIRC fort.14
