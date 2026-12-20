@@ -41,9 +41,11 @@ The steps, in the mesh's local projection (`_frame`, as `remesh_patch` does now)
      patch. The new outer edge of the patch is added to the neighbouring land string when that string runs on both
      sides of the patch.
    - Otherwise the viewer reports "boundaries changed near the patch: make boundaries again" and marks Boundaries.
-7. **Limit.** More than `max_elems` removed or added: refused with "This area is too large for a patch (N elements);
-   use Generate mesh or a nest." The fill is checked against the limit from the region's area and the mean size
-   before the fill runs, so a large area fails at once.
+7. **Limit.** More than `max_elems` (20,000) removed or added is estimated from the region's area and the mean size
+   before the fill runs. The preview request then returns `large: N` without filling, and the viewer asks "This patch
+   is large (N elements); Generate mesh or a nest may suit it better. Go ahead?". The fill runs only with
+   `allow_large: true`. `oceanmeshstudio patch` needs `--allow-large`, and `meshops.patch(max_elems=None)` lifts the
+   limit.
 
 The result is checked before it is offered:
 - no inverted elements;
@@ -110,8 +112,8 @@ The default `window` becomes 0 in three places:
 - `newNest` in the page (now `k === 0 ? 5 : 0`).
 
 The field's tooltip says the default is off because smoothing moves the meshing boundary off the shoreline. Projects
-store `window` per nest, so they open unchanged. The ECGC example is measured again and the numbers in the specs and
-the guide updated (or the example keeps window 5, depending on open question 3).
+store `window` per nest, so they open unchanged. The ECGC example is measured again with smoothing off, and the numbers in
+the specs and the guide are updated.
 
 ## D. Shoreline editing and saving
 

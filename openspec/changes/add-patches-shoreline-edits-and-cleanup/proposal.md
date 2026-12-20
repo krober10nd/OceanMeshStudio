@@ -1,7 +1,11 @@
 # Change: Patches in Edit by hand, clean layer removal, smoothing off by default, shoreline editing and deleting constraint sets
 
-Status: proposed 2026-12-20 on `dev-v1.5` (part of 1.5.0), at Keith's request. Not built yet: waiting for Keith's
-agreement and his answers to the open questions at the end.
+Status: proposed 2026-12-20 on `dev-v1.5` (part of 1.5.0), at Keith's request. Decisions (Keith, 2026-12-20):
+- Save writes `<name>_edited` beside the original by default;
+- patches over 20,000 elements warn, then run;
+- the ECGC example follows the new smoothing default;
+- removing a nest's outline layer removes the nest.
+Not built yet.
 
 ## Why
 1. **Small fixes need a quicker tool than Generate.** Coastal meshes often have a narrow gap between the mesh and the
@@ -48,8 +52,8 @@ Five parts, one commit each (lettered as in `tasks.md`):
   - Element sizes come from the size function when one is built and up to date. Otherwise they come from the
     neighbouring elements, or from a typed size.
   - The patch is previewed with its element qualities (Accept or Discard) and is one undo step.
-  - For quick fixes and small areas only: an area that would remove or add more than 20,000 elements is refused, with
-    a pointer to Generate mesh.
+  - For quick fixes and small areas: an area that would remove or add more than 20,000 elements asks first ("This
+    patch is large (N elements); Generate mesh or a nest may suit it better. Go ahead?") and then runs.
   - Kept through a patch: constraint segments, boundary strings away from the patch, depths and nodal attributes.
   - "Remesh the drawn area" in Mesh operations uses the same code.
   - `oceanmeshstudio patch` and `meshops.patch()` mirror it.
@@ -126,11 +130,9 @@ Five parts, one commit each (lettered as in `tasks.md`):
 - Behaviour change: new nests no longer smooth shorelines, so meshing boundaries, node counts and timings on the ECGC
   example change slightly.
 
-## Open questions for Keith (defaults proposed above)
-1. **Saving an edited shoreline:** write `<name>_edited` next to the original by default, with overwriting (plus a
-   one-time backup) as an option? Or overwrite by default?
-2. **Patch size limit:** refuse above 20,000 elements removed or added? Or only warn?
-3. **ECGC example:** follow the new default (smoothing off) and measure the reference numbers again? Or keep
-   window 5 for the example, as OceanMesh2D Example 3 does, so the documented numbers stay as they are?
-4. **Removing a nest's outline layer:** remove the nest with it (proposed)? Or keep the nest, marked as having no
-   outline?
+## Decisions
+1. **Saving an edited shoreline:** writes `<name>_edited` next to the original by default; overwriting (with a
+   one-time backup) is an option.
+2. **Patch size:** above 20,000 elements removed or added, the viewer warns and asks, then runs.
+3. **ECGC example:** follows the new default (smoothing off); its reference numbers are measured again.
+4. **Removing a nest's outline layer:** removes the nest with it, after the question that lists the layer's uses.

@@ -12,8 +12,9 @@ The patch SHALL:
   or from a typed size in metres;
 - keep constraint segments, weirs, depths, nodal attributes, and boundary strings away from the patch;
 - be shown with its element qualities before it is accepted, and be accepted or discarded as one undoable step.
-Patches are for small areas: an area that would remove or add more than 20,000 elements SHALL be refused, naming
-Generate mesh instead. `oceanmeshstudio patch` and `meshops.patch()` SHALL do the same.
+Patches are for small areas: an area that would remove or add more than 20,000 elements SHALL ask first, naming the
+element count and Generate mesh, and then run if the user goes ahead. `oceanmeshstudio patch` (which needs
+`--allow-large` above the limit) and `meshops.patch()` SHALL do the same.
 
 #### Scenario: Fill a gap along a creek
 - **WHEN** a polygon is drawn over an empty strip between the mesh and the meshing boundary in a tidal creek, and
@@ -26,9 +27,10 @@ Generate mesh instead. `oceanmeshstudio patch` and `meshops.patch()` SHALL do th
 - **THEN** those elements are replaced, the smallest quality in the box rises, and the new element sizes are within
   25 % of the size function
 
-#### Scenario: Too large
+#### Scenario: Large area
 - **WHEN** a polygon covering 50,000 elements is remeshed
-- **THEN** the patch is refused with a message naming the element count and Generate mesh
+- **THEN** the viewer asks first, naming the element count and Generate mesh, fills nothing until the answer is Go
+  ahead, and then makes the patch as one undo step
 
 #### Scenario: Constraints kept
 - **WHEN** a patch is drawn across a constraint segment
