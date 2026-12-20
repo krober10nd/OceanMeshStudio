@@ -1440,9 +1440,11 @@ class State:
                 if ED.inpoly(c[None, :], ED.ring_edges([np.asarray(r, float) for r in n.outline]))[0]:
                     best = k
             return best
-        for i in ex.get("constraints", []):
-            L = self.layers[int(i)]
-            nests[finest(L)].constraints.append(L)
+        if not any(isinstance(s, dict) and "constraints" in s for s in specs or []):
+            # older requests and projects: each constraint layer goes to the finest nest containing its centre
+            for i in ex.get("constraints", []):
+                L = self.layers[int(i)]
+                nests[finest(L)].constraints.append(L)
         for w in ex.get("weirs", []):
             L = self.layers[int(w["id"])]
             nests[finest(L)].weirs.append((L, w.get("crest", 1.0), w.get("width")))
@@ -2602,8 +2604,8 @@ class State:
             from ..constraints import FATES, fate_pieces
             pieces = []
             for f, name, Q in fate_pieces(cs):
-                if f == 0:
-                    continue                                    # kept pieces are the chains above
+                if f in (0, 4):
+                    continue                                    # kept pieces are the chains above; outside its nest: not shown
                 qll = D.to_lonlat(Q)
                 pieces.append({"reason": FATES[f], "layer": name, "pts": lonlat_to_merc(qll[:, 0], qll[:, 1]).round(10).tolist()})
             return {"ok": True, "stats": st, "message": msg, "chains": chains, "closed": closed,

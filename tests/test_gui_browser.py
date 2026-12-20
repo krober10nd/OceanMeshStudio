@@ -159,6 +159,20 @@ def test_constraints_view():
     st._register_layer(lines("domain", OUTER[:-1]), role="domain")
     st._register_layer(COARSE, role="shoreline")
     t = np.linspace(0, 1, 40)
-    st._register_layer(G.LineLayer("roads", "", CRS.geographic(), [np.c_[-75.9 + 0.8 * t, np.full(40, 38.5)],
+    st._register_layer(G.LineLayer("roads_and_levees_us_medium_shoreline_polygon", "", CRS.geographic(), [np.c_[-75.9 + 0.8 * t, np.full(40, 38.5)],
                                                                     np.c_[np.full(40, -75.7), 38.3 + 0.4 * t]], [False, False]), role="constraint")
     run_part("constraints_view", st)
+
+
+def test_constraints_only_in_their_nest():
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, INNER, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(lines("nest outline", INNER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    t = np.linspace(0, 1, 80)
+    st._register_layer(G.LineLayer("levee", "", CRS.geographic(), [np.c_[-75.7 + 0.45 * t, 38.5 + 0.0 * t]], [False]), role="constraint")
+    run_part("constraints_nest", st)

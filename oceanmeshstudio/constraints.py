@@ -43,7 +43,27 @@ class ConstraintSet:
     per_layer: list = field(default_factory=list)                                   # [{layer, points, kept, ...}]
 
 
-FATES = ("kept", "near_boundary", "conflict", "short")
+FATES = ("kept", "near_boundary", "conflict", "short", "outside_nest")
+
+
+def _clip_to_box(q, box):
+    """Pieces of a polyline (projected) that run inside box (x0, y0, x1, y1), each with the vertex on either side so
+    that the cut lands outside the box."""
+    q = np.asarray(q, float)
+    ins = (q[:, 0] >= box[0]) & (q[:, 0] <= box[2]) & (q[:, 1] >= box[1]) & (q[:, 1] <= box[3])
+    if ins.all():
+        return [q]
+    if len(q) > 1:   # a segment crossing the box with both ends outside still counts
+        a, b = q[:-1], q[1:]
+        lo, hi = np.minimum(a, b), np.maximum(a, b)
+        seg_in = (hi[:, 0] >= box[0]) & (lo[:, 0] <= box[2]) & (hi[:, 1] >= box[1]) & (lo[:, 1] <= box[3])
+        ins = ins | np.r_[seg_in, False] | np.r_[False, seg_in]
+    out, cuts = [], np.flatnonzero(np.diff(np.r_[0, ins.astype(int), 0]))
+    for s, e in zip(cuts[0::2], cuts[1::2]):
+        piece = q[max(s - 1, 0):min(e + 1, len(q))]
+        if len(piece) >= 2:
+            out.append(piece)
+    return out
 
 
 def resample_chain(q, size, h_floor, closed):
@@ -74,23 +94,36 @@ def resample_chain(q, size, h_floor, closed):
 def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, clean=True):
     """Resample and clean the constraint layers of every nest of `domain` with the size function `size`.
     Returns a ConstraintSet in the domain's projected coordinates."""
-    chains, closed_of, layer_of = [], [], []
+    # each constraint layer applies only in the nests it is assigned to (where they decide the domain)
+    layers = {}
     for k, Dk in enumerate(domain.data):
         for L in Dk.nest.constraints:
-            for part, c in zip(L.parts, getattr(L, "closed", [False] * len(L.parts))):
-                if len(part) < 2:
-                    continue
-                q = resample_chain(domain.from_lonlat(np.asarray(part, float)), size, Dk.nest.h0, bool(c))
+            layers.setdefault(id(L), [L, set()])[1].add(k)
+    chains, closed_of, layer_of, nests_of = [], [], [], []
+    for L, ks in layers.values():
+        h_floor = min(domain.data[k].nest.h0 for k in ks)
+        rings = np.vstack([r for k in ks for r in domain.data[k].outline])
+        pad = 2.0 * h_floor
+        box = (rings[:, 0].min() - pad, rings[:, 1].min() - pad, rings[:, 0].max() + pad, rings[:, 1].max() + pad)
+        for part, c in zip(L.parts, getattr(L, "closed", [False] * len(L.parts))):
+            if len(part) < 2:
+                continue
+            Q = domain.from_lonlat(np.asarray(part, float))
+            whole = (Q[:, 0] >= box[0]).all() and (Q[:, 0] <= box[2]).all() and (Q[:, 1] >= box[1]).all() and (Q[:, 1] <= box[3]).all()
+            pieces = [(Q, bool(c))] if whole else [(x, False) for x in _clip_to_box(np.vstack([Q, Q[:1]]) if c else Q, box)]
+            for piece, ring in pieces:           # cut to the nests' surroundings first: a national layer costs little
+                q = resample_chain(piece, size, h_floor, ring)
                 if len(q) >= 2:
                     chains.append(q)
-                    closed_of.append(bool(c) and len(q) >= 3)
+                    closed_of.append(ring and len(q) >= 3)
                     layer_of.append(getattr(L, "name", "constraint"))
+                    nests_of.append(ks)
     n_in = len(chains)
     n_pts_in = int(sum(len(q) for q in chains))
     if not chains:
         return ConstraintSet(np.zeros((0, 2)), np.zeros((0, 2), np.int64), np.zeros(0, np.int64), np.zeros(0),
                              collar, stats={"chains_in": 0, "points_in": 0, "chains": 0, "points": 0, "segments": 0,
-                                            "near_boundary": 0, "conflicts": 0, "short": 0})
+                                            "near_boundary": 0, "conflicts": 0, "short": 0, "outside_nest": 0})
     P = np.vstack(chains)
     cid = np.repeat(np.arange(len(chains)), [len(q) for q in chains])
     pos = np.concatenate([np.arange(len(q)) for q in chains])
@@ -99,12 +132,21 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
     keep = np.ones(len(P), bool)
     conflicts = []
     n_boundary = n_conflict = 0
+    # 0. outside the nests the constraint belongs to (another nest decides the domain there)
+    gov = domain.nest_of(P)
+    allowed = np.zeros(len(P), bool)
+    for c, ks in enumerate(nests_of):
+        sel = cid == c
+        allowed[sel] = np.isin(gov[sel], list(ks))
+    fate = np.where(allowed, 0, 4).astype(np.int8)
+    keep &= allowed
+    n_outside = int((~allowed).sum())
     # 1. too close to the meshing boundary (or outside it)
     d = domain.sdf(P)
-    near = d > -boundary_gap * h
+    near = (d > -boundary_gap * h) & keep
     n_boundary = int(near.sum())
     keep &= ~near
-    fate = np.where(near, 1, 0).astype(np.int8)
+    fate[near] = 1
     if clean and len(P) > 1:
         # 2. conflicts with other constraints (points and segment midpoints), or with far parts of the same one
         seg_a = np.flatnonzero((pos[:-1] + 1 == pos[1:]) & (cid[:-1] == cid[1:]))
@@ -126,7 +168,8 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
         ringgap = np.minimum(gap, np.where(ringed, clen[cid[ii]] - gap, np.inf))
         same_far = (~other) & (ringgap > 2.0)
         dist = np.hypot(*(samp[jj] - P[ii]).T)
-        hit = (other | same_far) & (dist < collar * np.minimum(h[ii], np.where(s_own[jj] >= 0, h[np.maximum(s_own[jj], 0)], h[ii])))
+        s_ok = np.r_[allowed, allowed[seg_a] & allowed[seg_a + 1]]          # pieces outside their nest do not count
+        hit = (other | same_far) & s_ok[jj] & allowed[ii] & (dist < collar * np.minimum(h[ii], np.where(s_own[jj] >= 0, h[np.maximum(s_own[jj], 0)], h[ii])))
         ii, jj = ii[hit], jj[hit]
         # the shorter chain loses; on equal length the later one
         lose = np.zeros(len(P), bool)
@@ -142,7 +185,8 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
             cand = mt.query_pairs(float(slen.max()), output_type="ndarray")
             if len(cand):
                 u, v = cand[:, 0], cand[:, 1]
-                ok = (cid[sa[u]] != cid[sa[v]]) | (np.abs(pos[sa[u]] - pos[sa[v]]) > 1)
+                ok = ((cid[sa[u]] != cid[sa[v]]) | (np.abs(pos[sa[u]] - pos[sa[v]]) > 1)) & \
+                    allowed[sa[u]] & allowed[sb[u]] & allowed[sa[v]] & allowed[sb[v]]
                 u, v = u[ok], v[ok]
                 def orient(A, B, C):
                     return (B[:, 0] - A[:, 0]) * (C[:, 1] - A[:, 1]) - (B[:, 1] - A[:, 1]) * (C[:, 0] - A[:, 0])
@@ -158,7 +202,7 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
         n_conflict = int((lose & keep).sum())
         fate[lose & keep] = 2
         keep &= ~lose
-        conflicts = P[lose]
+        conflicts = P[fate == 2]
     if len(conflicts) == 0:
         conflicts = np.zeros((0, 2))
     # 3. split chains at dropped points; drop short pieces
@@ -196,11 +240,12 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
     else:
         pts, hh, ch, sg = np.zeros((0, 2)), np.zeros(0), np.zeros(0, np.int64), np.zeros((0, 2), np.int64)
     stats = {"chains_in": n_in, "points_in": n_pts_in, "near_boundary": n_boundary, "conflicts": n_conflict,
-             "short": n_short, "chains": int(nchain), "points": int(len(pts)), "segments": int(len(sg))}
+             "short": n_short, "outside_nest": n_outside, "chains": int(nchain), "points": int(len(pts)), "segments": int(len(sg))}
     per_layer = []
     for name in dict.fromkeys(layer_of):
-        sel = np.isin(cid, [i for i, x in enumerate(layer_of) if x == name])
-        row = {"layer": name, "lines": int(sum(x == name for x in layer_of)), "points": int(sel.sum())}
+        idx = [i for i, x in enumerate(layer_of) if x == name]
+        sel = np.isin(cid, idx)
+        row = {"layer": name, "lines": len(idx), "points": int(sel.sum()), "nests": sorted(int(k) + 1 for k in nests_of[idx[0]])}
         row.update({f: int((fate[sel] == i).sum()) for i, f in enumerate(FATES)})
         per_layer.append(row)
     return ConstraintSet(pts, sg, ch, hh, collar, conflicts, stats, ring, P, cid, fate, layer_of, list(closed_of), per_layer)

@@ -7,7 +7,9 @@ module.exports = async (page, h) => {
   await page.click('#hfprev'); await h.idle();
   await page.waitForFunction(() => S.hf && S.hf.per_layer && S.hf.per_layer.length);
   const info = await page.$eval('#hfinfo', e => e.textContent);
-  h.ok(/kept: becomes element edges/.test(info) && /within half a size of the boundary/.test(info), 'legend: ' + info.slice(0, 200));
+  h.ok(/kept \(element edges\)/.test(info) && /near the boundary/.test(info), 'legend: ' + info.slice(0, 200));
+  const width = await page.evaluate(() => { const p = $('hfbox').getBoundingClientRect(); return [...$('hfbox').querySelectorAll('*')].every(e => e.getBoundingClientRect().right <= p.right + 1); });
+  h.ok(width, 'nothing runs past the panel');
   const table = await page.$eval('#hftable', e => e.textContent);
   h.ok(/roads/.test(table), 'per-layer table: ' + table.slice(0, 160));
   h.ok(await page.evaluate(() => S.hf.dropped.some(d => d.reason === 'near_boundary')), 'dropped pieces near the boundary are drawn');

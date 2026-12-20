@@ -151,6 +151,10 @@
   #topright > div { pointer-events:auto; }
   #info { position:relative; width:270px; max-height:60vh; overflow:auto; background:rgba(251,250,247,.97); border:1px solid var(--line); padding:8px 10px; display:none; font-size:12px; z-index:3; }
   .npcard.on { outline:2px solid var(--accent); outline-offset:-1px; }
+  #hfinfo .hfleg > div { display:flex; align-items:center; gap:5px; } #hfinfo .hfleg span:not(.hfsw) { flex:1; min-width:0; } #hfinfo .hfleg b { white-space:nowrap; }
+  .hfsw { display:inline-block; width:18px; height:0; flex:none; }
+  .hftab { width:100%; table-layout:fixed; border-collapse:collapse; font-size:11px; margin-top:4px; } .hftab td, .hftab th { padding:1px 3px; text-align:right; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .hftab tr.hfname td { text-align:left; white-space:normal; word-break:break-word; padding-top:4px; border-top:1px solid #eee; }
   #lctab { font-size:11px; border-collapse:collapse; width:100%; } #lctab td, #lctab th { padding:1px 2px; } #lctab input { width:54px; font-size:11px; padding:1px 2px; box-sizing:border-box; }
   #lctab td:nth-child(2) { max-width:78px; font-size:10px; }
   #info.min .ibody { display:none; } #info .ihead { display:flex; align-items:center; gap:4px; } #info .ihead b { flex:1; }
@@ -1233,7 +1237,7 @@ async function refreshFields() {
   updateFillButtons(); legend(); redraw();
 }
 function afterLayersChanged() {
-  syncDemOrder(); assignNewShorelines(); scheduleShoreMasks();
+  syncDemOrder(); assignNewShorelines(); assignNewConstraints(); scheduleShoreMasks();
   const sig = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated).map(L => L.info.id).join(",");
   if (sig !== S.demSig) { const first = S.demSig === undefined; S.demSig = sig; if (!first || sig) refreshFields(); }
   renderLayerList(); renderRoles(); renderDemList(); renderAttractors(); renderHfCount(); renderDemWin(); $("empty").style.display = S.meta.has_mesh || S.layerGL.size ? "none" : "block"; redraw(); }
@@ -3037,7 +3041,12 @@ function newNest(outlineId, name) {
   else { const ob = outlineBox(n.outline), inside = ob ? shores.filter(L => boxWithin(L.info.bbox, ob)).map(L => +L.info.id) : [];
          n.shorelines = inside.length ? inside : nestShorelines(S.nests[k - 1]).slice(); }
   for (const L of shores) S.shoreSeen.add(+L.info.id);
+  n.constraints = [];                          // a new nest takes the constraint layers lying in it from the nests before
   S.nests.push(n); S.curNest = S.nests.length - 1;
+  if (k > 0) { const ob = outlineBox(n.outline);
+    for (const L of constraintLayers()) if (inBox(boxCentre(L.info.bbox), ob)) { for (const m of S.nests) if (m !== n && m.constraints) m.constraints = m.constraints.filter(i => +i !== +L.info.id); n.constraints.push(+L.info.id); } }
+  else n.constraints = constraintLayers().map(L => +L.info.id);
+  for (const L of constraintLayers()) S.consSeen.add(+L.info.id);
   return n;
 }
 // ---------------------------------------------------------------- shorelines per nest (OceanMesh2D: each nest's own geodata)
@@ -3070,6 +3079,33 @@ function assignNewShorelines() {
   }
   staleDomain();
 }
+// constraints per nest: a constraint layer is enforced only where its nests decide the domain
+S.consSeen = new Set();
+function constraintLayers() { return inputLines().filter(L => L.role === "constraint" || (L.role === "feature" && L.both)); }
+function boxCentre(b) { return b ? [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2] : null; }
+function inBox(p, b) { return !!p && !!b && p[0] >= b[0] && p[0] <= b[2] && p[1] >= b[1] && p[1] <= b[3]; }
+function defaultConstraintNest(L) {           // the finest nest whose outline holds the layer's centre, else the outer one
+  const c = boxCentre(L.info.bbox); let k = 0;
+  S.nests.forEach((n, j) => { if (j > 0 && inBox(c, outlineBox(n.outline))) k = j; });
+  return k;
+}
+function nestConstraints(n) {
+  const ids = constraintLayers().map(L => +L.info.id);
+  if (n.constraints !== undefined) return n.constraints.map(Number).filter(i => ids.includes(i));
+  const k = S.nests.indexOf(n);                // saved before 1.5: the old rule, shown and sent explicitly
+  return constraintLayers().filter(L => defaultConstraintNest(L) === k).map(L => +L.info.id);
+}
+function assignNewConstraints() {
+  for (const id of [...S.consSeen]) if (!constraintLayers().some(L => +L.info.id === id)) S.consSeen.delete(id);
+  for (const L of constraintLayers()) {
+    const id = +L.info.id; if (S.consSeen.has(id)) continue;
+    S.consSeen.add(id);
+    if (!S.nests.length || S.nests.some(n => n.constraints === undefined) || S.nests.some(n => n.constraints.map(Number).includes(id))) continue;
+    const k = defaultConstraintNest(L); S.nests[k].constraints.push(id);
+    if (S.nests.length > 1) toast(`${L.info.name}: constraint in nest ${k + 1} only (change it in the nest's card)`, "");
+  }
+}
+function constraintNestsOf(id) { return S.nests.map((n, k) => n.enabled && nestConstraints(n).includes(+id) ? k + 1 : 0).filter(Boolean); }
 let shoreMaskTimer = null;
 function scheduleShoreMasks() { clearTimeout(shoreMaskTimer); shoreMaskTimer = setTimeout(updateShoreMasks, 300); }
 async function updateShoreMasks() {     // a shoreline is not drawn inside nests that do not use it
@@ -3119,7 +3155,7 @@ function renderRoles() {
     const extra = L.role === "feature" ? att + `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also keep it as mesh edges (constraint)</label>`
       : L.role === "constraint" ? `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also refine toward it (attractor)</label>` + (L.both ? att : "")
       : L.role === "weir" ? `<div class="row small">crest <input type="number" class="wc" value="${L.crest ?? 1}" step="0.1" style="width:48px"> m, width <input type="number" class="ww" value="${L.weirWidth ?? ""}" placeholder="h0/2" style="width:52px"> m</div>` : "";
-    tr.innerHTML = `<td title="${L.info.path || ""}">${L.info.name}<div class="small">${(L.info.vertices || 0).toLocaleString()} vertices${L.role === "shoreline" && S.nests.length > 1 ? " &middot; used by " + (S.nests.map((n, k) => nestShorelines(n).includes(+L.info.id) && n.source !== "dem" ? k + 1 : 0).filter(Boolean).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}</div>${crsRes(L.info)}${extra}</td>
+    tr.innerHTML = `<td title="${L.info.path || ""}">${L.info.name}<div class="small">${(L.info.vertices || 0).toLocaleString()} vertices${(L.role === "constraint" || (L.role === "feature" && L.both)) && S.nests.length > 1 ? " &middot; enforced in " + (constraintNestsOf(L.info.id).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}${L.role === "shoreline" && S.nests.length > 1 ? " &middot; used by " + (S.nests.map((n, k) => nestShorelines(n).includes(+L.info.id) && n.source !== "dem" ? k + 1 : 0).filter(Boolean).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}</div>${crsRes(L.info)}${extra}</td>
       <td><select>${Object.entries(ROLES).map(([r, lab]) => `<option value="${r}" ${r === L.role ? "selected" : ""}>${lab}</option>`).join("")}</select></td>`;
     tr.querySelector("select").onchange = (e) => setRole(L, e.target.value);
     const bt = tr.querySelector(".both"); if (bt) bt.onchange = () => { L.both = bt.checked; if (L.both && L.fr === undefined) L.fr = 0.15; staleDomain(); S.hf = null; afterLayersChanged(); };
@@ -3159,6 +3195,7 @@ function renderNests() {
           <div class="row"><button class="primary sma">Use the smoothed outline</button><button class="smc">Cancel</button></div>
           <div class="small smi2"></div></div></div>
       ${n.source === "dem" ? "" : `<div class="small" title="Only these shorelines shape this nest; inside it, other shorelines are ignored and not drawn">shorelines: ${shorelineLayers().length ? shorelineLayers().map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="sl" value="${L.info.id}" ${nestShorelines(n).includes(+L.info.id) ? "checked" : ""}> ${L.info.name}</label>`).join("") : "none loaded"}</div>`}
+      ${constraintLayers().length ? `<div class="small" title="Constraint lines are kept as element edges only where this nest decides the domain (inside its outline, outside finer nests)">constraints: ${constraintLayers().map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="cn" value="${L.info.id}" ${nestConstraints(n).includes(+L.info.id) ? "checked" : ""}> ${L.info.name}</label>`).join("")}</div>` : ""}
       <div class="small">elevation models${dems.length > 1 ? ' <span title="Later ones take precedence where they have data; change the order with Order&hellip;">(in stack order, later wins)</span> <a href="#" class="dmorder">Order&hellip;</a>' : ""}: ${dems.length ? dems.map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="dm" value="${L.info.id}" ${n.dems.map(Number).includes(+L.info.id) ? "checked" : ""}> ${L.info.name}</label>`).join("") : "none loaded"}</div>`;
     const q = (c) => d.querySelector(c);
     q(".en").onchange = (e) => { n.enabled = e.target.checked; staleDomain(); };
@@ -3169,6 +3206,7 @@ function renderNests() {
     q(".lv").onchange = (e) => { if (n.source === "dem") n.level = e.target.value === "" ? 0 : +e.target.value; else n.floodplain = e.target.value; staleDomain(); };
     q(".win").onchange = (e) => { n.window = +e.target.value; staleDomain(); };
     q(".ma").onchange = (e) => { n.min_area = e.target.value; staleDomain(); };
+    for (const c of d.querySelectorAll(".cn")) c.onchange = () => { n.constraints = [...d.querySelectorAll(".cn:checked")].map(x => +x.value); S.hf = null; renderHfInfo(); renderHfCount(); renderRoles(); redraw(); };
     for (const c of d.querySelectorAll(".sl")) c.onchange = () => { n.shorelines = [...d.querySelectorAll(".sl:checked")].map(x => +x.value); staleDomain(); renderRoles(); scheduleShoreMasks(); };
     for (const a of d.querySelectorAll(".dmorder")) a.onclick = (e) => { e.preventDefault(); toggleDemWin(true); };
     for (const c of d.querySelectorAll(".dm")) c.onchange = () => { n.dems = [...d.querySelectorAll(".dm:checked")].map(x => +x.value); staleDomain(); renderLayerList(); renderRoles(); };
@@ -3211,7 +3249,7 @@ function renderNests() {
 S.hf = null;
 function renderHfCount() {
   const n = inputLines().filter(L => L.role === "constraint" || (L.role === "feature" && L.both));
-  $("hfcount").innerHTML = n.length ? `<b>${n.length} constraint layer${n.length > 1 ? "s" : ""}</b>: ${n.map(L => L.info.name).join(", ")}.` : "No constraint layer yet.";
+  $("hfcount").innerHTML = n.length ? n.map(L => { const k = constraintNestsOf(L.info.id); return `<b>${escHtml(L.info.name)}</b> (${k.length ? "nest " + k.join(", ") : "<i>no nest</i>"})`; }).join("; ") + "." : "No constraint layer yet.";
 }
 const HF_STYLE = {          // what happens to each piece of a constraint line
   kept: { colour: "#1a7f37", label: "kept: becomes element edges", dash: [] },
@@ -3229,14 +3267,21 @@ async function hfPreview() {
 }
 function renderHfInfo() {
   const H = S.hf; if (!H) { $("hfinfo").innerHTML = ""; $("hftable").innerHTML = ""; return; }
-  const st = H.stats || {}, sw = (k, n) => `<span style="display:inline-block;width:18px;height:0;border-top:3px ${HF_STYLE[k].dash.length ? "dashed" : "solid"} ${HF_STYLE[k].colour};vertical-align:middle;margin-right:4px"></span>${HF_STYLE[k].label}${n !== undefined ? ` <b>${n.toLocaleString()}</b> points` : ""}`;
-  let h = `<div>${(st.points || 0).toLocaleString()} of ${(st.points_in || 0).toLocaleString()} resampled points kept, in ${(st.chains || 0).toLocaleString()} pieces.</div>`;
-  h += [["kept", st.points], ["near_boundary", st.near_boundary], ["conflict", st.conflicts], ["short", st.short]].filter(([k, n]) => k === "kept" || n).map(([k, n]) => `<div>${sw(k, n)}</div>`).join("");
-  if (H.missing && H.missing.length) h += `<div>${sw("missing")}: <b>${H.missing.length.toLocaleString()}</b> segments</div>`;
+  const st = H.stats || {}, f = (n) => (n || 0).toLocaleString();
+  const sw = (k) => `<span class="hfsw" style="border-top:3px ${HF_STYLE[k].dash.length ? "dashed" : "solid"} ${HF_STYLE[k].colour}"></span>`;
+  const SHORT = { kept: "kept (element edges)", near_boundary: "near the boundary", conflict: "conflict or crossing", short: "too short" };
+  let h = `<div>${f(st.points)} of ${f((st.points_in || 0) - (st.outside_nest || 0))} points kept, in ${f(st.chains)} pieces.</div><div class="hfleg">`;
+  h += [["kept", st.points], ["near_boundary", st.near_boundary], ["conflict", st.conflicts], ["short", st.short]].filter(([k, n]) => k === "kept" || n)
+    .map(([k, n]) => `<div title="${HF_STYLE[k].label}">${sw(k)}<span>${SHORT[k]}</span><b>${f(n)}</b></div>`).join("");
+  if (H.missing && H.missing.length) h += `<div title="${HF_STYLE.missing.label}">${sw("missing")}<span>not edges after generation</span><b>${f(H.missing.length)}</b></div>`;
+  h += `</div>`;
+  if (st.outside_nest) h += `<div class="small" style="color:#777">${f(st.outside_nest)} points outside their nest: not used, not drawn.</div>`;
   $("hfinfo").innerHTML = h;
   const rows = H.per_layer || [];
-  $("hftable").innerHTML = rows.length ? `<table class="rtab small" style="margin-top:4px"><tr><th>layer</th><th title="resampled points">points</th><th style="color:${HF_STYLE.kept.colour}">kept</th><th style="color:${HF_STYLE.near_boundary.colour}" title="near the boundary">bound.</th><th style="color:${HF_STYLE.conflict.colour}" title="conflict">confl.</th><th style="color:${HF_STYLE.short.colour}" title="too short">short</th></tr>` +
-    rows.map(r => `<tr><td>${escHtml(r.layer)}${r.kept === 0 ? ' <b style="color:#d32f2f">(all dropped)</b>' : r.kept === r.points ? ' <span style="color:#1a7f37">(all kept)</span>' : ""}</td><td>${r.points.toLocaleString()}</td><td>${r.kept.toLocaleString()}</td><td>${r.near_boundary || ""}</td><td>${r.conflict || ""}</td><td>${r.short || ""}</td></tr>`).join("") + `</table>` : "";
+  const col = (k) => HF_STYLE[k].colour;
+  $("hftable").innerHTML = rows.length ? `<table class="hftab"><tr><th></th><th style="color:${col("kept")}">kept</th><th style="color:${col("near_boundary")}" title="near the boundary">bound.</th><th style="color:${col("conflict")}" title="conflict or crossing">confl.</th><th style="color:${col("short")}" title="too short">short</th></tr>` +
+    rows.map(r => `<tr class="hfname"><td colspan="5"><b>${escHtml(r.layer)}</b> <span class="small">nest ${(r.nests || []).join(", ")}${r.kept === 0 ? ' &middot; <b style="color:#d32f2f">all dropped</b>' : r.kept === r.points - (r.outside_nest || 0) ? ' &middot; <span style="color:#1a7f37">all kept</span>' : ""}</span></td></tr>` +
+      `<tr><td class="small" title="resampled points in its nest">${f(r.points - (r.outside_nest || 0))}</td><td>${f(r.kept)}</td><td>${r.near_boundary ? f(r.near_boundary) : ""}</td><td>${r.conflict ? f(r.conflict) : ""}</td><td>${r.short ? f(r.short) : ""}</td></tr>`).join("") + `</table>` : "";
 }
 function hideConstraintLayer(L) { return !!S.hf && S.stage === 1 && !$("hforig").checked && (L.role === "constraint" || (L.role === "feature" && L.both)); }
 function drawHf() {
@@ -3752,7 +3797,7 @@ $("recipeback").onclick = () => {
   }
   const used = new Set(R.inputs.map(x => +x.id));          // layers added for later builds go back to not used
   for (const L of inputLines()) if (!used.has(+L.info.id) && ["feature", "channel", "constraint", "weir"].includes(L.role)) L.role = "ignore";
-  S.nests = JSON.parse(JSON.stringify(R.nests)).map(n => ({ ...n, outline: n.outline === "extent" || have(n.outline) ? n.outline : "extent", dems: (n.dems || []).filter(have), ...(n.shorelines ? { shorelines: n.shorelines.filter(have) } : {}) }));
+  S.nests = JSON.parse(JSON.stringify(R.nests)).map(n => ({ ...n, outline: n.outline === "extent" || have(n.outline) ? n.outline : "extent", dems: (n.dems || []).filter(have), ...(n.shorelines ? { shorelines: n.shorelines.filter(have) } : {}), ...(n.constraints ? { constraints: n.constraints.filter(have) } : {}) }));
   S.curNest = Math.min(S.curNest, Math.max(0, S.nests.length - 1));
   staleDomain(); S.hf = null; renderNests(); afterLayersChanged(); renderEfxNestSelect && renderEfxNestSelect();
   const gone = R.inputs.filter(x => !have(x.id)).length;
@@ -3839,7 +3884,7 @@ function buildRequest() {
   const ids = (r) => lines.filter(L => L.role === r).map(L => L.info.id);
   return {
     nests: S.nests.map(n => ({ name: n.name, outline: n.outline, h0: n.h0, source: n.source, level: n.level, floodplain: n.source === "dem" ? "" : n.floodplain,
-      window: n.window, min_area: n.min_area, dems: stackOrder(n.dems.filter(i => S.layerGL.has(i))), shorelines: n.source === "dem" ? [] : nestShorelines(n),
+      window: n.window, min_area: n.min_area, dems: stackOrder(n.dems.filter(i => S.layerGL.has(i))), shorelines: n.source === "dem" ? [] : nestShorelines(n), constraints: nestConstraints(n),
       enabled: n.enabled, size: sizePayload(n.size) })),
     features: lines.filter(L => L.role === "feature" || (L.role === "constraint" && L.both)).map(L => ({ id: L.info.id, h: L.fh || null, rate: L.fr ?? 0.15, max: L.fmax || null })),
     channels: ids("channel"), constraints: lines.filter(L => L.role === "constraint" || (L.role === "feature" && L.both)).map(L => L.info.id),
@@ -4947,7 +4992,7 @@ async function openProject(path) {
       const L = await installLayer(info);
       for (const k of ["both", "fh", "fr", "fmax", "crest", "weirWidth", "width", "visible", "alpha", "colour"]) if (l.ui[k] !== undefined && l.ui[k] !== null) L[k] = l.ui[k];
     }
-    S.nests = (st.nests || []).map(n => ({ ...n, outline: map(n.outline) ?? "extent", dems: (n.dems || []).map(map).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(map).filter(v => v !== null && v !== "extent").map(Number) } : {}) }));
+    S.nests = (st.nests || []).map(n => ({ ...n, outline: map(n.outline) ?? "extent", dems: (n.dems || []).map(map).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(map).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.constraints ? { constraints: n.constraints.map(map).filter(v => v !== null && v !== "extent").map(Number) } : {}) }));
     S.nestPlan = []; S.nestZone = null; S.nestPreview = null; S.nestActive = null;
     if (st.nest_plan && st.nest_plan.length && S.meta.has_mesh) for (const n of st.nest_plan) { const x = await addNestMesh(n.path); if (x) { x.settings = { ...NEST_DEFAULTS, ...(n.settings || {}) }; } }
     renderNestPlan();
@@ -4966,7 +5011,7 @@ async function openProject(path) {
     S.recipe = null; S.recipeOnly = false;
     if (st.recipe && S.meta.has_mesh) {          // the inputs the mesh was made from, with this session's layer ids
       const R = st.recipe, mp = (id) => map(id);
-      const nests = (R.nests || []).map(n => ({ ...n, outline: mp(n.outline) ?? "extent", dems: (n.dems || []).map(mp).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}) }));
+      const nests = (R.nests || []).map(n => ({ ...n, outline: mp(n.outline) ?? "extent", dems: (n.dems || []).map(mp).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.constraints ? { constraints: n.constraints.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}) }));
       const inputs = (R.inputs || []).map(x => { const id = mp(x.id); return { ...x, id: id === null || id === "extent" ? -1 - Math.abs(+x.id) : +id }; });
       S.recipe = { ...R, inputs, nests, nestsSig: nestSig(nests), version: S.meta.version };
       for (const x of inputs) { const L = S.layerGL.get(+x.id); if (!L) continue;

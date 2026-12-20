@@ -137,3 +137,43 @@ def test_stop_target_default_is_0_85():
     from oceanmeshstudio.gui.server import HERE
     assert inspect.signature(generate).parameters["qual_tol"].default == 0.85
     assert 'id="gqual" value="0.85"' in (HERE / "index.html").read_text()
+
+
+# ----------------------------------------------------------------------------- constraints only in their nest
+def test_constraint_enforced_only_in_its_nest_and_clipped_first():
+    from oceanmeshstudio.domain import Domain, Nest
+    from oceanmeshstudio.edgefx import SizeOptions, build_size
+    from oceanmeshstudio.constraints import build_constraints
+    t = np.linspace(0, 1, 400)
+    long_line = G.LineLayer("national", "", CRS.geographic(), [np.c_[-75.95 + 0.6 * t, 38.5 + 0.0 * t]], [False])
+    def dom(inner_cons, outer_cons):
+        return Domain([Nest("outer", [OUTER], [COARSE], h0=1000.0, window=0, size=SizeOptions(h0=1000.0, dis=0.2, max_el=3000.0), constraints=outer_cons),
+                       Nest("inner", [INNER], [COARSE], h0=200.0, window=0, size=SizeOptions(h0=200.0, dis=0.2, max_el=1000.0), constraints=inner_cons)])
+    D = dom([long_line], [])
+    S = build_size(D)
+    cs = build_constraints(D, S)
+    assert cs.stats["points"] > 0
+    assert (D.nest_of(cs.points) == 1).all()                       # every kept point where nest 2 decides
+    assert cs.per_layer[0]["nests"] == [2]
+    # cut to nest 2's surroundings before resampling: far fewer points than resampling the whole line at its h0
+    whole = int(np.hypot(*np.diff(D.from_lonlat(long_line.parts[0]), axis=0).T).sum() / 200.0)
+    assert cs.stats["points_in"] < 0.8 * whole
+    # in both nests: kept on either side of nest 2's outline
+    D2 = dom([long_line], [long_line])
+    cs2 = build_constraints(D2, build_size(D2))
+    k = D2.nest_of(cs2.points)
+    assert set(np.unique(k)) == {0, 1} and cs2.per_layer[0]["nests"] == [1, 2]
+
+
+def test_server_old_requests_keep_the_finest_nest_rule():
+    from oceanmeshstudio.gui.server import State
+    st = State(None, None)
+    o = st._register_layer(lines("nest outline", INNER[:-1]), role="domain")["id"]
+    w = st._register_layer(lines("domain", OUTER[:-1]), role="domain")["id"]
+    t = np.linspace(0, 1, 20)
+    c = st._register_layer(G.LineLayer("levee", "", CRS.geographic(), [np.c_[-75.4 + 0.1 * t, np.full(20, 38.5)]], [False]), role="constraint")["id"]
+    specs = [{"name": "outer", "outline": w, "h0": 2000}, {"name": "inner", "outline": o, "h0": 500}]
+    old = st._nests_from(specs, {"constraints": [c]})
+    assert [len(n.constraints) for n in old] == [0, 1]              # no per-nest lists: the finest nest holding it
+    new = st._nests_from([{**specs[0], "constraints": [c]}, {**specs[1], "constraints": []}], {"constraints": [c]})
+    assert [len(n.constraints) for n in new] == [1, 0]              # per-nest lists are followed
