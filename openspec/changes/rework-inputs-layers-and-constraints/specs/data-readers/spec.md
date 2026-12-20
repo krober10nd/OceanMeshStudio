@@ -1,0 +1,47 @@
+## MODIFIED Requirements
+
+### Requirement: Rasters
+The system SHALL read GeoTIFF (common compressions; rasterio optional for others), netCDF-3 and netCDF-4/HDF5 grids
+(deflate, shuffle, B-tree v1 chunks), lazily by window, with a preview cache (~/.cache/oceanmeshstudio,
+OCEANMESHSTUDIO_CACHE). GeoTIFF reads that touch many compressed blocks SHALL be decoded in parallel worker
+processes. When imagecodecs is installed, the system SHALL use it to decode LZW. Without it, the built-in decoder is
+used. Adding a raster SHALL report progress and SHALL stop at the Stop button without adding the layer.
+
+#### Scenario: SRTM15+
+- **WHEN** the 6.5 GB SRTM15_V2.7.nc is added
+- **THEN** its 226,125 chunks are indexed in under a second and the ECGC window reads in under half a second
+
+#### Scenario: Parallel read matches a serial read
+- **WHEN** a window of an LZW-compressed tiled GeoTIFF spanning 200 blocks is read with and without worker processes
+- **THEN** the two arrays are identical
+
+#### Scenario: Stop while adding
+- **WHEN** Stop is pressed while a large raster is being added
+- **THEN** reading ends within a few seconds and no layer is added
+
+## ADDED Requirements
+
+### Requirement: Overviews and fast copy
+The system SHALL read reduced-resolution levels of a GeoTIFF:
+- levels stored in the file, and levels in a `.ovr` file beside it;
+- for any read with a step, from the coarsest level whose decimation factor does not exceed the step, so previews
+  never decode the full-resolution grid when a level is available.
+The system SHALL offer a fast copy of a slow raster: one written once into the cache as Deflate-compressed 512 x 512
+tiles with overview levels 2 to 64. After it is made, the layer reads from it. The system SHALL show the disk space
+the copy needs before making it, and SHALL make it only when the user asks. It SHALL offer the copy for LZW or
+uncompressed files over 1 GB when imagecodecs is not installed. The command line SHALL offer the same
+(`oceanmeshstudio fastcopy <file>`).
+
+#### Scenario: FEMA Region 3 preview from overviews
+- **WHEN** `FEMA_R3_DEM_v1_10m_NAD83_2011.tif` (32,556 x 38,159 cells, LZW, with a 1.19 GB `.ovr`) is added
+- **THEN** its preview is read from an overview level and the layer is drawn in under 30 s, and in under 2 s the
+  next time from the preview cache
+
+#### Scenario: Overview equals decimated full read
+- **WHEN** a test GeoTIFF with overview levels 2, 4 and 8 written from known data is read with step 8
+- **THEN** the values come from the 8x level and match that level's data
+
+#### Scenario: Fast copy
+- **WHEN** a fast copy of an LZW GeoTIFF is made and a 2,000 x 2,000 window is read at full resolution
+- **THEN** the values equal those of the original, and the read is at least 20 times faster than from the original
+  with the built-in decoder
