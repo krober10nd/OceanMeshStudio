@@ -1,7 +1,7 @@
 ## ADDED Requirements
 
 ### Requirement: Elevation model stacks
-The system SHALL combine two or more elevation models into an ordered stack in which later models take precedence wherever they have data (OceanMesh2D `msh.interp` with a cell array), ordered coarsest to finest by default and reordered, included or left out in an Elevation models window that shows each model's footprint, cell size and coordinate system. The stack SHALL be virtual: no merged copy is made, and each lookup reads only the windows it needs from each member. Stacks SHALL be kept in project files and MAY be saved and opened as GDAL VRT files.
+The system SHALL combine two or more elevation models into an ordered stack in which later models take precedence wherever they have data (OceanMesh2D `msh.interp` with a cell array), ordered coarsest to finest by default and reordered, included or left out in an Elevation models window that shows each model's footprint, cell size and coordinate system. The stack SHALL be virtual: no merged copy is made, and each lookup reads only the windows it needs from each member. Stacks SHALL be kept in project files.
 
 #### Scenario: Finest wins
 - **WHEN** a 15 arc-second global model and a 10 m regional model are loaded in that order and a node lies on both

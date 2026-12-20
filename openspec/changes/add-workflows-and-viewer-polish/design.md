@@ -1,19 +1,15 @@
 # Design: workflows and viewer polish
 
-## Open questions for Keith (answer before building)
-1. **Version.** Ship these in 1.5.0 (not yet released; pull request #1 still open) or as 1.6.0 on a new
-   branch after #1 merges? Proposed: keep them on `dev-v1.5` and release as 1.5.0, since nothing is out yet.
-2. **Keys.** Proposed: hold `Space` to pan, `L` for element quality labels, `X` for inspect mode (`I` is
-   already issue markers). Free letters otherwise: `a c d j k p t u`.
-3. **Mesh name.** Should renaming the mesh layer also set the fort.14 title line (and SCHISM/2dm
-   headers)? Proposed: yes, one name; the file name on disk is untouched.
-4. **Wind scope.** Proposed: NWS 0, 8, 20 and 12 only. NWS 20 needs a fort.22 prepared by ADCIRC's `aswip`
-   (isotach radii and Holland B per quadrant); we write the plain best track and say so, rather than port
-   `aswip`. Wave coupling (NWS + 300, RSTIMINC) left for later. Agree?
-5. **VRT files.** Save and open GDAL `.vrt` stacks now (simple sources only), or later? Proposed: now; it is
-   about 150 lines and lets the same stack be used in QGIS.
-6. **Nesting defaults.** Proposed blend zone default: 3 parent elements wide (current merge gap is 2),
-   smoothing locked beyond 2 x the nest's largest edge (OceanMesh2D `lock_dis`). Agree?
+## Decisions (Keith, 2026-12-19)
+1. **Version:** part of 1.5.0 (unreleased; stays on `dev-v1.5`, pull request #1).
+2. **Keys:** hold `Space` to pan, `L` for element quality labels, `X` for inspect mode.
+3. **Mesh name:** renaming the mesh layer also sets the fort.14 title line (and the SCHISM and 2dm
+   headers); the file name on disk is untouched.
+4. **Wind scope:** NWS 8, 12 and 20 (and none). `aswip` is not ported: for NWS 20 we write the plain best
+   track and tell the user it must be prepared with ADCIRC's `aswip` before the run. Wave coupling later.
+5. **VRT files:** later. Stacks live in project files only for now.
+6. **Nesting defaults:** blend zone 3 parent elements wide, smoothing locked beyond 2 x the nest's largest
+   edge, as defaults only. Every setting is easy to adjust and shown on the map (see section 11).
 
 ## 1. Manning's n mapping (nodal.py, land-cover panel)
 * `GET /api/landcover/table?name=nlcd|ccap|esa_worldcover|<path>` returns rows (class, name, n, canopy,
@@ -75,10 +71,8 @@ display settings (already saved: `labels`).
   for now; more can be made). Window: rows with drag handle, include tick, name, cell size, CRS, footprint
   swatch; footprints drawn on the map while open; "Sort coarsest to finest" button. Nest cards, the
   bathymetry panel and nodal "from a raster" offer the stack (and single models).
-* VRT (if agreed): write `<VRTDataset>` with one `<SimpleSource>` per included member, in order (GDAL
-  also paints later sources over earlier ones, so precedence carries over); members must share a CRS for
-  GDAL, so mixed-CRS stacks warn and save only the project form. Open `.vrt` with simple sources whose
-  files we can read.
+* VRT files (GDAL virtual rasters) are deferred. Note for later: GDAL also paints later `<SimpleSource>`s
+  over earlier ones, so a stack's precedence would carry over; members must share a coordinate system.
 
 ## 7. Wind forcing (new wind.py, fort15.py, Run control panel)
 * `wind.read_best_track(path)`: ATCF best track (comma-separated: basin, cyclone number, YYYYMMDDHH,
@@ -126,10 +120,17 @@ as an SVG data URI, plus a 32 px PNG fallback rendered from it. A test reads the
   inside the zone smoothed (existing direct smoother) with nodes beyond `lock` fixed, as OceanMesh2D
   `plus` locks beyond `lock_dis`. Depths and nodal attributes carried by nearest node, the nest winning
   ties (OceanMesh2D). Weirs carried; boundaries away from the zone kept, those cut by it re-made.
-* Viewer: each mesh in the plan is a layer (wireframe in its own colour); the zone is drawn as a hatched
-  band whose width can be dragged; *Preview* shows the stitched result for one step with its quality
-  histogram; *Merge all* applies the plan in order as one undo step; per-step report (elements removed,
-  added, worst quality in the zone).
+* Viewer: each mesh in the plan is a layer (wireframe in its own colour). On the map, for the selected
+  step: the nest's footprint, the blend zone as a hatched band, and the lock distance as a dashed line
+  beyond it (nodes outside it stay fixed). Both can be dragged directly on the map (handles on the band's
+  outer edge and on the lock line), and every setting also has a control on the step's card that updates
+  the drawing live: zone width (slider and number, in parent elements or metres), lock distance (x the
+  nest's largest edge, or metres), gradation across the gap, smoothing iterations, and *Draw zone* to
+  replace the band with a polygon (editable with the shape editor). *Reset to defaults* per step.
+  *Preview* shows the stitched result for one step, the zone's elements coloured by quality, and its
+  quality histogram against the inputs'; changing a setting marks the preview stale. *Merge all* applies
+  the plan in order as one undo step; per-step report (elements removed, added, worst quality in the zone).
+  Settings are saved with the plan in project files.
 * Command line: `oceanmeshstudio merge parent.14 nest1.14 nest2.14 --zone 3 -o out.14`.
 
 ## 12. Element box

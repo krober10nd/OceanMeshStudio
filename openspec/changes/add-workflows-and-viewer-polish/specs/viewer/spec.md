@@ -66,7 +66,7 @@ The system SHALL keep clicks on boxes drawn over the map (element box, legend, i
 - **THEN** the box closes, the selection highlight clears, and no element is picked by that click
 
 ### Requirement: Mesh layer name and display
-The system SHALL let the user rename the mesh layer (kept in project files) and choose how it is shown: colour and edges, edges only, edge lengths only, or nothing; the mesh stays selectable and inspectable in every choice.
+The system SHALL let the user rename the mesh layer (kept in project files and written as the title line of fort.14, SCHISM and 2dm files) and choose how it is shown: colour and edges, edges only, edge lengths only, or nothing; the mesh stays selectable and inspectable in every choice.
 
 #### Scenario: Edge lengths only
 - **WHEN** "edge lengths only" is chosen and the view is zoomed in
@@ -75,3 +75,7 @@ The system SHALL let the user rename the mesh layer (kept in project files) and 
 #### Scenario: Rename
 - **WHEN** the mesh layer is renamed "Delaware Bay v3" and the project saved and reopened
 - **THEN** the layer is called "Delaware Bay v3"
+
+#### Scenario: Title in the file
+- **WHEN** the renamed mesh is saved as fort.14
+- **THEN** the file's first line is "Delaware Bay v3"

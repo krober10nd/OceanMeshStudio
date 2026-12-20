@@ -4,7 +4,7 @@ Each part is one commit with its tests, guide text and (for viewer work) a headl
 page errors. Parts A to C are small and can share a chat; D, E and F are a chat each. Order: A, B, C, D, E, F.
 
 ## 0. Agreement
-- [ ] 0.1 Keith answers the open questions in `design.md` (version, keys, mesh name, wind scope, VRT, nesting defaults)
+- [x] 0.1 Keith's decisions recorded in `design.md` (1.5.0; Space, L, X; mesh name is the fort.14 title; NWS 8, 12, 20 without aswip; VRT later; nesting defaults adjustable and visual)
 
 ## A. Viewer fixes and polish [2, 3, 4, 7b, 10]
 - [ ] A.1 Element box: stop click propagation on every floating box over the map; close clears the pick; minimize; Esc
@@ -17,7 +17,7 @@ page errors. Parts A to C are small and can share a chat; D, E and F are a chat 
 ## B. Layers and the mesh layer [5, 8b]
 - [ ] B.1 Raster resolution (native units, metres for degrees) and vector point spacing (median, 1st percentile) in layer info
 - [ ] B.2 Inputs rows and layer details show coordinate system and resolution
-- [ ] B.3 Rename the mesh layer (`/api/mesh/title`, undo, project file; fort.14 title if agreed)
+- [ ] B.3 Rename the mesh layer (`/api/mesh/title`, undo, project file; written as the fort.14, SCHISM and 2dm title)
 - [ ] B.4 *Show* choice: colour and edges / edges only / edge lengths only / nothing
 - [ ] B.5 Tests: resolution numbers for a degree raster, a metre raster and GSHHS-like lines; rename round trip; browser script
 
@@ -31,18 +31,18 @@ page errors. Parts A to C are small and can share a chat; D, E and F are a chat 
 - [ ] D.1 `geodata.RasterStack`; last-wins `elevation_on_grid`, `grid_data`, `interp_depth` over a stack; windowed reads per member
 - [ ] D.2 Default order coarsest to finest; nests' `dems` read in that order (behaviour change noted in the guide)
 - [ ] D.3 Elevation models window: reorder, include, sort, footprints; stack offered in nest cards, bathymetry and nodal "from a raster"
-- [ ] D.4 Stack saved in project files; `.vrt` save/open (if agreed)
+- [ ] D.4 Stack saved in project files (VRT files deferred)
 - [ ] D.5 Tests: overlap precedence (fine over coarse, then reordered); holes in the fine model filled by the coarse; memory bound (no full read); ECGC numbers unchanged with one model
 
 ## E. Wind forcing [7]
 - [ ] E.1 `wind.py`: ATCF best-track reader; fort.22 writer clipped to the run
-- [ ] E.2 `make_f15` NWS 0/8/12/20, WTIMINC lines as Make_f15, meteorological ramp; geographic mesh required (check against `Make_f15.m`)
-- [ ] E.3 Run control *Wind* section; track drawn on the map with times; coverage and mesh checks; Write fort.22
+- [ ] E.2 `make_f15` NWS 8/12/20 (and none), WTIMINC lines as Make_f15, meteorological ramp; geographic mesh required (check against `Make_f15.m`)
+- [ ] E.3 Run control *Wind* section (NWS 20 note: prepare fort.22 with aswip); track drawn on the map with times; coverage and mesh checks; Write fort.22
 - [ ] E.4 Tests: parse a published best track; fort.22 rows; WTIMINC for each NWS; refusal on a projected mesh; State route
 
 ## F. Nested meshes with blend zones [9]
 - [ ] F.1 `meshops.merge` with a zone (width in elements or metres, or polygon), grading, smoothing with locked nodes, attributes by nearest node, weirs and boundaries kept
-- [ ] F.2 Nest meshes panel: ordered plan, each mesh a layer, zone drawn and dragged, Preview, Merge all (one undo step), report
+- [ ] F.2 Nest meshes panel: ordered plan, each mesh a layer; blend zone and lock distance drawn on the map and dragged by handles; card controls (width, lock, gradation, smoothing, draw polygon, reset) update the drawing live; Preview (stale on change); Merge all (one undo step); report; settings in project files
 - [ ] F.3 `oceanmeshstudio merge` command line
 - [ ] F.4 Tests: two-level and three-level plans; minimum quality in the zone; depth and f13 carried; weir kept; browser script
 

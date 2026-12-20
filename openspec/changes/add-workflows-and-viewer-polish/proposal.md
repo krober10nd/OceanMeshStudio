@@ -1,7 +1,6 @@
 # Change: Workflows and viewer polish (elevation model stacks, wind forcing, mesh nesting, inspection)
 
-Status: proposed 2026-12-19 on `dev-v1.5`; nothing built yet. Needs Keith's agreement (see the open
-questions in `design.md`) before work starts.
+Status: agreed 2026-12-19 (decisions in `design.md`); part of 1.5.0 on `dev-v1.5`. Nothing built yet.
 
 ## Why
 Using 1.5 on real projects showed gaps in three everyday workflows and a set of viewer rough edges:
@@ -42,9 +41,10 @@ Numbers in brackets are Keith's request numbers (his list used 7 and 8 twice; th
    Default order is coarsest to finest; later models take precedence wherever they have data. The stack is
    virtual (like a GDAL VRT): nothing is mosaicked; each lookup reads only the windows it needs from each
    member. Nests (domain and size functions), bathymetry interpolation and "from a raster" nodal attributes
-   all use the stack. Optional: save and open the stack as a GDAL `.vrt` file (plain XML, no GDAL needed).
+   all use the stack. Stacks are kept in project files; GDAL `.vrt` files come later.
 7. **Wind forcing [7]**: a basic *Wind* part of Run control: none, parametric vortex from a best track
-   (NWS 8 symmetric Holland, NWS 20 generalized asymmetric Holland), or gridded OWI files (NWS 12);
+   (NWS 8 symmetric Holland, NWS 20 generalized asymmetric Holland, whose fort.22 the user prepares with
+   ADCIRC's `aswip`, not ported), or gridded OWI files (NWS 12);
    WTIMINC and the meteorological ramp written as OceanMesh2D Make_f15 writes them; the best track (ATCF)
    read, clipped to the run and drawn on the map with times; checks that the track covers the run and the
    mesh is geographic. Not exhaustive by design.
@@ -55,13 +55,15 @@ Numbers in brackets are Keith's request numbers (his list used 7 and 8 twice; th
 9. **OceanMeshStudio tab icon [7b]**: the browser tab uses the OceanMeshStudio icon from `docs/logo`
    instead of the old globe.
 10. **Mesh layer: rename and display choices [8b]**: the mesh layer's name can be edited (kept in the
-    project file and, if agreed, used as the fort.14 title line); its display options gain a quick choice:
+    project file and written as the fort.14 title line); its display options gain a quick choice:
     *colour and edges*, *edges only*, *edge lengths only*, *nothing*.
 11. **Nested meshes with blend zones [9]**: a *Nest meshes* panel builds an ordered list of meshes (parent
-    first, each later mesh on top), each drawn as a layer with its footprint and its blend zone. The blend
-    zone (width in parent elements or metres, or a drawn polygon) is where parent elements are removed,
-    the gap filled with sizes graded between the two meshes, and the nodes smoothed while the rest stays
-    locked. Preview each step, then merge all in order, undoably. Depths and nodal attributes carried by
+    first, each later mesh on top), each drawn as a layer with its footprint, its blend zone and its lock
+    distance. The blend zone is where parent elements are removed, the gap filled with sizes graded
+    between the two meshes, and the nodes smoothed; beyond the lock distance nodes stay fixed. Defaults
+    (zone 3 parent elements wide, lock at twice the nest's largest edge) are adjusted by dragging on the
+    map or with the step's controls (width, lock, gradation, smoothing, or a drawn polygon), and the
+    drawing follows every change. Preview each step, then merge all in order, undoably. Depths and nodal attributes carried by
     nearest node; weirs and boundaries outside the zones kept. Builds on the existing `meshops.merge`.
 12. **Element box closes [10]**: the element box (and other boxes over the map) no longer passes clicks
     through to the map, so *close* works; it also gets a minimize button and closes with Esc.
