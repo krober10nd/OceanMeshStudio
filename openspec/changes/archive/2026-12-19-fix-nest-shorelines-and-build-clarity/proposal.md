@@ -1,6 +1,6 @@
 # Change: Nest shorelines, constraint clarity and a lighter Build stage
 
-Status: proposed and built 2026-12-19 on `dev-v1.5` (part of 1.5.0), at Keith's request.
+Status: built and archived 2026-12-19 on `dev-v1.5` (part of 1.5.0), at Keith's request.
 
 ## Why
 * Every nest received every shoreline layer, so inside a finer nest the outer domain's coarse shoreline was

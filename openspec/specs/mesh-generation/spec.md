@@ -6,11 +6,15 @@ Making the triangle mesh from the domain and size function (meshgen.py, delaunay
 ## Requirements
 
 ### Requirement: Generate
-The system SHALL generate a mesh with DistMesh-style iterations keeping the triangulation between iterations (edge flips), fixed points, and constrained edges from lines resampled by the size function (OceanMesh2D high fidelity), then clean it and make boundaries.
+The system SHALL generate a mesh with DistMesh-style iterations keeping the triangulation between iterations (edge flips), fixed points, and constrained edges from lines resampled by the size function (OceanMesh2D high fidelity), stopping early when the mean minus 3 standard deviations of element quality reaches the target (0.85 by default), then clean it and make boundaries.
 
 #### Scenario: ECGC mesh
-- **WHEN** the ECGC example is generated
+- **WHEN** the ECGC example is generated with a 0.75 target
 - **THEN** 81,657 nodes, mean quality about 0.95, in about 42 s on 2 cores
+
+#### Scenario: Default target
+- **WHEN** a mesh is generated with the default settings
+- **THEN** generation stops once mean minus 3 standard deviations of quality reaches 0.85, or at the last iteration
 
 ### Requirement: Stop
 The system SHALL stop any long build at the Stop button or Esc without leaving a half-made state.
@@ -18,3 +22,10 @@ The system SHALL stop any long build at the Stop button or Esc without leaving a
 #### Scenario: Stop generation
 - **WHEN** Stop is pressed while generating
 - **THEN** the job ends and the previous state stays
+
+### Requirement: Constraints kept and dropped
+The system SHALL show, before generation, which constraint lines will be mesh edges and which pieces are dropped and why: kept (green, with their fixed points), dropped near the meshing boundary, dropped in a conflict with another constraint (within the collar or crossing), dropped as a piece too short, each with its own colour and a legend, with a per-layer table of points kept and dropped for each reason; the original lines are hidden while the preview is shown. After generation, segments that could not be made mesh edges SHALL be counted and marked.
+
+#### Scenario: Dropped near the boundary
+- **WHEN** a constraint line runs closer than half the local size to the shoreline for part of its length
+- **THEN** that part is drawn as dropped near the boundary and counted against its layer, and the rest is drawn as kept
