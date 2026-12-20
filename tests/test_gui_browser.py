@@ -176,3 +176,12 @@ def test_constraints_only_in_their_nest():
     t = np.linspace(0, 1, 80)
     st._register_layer(G.LineLayer("levee", "", CRS.geographic(), [np.c_[-75.7 + 0.45 * t, 38.5 + 0.0 * t]], [False]), role="constraint")
     run_part("constraints_nest", st)
+
+
+def test_build_step_focus():
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    run_part("build_focus", st)

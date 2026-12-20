@@ -162,6 +162,18 @@ which models it reads; they are used in stack order). The order and the ticks ar
 **Less to read while building.** The Build stage keeps its notes to the key facts; hover over a note (or a
 control) for the full explanation, which is also in this guide.
 
+**One step at a time.** Opening a Build step moves it to the top of the panel. When a step finishes, the map
+shows only what it made and switches the other layers off (tick them back on in the Layers panel if you want
+them): after **Build domain**, the meshing boundary and meshing region; after **Build size function**, the size
+function and the meshing boundary; after **Generate mesh**, the mesh and its boundaries. Issue markers are
+hidden while building and come back with the new mesh; the mesh quality box appears once there is a mesh.
+
+**Which steps need running again.** Each step's badge shows its number until it has been run, a **green check**
+when it is done and up to date, and a **red cross** when something it depends on has changed since: changing a
+nest (h0, outline, shorelines, smoothing) or an input puts crosses on Nests and domain and on Mesh size; changing
+a size setting puts one on Mesh size; Generate mesh gets one when the inputs or nest settings differ from those
+the current mesh was made with (the mesh's own record under the Mesh layer lists what changed).
+
 **The mesh layer** (its &#8943;) has the mesh's **name**, also reached by double-clicking the name in the layer
 list; it is the title line written in fort.14, SCHISM hgrid and 2dm files and is kept by projects, and a rename
 can be undone. **Show** chooses what is drawn: *colour and edges*, *edges only*, *edge lengths only* (no fill, no

@@ -135,6 +135,7 @@
   details.acc > .body { padding:6px 10px 10px; }
   details.acc > summary .step { display:inline-block; width:18px; height:18px; border-radius:9px; background:#d8d6cf; color:#333; text-align:center; font-size:11px; line-height:18px; }
   details.acc > summary .step.done { background:var(--ok); color:#fff; }
+  details.acc > summary .step.stale { background:var(--err); color:#fff; }
   details.acc > summary .state { margin-left:auto; font-weight:normal; font-size:11px; color:var(--muted); }
   details.sub > summary { cursor:pointer; color:var(--accent); margin:4px 0; }
   .modes { display:grid; grid-template-columns:1fr 1fr; gap:3px; }
@@ -215,6 +216,7 @@
   #island { position:absolute; left:12px; top:12px; width:336px; background:rgba(255,255,255,.95); border:1px solid #b9b7af; border-radius:5px; box-shadow:0 2px 10px rgba(0,0,0,.18); z-index:4; font-size:12px; }
   #island .ih { display:flex; align-items:center; gap:6px; padding:5px 8px; cursor:move; border-bottom:1px solid var(--line); user-select:none; }
   #island .ih b { flex:1; }
+  #island.nomesh { display:none; }
   #island.min .ib { display:none; } #island.min .ih { border-bottom:none; }
   #island .ib { padding:4px 8px 6px; max-height:calc(100vh - 160px); overflow-y:auto; }
   #island .qv { margin:3px 0 5px; }
@@ -1274,6 +1276,7 @@ function layerTarget(L) {
 }
 function focusInPanel(el) {
   if (!el || !$("layerfollow").checked) return;
+  S.followUntil = performance.now() + 800;        // scrolls to the setting itself, not to the top of its step
   const pane = el.closest("#pane1") ? 1 : el.closest("#pane2") ? 2 : null;
   if (pane && S.stage !== pane) setStage(pane);
   for (let p = el; p; p = p.parentElement) if (p.tagName === "DETAILS") p.open = true;
@@ -2705,8 +2708,29 @@ async function reloadMesh(fit = true) {
   scheduleLabels();
   S.walk = null; S.walkTris = null; renderWalk(); renderWalkReq(); updateReady();
 }
+// the Build steps' badges: a green check when done and up to date, a red cross when an earlier change means
+// it has to be run again, else the step's number
+S.everBuilt = { domain: false, efx: false };
+function meshOutOfDate() {
+  const R = S.recipe; if (!R || !S.meta || !S.meta.has_mesh) return null;
+  const changed = (R.inputs || []).some(x => recipeRowState(x) !== "same") || nestSig(S.nests) !== R.nestsSig;
+  return changed;
+}
+function renderSteps() {
+  const set = (id, state, n) => { const b = $(id); if (!b) return;
+    b.classList.toggle("done", state === "done"); b.classList.toggle("stale", state === "stale");
+    b.innerHTML = state === "done" ? "&#10003;" : state === "stale" ? "&#10005;" : String(n);
+    b.title = state === "done" ? "Done and up to date" : state === "stale" ? "Out of date: something it depends on changed. Run this step again." : "Not done yet"; };
+  const lines = inputLines(), haveInputs = lines.some(L => L.role === "shoreline" || L.role === "domain") || demLayers().length > 0;
+  set("st1", haveInputs ? "done" : "todo", 1);
+  set("st2", S.build.domain ? "done" : S.everBuilt.domain ? "stale" : "todo", 2);
+  set("st3", S.build.efx ? "done" : S.everBuilt.efx ? "stale" : "todo", 3);
+  const mo = meshOutOfDate();
+  set("st4", mo === null ? "todo" : mo ? "stale" : "done", 4);
+}
 function updateButtons() {
   const m = S.meta; if (!m) return;
+  try { renderSteps(); } catch (e) { /* early in loading */ }
   $("undo").disabled = !m.can_undo; $("redo").disabled = !m.can_redo; renderGroupHeads();
   $("tbsave").disabled = !m.has_mesh; $("tbsaveas").disabled = !m.has_mesh; $("tbfit").disabled = !m.has_mesh && !S.layerGL.size;
   markUnsaved();
@@ -2836,6 +2860,7 @@ function valenceChart(cv, counts, ghost) {
 let islandOpenNumbers = (() => { try { return localStorage.getItem("islandNumbers") === "1"; } catch (e) { return false; } })();
 async function updateIsland() {
   const body = $("islandbody");
+  $("island").classList.toggle("nomesh", !S.meta || !S.meta.has_mesh);       // nothing to show until there is a mesh
   if (!S.meta || !S.meta.has_mesh) { body.innerHTML = "<div class='small'>No mesh yet.</div>"; $("islandsub").textContent = ""; return; }
   let s;
   try { s = await (await fetch("/api/summary")).json(); } catch (e) { return; }
@@ -2927,7 +2952,11 @@ for (const pane of ["pane1", "pane2"]) {
     d.addEventListener("toggle", () => { if (d.open) for (const o of document.querySelectorAll(`#${pane} > details.acc`)) if (o !== d) o.open = false; });
   }
 }
-function openSection(id) { const d = $(id); d.open = true; d.scrollIntoView({ block: "nearest" }); }
+function openSection(id) { const d = $(id); d.open = true; if (d.closest("#pane1")) stepToTop(d); else d.scrollIntoView({ block: "nearest" }); }
+// a Build step that opens moves to the top of the panel (after the others have folded away)
+function stepToTop(d) { requestAnimationFrame(() => { const R = $("right"); R.scrollTop += d.getBoundingClientRect().top - R.getBoundingClientRect().top; }); }
+S.followUntil = 0;
+for (const d of document.querySelectorAll("#pane1 > details.acc")) d.addEventListener("toggle", () => { if (d.open && performance.now() > S.followUntil) stepToTop(d); });
 for (const [btn, box] of [["meshmore", "meshbox"], ["marksmore", "marksbox"], ["basemore", "basebox"]]) {
   $(btn).onclick = () => { const b = $(box); b.style.display = b.style.display === "none" ? "block" : "none"; };
 }
@@ -2940,6 +2969,20 @@ S.nests = [];
 S.curNest = 0;
 const ROLES = { shoreline: "shoreline", domain: "outline", feature: "feature", channel: "channel", constraint: "constraint", weir: "weir", contour: "contours (display)", ignore: "not used" };
 Object.assign(ROLE_COLOUR, { channel: "red", constraint: "white", weir: "magenta" });
+// When a Build step finishes, show only what that step made (and the mesh only after generation);
+// every other layer is switched off. The user can tick layers back on in the Layers panel.
+const STEP_SHOWS = { domain: ["prepared", "region"], efx: ["edgefx", "prepared"], mesh: ["bc"] };
+function focusBuildStep(step) {
+  const keep = STEP_SHOWS[step] || [];
+  for (const L of S.layerGL.values()) L.visible = keep.includes(L.role);
+  const m = $("showmesh"), want = step === "mesh";
+  if (m.checked !== want) { m.checked = want; m.dispatchEvent(new Event("change")); }
+  // issue markers belong to a mesh: hidden while building, back as they were once the new mesh is shown
+  const mk = $("showmarks");
+  if (!want && mk.checked) { S.marksWereOn = true; mk.checked = false; mk.dispatchEvent(new Event("change")); }
+  if (want && S.marksWereOn && !mk.checked) { S.marksWereOn = false; mk.checked = true; mk.dispatchEvent(new Event("change")); }
+  S.focusStep = step; renderLayerList(); redraw();
+}
 function inputLines() { return [...S.layerGL.values()].filter(L => L.info.kind === "lines" && !L.info.generated); }
 // ---------------------------------------------------------------- elevation model stack (later rows take precedence)
 S.demOrder = [];          // every elevation model's id, coarsest first by default
@@ -3773,6 +3816,7 @@ function renderRecipe() {
     (R.inputs.length ? "" : `<div class="small">No layers: the mesh came from the data's extent and the nest settings alone.</div>`);
   for (const b of box.querySelectorAll(".rz")) b.onclick = () => { const L = S.layerGL.get(+b.dataset.id); if (L && L.info.merc_bbox) fitTo(L.info.merc_bbox); };
   $("recipeback").disabled = !nch && !nestChanged;
+  renderSteps();
   $("showrecipe").checked = !!S.recipeOnly;
 }
 $("recipemore").onclick = () => { const b = $("recipebox"); b.style.display = b.style.display === "none" ? "block" : "none"; };
@@ -3907,13 +3951,13 @@ async function buildDomain() {
   for (const info of r.layers) await installLayer(info);
   busy(false);
   r.notes.push(`in the viewer: ${((tr - tq) / 1000).toFixed(1)} s waiting for the server (which took ${r.seconds.toFixed(1)} s), ${((performance.now() - tr) / 1000).toFixed(1)} s drawing the results`);
-  S.build.domain = true; S.build.efx = false;
+  S.build.domain = true; S.build.efx = false; S.everBuilt.domain = true;
   $("bdominfo").innerHTML = `<b>Meshing region ${Math.round(r.area_km2).toLocaleString()} km&sup2;</b> (${r.seconds.toFixed(1)} s)<br>` + r.notes.join("<br>");
   $("st2s").textContent = `${S.nests.length} nest${S.nests.length > 1 ? "s" : ""}, ${Math.round(r.area_km2).toLocaleString()} km\u00b2`; $("st2").classList.add("done");
   $("st3").classList.remove("done"); $("st3s").textContent = ""; $("befxinfo").textContent = "";
   logLine("Domain: " + r.notes.join("; "));
   const reg = r.layers.find(i => i.role === "region"); if (reg && reg.merc_bbox) fitTo(reg.merc_bbox);
-  afterLayersChanged(); updateButtons(); openSection("b-efx");
+  afterLayersChanged(); focusBuildStep("domain"); updateButtons(); openSection("b-efx");
 }
 async function buildEdgefx() {
   busy(true, "Building the size functions...");
@@ -3925,9 +3969,9 @@ async function buildEdgefx() {
   S.build.efx = true; S.sizeFlags = null; S.hf = null; S.builtInputs = snapshotInputs(); $("hfinfo").textContent = ""; renderEfxLegend();
   S.meta = await (await fetch("/api/meta")).json(); buildControls();
   $("befxinfo").innerHTML = `Element sizes from <b>${Math.round(r.h_min).toLocaleString()}</b> to <b>${Math.round(r.h_max).toLocaleString()} m</b>; about <b>${r.estimate_nodes.toLocaleString()}</b> nodes expected (${r.seconds.toFixed(1)} s).<br>` + r.notes.join("<br>");
-  $("st3s").textContent = `~${r.estimate_nodes.toLocaleString()} nodes`; $("st3").classList.add("done");
+  $("st3s").textContent = `~${r.estimate_nodes.toLocaleString()} nodes`; $("st3").classList.add("done"); S.everBuilt.efx = true;
   logLine(`Size function: ${Math.round(r.h_min)}-${Math.round(r.h_max)} m, about ${r.estimate_nodes.toLocaleString()} nodes.`);
-  afterLayersChanged(); updateButtons();
+  afterLayersChanged(); focusBuildStep("efx"); updateButtons(); openSection("b-gen");
 }
 async function generateMesh() {
   if (S.meta.has_mesh && S.meta.can_undo && !confirm("Replace the mesh in the viewer (and its undo history) with a newly generated one?")) return;
@@ -3950,12 +3994,11 @@ async function pollJob() {
   $("gbar").style.width = "100%";
   if (j.constraints) { if (!S.hf) S.hf = { points: [], chains: [], dropped: [], conflicts: [], h: [], stats: {}, per_layer: [] };
     S.hf.missing = j.constraints.missing; renderHfInfo(); }
-  for (const L of S.layerGL.values()) if (L.role === "edgefx" || L.role === "region") L.visible = false;
   await reloadMesh(true);
   if (S.builtInputs) S.recipe = { ...S.builtInputs, when: new Date().toISOString(), nodes: S.meta.nodes, elements: S.meta.elements, version: S.meta.version };
   S.recipeOnly = false;
   await loadBcLayers();
-  renderLayerList();
+  focusBuildStep("mesh");
   $("st4").classList.add("done"); $("st4s").textContent = `${S.meta.nodes.toLocaleString()} nodes`;
   toast(`Mesh generated: ${S.meta.nodes.toLocaleString()} nodes, ${S.meta.elements.toLocaleString()} elements`, "ok");
   logLine((j.log || []).slice(-1)[0] || "Mesh generated.");
@@ -5002,7 +5045,7 @@ async function openProject(path) {
     $("nblend").onchange && $("nblend").onchange();
     if (st.bc_type) { S.bcType = st.bc_type; document.querySelectorAll(".bct").forEach(x => x.classList.toggle("on", x.dataset.t === S.bcType)); }
     S.build.domain = false; S.build.efx = false;
-    ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done"));
+    ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
     renderNests(); afterLayersChanged(); updateButtons();
     S.project = path; showProjectName();
     S.save = st.mesh_save || null; S.savedVersion = S.meta.version; S.projectVersion = S.meta.version; markUnsaved();
@@ -5075,7 +5118,7 @@ async function clearMesh(everything) {
   if (everything) {
     for (const id of [...S.layerGL.keys()]) dropLayer(id);
     S.nests = []; S.curNest = 0; S.build.domain = false; S.build.efx = false; S.hf = null; S.smoothPreview = null; S.shapes = {}; S.shape = null; renderShapeCard();
-    ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done"));
+    ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
     S.project = null; showProjectName(); renderNests();
   }
   await reloadMesh(false);
