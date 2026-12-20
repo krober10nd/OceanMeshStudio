@@ -115,7 +115,7 @@ def _build():
 
 
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
-QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels",
+QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/bc/hover", "/api/files", "/api/examples/find"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
@@ -2300,11 +2300,46 @@ class State:
             self.log.append("estimate: " + msg)
             return {"ok": True, **r, "names": names, "message": msg}
 
+    def size_check(self, req):
+        """The size settings of every nest checked against each other, as they are typed (no state lock: it reads
+        only the layers' geometry).  Returns per nest: h0, the range of sizes allowed and the issues."""
+        specs = [s for s in (req.get("nests") or []) if s.get("enabled", True)]
+        feats = req.get("features") or []
+        out = []
+        rings = []
+        for s in specs:
+            L = self.layers.get(int(s["outline"])) if s.get("outline") not in (None, "") else None
+            rings.append([np.asarray(p, float) for p, c in zip(L.parts, L.closed) if c and len(p) >= 3] if L is not None and L.kind == "lines" else [])
+        homes = []                      # the nests each attractor lies in (the outer nest when none holds it)
+        for f in feats:
+            L = self.layers.get(int(f.get("id", -1)))
+            if L is None or L.kind != "lines" or not L.parts:
+                homes.append([0]); continue
+            pt = np.asarray(L.parts[0], float)[:1, :2]
+            inside = [k for k, r in enumerate(rings) if r and ED.inpoly(pt, ED.ring_edges(r))[0]]
+            homes.append(inside or [0])
+        for k, s in enumerate(specs):
+            try:
+                o = size_options(s.get("size") or {})
+            except (ValueError, TypeError) as exc:
+                out.append({"h0": s.get("h0"), "range": None, "issues": [{"level": "error", "field": "form", "message": f"cannot read a value: {exc}"}]})
+                continue
+            h0 = float(o.h0 or s.get("h0") or 0) or 1.0
+            o.lines = [(None, f.get("h"), f.get("rate"), f.get("max")) for f, hm in zip(feats, homes) if k in hm]
+            issues = EF.check_options(h0, o, getattr(o, "both_shore", False))
+            lo, hi = EF.size_range(h0, o)
+            out.append({"h0": h0, "range": [lo, None if not math.isfinite(hi) else hi], "issues": issues})
+        return {"ok": True, "nests": out}
+
     def build_edgefx(self, req):
         with self.lock:
             D = self.build.get("domain")
             if D is None:
                 return {"ok": False, "message": "Build the domain first."}
+            chk = self.size_check(req)
+            errs = [f"nest {k + 1}: {i['message']}" for k, n in enumerate(chk["nests"]) for i in n["issues"] if i["level"] == "error"]
+            if errs:
+                return {"ok": False, "message": "Size settings to fix first: " + "; ".join(errs), "checks": chk}
             t0 = time.time()
             specs = req.get("nests") or []
             feats = [(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in req.get("features", [])]
@@ -2331,6 +2366,9 @@ class State:
             hmax = float(max(np.nanmax(n.H) for n in S.nests))
             notes = [f"nest {k + 1}: functions used: {', '.join(n.parts) or 'none'}" + (f"; {'; '.join(n.notes)}" if n.notes else "")
                      for k, n in enumerate(S.nests)] + S.notes
+            warn = [f"nest {k + 1}: {i['message']}" for k, n in enumerate(chk["nests"]) for i in n["issues"] if i["level"] == "warning"]
+            cross = EF.check_nests(D, S, req.get("blend", "gradation"), None if bw in (None, "") else float(bw))
+            notes += [f"check: {m}" for m in warn + cross]
             return {"ok": True, "notes": notes, "estimate_nodes": est, "h_min": hmin, "h_max": hmax,
                     "dt": [n.dt for n in S.nests], "seconds": time.time() - t0, "layers": [info]}
 
@@ -3550,8 +3588,10 @@ def size_options(d):
     o = EF.SizeOptions()
     num = lambda k, default: default if d.get(k) in (None, "") else float(d[k])
     o.h0 = None if d.get("h0") in (None, "") else float(d["h0"])
-    o.dis = num("dis", 0.0) if d.get("use_dis", True) else 0.0
+    both = bool(d.get("use_dis", True)) and bool(d.get("use_fs"))      # one shoreline function: feature size wins
+    o.dis = num("dis", 0.0) if d.get("use_dis", True) and not both else 0.0
     o.fs = (-abs(num("fs", 3.0)) if d.get("fs_auto") else num("fs", 3.0)) if d.get("use_fs") else 0.0
+    o.both_shore = both
     o.wl = _num_or_ranges(d.get("wl")) if d.get("use_wl") else 0.0
     o.period = num("period", 12.42) * 3600
     o.slp = _num_or_ranges(d.get("slp")) if d.get("use_slp") else 0.0
@@ -3733,6 +3773,8 @@ def make_handler(state: State):
                     return self._json(state.layer_from_points(req))
                 if path == "/api/layer/contours":
                     return self._json(state.contour_layer(req))
+                if path == "/api/size_check":
+                    return self._json(state.size_check(req))
                 if path == "/api/layer/fastcopy":
                     return self._json(state.fast_copy_layer(req))
                 if path == "/api/layer/smooth":

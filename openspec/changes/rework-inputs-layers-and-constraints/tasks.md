@@ -33,12 +33,12 @@
 - [x] Guide text (and the answer: cleaning does not move, delete or flip constraint nodes and edges)
 
 ## Part D: size settings checked against each other
-- [ ] One choice for distance or feature size; old projects with both keep feature size and say so
-- [ ] `edgefx.check_options` with the rules in design.md; `/api/size_check`
-- [ ] Form: smallest size (h0) and allowed range per nest; flags beside fields; errors block Build size function
-- [ ] Checks across nests when the size function is built
-- [ ] Tests: each rule; browser check `size_conflicts.js`
-- [ ] Guide text
+- [x] One choice for distance or feature size; old projects with both keep feature size and say so
+- [x] `edgefx.check_options` with the rules in design.md; `/api/size_check`
+- [x] Form: smallest size (h0) and allowed range per nest; flags beside fields; errors block Build size function
+- [x] Checks across nests when the size function is built
+- [x] Tests: each rule; browser check `size_conflicts.js`
+- [x] Guide text
 
 ## Part E: constraints as Build step 4
 - [ ] Step 4 Constraints (Generate becomes 5, Next steps 6); badges and focus include it

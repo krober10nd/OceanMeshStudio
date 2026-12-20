@@ -216,3 +216,12 @@ def test_empty_start(tmp_path):
     mesh = tmp_path / "m.14"
     write_mesh(str(mesh), coastal_mesh(800, seed=2, defects=False))
     run_part("empty_start", State(None, None), {"SHORE": str(shore), "MESH": str(mesh)})
+
+
+def test_size_conflicts():
+    from oceanmeshstudio.gui.server import State
+    from test_nest_shorelines import COARSE, OUTER, lines
+    st = State(None, None)
+    st._register_layer(lines("domain", OUTER[:-1]), role="domain")
+    st._register_layer(COARSE, role="shoreline")
+    run_part("size_conflicts", st)

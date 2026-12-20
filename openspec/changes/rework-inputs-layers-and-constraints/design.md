@@ -89,7 +89,7 @@ user types (POST `/api/size_check`). Rules, each with its message:
 | channels min_el_ch < h0 (raised to h0) | warning |
 | an attractor's min < h0 of every nest it lies in (raised to h0) | warning |
 | an attractor's max < its min | error |
-| Courant limit with the given dt and the deepest water needs sizes below h0 | warning, giving the size needed |
+| Courant limit: in the deepest water the largest Courant number needs elements larger than h0, or larger than max_el; in shallow water the smallest Courant number needs elements below h0 (checked at build, with the elevation model) | warning, giving the size needed |
 | outer nest's max_el < an inner nest's h0 | warning |
 | gradation g so small that the step from a finer nest's h0 to this nest's h0 cannot fit inside the inner nest's blend width | warning |
 

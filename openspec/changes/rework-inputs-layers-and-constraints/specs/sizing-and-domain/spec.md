@@ -30,7 +30,9 @@ conflicts with another or can never take effect, with the reason.
   - a nearshore maximum not below the maximum size;
   - overlapping elevation ranges with different values;
   - a lower size bound, smallest channel size or attractor minimum below h0 (raised to h0);
-  - a Courant limit that needs sizes below h0;
+  - a Courant number limit that cannot keep h0 in deep water (the largest Courant number needs larger elements there),
+    cannot keep the largest size in the deepest water, or needs elements below h0 in shallow water (the smallest
+    Courant number);
   - an outer nest's maximum size below a finer nest's h0;
   - a gradation that cannot step from a finer nest's h0 to this nest's sizes within the blend width.
 Checks across nests SHALL run when the size function is built, and their results SHALL be listed with it.

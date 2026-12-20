@@ -145,6 +145,13 @@
   .rtab select { width:118px; }
   #log { white-space:pre-wrap; font:11px/1.3 Consolas, monospace; background:#fff; border:1px solid var(--line); padding:6px; max-height:260px; overflow:auto; }
   .bar { height:8px; background:#e5e3dc; border-radius:4px; overflow:hidden; margin:4px 0; }
+  .efxrange { margin:2px 0 6px; padding:4px 6px; background:#eef3f8; border-radius:3px; font-size:12px; }
+  .grid2 .flag { grid-column:1 / -1; font-size:11px; line-height:1.3; }
+  .flag:empty { display:none; }
+  .flag.error { color:#b3261e; } .flag.warning { color:#8a5a00; }
+  #efxerrs .flag { margin:3px 0; font-size:11px; }
+  [data-k].bad { border-color:#b3261e !important; background:#fdf0ef; } [data-k].warn { border-color:#c98a12 !important; }
+  .grid2 label.off { color:#aaa; }
   .bar > div { height:100%; background:var(--accent); width:0; transition:width .3s; }
   #genlog { font:11px/1.3 Consolas, monospace; color:#333; white-space:pre-wrap; }
   /* map overlays */
@@ -419,6 +426,7 @@
       <div class="opts" id="attrbox"><b>Attractors</b> <span class="small" title="All nests: the size grows from min at the points or lines at rate x distance, up to max">min + rate &times; distance, up to max</span>
         <div id="attrlist"></div>
         <div class="row"><button id="attrpts" title="Click points on the map; double-click, Enter or right-click to finish">+ Points (click)</button><button id="attrline" title="Click along a line; double-click, Enter or right-click to finish">+ Line (draw)</button><button id="attrlayer" title="Use a loaded point or line layer">+ From a layer</button></div></div>
+      <div id="efxerrs"></div>
       <button id="bedgefx" class="primary">Build size function</button>
       <div id="befxinfo" class="small"></div>
       <div class="opts sizeops" style="margin-top:6px"><b>Size function: display, compare, export</b>
@@ -2808,7 +2816,7 @@ function updateButtons() {
   $("undo").disabled = !m.can_undo; $("redo").disabled = !m.can_redo; renderGroupHeads();
   $("tbsave").disabled = !m.has_mesh; $("tbsaveas").disabled = !m.has_mesh; $("tbfit").disabled = !m.has_mesh && !S.layerGL.size;
   markUnsaved();
-  $("bedgefx").disabled = !S.build.domain;
+  $("bedgefx").disabled = !S.build.domain || !!(S.sizeErrors && S.sizeErrors.length);
   $("bgen").disabled = !S.build.efx || S.build.running;
   $("bbuild").disabled = S.build.running;
 }
@@ -3810,6 +3818,7 @@ async function confirmReadyToSave() {
 function attractors() { return inputLines().filter(L => L.role === "feature" || (L.role === "constraint" && L.both)); }
 function renderAttractors() {
   const box = $("attrlist"); if (!box) return;
+  if (typeof scheduleSizeCheck === "function") scheduleSizeCheck();
   const A = attractors();
   if (!A.length) { box.innerHTML = "<div class='small'>None: add points or a line, or give a line or point layer the role <i>feature</i>.</div>"; return; }
   const h0 = Math.min(...S.nests.map(n => +n.h0 || Infinity));
@@ -3955,13 +3964,12 @@ function drawPointLayers() {
     }
   }
 }
-function staleDomain() { if (S.build.domain) { S.build.domain = false; S.build.efx = false; $("st2").classList.remove("done"); $("st3").classList.remove("done"); updateButtons(); } if (typeof renderRecipe === "function") renderRecipe(); }
+function staleDomain() { if (typeof scheduleSizeCheck === "function") scheduleSizeCheck(); if (S.build.domain) { S.build.domain = false; S.build.efx = false; $("st2").classList.remove("done"); $("st3").classList.remove("done"); updateButtons(); } if (typeof renderRecipe === "function") renderRecipe(); }
 const NEST_TINTS = [[40, 120, 220], [230, 140, 30], [40, 170, 90], [200, 60, 160], [120, 90, 220], [30, 170, 190]];
 
 // sizing form for the chosen nest
 const EFX_FIELDS = [
-  ["Distance (dis)", "use_dis", [["growth rate dis", "dis", 0.01]]],
-  ["Feature size (fs)", "use_fs", [["elements across a feature R", "fs", 0.5], ["automatic R (at most R)", "fs_auto", "check"]]],
+  ["From the shoreline", null, [["size function", "shore", "shore"], ["growth rate dis", "dis", 0.01], ["elements across a feature R", "fs", 0.5], ["automatic R (at most R)", "fs_auto", "check"]]],
   ["Wavelength (wl)", "use_wl", [["elements per wavelength &#8597;", "wl", "text"], ["period (hours)", "period", 0.01]]],
   ["Slope (slp)", "use_slp", [["nodes per slope length &#8597;", "slp", "text"], ["filter first", "fl", "filter"], ["filter value", "flarg", "text"]]],
   ["Channels (ch)", "use_ch", [["ch (depth / h)", "ch", 0.05], ["bank angle (&deg;)", "angle", 1], ["smallest channel h (m)", "min_el_ch", 1]]],
@@ -3974,22 +3982,76 @@ function renderEfxNestSelect() {
   sel.value = S.curNest; sel.onchange = () => { S.curNest = +sel.value; renderEfxForm(); };
   renderEfxForm();
 }
+// distance and feature size are one choice: both on (an older project) keeps feature size, and says so
+function shoreChoice(sz) { return sz.use_fs ? "fs" : sz.use_dis ? "dis" : "none"; }
+function normaliseShore(n) {
+  const sz = n.size;
+  if (sz.use_dis && sz.use_fs) { sz.use_dis = false; logLine(`Nest '${n.name}': distance and feature size cannot both be used; feature size is kept.`); }
+}
+const SHORE_OFF = { dis: ["fs", "fs_auto"], fs: ["dis"], none: ["dis", "fs", "fs_auto"] };
 function renderEfxForm() {
   const box = $("efxform"), n = S.nests[S.curNest];
   if (!n) { box.innerHTML = "<div class='small'>Add a nest first.</div>"; return; }
-  const sz = n.size;
-  box.innerHTML = EFX_FIELDS.map(([title, use, fields]) => `<div class="opts"><label class="row" style="margin:0 0 3px"><b>${use ? `<input type="checkbox" data-k="${use}" ${sz[use] ? "checked" : ""}> ` : ""}${title}</b></label><div class="grid2">` +
+  normaliseShore(n);
+  const sz = n.size, shore = shoreChoice(sz), off = new Set(SHORE_OFF[shore]);
+  box.innerHTML = `<div id="efxrange" class="efxrange" title="The nest's smallest element size (h0, set in its card) and the largest the settings allow; every size below is checked against them"></div>` +
+    EFX_FIELDS.map(([title, use, fields]) => `<div class="opts"><label class="row" style="margin:0 0 3px"><b>${use ? `<input type="checkbox" data-k="${use}" ${sz[use] ? "checked" : ""}> ` : ""}${title}</b></label><div class="grid2">` +
     fields.map(([lab, key, kind]) => {
-      if (kind === "check") return `<label>${lab}</label><input type="checkbox" data-k="${key}" ${sz[key] ? "checked" : ""}>`;
+      const dis = off.has(key) ? "disabled" : "";
+      const flag = `<div class="flag" data-flag="${key}"></div>`;
+      if (kind === "shore") return `<label>${lab}</label><select data-k="shore" title="Distance and feature size both set sizes from the shoreline, and the smaller would hide the other: choose one"><option value="dis" ${shore === "dis" ? "selected" : ""}>distance (dis)</option><option value="fs" ${shore === "fs" ? "selected" : ""}>feature size (fs)</option><option value="none" ${shore === "none" ? "selected" : ""}>neither</option></select>` + flag;
+      if (kind === "check") return `<label class="${dis ? "off" : ""}">${lab}</label><input type="checkbox" data-k="${key}" ${sz[key] ? "checked" : ""} ${dis}>` + flag;
       if (kind === "filter") return `<label>${lab}</label><select data-k="${key}">${[["none", "none"], ["rossby", "Rossby radius / value"], ["baroclinic", "baroclinic Rossby / value"], ["lowpass", "low-pass (m)"], ["bandpass", "band-pass (m,m)"], ["highpass", "high-pass (m)"]].map(([v, l]) => `<option value="${v}" ${sz[key] === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
-      return `<label>${lab}</label><input type="${kind === "text" ? "text" : "number"}" data-k="${key}" value="${sz[key] ?? ""}" ${kind === "text" ? "" : `step="${kind}"`}>`;
+      return `<label class="${dis ? "off" : ""}">${lab}</label><input type="${kind === "text" ? "text" : "number"}" data-k="${key}" value="${sz[key] ?? ""}" ${kind === "text" ? "" : `step="${kind}"`} ${dis}>` + flag;
     }).join("") + `</div></div>`).join("") +
     `<div class="small" title="Feature lines and channels come from the layer roles">Wavelength, slope, channels, Courant and elevation ranges need an elevation model.</div>`;
-  for (const el of box.querySelectorAll("[data-k]")) el.onchange = () => {
+  for (const el of box.querySelectorAll("[data-k]")) {
     const k = el.dataset.k;
-    sz[k] = el.type === "checkbox" ? el.checked : (el.type === "number" ? (el.value === "" ? "" : +el.value) : el.value);
-    if (S.build.efx) { S.build.efx = false; $("st3").classList.remove("done"); updateButtons(); }
-  };
+    const apply = () => {
+      if (k === "shore") { sz.use_dis = el.value === "dis"; sz.use_fs = el.value === "fs"; }
+      else sz[k] = el.type === "checkbox" ? el.checked : (el.type === "number" ? (el.value === "" ? "" : +el.value) : el.value);
+      if (S.build.efx) { S.build.efx = false; $("st3").classList.remove("done"); updateButtons(); }
+    };
+    el.onchange = () => { apply(); if (k === "shore") renderEfxForm(); else scheduleSizeCheck(); };
+    if (el.tagName === "INPUT" && el.type !== "checkbox") el.oninput = () => { apply(); scheduleSizeCheck(); };
+  }
+  scheduleSizeCheck(0);
+}
+// the size settings of every nest checked against each other as they are typed: the nest's h0 and allowed range,
+// flags beside the fields, and errors that keep Build size function off
+function scheduleSizeCheck(ms = 250) { clearTimeout(S.sizeCheckT); S.sizeCheckT = setTimeout(runSizeCheck, ms); }
+const fmtM = (v) => v == null ? "no limit" : (Math.abs(v) >= 10 ? Math.round(v).toLocaleString() : (+v).toPrecision(3).replace(/\.?0+$/, "")) + " m";
+async function runSizeCheck() {
+  if (!S.nests.length) { S.sizeErrors = []; renderSizeChecks(null); return; }
+  let r; try { r = await post("/api/size_check", buildRequest()); } catch (e) { return; }
+  if (!r || !r.ok) return;
+  S.sizeCheck = r.nests;
+  const enabled = S.nests.map((n, k) => k).filter(k => S.nests[k].enabled !== false);
+  S.sizeErrors = [];
+  r.nests.forEach((c, i) => { for (const it of c.issues) if (it.level === "error") S.sizeErrors.push({ nest: enabled[i], ...it }); });
+  renderSizeChecks(r.nests[enabled.indexOf(S.curNest)]);
+  updateButtons();
+}
+function renderSizeChecks(c) {
+  const box = $("efxform"); if (!box) return;
+  const rg = $("efxrange");
+  if (rg) rg.innerHTML = c ? `Smallest size in this nest (h0): <b>${fmtM(c.h0)}</b> &middot; sizes allowed: ${fmtM(c.range[0])} to ${fmtM(c.range[1])}` : "";
+  for (const f of box.querySelectorAll(".flag")) { f.innerHTML = ""; f.className = "flag"; }
+  for (const el of box.querySelectorAll("[data-k]")) el.classList.remove("bad", "warn");
+  const other = [];
+  for (const it of (c ? c.issues : [])) {
+    const fl = box.querySelector(`.flag[data-flag="${it.field}"]`);
+    const el = box.querySelector(`[data-k="${it.field}"]`);
+    if (el) el.classList.add(it.level === "error" ? "bad" : "warn");
+    if (fl) { fl.className = "flag " + it.level; fl.innerHTML += `<div>${it.level === "error" ? "&#10006;" : "&#9888;"} ${escHtml(it.message)}</div>`; }
+    else other.push(it);
+  }
+  const errs = S.sizeErrors || [];
+  const list = $("efxerrs");
+  const elsewhere = errs.filter(e => e.nest !== S.curNest);
+  list.innerHTML = other.map(it => `<div class="flag ${it.level}">${it.level === "error" ? "&#10006;" : "&#9888;"} ${escHtml(it.message)}</div>`).join("") +
+    (elsewhere.length ? `<div class="flag error">&#10006; ${elsewhere.map(e => `nest ${e.nest + 1}: ${escHtml(e.message)}`).join("<br>&#10006; ")}</div>` : "") +
+    (errs.length ? `<div class="small">Fix the settings marked &#10006; to build the size function.</div>` : "");
 }
 function sizePayload(sz) {
   const o = { ...sz };
