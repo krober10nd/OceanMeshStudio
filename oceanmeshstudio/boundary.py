@@ -132,6 +132,17 @@ def make_bc(mesh: Mesh, method="depth", depth=10.0, domain=None, min_open=2, kee
             bounds = [b for b in bounds if b is not None]
     out = Mesh(mesh.xy, mesh.tri, dict(mesh.node_attrs), dict(mesh.elem_attrs), bounds, mesh.fixed, mesh.frozen,
                mesh.geographic, mesh.projection, mesh.title, mesh.constraints)
+    if node_ibtype is not None and np.isin(node_ibtype, RIVER_TYPES).any():
+        # a run of land takes one type above; the rivers in it are cut out again, edge by edge
+        lp = ordered_loops(out)
+        codes = loop_codes(out, lp)
+        for (nodes, _), code in zip(lp, codes):
+            a, c = node_ibtype[nodes], node_ibtype[np.roll(nodes, -1)]
+            river = np.isin(a, RIVER_TYPES) & np.isin(c, RIVER_TYPES) & (code != _OPEN)
+            code[~river & np.isin(code, RIVER_TYPES)] = 20
+            code[river] = a[river]
+        out = strings_from_codes(out, lp, codes)
+        counts = {k: v for k, v in boundary_counts(out, lp, codes).items() if k in ("open", "mainland", "island", "river", "weir")}
     return out, counts
 
 
@@ -159,9 +170,14 @@ def boundary_labels(mesh: Mesh):
         if b.kind == "open":
             kind[b.nodes] = 1
         elif b.kind == "land":
+            river = b.ibtype in RIVER_TYPES
             land = kind[b.nodes] != 1                  # nodes shared with an open boundary stay open
             kind[b.nodes[land]] = 0
-            ib[b.nodes] = b.ibtype if b.ibtype is not None else 20
+            if river:                                  # the end nodes shared with the land beside it stay the river's
+                ib[b.nodes] = b.ibtype
+            else:
+                free = ~np.isin(ib[b.nodes], RIVER_TYPES)
+                ib[b.nodes[free]] = b.ibtype if b.ibtype is not None else 20
     return kind, ib, weirs
 
 
@@ -236,7 +252,9 @@ def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None):
                 weirs.append(BoundaryString("land", jf[ok], ibt, ex, jb[ok]))
     tmp = Mesh(new.xy, new.tri, dict(new.node_attrs), dict(new.elem_attrs), weirs, new.fixed, new.frozen,
                new.geographic, new.projection, new.title, new.constraints)
-    return make_bc(tmp, node_open=node_k == 1, node_ibtype=node_ib)
+    out, counts = make_bc(tmp, node_open=node_k == 1, node_ibtype=node_ib)
+    from .rivers import adopt_flows
+    return adopt_flows(out, olds), counts
 
 
 def _without(b, nodes):
@@ -395,7 +413,8 @@ def strings_from_codes(mesh: Mesh, loops, codes):
     if weirs:
         wn = np.unique(np.concatenate([w.all_nodes() for w in weirs]))
         bounds = [x for x in (_without(b, wn) for b in bounds) if x is not None]
-    return _with_strings(mesh, bounds + keep)
+    from .rivers import adopt_flows
+    return adopt_flows(_with_strings(mesh, bounds + keep), [mesh])
 
 
 def _with_strings(mesh: Mesh, bounds):

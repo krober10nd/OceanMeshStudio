@@ -57,6 +57,11 @@ the weir set to the spacing along it.
 - Input: comma-separated `year,month,day,hour,minute,second,flow...` (OceanMesh2D's file) or `date,flow...`; m3/s,
   positive into the mesh. Times are UTC unless an offset is given.
 - Refused: a dry node (depth zero or less) on a river; a series that does not cover the run.
+- Found while building: merging and remeshing gave each run of land one type, so a river beside mainland was lost. Rivers
+  are now cut out of the run again, and keep their end nodes. Make boundaries starts afresh, so it replaces rivers; its
+  message says so.
+- The fort.20 page of the ADCIRC manual says the first values are at the start of the run (STATIM) and that a file that ends
+  early stops the run; hence the extra time at the end.
 - Discharge is stored on the boundary string and follows it through merge, remesh and renumbering; saved in the project.
 
 ## E. Generation

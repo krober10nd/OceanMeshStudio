@@ -40,7 +40,7 @@ Guiding principle: everything is done in the visual viewer; the command line and
   `post()`, `busy()`, `toast()`, `logLine()`, `openBrowser()` (file dialog, `FILE_KINDS` on the server).
 
 ### Testing Strategy
-- `python -m pytest -q` (306 tests, about 6 minutes). Each feature gets library tests and a `State` (server) test.
+- `python -m pytest -q` (318 tests, about 7 minutes). Each feature gets library tests and a `State` (server) test.
 - Numerics are checked against references: Snyder's worked examples (projections), an exact copy of
   ADCIRCModules' loop (directional wind roughness), TideFac's published values (tidal factors).
 - Viewer checks: headless Chrome through Playwright (`/opt/npm-tools/node_modules/playwright`,

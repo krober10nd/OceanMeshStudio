@@ -515,6 +515,29 @@ with every constituent, or atlas files named with `**` for the constituent, as i
 (stations, output intervals) is edited in the file. Tidal and wind forcing require a geographic mesh; project
 the mesh to longitude/latitude before writing its fort.14 and fort.15.
 
+**River discharge (fort.20).** Mark each river's stretch of the mesh edge as *River* under *Boundaries* (type 22), then
+give it a discharge under *River discharge*, in cubic metres per second, positive into the mesh: a constant, a series
+typed as `date, discharge` lines, or a table read from a file and matched to the rivers by name or by hand. Tables have
+one row per time, either in OceanMesh2D's layout (`year,month,day,hour,minute,second,flow,flow...`, where a year or
+month left empty repeats the row above) or as `2026-01-31 06:00,flow,flow...`; a heading row gives the names. Times are
+Coordinated Universal Time unless a date carries an offset. Missing values are filled between their neighbours, and the
+message says how many.
+
+As OceanMesh2D's Make_f20_volume_flow, the discharge is shared over the river's nodes by flow area (from the depths, by
+the trapezoidal rule), and each share is divided by the node's width, which gives the flux per metre ADCIRC wants.
+*Write fort.15* then writes fort.20 beside it, and NFFR 0 in fort.15 (the line ADCIRC reads when a mesh has boundaries of
+type 2, 12, 22, 32 or 52; before version 1.6 it was missing, so a fort.15 written for a mesh with rivers should be
+written again). The step is the series' own unless you set one, and one time past the end of the run is added,
+because ADCIRC stops if it runs out of values. Nothing is written, and the message names the river, when a river has no
+discharge (give 0 for a closed one), a series does not cover the run, or a river node has a depth of zero or less
+(ringed in red on the map). Type 32 also needs water levels and is refused.
+
+The discharge belongs to the boundary: it follows it through renumbering, merging, remeshing and relabelling, and is kept
+in project files, but fort.14 has no place for it. fort.20 holds values in the order of the rivers in fort.14, so write
+both again after changing the river boundaries or their depths. Command line:
+`oceanmeshstudio rivers mesh.14` lists the rivers, and
+`oceanmeshstudio rivers mesh.14 fort.20 --flow flow.csv --start 2026-01-01 --end 2026-02-01` writes the file.
+
 **Nest meshes** (Improve mesh &rsaquo; *Nest meshes*) puts finished meshes into the open one, as OceanMesh2D's
 `plus` with the inset on top: an alternative to building one multiscale mesh, and the usual way to bring a detailed
 estuary or harbour mesh into a regional one. The open mesh is the parent; *Add a nest mesh&hellip;* adds meshes to an

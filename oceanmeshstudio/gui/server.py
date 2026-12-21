@@ -104,6 +104,7 @@ from .. import cancel as CANCEL
 from .. import progress as PROGRESS
 from .. import debuglog as DEBUG
 from .. import wind as W
+from .. import rivers as RV
 
 
 def _stop_check_safe():
@@ -121,7 +122,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/files", "/api/examples/find"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/files", "/api/examples/find"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -1494,6 +1495,8 @@ class State:
                     write_mesh(mp, self.mesh, overwrite=True, constraints=True)
                     mesh = {"file": mp.name, "nodes": self.mesh.n_nodes, "source": str(self.path) if self.path else ""}
                     mesh.update(self._save_nodal(p.with_name(p.stem + "_mesh.13")))
+                    if any(RV.flows_to_json(self.mesh)):
+                        mesh["rivers"] = RV.flows_to_json(self.mesh)
                     msg_mesh = f"; mesh written to {mp.name} ({self.mesh.n_nodes:,} nodes)"
                 elif req.get("mesh_path"):
                     mp = Path(clean_path(req["mesh_path"]))
@@ -1546,7 +1549,7 @@ class State:
             if m:
                 mp = find(m)
                 if mp:
-                    self.set_mesh(read_mesh(mp), mp)
+                    self.set_mesh(RV.flows_from_json(read_mesh(mp), m.get("rivers")), mp)
                     notes += self._load_nodal(m, pdir)
                     if doc.get("mesh_history"):
                         self.mesh_history = list(doc["mesh_history"])
@@ -2288,7 +2291,17 @@ class State:
                              nws=nws, wind=wopts, ramp_days=float(req.get("ramp_days") or 0))
                 if req.get("runid"):
                     P.runid = str(req["runid"])
+                f20 = None
+                if RV.river_boundaries(self.mesh):                  # checked before anything is written
+                    f20 = RV.flux_table(self.mesh, req["start"], req["end"], req.get("river_step"))
+                    p20 = Path(clean_path(req["path"])).expanduser().with_name("fort.20")
+                    if p20.exists() and not req.get("overwrite"):
+                        raise ValueError(f"{p20} exists; tick overwrite to replace it")
                 out = write_fort15(Path(clean_path(req["path"])), P, overwrite=bool(req.get("overwrite")))
+                if f20 is not None:
+                    RV.write_fort20(p20, f20, overwrite=True)
+                    extra.append(f"fort.20 beside it: {len(f20['times']):,} times every {RV.duration(f20['step'])} ("
+                                 + "; ".join(f20["notes"]) + "); write both again if the river boundaries or their depths change")
                 if nws in (8, 20) and wind.get("track"):
                     tr = W.read_best_track(clean_path(wind["track"]))
                     s, e = self._run_times(req)
@@ -3928,9 +3941,12 @@ class State:
                 return {"ok": False, "message": "This mesh was not generated here: use the depth method."}
             if method == "depth" and m.depth is None:
                 return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first, or use the outline method."}
+            lost = len(RV.river_boundaries(m))
             new, cnt = BC.make_bc(m, method=method, depth=float(req.get("depth") or 10.0), domain=dom,
                                   force_ocean=fo, force_land=fl)
             msg = "boundaries: " + ", ".join(f"{v} {k}" for k, v in cnt.items() if v) if any(cnt.values()) else "no boundaries found"
+            if lost:
+                msg += f"; {lost} river{'s and their' if lost != 1 else ' and its'} discharge replaced: Undo brings them back"
             res = self._replace_mesh(new, msg)
             res["layers"] = self._bc_layers()
             res["counts"] = cnt
@@ -4009,6 +4025,126 @@ class State:
             self.version += 1
             self.log.append(msg)
             return {"ok": True, "changed": 1, "message": msg, "counts": cnt, "layers": self._bc_layers(), "light": True}
+
+    # -- rivers: discharge per river boundary, for fort.20
+    def rivers_info(self, req=None):
+        """Every river boundary (fort.14's order) with its discharge, thinned for plotting, and what stops it from
+        being written for the run start to end (when given)."""
+        req = req or {}
+        with self.lock:
+            m = self.mesh
+            try:
+                run = (RV.seconds(req["start"]), RV.seconds(req["end"])) if req.get("start") and req.get("end") else None
+            except ValueError:
+                run = None
+            out = []
+            for i in RV.river_boundaries(m):
+                b, f = m.boundaries[i], m.boundaries[i].flow
+                dry = RV.dry_nodes(m, b) if m.depth is not None else np.zeros(0, np.int64)
+                probs = []
+                if m.depth is None:
+                    probs.append("the mesh has no depths yet")
+                elif len(dry):
+                    probs.append(f"{len(dry):,} node{'s' if len(dry) != 1 else ''} with a depth of zero or less")
+                if b.ibtype == 32:
+                    probs.append("type 32 also needs water levels, which are not supported here; use River (type 22)")
+                p = RV.flow_problem(f, *run) if run and run[1] > run[0] else ("has no discharge" if f is None else None)
+                if p:
+                    probs.append(p)
+                r = {"index": i, "name": RV.river_name(m, i), "nodes": int(len(b.nodes)), "ibtype": int(b.ibtype),
+                     "length": float(BC._edge_m(m, b.nodes[:-1], b.nodes[1:]).sum()), "problems": probs, "flow": None,
+                     "area": float(RV.node_shares(m, b)[2].sum()) if m.depth is not None and not len(dry) and len(b.nodes) > 1 else None,
+                     "dry": self.merc[dry[:500]].round(12).tolist()}
+                if f is not None:
+                    q, t = np.asarray(f["q"], float), f["times"]
+                    r["flow"] = {"constant": t is None, "source": f["source"], "min": float(q.min()), "max": float(q.max()),
+                                 "mean": float(q.mean() if t is None else np.sum(0.5 * (q[1:] + q[:-1]) * np.diff(t)) / (t[-1] - t[0]))}
+                    if t is not None:
+                        k = _thin_series(q, 400)
+                        r["flow"].update(n=int(len(q)), start=RV.when(t[0]), end=RV.when(t[-1]), step=RV.duration(RV.series_step(f)),
+                                         t=t[k].tolist(), q=q[k].tolist())
+                        if len(q) <= 2000 and req.get("rows") == i:
+                            r["flow"]["text"] = "\n".join(f"{RV.when(a)}, {v:.10g}" for a, v in zip(t, q))
+                out.append(r)
+            return {"ok": True, "version": self.version, "rivers": out, "run": run}
+
+    def _set_flows(self, flows, msg):
+        new = RV.set_flow(self.mesh, flows)
+        self._push_undo()
+        self.mesh = new
+        self.version += 1
+        self.log.append(msg)
+        return {"ok": True, "changed": 1, "message": msg, "light": True}
+
+    def river_set(self, req):
+        """Name a river (index, with the version it was listed at) and/or give it a constant discharge, a typed series
+        (text) or none (clear)."""
+        with self.lock:
+            if req.get("version") != self.version:
+                return {"ok": False, "changed_since": True, "message": "The mesh changed since the rivers were listed: try again."}
+            i = int(req["index"])
+            if i not in RV.river_boundaries(self.mesh):
+                return {"ok": False, "message": "That boundary is not a river."}
+            f = self.mesh.boundaries[i].flow
+            name = " ".join(str(req.get("name") or "").split())[:60] or (f or {}).get("name") or RV.river_name(self.mesh, i)
+            try:
+                if req.get("clear"):
+                    return self._set_flows({i: None}, f"{name}: discharge removed")
+                if req.get("text") is not None:
+                    r = RV.read_series(text=str(req["text"]))
+                    if r["q"].shape[1] != 1:
+                        raise ValueError("give one discharge per line")
+                    f = RV.make_flow(r["q"][:, 0], r["times"], name, "typed")
+                    what = f"{len(f['q']):,} times from {RV.when(f['times'][0])} to {RV.when(f['times'][-1])}"
+                elif req.get("q") not in (None, ""):
+                    f = RV.make_flow(float(req["q"]), None, name)
+                    what = f"{f['q'][0]:,.6g} m3/s"
+                elif f is not None:
+                    f, what = {**f, "name": name}, "renamed"
+                else:
+                    return {"ok": False, "message": "Give the river a discharge first."}
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            return self._set_flows({i: f}, f"{name}: {what}")
+
+    def rivers_read(self, req):
+        """What a table of discharge holds: its columns, times and range, to match them to rivers."""
+        try:
+            r = RV.read_series(clean_path(req["path"]))
+        except (ValueError, OSError) as e:
+            return {"ok": False, "message": str(e)}
+        q = r["q"]
+        cols = []
+        for k, nm in enumerate(r["names"]):
+            v = q[:, k][np.isfinite(q[:, k])]
+            cols.append({"name": nm, "min": float(v.min()) if len(v) else None, "max": float(v.max()) if len(v) else None,
+                         "missing": int(len(q) - len(v))})
+        return {"ok": True, "path": req["path"], "columns": cols, "times": int(len(q)), "start": RV.when(r["times"].min()),
+                "end": RV.when(r["times"].max()), "source": r["source"]}
+
+    def rivers_assign(self, req):
+        """Give rivers the columns of a table: match = {river index: column number}; one undo step."""
+        with self.lock:
+            if req.get("version") != self.version:
+                return {"ok": False, "changed_since": True, "message": "The mesh changed since the rivers were listed: try again."}
+            try:
+                r = RV.read_series(clean_path(req["path"]))
+                flows, said = {}, []
+                for i, k in (req.get("match") or {}).items():
+                    i, k = int(i), int(k)
+                    if not 0 <= k < r["q"].shape[1] or i not in RV.river_boundaries(self.mesh):
+                        raise ValueError("no such river or column")
+                    old = self.mesh.boundaries[i].flow
+                    named = not r["names"][k].startswith("column ")
+                    nm = (old or {}).get("name") or (r["names"][k] if named else RV.river_name(self.mesh, i))
+                    miss = int((~np.isfinite(r["q"][:, k])).sum())
+                    flows[i] = RV.make_flow(r["q"][:, k], r["times"], nm, r["source"] + f", {r['names'][k]}")
+                    said.append(nm + (f" ({miss:,} missing values filled between their neighbours)" if miss else ""))
+            except (ValueError, OSError) as e:
+                return {"ok": False, "message": str(e)}
+            if not flows:
+                return {"ok": False, "message": "Choose a column for at least one river."}
+            return self._set_flows(flows, f"discharge from {r['source']}: " + ", ".join(said))
 
     # -- labelled boundaries: list, find on the map, delete
     LIST_LIMIT = 200
@@ -4688,6 +4824,16 @@ class State:
             return {"ok": True, "message": msg + extra, "renumbered": bool(renumber)}
 
 
+def _thin_series(q, n):
+    """Indexes of at most about n points of a series that keep its shape: the ends, and each stretch's lowest and highest."""
+    m = len(q)
+    if m <= n:
+        return np.arange(m)
+    cuts = np.linspace(0, m, n // 2 + 1).astype(int)
+    k = [a + f(q[a:b]) for a, b in zip(cuts[:-1], cuts[1:]) for f in (np.argmin, np.argmax)]
+    return np.unique(np.r_[0, k, m - 1])
+
+
 def _ranges_text(txt, n=3):
     rows = []
     for part in str(txt).replace("\n", ";").split(";"):
@@ -4791,7 +4937,7 @@ def list_dir(d, kind="data"):
             "drives": drives, "home": str(Path.home()), "sep": os.sep}
 
 
-MESH_PATHS = {"/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
+MESH_PATHS = {"/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
               "/api/crs_info", "/api/mesh/title", "/api/inspect"}
@@ -5005,6 +5151,14 @@ def make_handler(state: State):
                     return self._json(state.bc_at(req))
                 if path == "/api/bc/delete":
                     return self._json(state.bc_delete(req))
+                if path == "/api/rivers":
+                    return self._json(state.rivers_info(req))
+                if path == "/api/rivers/set":
+                    return self._json(state.river_set(req))
+                if path == "/api/rivers/read":
+                    return self._json(state.rivers_read(req))
+                if path == "/api/rivers/assign":
+                    return self._json(state.rivers_assign(req))
                 if path == "/api/bc_layers":
                     with state.lock:
                         return self._json({"ok": True, "layers": state._bc_layers() if state.mesh is not None else []})

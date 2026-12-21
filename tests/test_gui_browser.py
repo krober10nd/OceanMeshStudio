@@ -356,3 +356,11 @@ def test_weirs():
     st._register_layer(layer("one", [STRAIGHT]), role="weir")
     st._register_layer(layer("two", [UP]), role="weir")
     run_part("weirs", st)
+
+
+def test_river_discharge(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_rivers import bay
+    (tmp_path / "q.csv").write_text("date,Passaic,Hudson\n2026-01-01,40,300\n2026-01-02,90,800\n2026-01-03,60,500\n2026-01-04,50,400\n")
+    run_part("rivers", State(bay(), tmp_path / "a.14"), {"TABLE": str(tmp_path / "q.csv"), "OUT": str(tmp_path)})
+    assert (tmp_path / "fort.15").exists() and len((tmp_path / "fort.20").read_text().split()) == 1 + 4 * 10

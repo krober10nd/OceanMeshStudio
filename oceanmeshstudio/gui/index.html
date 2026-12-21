@@ -38,6 +38,8 @@
   #top .more { overflow:visible; }
   .bctypes { flex-wrap:wrap; gap:3px; }
   .weirrow { margin:3px 0; }
+  .rvcard { border:1px solid #ddd; border-radius:5px; padding:5px 7px; margin:5px 0; background:#fff; } .rvcard svg { display:block; width:100%; height:54px; margin:3px 0; }
+  .rvcard textarea { width:100%; box-sizing:border-box; height:90px; font:11px monospace; }
   #bclist .bh { display:flex; align-items:center; gap:5px; margin-top:4px; font-weight:bold; }
   #bclist .bh button { margin-left:auto; } #bclist .brs { max-height:170px; overflow:auto; }
   #bclist .br { display:flex; align-items:center; gap:6px; padding:1px 4px; cursor:pointer; border-radius:3px; }
@@ -614,6 +616,14 @@
       <div class="row"><button id="f13go" class="primary">Apply</button></div>
       <div class="row"><button id="f13read">Read fort.13&hellip;</button><button id="f13write">Write fort.13&hellip;</button></div>
     </div></details>
+    <details class="acc" id="i-river"><summary>River discharge (fort.20)</summary><div class="body">
+      <div class="hint" title="As OceanMesh2D's Make_f20_volume_flow: each river's discharge is shared over its nodes by flow area and divided by each node's width">Give each river boundary its discharge in cubic metres per second, positive into the mesh. It is shared over the river's nodes by flow area and written as fort.20 together with fort.15. Mark rivers under Boundaries (type River).</div>
+      <div class="row"><button id="rvread">Read a table&hellip;</button></div>
+      <div id="rvmatch"></div>
+      <div id="rvlist" class="small"></div>
+      <div class="row small" title="Seconds between the values in fort.20; the series are interpolated to it">step in fort.20 <input type="number" id="f20step" min="1" placeholder="as the series" style="width:90px"> s</div>
+      <div class="small">Times are UTC (Coordinated Universal Time) unless a date carries an offset. The discharge is kept in project files, not in fort.14. Ctrl+Z undoes.</div>
+    </div></details>
     <details class="acc" id="i-f15"><summary>Run control (fort.15)</summary><div class="body">
       <div class="hint">An ADCIRC fort.15 as OceanMesh2D's Make_f15 writes it: the run's start, end and time step; tidal potential and harmonic analysis for the constituents; tidal elevations on the open boundaries from TPXO (needs open boundaries: see Boundaries); the names of the nodal attributes on the mesh (tau0 from the fort.13 when it holds one); and basic wind forcing (a parametric hurricane vortex from a best track, or OWI wind files) with its fort.22. Edit the file for anything else.</div>
       <div class="grid2">
@@ -641,6 +651,7 @@
         <div class="grid2"><label title="Ramp every forcing (tides and wind) up over this many days (NRAMP 1, DRAMP); 0: no ramp">ramp (days)</label><input type="number" id="f15ramp" value="0" step="0.5" min="0"></div>
         <div class="small" id="f15wnote"></div>
       </div>
+      <div class="small" id="f15riv"></div>
       <div class="row"><button id="f15go" class="primary">Write fort.15&hellip;</button></div>
     </div></details>
     <details class="acc" id="i-bc"><summary>Boundaries</summary><div class="body">
@@ -2087,7 +2098,7 @@ function drawOverlay() {
   drawNestLabels();
   drawVectorEdit(); drawPatch();
   drawShape();
-  drawBcSel(path); drawBcPick(path);
+  drawBcSel(path); drawRivers(path); drawBcPick(path);
   if (S.smoothPreview) for (const part of S.smoothPreview.parts) {
     path(part, false); ov.lineWidth = 4; ov.strokeStyle = "rgba(255,255,255,0.85)"; ov.stroke();
     ov.lineWidth = 2; ov.setLineDash([6, 4]); ov.strokeStyle = "#c2185b"; ov.stroke(); ov.setLineDash([]);
@@ -2313,7 +2324,75 @@ function startBcPick() {
 // labelled boundaries: the list, the one highlighted, deleting one, a type or all
 S.bcRows = null; S.bcSel = null; S.bcDel = null;
 const BC_ROW = { open: ["Open", "ocean"], mainland: ["Mainland", "mainland"], island: ["Island", "island"], river: ["River", "river"], weir: ["Weir", "weir"], "node string": ["Node string", "none"] };
+// ---- river discharge: a card per river (name, constant or series, plot, problems) and matching a table's columns
+S.rivers = null; S.rvEdit = null; S.rvTable = null; S.rvSel = null; let rvSeq = 0;
+async function loadRivers() {
+  const seq = ++rvSeq, open = $("i-river").open || $("i-f15").open;
+  if (!open || !S.meta || !S.meta.has_mesh) { S.rivers = null; S.rvSel = null; $("rvlist").textContent = S.meta && S.meta.has_mesh ? "" : "There is no mesh yet."; $("f15riv").textContent = ""; $("rvmatch").innerHTML = ""; return; }
+  const r = await post("/api/rivers", { start: $("f15s").value, end: $("f15e").value, rows: S.rvEdit }); if (!r.ok || seq !== rvSeq) return;
+  S.rivers = r; S.rvSel = null; if (!r.rivers.some(x => x.index === S.rvEdit)) S.rvEdit = null; renderRivers(); redrawOverlay();
+}
+function rvPlot(f, run) {
+  const W = 300, H = 54, t0 = f.t[0], t1 = f.t[f.t.length - 1], lo = Math.min(0, f.min), hi = Math.max(0, f.max), X = (t) => 1 + (W - 2) * (t - t0) / (t1 - t0 || 1), Y = (q) => H - 2 - (H - 4) * (q - lo) / (hi - lo || 1);
+  const a = run ? Math.max(t0, run[0]) : t0, b = run ? Math.min(t1, run[1]) : t1;
+  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Discharge from ${f.start} to ${f.end}, ${fmtQ(f.min)} to ${fmtQ(f.max)}">` + (run && b > a ? `<rect x="${X(a)}" y="0" width="${X(b) - X(a)}" height="${H}" fill="#e6eefb"/>` : "") +
+    `<line x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}" stroke="#bbb" vector-effect="non-scaling-stroke"/><polyline fill="none" stroke="#2f6fd6" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${f.t.map((t, i) => X(t).toFixed(1) + "," + Y(f.q[i]).toFixed(1)).join(" ")}"/></svg>`;
+}
+const fmtQ = (q) => `${(+q.toPrecision(5)).toLocaleString()} m\u00b3/s`;
+function renderRivers() {
+  const R = S.rivers, box = $("rvlist"); if (!R) return;
+  const bad = R.rivers.filter(x => x.problems.length).length;
+  $("f15riv").innerHTML = !R.rivers.length ? "" : `${R.rivers.length} river${R.rivers.length > 1 ? "s" : ""}: fort.20 is written beside fort.15. ` + (bad ? `<span class="sev-error">${bad} not ready</span>, see <a href="#" onclick="openSection('i-river'); return false">River discharge</a>.` : "");
+  renderRvMatch();
+  if (!R.rivers.length) { box.innerHTML = `No river boundaries. <a href="#" onclick="openSection('i-bc'); return false">Mark one under Boundaries</a>.`; return; }
+  box.innerHTML = R.rivers.map(x => { const f = x.flow, ed = S.rvEdit === x.index;
+    return `<div class="rvcard" data-i="${x.index}"><div class="row"><span class="sw" style="background:${BC_COLOURS.river}"></span><input type="text" class="rvname" value="${escHtml(x.name)}" aria-label="Name of the river" ${f ? "" : "disabled title='Give it a discharge first'"} style="flex:1;min-width:0"><a href="#" class="rvgo">show</a></div>
+      <div>${x.nodes} nodes, ${fmtLen(x.length)}${x.area ? `, flow area ${Math.round(x.area).toLocaleString()} m&sup2;` : ""}</div>` +
+      (f && !f.constant ? rvPlot(f, R.run) + `<div>${fmtQ(f.min)} to ${fmtQ(f.max)}, mean ${fmtQ(f.mean)}<br>${f.start} to ${f.end}, every ${f.step} &middot; ${escHtml(f.source)}</div>` : "") +
+      `<div class="row">constant <input type="number" class="rvq" step="any" value="${f && f.constant ? f.max : ""}" placeholder="${f && !f.constant ? "series" : "none"}" style="width:90px"> m&sup3;/s <button class="rvtab">${ed ? "Close" : "Type a series"}</button>${f ? `<button class="rvclear" title="Remove this river's discharge">&times;</button>` : ""}</div>` +
+      (ed ? `<textarea class="rvtext" aria-label="Series of discharge" placeholder="2026-01-01 00:00, 1500&#10;2026-01-02 00:00, 1720">${f && f.text ? escHtml(f.text) : ""}</textarea><div class="row"><button class="rvuse primary">Use this series</button><span>date, discharge: one per line</span></div>` : "") +
+      x.problems.map(p => `<div class="sev-error">&#9888; ${escHtml(p)}</div>`).join("") + `</div>`; }).join("");
+  for (const c of box.querySelectorAll(".rvcard")) { const i = +c.dataset.i, q = (s) => c.querySelector(s), set = (o) => rvSend("/api/rivers/set", { index: i, ...o });
+    q(".rvname").onchange = (e) => set({ name: e.target.value });
+    q(".rvq").onchange = (e) => { if (e.target.value !== "") set({ q: +e.target.value }); };
+    q(".rvtab").onclick = () => { S.rvEdit = S.rvEdit === i ? null : i; loadRivers(); };
+    if (q(".rvclear")) q(".rvclear").onclick = () => set({ clear: true });
+    if (q(".rvuse")) q(".rvuse").onclick = async () => { if (await set({ text: q(".rvtext").value })) { S.rvEdit = null; await loadRivers(); } };
+    q(".rvgo").onclick = async (e) => { e.preventDefault(); const r = await post("/api/bc/list", { index: i, version: S.rivers.version }); if (!r.ok) { await loadRivers(); return; }
+      S.rvSel = r; const P = r.lines.flat(), xs = P.map(p => p[0]), ys = P.map(p => p[1]), d = 0.5 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-8); fitTo([Math.min(...xs) - d, Math.min(...ys) - d, Math.max(...xs) + d, Math.max(...ys) + d]); redraw(); }; }
+}
+async function rvSend(url, req) {
+  let r; try { r = await post(url, { version: S.rivers.version, ...req }); } catch (e) { r = { ok: false, message: String(e) }; }
+  toast(r.message, r.ok ? "ok" : "err"); if (r.ok) logLine(r.message);
+  if (r.ok || r.changed_since) { S.meta = await (await fetch("/api/meta")).json(); updateMeta(); await loadBcList(); }
+  return r.ok;
+}
+function renderRvMatch() {
+  const T = S.rvTable, box = $("rvmatch"), R = S.rivers; if (!T || !R || !R.rivers.length) { box.innerHTML = ""; return; }
+  const guess = (x, k) => { const n = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, ""), j = T.columns.findIndex(c => n(c.name) && n(c.name) === n(x.name)); return j >= 0 ? j : (T.columns.length === R.rivers.length ? k : -1); };
+  box.innerHTML = `<div class="opts"><b>${escHtml(T.source)}</b> <span class="small">${T.times.toLocaleString()} times, ${T.start} to ${T.end}</span>` + R.rivers.map((x, k) => { const g = guess(x, k);
+    return `<div class="row"><span style="flex:1;min-width:0">${escHtml(x.name)}</span><select data-i="${x.index}" aria-label="Column for ${escHtml(x.name)}"><option value="">leave as it is</option>${T.columns.map((c, j) => `<option value="${j}" ${j === g ? "selected" : ""}>${escHtml(c.name)}${c.max === null ? "" : ` (${fmtQ(c.min)} to ${fmtQ(c.max)})`}</option>`).join("")}</select></div>`; }).join("") +
+    `<div class="row"><button class="primary" id="rvapply">Use for these rivers</button><button id="rvdrop">Cancel</button></div></div>`;
+  $("rvdrop").onclick = () => { S.rvTable = null; renderRvMatch(); };
+  $("rvapply").onclick = async () => { const match = {}; box.querySelectorAll("select").forEach(s => { if (s.value !== "") match[s.dataset.i] = +s.value; });
+    const t = S.rvTable; S.rvTable = null; if (!await rvSend("/api/rivers/assign", { path: t.path, match })) { S.rvTable = t; renderRvMatch(); } };
+}
+async function readRvTable(path) {
+  const r = await post("/api/rivers/read", { path }); if (!r.ok) { toast(r.message, "err"); return; }
+  S.rvTable = r; if (!S.rivers) await loadRivers(); else renderRvMatch();
+  if (S.rivers && !S.rivers.rivers.length) toast("Mark the rivers first (Boundaries, type River).", "err");
+}
+$("rvread").onclick = () => { if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }
+  openBrowser({ kind: "table", mode: "open", title: "Table of river discharge", okLabel: "Read", extra: `<div class="small">One row per time: year, month, day, hour, minute, second, then one discharge per river (OceanMesh2D's file), or a date such as 2026-01-31 06:00, then the discharges. A heading row gives the names. Cubic metres per second, positive into the mesh.</div>`, onOk: readRvTable }); };
+for (const s of ["i-river", "i-f15"]) $(s).addEventListener("toggle", () => loadRivers());
+for (const s of ["f15s", "f15e"]) $(s).addEventListener("change", () => loadRivers());
+function drawRivers(path) {
+  if (!$("i-river").open || !S.rivers) return;
+  if (S.rvSel) for (const l of S.rvSel.lines) { path(l, false); ov.lineWidth = 9; ov.strokeStyle = "rgba(0,0,0,0.75)"; ov.stroke(); ov.lineWidth = 5; ov.strokeStyle = "#fff36b"; ov.stroke(); }
+  for (const x of S.rivers.rivers) for (const p of x.dry) { const [sx, sy] = toScreen(p[0], p[1]); if (sx < 0 || sy < 0 || sx > S.W || sy > S.H) continue; ov.beginPath(); ov.arc(sx, sy, 6, 0, 2 * Math.PI); ov.lineWidth = 2.5; ov.strokeStyle = "#d32f2f"; ov.stroke(); }
+}
 async function loadBcList() {
+  await loadRivers();
   const box = $("bclist");
   if (!S.meta || !S.meta.has_mesh) { S.bcRows = null; S.bcSel = null; box.textContent = "There is no mesh yet."; return; }
   if (!$("i-bc").open) { S.bcRows = null; S.bcSel = null; return; }       // read when the panel opens
@@ -5382,7 +5461,7 @@ $("f15go").onclick = () => {
     onOk: async (path) => {
       busy(true, "Writing fort.15...");
       let r; try { r = await post("/api/f15/write", { path, overwrite: $("overwrite").checked, start: $("f15s").value, end: $("f15e").value,
-        dt: +$("f15dt").value, constituents: $("f15c").value, database: $("f15db").value, wind: windPayload(), ramp_days: +$("f15ramp").value || 0 }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+        dt: +$("f15dt").value, constituents: $("f15c").value, database: $("f15db").value, wind: windPayload(), ramp_days: +$("f15ramp").value || 0, river_step: +$("f20step").value || null }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
       logLine(r.message); toast(r.message, r.ok ? "ok" : "err");
     } });
 };
@@ -5771,7 +5850,7 @@ if (IS_MAC) for (const el of document.querySelectorAll(".kbd")) el.textContent =
 S.project = null;          // path of the project file
 const FORM_IDS = { build: ["ninvert", "nblend", "nbw", "nbp", "gitmax", "gqual", "gclean", "gbc"],
                    improve: ["bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
-                             "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp"],
+                             "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp", "f20step"],
                    display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
 function formValues(ids) { const o = {}; for (const id of ids) { const el = $(id); if (el) o[id] = el.type === "checkbox" ? el.checked : el.value; } return o; }
 function setFormValues(o) { for (const [id, v] of Object.entries(o || {})) { const el = $(id); if (!el) continue; if (el.type === "checkbox") el.checked = !!v; else el.value = v; } }

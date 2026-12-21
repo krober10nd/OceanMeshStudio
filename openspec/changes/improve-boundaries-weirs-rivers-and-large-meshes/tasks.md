@@ -32,10 +32,10 @@ commit per part.
 - [x] C7 Drawing in both stages; weir details; per-weir lines in the log
 
 ## D. River discharge
-- [ ] D1 `rivers.py`: shares by flow area, checked against a copy of Riverflux_distribution
-- [ ] D2 Reading series (both layouts), dates, interpolation; storage on the boundary and in projects
-- [ ] D3 fort.20 writer; NFFR in fort.15; order kept after renumbering
-- [ ] D4 Panel: name, constant or series, table, plot, matching columns to rivers
+- [x] D1 `rivers.py`: shares by flow area, checked against a copy of Riverflux_distribution
+- [x] D2 Reading series (both layouts), dates, interpolation; storage on the boundary and in projects
+- [x] D3 fort.20 writer; NFFR in fort.15; order kept after renumbering
+- [x] D4 Panel: name, constant or series, table, plot, matching columns to rivers
 - [ ] D5 If an ADCIRC executable is available on Keith's computer: a short run that reads both files
 
 ## E. Running generation

@@ -79,10 +79,11 @@ class BoundaryString:
     ibtype: int | None = None       # ADCIRC boundary type (land) or open boundary type, if given
     extra: list | None = None       # per-node trailing columns kept as text (weir pairs, barrier heights)
     back: np.ndarray | None = None  # weir back-face nodes paired with `nodes` (ADCIRC types 4, 24, 5, 25)
+    flow: dict | None = None        # a river's discharge (rivers.make_flow); never changed in place
 
     def copy(self):
         return BoundaryString(self.kind, self.nodes.copy(), self.ibtype, None if self.extra is None else list(self.extra),
-                              None if self.back is None else self.back.copy())
+                              flow=self.flow, back=None if self.back is None else self.back.copy())
 
     def all_nodes(self):
         return self.nodes if self.back is None else np.r_[self.nodes, self.back]

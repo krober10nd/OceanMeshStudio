@@ -116,6 +116,12 @@ def _main(argv=None):
     p.add_argument("--type", choices=("open", "mainland", "island", "river", "weir", "node string"))
     p.add_argument("--index", type=int, nargs="+", help="numbers from the list"); p.add_argument("--all", action="store_true")
     p.add_argument("--weirs", action="store_true", help="with --all: the weir pairs too"); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("rivers", help="list the river boundaries, or write fort.20 from their discharge (--flow with --start and --end)")
+    p.add_argument("mesh"); p.add_argument("out", nargs="?", default="fort.20")
+    p.add_argument("--flow", help="table of discharge in m3/s, positive into the mesh: year,month,day,hour,minute,second,flow... or date,flow... "
+                                  "(columns in the order of the rivers unless --columns); or one number per river, separated by commas")
+    p.add_argument("--columns", help="the column for each river, e.g. 2,1"); p.add_argument("--start"); p.add_argument("--end")
+    p.add_argument("--step", type=float, help="time step in seconds (default: the series' own)"); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("merge", help="merge nest meshes into a parent in order, each on top (OceanMesh2D plus, with blend zones)")
     p.add_argument("mesh", help="the parent mesh"); p.add_argument("files", nargs="+", help="nest meshes, then the output file")
     p.add_argument("--zone", "--gap", dest="zone", type=float, default=3.0, help="blend zone width in parent elements (default 3)")
@@ -242,6 +248,39 @@ def _main(argv=None):
         out, gone = delete_strings(mesh, "all" if a.all else a.type or a.index, weirs=a.weirs)
         write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
         print("deleted " + (", ".join(f"{n} {t}" for t, n in gone.items()) or "nothing") + f"; wrote {a.out}")
+        return 0
+
+    if a.cmd == "rivers":
+        from pathlib import Path
+        from . import rivers as RV
+        from .boundary import list_strings
+        mesh = read_mesh(a.mesh)
+        idx = RV.river_boundaries(mesh)
+        if not a.flow:
+            rows = list_strings(mesh)
+            for k, i in enumerate(idx):
+                print(f"river {k + 1}: {rows[i]['nodes']:,} nodes, {rows[i]['length'] / 1000:,.2f} km, type {rows[i]['ibtype']}")
+            print(f"{len(idx)} rivers" if idx else "no river boundaries (types 2, 12, 22, 32, 52)")
+            return 0
+        if not (a.start and a.end):
+            print("give --start and --end of the run"); return 2
+        try:
+            if Path(a.flow).expanduser().exists():
+                r = RV.read_series(Path(a.flow).expanduser())
+                cols = [int(c) - 1 for c in a.columns.split(",")] if a.columns else list(range(r["q"].shape[1]))
+                if len(cols) != len(idx) or min(cols) < 0 or max(cols) >= r["q"].shape[1]:
+                    print(f"the mesh has {len(idx)} rivers and the table {r['q'].shape[1]} columns: match them with --columns"); return 2
+                flows = [RV.make_flow(r["q"][:, c], r["times"], r["names"][c] if not r["names"][c].startswith("column ") else "") for c in cols]
+            else:
+                q = [float(v) for v in a.flow.split(",")]
+                if len(q) != len(idx):
+                    print(f"the mesh has {len(idx)} rivers: give {len(idx)} numbers"); return 2
+                flows = [RV.make_flow(v) for v in q]
+            T = RV.flux_table(RV.set_flow(mesh, dict(zip(idx, flows))), a.start, a.end, a.step)
+            RV.write_fort20(a.out, T, overwrite=a.overwrite)
+        except (ValueError, OSError) as e:
+            print(e); return 2
+        print(f"wrote {a.out}: {len(T['times']):,} times every {RV.duration(T['step'])}; " + "; ".join(T["notes"]) + "; fort.15 needs NFFR 0")
         return 0
 
     if a.cmd in ("bc", "merge", "courant"):
