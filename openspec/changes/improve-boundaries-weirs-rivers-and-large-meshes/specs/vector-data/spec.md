@@ -28,7 +28,8 @@ them as a group:
 - a drag that starts on empty map draws the box; every point inside is selected and highlighted, with their number;
 - Shift adds to the selection; Alt takes away from it;
 - dragging any selected point moves them all by the same shift, shown while dragging;
-- the arrow keys nudge the selection by 1 pixel (Shift: 10); Delete deletes it; Esc clears it, then stops editing;
+- the arrow keys nudge the selection by 1 pixel (Shift: 10); Delete removes the points and
+  joins their neighbours; Esc clears the selection, then stops editing;
 - hold Space to pan.
 Selected points MAY belong to several lines of the layer. Lines SHALL stay joined to their points that were not
 selected, and rings SHALL stay closed. One group move SHALL be one undo step. Crossings made by the move SHALL be marked

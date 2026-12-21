@@ -1464,9 +1464,9 @@ function layerRow(id, L) {
           <div class="vres small">${L.vres || ""}</div>
           <div class="row"><button class="vfix" title="A new layer with the ticked problems repaired (this layer is kept)">Fixed copy</button> thin to <input type="number" class="vsimp" placeholder="off" min="0" style="width:56px" title="Douglas-Peucker: drop points within this many metres of the line"> m</div>
           <div class="row"><button class="vedit">${S.vedit && S.vedit.id === id ? "Stop editing points" : "Edit points"}</button></div>
-          ${S.vedit && S.vedit.id === id ? `<div class="row"><button class="vrange ${S.vedit.tool === "range" ? "on" : ""}" title="Click two points of the same line: the points between them are deleted (a line is split in two, a ring is opened; the shorter way round, Shift-click the second point for the other way)">Delete a section</button><button class="varea ${S.vedit.tool === "area" ? "on" : ""}" title="Draw a polygon (double-click, Enter or right-click to close): every point of this layer inside it is deleted, also those not drawn at this zoom">Delete in an area</button><button class="vbox ${S.vedit.tool === "box" ? "on" : ""}" title="Drag a box: every point of this layer inside it is deleted">&hellip; box</button></div>` : ""}
+          ${S.vedit && S.vedit.id === id ? `<div class="row"><button class="vsel ${!S.vedit.tool ? "on" : ""}" title="Drag a box round points to select them, then drag any of them to move them all; Shift adds to the selection, Alt takes away; arrow keys nudge, Delete deletes">Select and move</button><button class="vadd ${S.vedit.tool === "add" ? "on" : ""}" title="Click on a line to add a point there; click the end point of an open line, then beyond it, to make it longer">Add points</button></div><div class="row"><button class="vrange ${S.vedit.tool === "range" ? "on" : ""}" title="Click two points of the same line: the points between them are deleted (a line is split in two, a ring is opened; the shorter way round, Shift-click the second point for the other way)">Delete a section</button><button class="varea ${S.vedit.tool === "area" ? "on" : ""}" title="Draw a polygon (double-click, Enter or right-click to close): every point of this layer inside it is deleted, also those not drawn at this zoom">Delete in an area</button><button class="vbox ${S.vedit.tool === "box" ? "on" : ""}" title="Drag a box: every point of this layer inside it is deleted">&hellip; box</button></div>` : ""}
           <div class="row"><button class="vsavego" ${i.edited ? "" : "disabled"} title="Write the edited layer in its own format and coordinate system, with its attributes">Save</button><select class="vsavemode" title="Where Save writes"><option value="beside">next to the original (${escHtml(savedName(i))})</option><option value="over">over the original (a copy is kept once)</option></select><button class="vsave">Save as&hellip;</button></div>
-          <div class="small">Edit points: drag a point; double-click a line to add one; Alt-click a point to delete it; Ctrl+Z undoes (up to 100 edits); Esc stops.${i.edited ? " <b>Edited, not saved to a file</b> (a project keeps the edits)." : ""}</div></div>`)) + `</div>`;
+          <div class="small">Drag a point to move it, or <b>drag a box</b> round several and drag one of them to move them all (Shift adds, Alt takes away, arrows nudge, Delete deletes). Double-click a line to add a point; Alt-click a point to delete it. Hold Space to pan. Ctrl+Z undoes (up to 100 edits); Esc clears the selection, then stops.${i.edited ? " <b>Edited, not saved to a file</b> (a project keeps the edits)." : ""}</div></div>`)) + `</div>`;
   d.querySelector(".vis").onchange = (e) => { L.visible = e.target.checked; renderGroupHeads(); redraw(); };
   d.querySelector(".lrow").addEventListener("click", (ev) => {
     if (ev.target.closest("input, select, button, a, label")) return;
@@ -1510,6 +1510,7 @@ function wireVectorPanel(d, id, L) {
   q(".vedit").onclick = () => { if (S.vedit && S.vedit.id === id) stopVectorEdit(); else startVectorEdit(id); };
   q(".vsave").onclick = () => vectorSaveDialog(id, L);
   q(".vsavego").onclick = () => vectorSaveTo(id, L, q(".vsavemode").value);
+  if (q(".vsel")) { q(".vsel").onclick = () => setVTool(null); q(".vadd").onclick = () => setVTool(S.vedit.tool === "add" ? null : "add"); }
   if (q(".vrange")) { q(".vrange").onclick = () => setVTool(S.vedit.tool === "range" ? null : "range");
     q(".varea").onclick = () => setVTool(S.vedit.tool === "area" ? null : "area");
     q(".vbox").onclick = () => setVTool(S.vedit.tool === "box" ? null : "box"); }
@@ -1567,25 +1568,65 @@ async function loadEditParts() {
   if (!edit) return;
   const r = await post("/api/vector/parts", { id: edit.id, bbox_merc: viewBox(), limit: 30000 });
   if (S.vedit !== edit) return;
+  if (r.selected !== undefined) S.vedit.nsel = r.selected;
   if (r.too_many) { S.vedit.parts = []; if (!S.vedit.warned) toast(`${r.too_many.toLocaleString()} points in view: zoom in to edit them.`, "err"); S.vedit.warned = true; }
   else { S.vedit.parts = r.parts || []; S.vedit.warned = false; }
   redrawOverlay();
 }
 function startVectorEdit(id) {
   if (S.drawing || S.shape) { toast("Finish the drawing first.", "err"); return; }
-  S.vedit = { id, parts: [] }; loadEditParts(); renderLayerList();
-  toast("Editing points: drag a point; double-click a line to add one; Alt-click a point to delete it; Ctrl+Z undoes; Esc stops.", "ok");
+  setMode(null); if (S.measure) setMeasure(false);
+  S.vedit = { id, parts: [], nsel: 0 }; post("/api/vector/select", { id, clear: true }).then(loadEditParts); renderLayerList(); veditHint();
+  toast("Drag a point to move it, or a box round several to move them together. Hold Space to pan; Esc stops.", "ok");
 }
-function stopVectorEdit() { if (S.drawing && String(S.drawing.purpose || "").startsWith("vedit")) { S.drawing = null; setDrawButtons(); } S.vedit = null; S.vdrag = null; mapEl.style.cursor = "default"; renderLayerList(); redraw(); }
+function stopVectorEdit() { if (S.drawing && String(S.drawing.purpose || "").startsWith("vedit")) { S.drawing = null; setDrawButtons(); } clearTimeout(vnudgeTimer); S.vedit = null; S.vdrag = null; mapEl.style.cursor = "default"; $("drawhint").style.display = "none"; renderLayerList(); redraw(); }
+// selecting points with a box and moving them together; adding points
+let vnudgeTimer = null;
+function veditHint() {
+  const V = S.vedit, h = $("drawhint"); if (!V || S.drawing) return;
+  const n = V.nsel || 0;
+  h.innerHTML = V.tool === "add" ? (V.first ? "<b>Extending the line</b> &middot; click where the next point goes &middot; Esc ends it" : "<b>Adding points</b> &middot; click on a line, or on the end point of an open line to extend it &middot; Esc stops")
+    : V.tool === "range" ? "<b>Delete a section</b> &middot; click two points of the same line &middot; Esc stops"
+    : n ? `<b>${n.toLocaleString()} point${n === 1 ? "" : "s"} selected</b> &middot; drag one to move ${n === 1 ? "it" : "them all"} &middot; arrows nudge &middot; Delete deletes &middot; Shift adds, Alt takes away &middot; Esc clears`
+    : "<b>Editing points</b> &middot; drag a box to select points, or drag one point &middot; Space pans &middot; Esc stops";
+  h.style.display = "block";
+}
+async function vselect(req) {
+  const V = S.vedit; if (!V) return;
+  const r = await post("/api/vector/select", { id: V.id, ...req }); if (S.vedit !== V) return;
+  if (!r.ok) { toast(r.message, "err"); return; }
+  V.nsel = r.selected; V.cross = null; await loadEditParts(); veditHint();
+}
+function vIsSel(P, local) { return !!(P.sel && P.sel.includes(local)); }
+function vNudge(dx, dy) {                       // several key presses make one move (one undo step)
+  const V = S.vedit; V.shift = [(V.shift ? V.shift[0] : 0) + dx, (V.shift ? V.shift[1] : 0) + dy]; redrawOverlay();
+  clearTimeout(vnudgeTimer); vnudgeTimer = setTimeout(() => vMoveSel(), 500);
+}
+async function vMoveSel() {
+  const V = S.vedit; if (!V || !V.shift) return; clearTimeout(vnudgeTimer);
+  const s = V.shift; await vectorEdit({ op: "move_selection", dx: s[0], dy: s[1] });
+  if (V.shift === s) V.shift = null; else if (V.shift) V.shift = [V.shift[0] - s[0], V.shift[1] - s[1]];
+  redraw();
+}
+function vAddClick(sx, sy, m) {
+  const V = S.vedit, h = vHit(sx, sy);
+  if (h && !h.P.ring && (h.index === 0 || h.index === h.P.n - 1)) { V.first = { ...h, end: h.index === 0 ? "first" : "last" }; veditHint(); redrawOverlay(); return; }
+  if (V.first) { const f = V.first; V.queue = (V.queue || Promise.resolve()).then(() => vectorEdit({ op: "extend", part: f.part, end: f.end, x: m[0], y: m[1] })); return; }
+  const g = vSegHit(sx, sy, 9);
+  if (g && !h) V.queue = (V.queue || Promise.resolve()).then(() => vectorEdit({ op: "insert", part: g.part, index: g.index, x: m[0], y: m[1] }));
+  else toast(h ? "There is a point here already." : "Click on a line of this layer, or on the end point of an open line.", "err");
+}
 // deleting sections of a line layer: two points of one line (range), or every point in a drawn area
 function setVTool(t) {
   if (!S.vedit) return;
+  if (S.vedit.shift) vMoveSel();
   S.vedit.tool = t; S.vedit.first = null;
+  if (S.vedit.nsel) vselect({ clear: true });
   if (S.drawing && String(S.drawing.purpose || "").startsWith("vedit")) S.drawing = null;
   if (t === "area") { S.drawing = { kind: "poly", pts: [], purpose: "vedit-area" }; toast("Click around the points to delete; double-click, Enter or right-click to finish.", ""); }
   else if (t === "box") { S.drawing = { kind: "box", pts: [], purpose: "vedit-area" }; toast("Drag a box over the points to delete.", ""); }
   else if (t === "range") toast("Click the first point, then the second (Shift: the other way round a ring).", "");
-  setDrawButtons(); if (typeof updateDrawHint === "function") updateDrawHint(); renderLayerList(); redraw();
+  setDrawButtons(); if (typeof updateDrawHint === "function") updateDrawHint(); veditHint(); renderLayerList(); redraw();
 }
 async function vedArea(pts) {
   const tool = S.vedit && S.vedit.tool; S.drawing = null; setDrawButtons();
@@ -1635,10 +1676,11 @@ async function vectorEdit(req) {
   const id = S.vedit.id;
   const r = await post("/api/vector/edit", { id, ...req });
   if (!r.ok) { toast(r.message, "err"); return r; }
-  if (r.message) toast(r.message, "ok");
+  if (r.message) toast(r.message, r.crossings && r.crossings.length ? "err" : "ok");
+  if (S.vedit) { S.vedit.nsel = r.selected || 0; S.vedit.cross = r.crossings || null; }
   if ((r.stale || []).includes("domain") || layerFeedsBuild(id)) staleDomain();
   if ((r.stale || []).includes("constraints")) await refreshConstraintSets();
-  await reloadLayerGeometry(id, r.info); if (S.vedit) await loadEditParts(); renderLayerList(); redraw();
+  await reloadLayerGeometry(id, r.info); if (S.vedit) await loadEditParts(); renderLayerList(); veditHint(); redraw();
   return r;
 }
 function drawVectorEdit() {
@@ -1649,15 +1691,21 @@ function drawVectorEdit() {
   if (!S.vedit) return;
   for (const P of S.vedit.parts) {
     const xy = P.xy.slice(), dg = S.vdrag && S.vdrag.run === P ? S.vdrag : null;
-    if (dg && dg.m) { xy[2 * dg.local] = dg.m[0]; xy[2 * dg.local + 1] = dg.m[1];
+    const mv = S.vedit.shift || (S.vdrag && S.vdrag.group && S.vdrag.m ? [S.vdrag.m[0] - S.vdrag.from[0], S.vdrag.m[1] - S.vdrag.from[1]] : null), sel = new Set(P.sel || []);
+    if (mv) for (const i of sel) { xy[2 * i] += mv[0]; xy[2 * i + 1] += mv[1]; }
+    if (dg && dg.m && !dg.group) { xy[2 * dg.local] = dg.m[0]; xy[2 * dg.local + 1] = dg.m[1];
       if (P.closed && xy.length > 4 && P.xy[0] === P.xy[P.xy.length - 2] && P.xy[1] === P.xy[P.xy.length - 1] && (dg.local === 0 || dg.local === xy.length / 2 - 1)) { xy[0] = xy[xy.length - 2] = dg.m[0]; xy[1] = xy[xy.length - 1] = dg.m[1]; } }
     ov.beginPath();
     for (let i = 0; i < xy.length; i += 2) { const [sx, sy] = toScreen(xy[i], xy[i + 1]); i ? ov.lineTo(sx, sy) : ov.moveTo(sx, sy); }
     if (P.closed) ov.closePath();
     ov.lineWidth = dg ? 2 : 1; ov.strokeStyle = dg ? "#d9822b" : "rgba(20,22,51,0.6)"; ov.stroke();
     for (let i = 0; i < xy.length; i += 2) { const [sx, sy] = toScreen(xy[i], xy[i + 1]); if (sx < -5 || sy < -5 || sx > S.W + 5 || sy > S.H + 5) continue;
-      ov.fillStyle = dg && i / 2 === dg.local ? "#d9822b" : "#fff"; ov.fillRect(sx - 3, sy - 3, 6, 6); ov.strokeStyle = "#141633"; ov.lineWidth = 1; ov.strokeRect(sx - 3, sy - 3, 6, 6); }
+      const on = sel.has(i / 2), w = on ? 4 : 3;
+      ov.fillStyle = on || (dg && i / 2 === dg.local) ? "#d9822b" : "#fff"; ov.fillRect(sx - w, sy - w, 2 * w, 2 * w); ov.strokeStyle = "#141633"; ov.lineWidth = 1; ov.strokeRect(sx - 3, sy - 3, 6, 6); }
   }
+  for (const c of S.vedit.cross || []) { const [sx, sy] = toScreen(c[0], c[1]); ov.beginPath(); ov.arc(sx, sy, 7, 0, 2 * Math.PI); ov.lineWidth = 2.5; ov.strokeStyle = "#d32f2f"; ov.stroke(); }
+  if (S.vedit.box) { const a = toScreen(...S.vedit.box[0]), b = toScreen(...S.vedit.box[1]); ov.setLineDash([5, 3]); ov.lineWidth = 1.5; ov.strokeStyle = "#1f5fbf"; ov.fillStyle = "rgba(31,95,191,0.10)";
+    ov.fillRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); ov.strokeRect(a[0], a[1], b[0] - a[0], b[1] - a[1]); ov.setLineDash([]); }
   const f = S.vedit && S.vedit.first;
   if (f) { const P = S.vedit.parts.find(x => x.part === f.part && x.start === f.P.start) || f.P, xy = P.xy;
     if (xy && 2 * f.local + 1 < xy.length) { const [sx, sy] = toScreen(xy[2 * f.local], xy[2 * f.local + 1]); ov.beginPath(); ov.arc(sx, sy, 7, 0, 2 * Math.PI); ov.lineWidth = 2.5; ov.strokeStyle = "#d32f2f"; ov.stroke(); } }
@@ -2494,6 +2542,13 @@ mapEl.addEventListener("mousedown", (e) => {
       else if (f.part !== h.part) { toast("Click a second point on the same line.", "err"); }
       else { S.vedit.first = null; vectorEdit({ op: "delete_range", part: h.part, index: f.index, index2: h.index, way: e.shiftKey ? "long" : "short" }); }
       drag = null; return; } }
+  if (S.vedit && !S.drawing && e.button === 0 && S.vedit.tool === "add") { e.preventDefault(); drag = { vclick: true, sx, sy }; return; }
+  if (S.vedit && !S.drawing && e.button === 0 && !S.vedit.tool) { const h = vHit(sx, sy);
+    if (S.vedit.shift) { vMoveSel(); drag = { cclick: true }; return; }
+    if (h && e.shiftKey) { vselect({ part: h.part, index: h.index, mode: vIsSel(h.P, h.local) ? "remove" : "add" }); drag = { cclick: true }; return; }
+    if (h && !e.altKey && S.vedit.nsel && vIsSel(h.P, h.local)) { S.vdrag = { group: true, run: h.P, local: h.local, from: m, m: null, sx, sy }; drag = { vedit: true }; return; }
+    if (!h) { e.preventDefault(); drag = { vbox: true, sx, sy, mode: e.shiftKey ? "add" : e.altKey ? "remove" : "new" }; S.vedit.box = [m, m]; return; }
+  }
   if (S.vedit && !S.drawing && e.button === 0) { const h = vHit(sx, sy);
     if (h) { if (e.altKey) { vectorEdit({ op: "delete", part: h.part, index: h.index }); drag = null; return; }
       S.vdrag = { part: h.part, index: h.index, local: h.local, run: h.P, m: null, sx, sy }; drag = { vedit: true }; return; } }
@@ -2521,6 +2576,8 @@ window.addEventListener("mousemove", (e) => {
     if (h) { mapEl.style.cursor = "ew-resize"; S.nestHover = true; } else if (S.nestHover) { mapEl.style.cursor = ""; S.nestHover = false; } }
   if (!drag) return;
   if (drag.nestDrag) { if (Math.abs(sx - drag.sx) + Math.abs(sy - drag.sy) > 2) { drag.moved = true; nestDragTo(m); } return; }
+  if (drag.vclick) return;
+  if (drag.vbox) { if (S.vedit) { S.vedit.box = [S.vedit.box[0], m]; redrawOverlay(); } return; }
   if (drag.vedit) { if (S.vdrag && (S.vdrag.m || Math.abs(sx - S.vdrag.sx) + Math.abs(sy - S.vdrag.sy) > 2)) { S.vdrag.m = m; redrawOverlay(); } return; }
   if (drag.cedit) { if (S.cdrag && (S.cdrag.m || Math.abs(sx - S.cdrag.sx) + Math.abs(sy - S.cdrag.sy) > 2)) { S.cdrag.m = m; redrawOverlay(); } return; }
   if (drag.cclick) return;
@@ -2543,6 +2600,15 @@ window.addEventListener("mouseup", (e) => {
   if (drag.cedit) { const d = S.cdrag; drag = null;
     if (d && d.m) csEdit({ op: "move", i: d.i, x: d.m[0], y: d.m[1] }).then(() => { S.cdrag = null; redraw(); });
     else { S.cdrag = null; redraw(); }
+    return; }
+  if (drag.vclick) { const d = drag; drag = null; if (S.vedit && Math.abs(sx - d.sx) + Math.abs(sy - d.sy) < 5) vAddClick(sx, sy, m); return; }
+  if (drag.vbox) { const d = drag; drag = null; if (!S.vedit) return; const [a] = S.vedit.box; S.vedit.box = null;
+    if (Math.abs(sx - d.sx) > 3 && Math.abs(sy - d.sy) > 3) vselect({ polygon: boxPts(a, m), mode: d.mode });
+    else { if (S.vedit.nsel && d.mode === "new") vselect({ clear: true }); redrawOverlay(); }
+    return; }
+  if (drag.vedit && S.vdrag && S.vdrag.group) { const d = S.vdrag; drag = null;
+    if (d.m) vectorEdit({ op: "move_selection", dx: d.m[0] - d.from[0], dy: d.m[1] - d.from[1] }).then(() => { S.vdrag = null; redraw(); });
+    else { S.vdrag = null; redraw(); }
     return; }
   if (drag.vedit) { const d = S.vdrag; drag = null;
     if (d && d.m) vectorEdit({ op: "move", part: d.part, index: d.index, x: d.m[0], y: d.m[1] }).then(() => { S.vdrag = null; redraw(); });
@@ -2571,6 +2637,7 @@ window.addEventListener("mouseup", (e) => {
 });
 mapEl.addEventListener("contextmenu", (e) => { if (S.drawing && S.drawing.kind === "poly") { e.preventDefault(); finishPoly(); } });
 mapEl.addEventListener("dblclick", (e) => {
+  if (S.vedit && S.vedit.tool === "add") { e.preventDefault(); return; }
   if (S.vedit && !S.drawing) { const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     const h = vSegHit(sx, sy); if (h && !vHit(sx, sy, 4)) { e.preventDefault(); const m = toMerc(sx, sy); vectorEdit({ op: "insert", part: h.part, index: h.index, x: m[0], y: m[1] }); return; } }
   if (!S.drawing && !S.measure && !S.bcPick && !S.bcDel && !S.createMode && !S.deleteMode && !S.flipMode && !S.moveMode) {   // zoom in (Alt/Option: out)
@@ -2628,7 +2695,11 @@ window.addEventListener("keydown", (e) => {
   if (mod && e.altKey && (key === "s" || e.code === "KeyS")) { e.preventDefault(); if ($("fdlg").style.display !== "block") saveProject(); return; }
   if (mod && key === "s") { e.preventDefault(); if ($("fdlg").style.display !== "block") (e.shiftKey ? saveAs : quickSave)(); return; }
   if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT" || $("fdlg").style.display === "block") return;
-  if (S.vedit && e.key === "Escape") { e.preventDefault(); stopVectorEdit(); return; }
+  if (S.vedit && e.key === "Escape") { e.preventDefault(); const V = S.vedit;
+    if (V.shift) { clearTimeout(vnudgeTimer); V.shift = null; redraw(); } else if (V.first) { V.first = null; veditHint(); redraw(); } else if (V.nsel) vselect({ clear: true }); else if (V.tool) setVTool(null); else stopVectorEdit(); return; }
+  if (S.vedit && S.vedit.nsel && !S.drawing && !mod && e.key.startsWith("Arrow")) { e.preventDefault(); const st = (e.shiftKey ? 10 : 1) / scale();
+    const d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key]; vNudge(d[0], d[1]); return; }
+  if (S.vedit && S.vedit.nsel && !S.drawing && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); vectorEdit({ op: "delete_selection" }); return; }
   if (S.cedit && e.key === "Escape" && !(S.drawing && S.drawing.pts && S.drawing.pts.length)) { e.preventDefault(); stopCsEdit(); return; }
   if (S.cedit && mod && key === "z") { e.preventDefault(); csUndo(e.shiftKey); return; }
   if (S.vedit && mod && key === "z" && !e.shiftKey) { e.preventDefault(); vectorEdit({ op: "undo" }); return; }
@@ -5615,6 +5686,8 @@ const SHORTCUTS = [        // [what, Windows/Linux, Mac]; [x] is a key
   ["Finish a polygon or measurement", "[Enter] or double-click", "[Return] or double-click"],
   ["Remove the last point", "[Backspace]", "[Delete]"],
   ["Boundary type: the other way round", "hold [Shift]", "hold [&#8679;]"],
+  ["Editing points: select, add to, take from the selection", "drag a box; [Shift]; [Alt]", "drag a box; [&#8679;]; [&#8997;]"],
+  ["Nudge or delete the selected points", "arrows ([Shift]: 10 px); [Delete]", "arrows ([&#8679;]: 10 px); [Delete]"],
   ["Nudge the picked node (move tool)", "arrows ([Shift]: 10 px)", "arrows ([&#8679;]: 10 px)"],
   ["Shaping a drawn nest: create / cancel", "[Enter] / [Esc]", "[Return] / [Esc]"],
   ["Turning a box: 15&deg; steps", "hold [Shift]", "hold [&#8679;]"],

@@ -339,3 +339,10 @@ def test_delete_boundaries(tmp_path):
     from oceanmeshstudio.gui.server import State
     from test_boundary_delete import plate
     run_part("bc_delete", State(plate(), tmp_path / "a.14"))
+
+
+def test_select_and_move_points_together():
+    from test_shoreline_edit import _lines_state
+    x = np.linspace(-75, -74, 21)
+    st, _ = _lines_state([np.c_[x, np.full(21, 38.5)], np.c_[x, np.full(21, 38.6)]], [False, False])
+    run_part("vector_group", st)

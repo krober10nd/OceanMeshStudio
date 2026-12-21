@@ -17,10 +17,10 @@ commit per part.
 - [x] A5 Tests: one, a type, all, undo, a string off the mesh edge, river colour
 
 ## B. Vector points: select, move together, add
-- [ ] B1 Server: `select_box`, `select_clear`, `move_selection`, `delete_selection`; crossings of moved segments
-- [ ] B2 Page: Select and move as the default tool; box, Shift, Alt, group drag, arrows, Delete, Esc order; Space pans
-- [ ] B3 Add points tool: insert on a line (closing line of a ring too), extend an open end
-- [ ] B4 Tests: two lines, ring start, one undo step, out-of-date marks; browser test of a real mouse drag
+- [x] B1 Server: `select_box`, `select_clear`, `move_selection`, `delete_selection`; crossings of moved segments
+- [x] B2 Page: Select and move as the default tool; box, Shift, Alt, group drag, arrows, Delete, Esc order; Space pans
+- [x] B3 Add points tool: insert on a line (closing line of a ring too), extend an open end
+- [x] B4 Tests: two lines, ring start, one undo step, out-of-date marks; browser test of a real mouse drag
 
 ## C. Weirs
 - [ ] C1 Failing tests first, from the measured cases: straight at 250, 100 and 30 m, bent, crossing (h0 500 m)

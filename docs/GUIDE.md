@@ -556,8 +556,15 @@ on the map (red: errors, orange: warnings, grey: notes) and the first ones are l
 itself; ends are joined; rings closed; spikes, repeats, copies and specks removed), optionally thinned with
 the Douglas-Peucker rule to a tolerance in metres; crossings between different lines are reported, not fixed,
 because they need a decision. *Edit points* edits the layer itself: drag a point, double-click a line to add
-one, Alt-click a point to delete it, Ctrl+Z to undo (up to 100 edits), Esc to stop (zoom in until the view holds
-fewer than 30,000 points). While editing, two more tools delete whole stretches:
+one, Alt-click a point to delete it, Ctrl+Z to undo (up to 100 edits), Esc to stop, Space held down to pan (zoom in
+until the view holds fewer than 30,000 points). The tools:
+- **Select and move** (on at the start): drag a box round points, on one line or several, then drag any of them to
+  move them all by the same shift, as one undo step. Shift with a box or a click adds to the selection, Alt with a
+  box takes away; the arrow keys nudge it by a pixel (Shift: 10), Delete removes the points and joins their neighbours,
+  Esc clears the selection. Rings stay closed. Where the move makes lines cross, each crossing is ringed in red and the
+  move is kept.
+- **Add points**: click on a line to add a point there; click the end point of an open line and then beyond it, as
+  often as needed, to make the line longer (Esc ends it).
 - **Delete a section**: click two points of the same line; the points between them go. An open line is split in
   two (the clicked points become the new ends); a ring is opened into a line, the shorter way round (Shift-click
   the second point for the other way).

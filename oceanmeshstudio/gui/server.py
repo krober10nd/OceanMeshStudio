@@ -2395,6 +2395,7 @@ class State:
                 x0, y0, x1, y1 = box
                 dx, dy = (x1 - x0) * 0.1, (y1 - y0) * 0.1
                 x0, x1, y0, y1 = x0 - dx, x1 + dx, y0 - dy, y1 + dy
+            chosen = L.__dict__.get("_selection") or {}
             for k in sel:
                 q = np.asarray(L.parts[k], float)
                 if box:
@@ -2412,8 +2413,10 @@ class State:
                         return {"ok": True, "too_many": int(n), "parts": []}
                     m = lonlat_to_merc(q[a:b, 0], q[a:b, 1])
                     out.append({"part": int(k), "start": int(a), "closed": bool(L.closed[k]) and a == 0 and b == len(q),
+                                "ring": bool(L.closed[k]), "n": int(len(q)),
+                                "sel": [int(i - a) for i in chosen.get(int(k), ()) if a <= i < b],
                                 "xy": m.round(12).ravel().tolist()})
-            return {"ok": True, "parts": out, "n": int(n)}
+            return {"ok": True, "parts": out, "n": int(n), "selected": self._n_selected(L)}
 
     # -- editing a line layer's points: every edit replaces some parts by pieces; undo restores those parts only
     @staticmethod
@@ -2479,12 +2482,63 @@ class State:
                 runs.append((q[a:b].copy(), False))
         return runs
 
+    @staticmethod
+    def _repeats(L, k):
+        """Whether part k is a ring stored with its first point repeated at the end."""
+        q = L.parts[k]
+        return bool(L.closed[k]) and len(q) > 1 and np.array_equal(q[0], q[-1])
+
+    def _n_selected(self, L):
+        """Selected points (the two copies of a ring's repeated point count once)."""
+        return int(sum(len(v) - (1 if self._repeats(L, k) and v[0] == 0 and v[-1] == len(L.parts[k]) - 1 else 0)
+                       for k, v in (L.__dict__.get("_selection") or {}).items()))
+
+    def vector_select(self, req):
+        """Select points of a line layer to move together: every point in a polygon (map coordinates), over the whole
+        layer, or one point (part, index); mode 'new', 'add' or 'remove'; clear=true empties the selection."""
+        with self.lock:
+            try:
+                L = self._line_layer(req["id"])
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            cur = {} if req.get("clear") or req.get("mode", "new") == "new" else dict(L.__dict__.get("_selection") or {})
+            found = {}
+            if not req.get("clear"):
+                if "part" in req:
+                    k, i = int(req["part"]), int(req["index"])
+                    if not 0 <= k < len(L.parts) or not 0 <= i < len(L.parts[k]):
+                        return {"ok": False, "message": "No such point."}
+                    found[k] = np.array([i])
+                else:
+                    poly = np.asarray(req.get("polygon") or [], float)
+                    if len(poly) < 3:
+                        return {"ok": False, "message": "Drag a box round the points first."}
+                    pl = merc_to_lonlat(poly[:, 0], poly[:, 1])
+                    for k in self._parts_in(L, [*pl.min(0).tolist(), *pl.max(0).tolist()]):
+                        i = np.flatnonzero(points_in_polygon(np.asarray(L.parts[k], float), pl))
+                        if len(i):
+                            found[int(k)] = i
+            for k, i in found.items():
+                n = len(L.parts[k])
+                if self._repeats(L, k) and (i[0] == 0 or i[-1] == n - 1):       # both copies of a ring's first point
+                    i = np.union1d(i, [0, n - 1])
+                old = cur.get(k, np.zeros(0, np.int64))
+                new = np.setdiff1d(old, i) if req.get("mode") == "remove" else np.union1d(old, i).astype(np.int64)
+                if len(new):
+                    cur[k] = new
+                else:
+                    cur.pop(k, None)
+            L._selection = cur
+            return {"ok": True, "selected": self._n_selected(L), "lines": len(cur)}
+
     def vector_edit(self, req):
         """Edit the points of a line layer, or undo the last edit (up to 100):
         move / insert / delete one point; delete_part; delete_range (the points between two points of a part:
         an open line is split in two, a ring is opened, by default the shorter way round, way='long' the other);
         delete_area (every point inside a polygon given in map coordinates, over the whole layer: lines split and
-        rings opened where points go).  Pieces of fewer than two points are dropped; each piece keeps its part's
+        rings opened where points go); move_selection (the selected points by dx, dy in map coordinates) and
+        delete_selection (their neighbours are joined); extend (a point beyond an open line's 'first' or 'last' end).
+        Pieces of fewer than two points are dropped; each piece keeps its part's
         attributes.  For a closed ring stored with its first point repeated at the end, both copies move together."""
         with self.lock:
             try:
@@ -2493,8 +2547,44 @@ class State:
                 return {"ok": False, "message": str(e)}
             op = req.get("op")
             hist = L.__dict__.setdefault("_edits", [])
-            note = ""
-            if op == "undo":
+            note, crosses, chosen = "", None, L.__dict__.get("_selection") or {}
+            if op in ("move_selection", "delete_selection") and not chosen:
+                return {"ok": False, "message": "No points are selected: drag a box round them first."}
+            if op == "move_selection":
+                d = np.array([float(req.get("dx") or 0), float(req.get("dy") or 0)])
+                repl = {}
+                for k, i in chosen.items():
+                    q = np.asarray(L.parts[k], float).copy()
+                    m = lonlat_to_merc(q[i, 0], q[i, 1]) + d
+                    if not np.isfinite(m).all() or (m[:, 1] < 0).any() or (m[:, 1] > 1).any():
+                        return {"ok": False, "message": "That would move points off the map."}
+                    q[i] = merc_to_lonlat(m[:, 0], m[:, 1])
+                    repl[k] = [(q, bool(L.closed[k]))]
+                hist.append(self._replace_parts(L, repl))
+                n = self._n_selected(L)
+                note = f"moved {n:,} point{'s' if n != 1 else ''} on {len(chosen):,} line{'s' if len(chosen) != 1 else ''}"
+                L.__dict__.pop("_part_boxes", None)
+                touched = np.vstack([q for p in repl.values() for q, _ in p])
+                box = [*touched.min(0)[:2].tolist(), *touched.max(0)[:2].tolist()]
+                from ..vectors import crossings_of_moved
+                X = crossings_of_moved(L.parts, L.closed, chosen, self._parts_in(L, box))
+                crosses = lonlat_to_merc(X[:, 0], X[:, 1]).round(12).tolist() if len(X) else []
+                if crosses:
+                    note += f"; lines now cross at {len(crosses):,} place{'s' if len(crosses) != 1 else ''}, marked in red"
+            elif op == "delete_selection":
+                repl, n = {}, self._n_selected(L)
+                for k, i in chosen.items():
+                    ring, rep = bool(L.closed[k]), self._repeats(L, k)
+                    keep = np.ones(len(L.parts[k]), bool)
+                    keep[i] = False
+                    q = np.asarray(L.parts[k], float)[keep]
+                    if rep and not keep[0] and len(q):
+                        q = np.vstack([q, q[:1]])
+                    repl[k] = [(q, ring)] if len(q) >= (4 if rep else 3 if ring else 2) else []
+                hist.append(self._replace_parts(L, repl))
+                gone = sum(not p for p in repl.values())
+                note = f"deleted {n:,} point{'s' if n != 1 else ''}" + (f"; {gone:,} line{'s' if gone != 1 else ''} left with too few points went too" if gone else "")
+            elif op == "undo":
                 if not hist:
                     return {"ok": False, "message": "No point edit to undo on this layer."}
                 self._undo_parts(L, hist.pop())
@@ -2526,7 +2616,7 @@ class State:
                 q = np.asarray(L.parts[k], float).copy()
                 ring = bool(L.closed[k])
                 rep = len(q) > 1 and ring and np.array_equal(q[0], q[-1])
-                if op in ("move", "insert"):
+                if op in ("move", "insert", "extend"):
                     ll = merc_to_lonlat(np.array([req["x"]]), np.array([req["y"]]))[0]
                 if op == "move":
                     q[i] = ll
@@ -2535,6 +2625,10 @@ class State:
                     pieces = [(q, ring)]
                 elif op == "insert":                 # after point i
                     pieces = [(np.insert(q, i + 1, ll, axis=0), ring)]
+                elif op == "extend":                 # a new end point
+                    if ring:
+                        return {"ok": False, "message": "A ring has no end to extend; click on its line to add a point."}
+                    pieces = [(np.vstack([ll, q]) if req.get("end") == "first" else np.vstack([q, ll]), False)]
                 elif op == "delete":
                     if len(q) <= (4 if rep else 3 if ring else 2):      # a ring keeps three points, a line two
                         return {"ok": False, "message": "That would leave too few points; delete the part instead."}
@@ -2576,6 +2670,8 @@ class State:
                     return {"ok": False, "message": f"unknown edit {op!r}"}
                 hist.append(self._replace_parts(L, {k: pieces}))
             del hist[:-100]
+            if op != "move_selection":
+                L._selection = {}                          # indexes change with every other edit
             feeds = self._layer_feeds(L)
             if "constraints" in feeds:                    # sets made from it are out of date
                 for r in (self.build.get("csets") or {}).get("sets", []):
@@ -2588,7 +2684,8 @@ class State:
             L.info["edited"] = True
             for key in ("_vcheck", "_part_boxes"):         # part extents change with the points
                 L.__dict__.pop(key, None)
-            return {"ok": True, "info": L.info, "undo": len(hist), "message": note, "stale": sorted(feeds)}
+            return {"ok": True, "info": L.info, "undo": len(hist), "message": note, "stale": sorted(feeds),
+                    "selected": self._n_selected(L), "crossings": crosses}
 
     def _layer_feeds(self, L):
         """Which built steps used a layer: 'domain' (an outline, shoreline, channel or elevation model of a nest in
@@ -4896,6 +4993,8 @@ def make_handler(state: State):
                     return self._json(state.vector_fix(req))
                 if path == "/api/vector/parts":
                     return self._json(state.vector_parts(req))
+                if path == "/api/vector/select":
+                    return self._json(state.vector_select(req))
                 if path == "/api/vector/edit":
                     return self._json(state.vector_edit(req))
                 if path == "/api/vector/save":
