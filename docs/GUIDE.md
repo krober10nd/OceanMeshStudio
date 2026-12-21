@@ -254,7 +254,7 @@ all the numbers, with the change by the last edit and since the start, fold out 
 
 | Step | What it does |
 |---|---|
-| 1 Inputs | Give each line layer a role: **shoreline** (closed land polygons), **outline** (of a nest), **feature** (refinement toward the line: size h and growth rate), **channel** (thalweg for the channel function), **constraint** (kept as mesh edges), **weir** (crest elevation and width) or not used. Elevation models are listed too. |
+| 1 Inputs | Give each line layer a role: **shoreline** (closed land polygons), **outline** (of a nest), **feature** (refinement toward the line: size h and growth rate), **channel** (thalweg for the channel function), **constraint** (kept as mesh edges), **weir** (a barrier drawn as its crest line: crest elevation, width between its two faces, and spacing of the nodes along them; see *Weirs* below) or not used. Elevation models are listed too. |
 | 2 Nests and domain | **Nest 1** is the outer domain; each later nest is a finer region inside it. Add one by drawing a box or polygon on the map, or from an outline layer. A drawn box or polygon opens in the **shape editor** first: drag a corner to move it (a box keeps its shape and resizes from the opposite corner); click the handle in the middle of an edge to bow it outwards as a **circular arc** and drag it (or use the slider) to set the curvature, from straight to a half circle, inwards too, while the other edges stay straight; a box has a **rotation handle** above it, and a **dial** at its centre shows the tilt in degrees (anticlockwise from east) as you turn it (Shift: 15&deg; steps; or type the angle). **Enter** creates the nest, **Esc** cancels; **reshape** on the nest card opens it again later (the shape is kept in the project). Each nest has its own h0, shoreline source (its shoreline layers, or an **elevation contour**), **floodplain** level (also mesh ground below that elevation), shoreline smoothing, minimum polygon area and elevation models. **Each nest uses only the shoreline layers ticked in its card**, as each nest in OceanMesh2D has its own geodata: inside a nest, its outline and its own shorelines alone decide what is meshed (the finest nest containing a point decides it), so the meshing boundary there follows them, and other shoreline layers are not drawn inside it. By default the outer nest uses every shoreline layer; a shoreline layer that lies inside a later nest's outline becomes that nest's shoreline (in place of the one it had from the nest before it), and the Inputs list says which nests use each shoreline. (Before 1.5 every nest took every shoreline layer; where a coarse and a detailed shoreline overlapped, the land between them came out as water.) **Shoreline smoothing** is a moving average over that many points (OceanMesh2D's window): **0 or 1 turns it off**. It is **off by default in every nest**, the outer one included, because a moving average pulls the meshing boundary off the shoreline (most on detailed shorelines); projects keep the value they were saved with. (Before 1.5 the outer nest smoothed over 5 points.) A drawn outline (or any outline) can be **smoothed and resampled** from its nest card: a smooth curve through the clicked corners (periodic cubic spline), or corner cutting for dense jagged outlines (Chaikin), with a point every so many metres; a dashed preview shows the result first and the original layer is kept. Choose how sizes pass between nests: **grade** them (OceanMesh2D smooth_outer) or **blend** over a width (oceanmesh; left empty, the width is set at each place to cover the size difference at the nest's gradation rate, with smooth weights, and the rate is enforced afterwards). **Invert** meshes the land instead. **Build domain** picks the shoreline polygons near each nest by their bounding boxes (kept with the layer, so a
 global file such as GSHHS full resolution is not scanned point by point), cuts polygons that reach far beyond the
 nest (a continent) to its surroundings in longitude/latitude before projecting them (they stay closed rings; the
@@ -382,7 +382,7 @@ D = Domain([
     Nest("bay", outline=[bay_ring], shorelines=[shore], dems=[dem], h0=100,
          size=SizeOptions(dis=0, fs=3, wl=30, slp=15, fl=-1, max_el=[[2000, -1e9, -20], [800, -20, 10]],
                           g=0.15, dt=0, cr=(0, 0.7)),
-         weirs=[(weir_layer, 2.5, 50.0)], constraints=[levee_layer]),
+         weirs=[(weir_layer, 2.5, 50.0, 100.0)], constraints=[levee_layer]),
 ], invert=False)
 S = build_size(D, blend="gradation")          # or blend="blend", blend_width=5000
 mesh = generate(D, S, itmax=100, qual_tol=0.85)
@@ -401,6 +401,22 @@ constraint segment that is not an edge is recovered by edge flips (Sloan's algor
 makes the result a constrained Delaunay-like triangulation with every kept segment as an edge. Improvement never
 flips an edge between two fixed nodes, so the constraints stay through cleaning (the log reports how many
 constraint edges are in the final mesh). Thousands of constraints are fine: 3,000 lines clean in 0.4 s.
+
+**Weirs.** As OceanMesh2D, a weir is an internal boundary, a thin artificial island: nodes in pairs on its two faces, the
+weir's *width* apart (h0/2 unless given), and one node at each tip (a knife edge), *spacing* apart along the crest line
+(h0 unless given). No element lies between the faces at any width: they are cut out of the domain exactly, however much
+thinner than a grid cell (before version 1.6 a weir narrower than h0/2 was filled with elements; meshes made with such
+weirs should be made again). Every edge of the outline is kept as an element edge, through cleaning and later
+improvement, sizes near the weir follow its spacing, and the pairs are written as type 24 boundaries with the crest
+height. The log gives the face edges present and the elements inside (0) for each weir. A constraint line that meets a
+weir is cut back from it. To change a weir, edit its crest line (*Edit points*) and build the domain again.
+
+*Build domain* checks the weirs and lists them under *Nests and domain*, with their problems ringed on the map. Errors
+stop generation: a weir that crosses another or comes within one spacing of it, crosses itself, the shoreline or a
+nest's edge, lies outside the water, is shorter than three spacings, or bends so sharply that its faces fold over. For a
+crossing, **Suggested fix** shows the weir cut back so that it is clear by one spacing (green: kept, red: removed) and
+changes the line only when accepted; Ctrl+Z in *Edit points* undoes it. Water can pass through the gap this leaves, so
+check that it is what the model needs. Weirs that share a node are not supported yet.
 
 **What makes generation fast without CGAL.** OceanMesh2D evaluates the signed distance with k-d tree searches
 and point-in-polygon tests at every point on every iteration. Here each nest keeps the signed distance on a

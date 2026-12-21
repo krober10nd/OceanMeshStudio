@@ -19,33 +19,35 @@ entry in the list, and generation SHALL enforce no constraints for that nest.
 
 ## ADDED Requirements
 
-### Requirement: Weirs in constraint sets
-Building a nest's constraint set SHALL include its weirs: both faces and the tips, drawn in magenta with their own legend
-entry and counted in the per-layer table. Moving a face node by hand SHALL move its partner on the other face. Weir faces
-SHALL NOT be dropped for lying near the meshing boundary.
+### Requirement: Weirs shown with the constraints
+The Constraints step SHALL state the weirs that will be kept, with their number of node pairs, and draw them in magenta
+with the constraint sets. Both faces of every weir of the domain SHALL be kept as mesh edges whichever sets are ticked,
+because the weirs are cut out of the domain. A weir SHALL be changed by editing its crest line, not face by face.
 
-#### Scenario: Weir shown as a constraint
-- **WHEN** step 4 is run for a nest with one weir and one constraint line
-- **THEN** the set shows both, and the table has a row for the weir with its kept points
+#### Scenario: Weir shown
+- **WHEN** the domain of a nest with one weir and one constraint line is built and step 4 is opened
+- **THEN** the weir is drawn in magenta and named as kept, and the constraint line is in the set
 
 #### Scenario: Weir only
-- **WHEN** a nest has a weir and no constraint lines
-- **THEN** step 4 can be built and the set holds the weir
+- **WHEN** a nest has a weir and no constraint lines, and the sets are built
+- **THEN** the message says that the weir is kept as mesh edges, and generation keeps every face edge
 
-### Requirement: Check weirs and constraints together
-The system SHALL check weirs, constraint lines, shorelines and nest edges against each other when the domain and the
-constraint sets are built, mark each problem on the map and list it as a link with its reason:
-- **errors**, which stop generation: a weir that crosses, or lies within one spacing of, another weir; crosses itself;
-  crosses a constraint line, the shoreline or a nest's edge; or is shorter than three spacings;
-- **warnings**: a bend too sharp for the weir's width; a width larger than the spacing along it.
-Where a repair is safe the system SHALL offer it and preview it: cut one weir back on both sides of a crossing, or cut a
-constraint line back from a weir. It SHALL NOT change the user's lines without being asked.
+### Requirement: Check weirs
+The system SHALL check the weirs when the domain is built, ring each problem on the map and list it as a link with its
+reason:
+- **errors**, which stop generation: a weir that crosses, or lies within one spacing of, another weir; crosses itself,
+  the shoreline or a nest's edge; lies outside the water; is shorter than three spacings; or bends so sharply for its
+  width that its faces fold over;
+- **warning**: a width larger than the spacing along the weir.
+For a weir that meets another, the shoreline or a nest's edge, the system SHALL suggest a repair, the weir cut back to be
+clear by one spacing, shown on the map before it is accepted. It SHALL NOT change the user's lines without being asked.
+A constraint line that meets a weir SHALL be cut back from it in the constraint set.
 
 #### Scenario: Crossing weirs
 - **WHEN** two weirs cross and the domain is built
-- **THEN** the crossing is marked and listed as an error naming both weirs, and Generate mesh is disabled with that reason
+- **THEN** the crossing is ringed and listed as an error naming both weirs, and Generate mesh is disabled with that reason
 
-#### Scenario: Repair
-- **WHEN** "cut the second weir back" is accepted
-- **THEN** the second weir becomes two weirs clear of the first by at least one spacing, the check has no errors, and
-  one Undo restores the original line
+#### Scenario: Suggested repair
+- **WHEN** the suggested fix is accepted and the domain is built again
+- **THEN** the weir is two pieces clear of the other by at least one spacing, the check has no errors, and one Undo in
+  Edit points restores the original line

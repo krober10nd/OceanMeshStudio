@@ -23,13 +23,13 @@ commit per part.
 - [x] B4 Tests: two lines, ring start, one undo step, out-of-date marks; browser test of a real mouse drag
 
 ## C. Weirs
-- [ ] C1 Failing tests first, from the measured cases: straight at 250, 100 and 30 m, bent, crossing (h0 500 m)
-- [ ] C2 Compare the design with the 2019 paper and OceanMesh2D Example 5b
-- [ ] C3 One function for paired faces with tips; used by domain, constraint sets and generation
+- [x] C1 Failing tests first, from the measured cases: straight at 250, 100 and 30 m, bent, crossing (h0 500 m)
+- [ ] C2 Compare with the 2019 paper (not reachable from the build machine; the OceanMesh2D code was followed)
+- [x] C3 One function for paired faces with tips; used by domain, constraint sets and generation
 - [ ] C4 `Domain.sdf`: exact distance near weirs whatever the grid says; check time on ECGC (no more than 5 % slower)
-- [ ] C5 Face edges in the constraint sets; partner moves; spacing along the weir in the size function
-- [ ] C6 `check_weirs`, marks, list, blocked generation, repairs with preview
-- [ ] C7 Drawing in both stages; weir details; per-weir lines in the log
+- [x] C5 Face edges always kept; weirs shown in the Constraints step; spacing along the weir in the size function
+- [x] C6 `check_weirs`, marks, list, blocked generation, repairs with preview
+- [x] C7 Drawing in both stages; weir details; per-weir lines in the log
 
 ## D. River discharge
 - [ ] D1 `rivers.py`: shares by flow area, checked against a copy of Riverflux_distribution

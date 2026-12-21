@@ -37,6 +37,7 @@
   .kbd { color:#888; font-size:11px; }
   #top .more { overflow:visible; }
   .bctypes { flex-wrap:wrap; gap:3px; }
+  .weirrow { margin:3px 0; }
   #bclist .bh { display:flex; align-items:center; gap:5px; margin-top:4px; font-weight:bold; }
   #bclist .bh button { margin-left:auto; } #bclist .brs { max-height:170px; overflow:auto; }
   #bclist .br { display:flex; align-items:center; gap:6px; padding:1px 4px; cursor:pointer; border-radius:3px; }
@@ -433,6 +434,7 @@
       </div>
       <div class="row"><button id="bbuild" class="primary">Build domain</button><button id="bestimate" title="How many nodes this design will have, before building anything at full resolution: built with coarser h0 and carried back (a few seconds). Uses the sizes set under Mesh size.">Estimate nodes</button></div>
       <div id="bestinfo" class="small"></div>
+      <div id="weirbox"></div>
       <div id="bdominfo" class="small"></div>
       <div class="small" style="margin-top:4px" title="Spacing of the boundary points, shown once you zoom in: blue closer than 0.75 x h0/2, green about h0/2, red farther than 1.5 x h0/2">Boundary spacing: <span style="color:#3366f2">&#9679;</span> tight <span style="color:#1a9e4b">&#9679;</span> h0/2 <span style="color:#d62a2a">&#9679;</span> wide</div>
     </div></details>
@@ -460,6 +462,7 @@
         <div class="row">collar <input type="number" id="hfcollar" value="0.5" min="0.1" max="2" step="0.05" style="width:52px"> &times; h <label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hfclean" checked> drop close, crossing and short pieces</label></div>
         <div class="row"><button id="hfprev" class="primary">Build constraint sets</button><button id="csimport" title="Read a constraint set from a shapefile or GeoJSON of lines (its vertices become nodes, not resampled)">Read a set&hellip;</button></div>
         <div class="row small"><label class="row" style="margin:0"><input type="checkbox" id="hfcollars"> collars</label><label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hforig"> the original lines</label></div>
+        <div class="small" id="hfweirs"></div>
         <div class="small" id="hfinfo"></div><div id="hftable"></div>
         <div id="csetlist"></div>
         <div class="opts" id="csedit" style="display:none"><b>Edit by hand: <span id="csedname"></span></b>
@@ -476,7 +479,7 @@
       <label class="row" title="Fix invalid and poor elements, then smooth"><input type="checkbox" id="gclean" checked> clean afterwards</label>
       <label class="row" title="Open, land and island boundaries from the outline (ocean) and the shorelines (land); off by default: make them after looking at the mesh, under Next steps or Boundaries. Weir pairs from the nests are always made"><input type="checkbox" id="gbc"> make boundaries</label>
       <div class="opts" id="gensetbox"><b>Constraint sets to keep as element edges</b><div id="gensets" class="small"></div></div>
-      <button id="bgen" class="primary">Generate mesh</button>
+      <button id="bgen" class="primary">Generate mesh</button><div id="genwhy" class="small sev-warning"></div>
       <div class="row" style="align-items:center"><div class="bar" style="flex:1"><div id="gbar"></div></div><button id="genstop" style="display:none" title="Stop the generation (Esc); the mesh is not changed">&#9632; Stop</button></div>
       <div id="genlog"></div>
     </div></details>
@@ -1595,7 +1598,7 @@ async function vselect(req) {
   const V = S.vedit; if (!V) return;
   const r = await post("/api/vector/select", { id: V.id, ...req }); if (S.vedit !== V) return;
   if (!r.ok) { toast(r.message, "err"); return; }
-  V.nsel = r.selected; V.cross = null; await loadEditParts(); veditHint();
+  V.cross = null; await loadEditParts(); veditHint();      // the count and the highlighted points arrive together, so a quick drag moves them all
 }
 function vIsSel(P, local) { return !!(P.sel && P.sel.includes(local)); }
 function vNudge(dx, dy) {                       // several key presses make one move (one undo step)
@@ -2093,7 +2096,7 @@ function drawOverlay() {
   drawContourLabels();
   drawPointLayers();
   drawWalk();
-  drawHf();
+  drawWeirs(); drawHf();
   drawMeasure(path);
   // scale bar
   if (S.meta && S.meta.georeferenced) {
@@ -2329,7 +2332,7 @@ function renderBcList() {
     const rows = r.rows.filter(x => x.type === t);
     for (const x of rows) {
       const d = document.createElement("div"); d.className = "br" + (S.bcSel && S.bcSel.index === x.index ? " on" : ""); d.dataset.i = x.index;
-      d.innerHTML = `<span>${x.nodes.toLocaleString()} nodes, ${fmtLen(x.length)}</span><button title="Delete this boundary">&times;</button>`;
+      d.innerHTML = `<span>${x.pairs ? `${x.pairs.toLocaleString()} pairs, ${fmtLen(x.width)} wide${x.crest ? `, crest ${x.crest[0] === x.crest[1] ? x.crest[0] : x.crest.join(" to ")} m` : ""}, ` : `${x.nodes.toLocaleString()} nodes, `}${fmtLen(x.length)}${x.pairs ? " long" : ""}</span><button title="Delete this boundary">&times;</button>`;
       d.onclick = () => bcHighlight(x.index);
       d.querySelector("button").onclick = (e) => { e.stopPropagation(); bcDelete({ index: x.index, version: r.version }); };
       list.appendChild(d);
@@ -3278,7 +3281,9 @@ function updateButtons() {
   $("tbsave").disabled = !m.has_mesh; $("tbsaveas").disabled = !m.has_mesh; $("tbfit").disabled = !m.has_mesh && !S.layerGL.size;
   markUnsaved();
   $("bedgefx").disabled = !S.build.domain || !!(S.sizeErrors && S.sizeErrors.length);
-  $("bgen").disabled = !S.build.efx || S.build.running;
+  const wbad = S.build.domain && S.weirs ? S.weirs.weir_issues.filter(p => p.severity === "error").length : 0;
+  $("bgen").disabled = !S.build.efx || S.build.running || wbad > 0;
+  $("genwhy").innerHTML = wbad ? `${wbad} weir problem${wbad > 1 ? "s" : ""} to fix first: <a href="#" onclick="openSection('b-nests'); return false">Nests and domain</a>` : "";
   $("bbuild").disabled = S.build.running;
 }
 function updateMeta() {
@@ -3741,12 +3746,12 @@ function renderRoles() {
     const att = `<div class="row small">min <input type="number" class="fh" value="${L.fh ?? ""}" placeholder="h0" style="width:52px"> max <input type="number" class="fx" value="${L.fmax ?? ""}" placeholder="none" style="width:56px"> rate <input type="number" class="fr" value="${L.fr ?? 0.15}" step="0.01" style="width:46px"></div>`;
     const extra = L.role === "feature" ? att + `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also keep it as mesh edges (constraint)</label>`
       : L.role === "constraint" ? `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also refine toward it (attractor)</label>` + (L.both ? att : "")
-      : L.role === "weir" ? `<div class="row small">crest <input type="number" class="wc" value="${L.crest ?? 1}" step="0.1" style="width:48px"> m, width <input type="number" class="ww" value="${L.weirWidth ?? ""}" placeholder="h0/2" style="width:52px"> m</div>` : "";
+      : L.role === "weir" ? `<div class="row small">crest <input type="number" class="wc" value="${L.crest ?? 1}" step="0.1" style="width:48px"> m, width <input type="number" class="ww" value="${L.weirWidth ?? ""}" placeholder="h0/2" style="width:52px" title="Distance between the two faces"> m, spacing <input type="number" class="wsp" value="${L.weirSpacing ?? ""}" placeholder="h0" style="width:52px" title="Distance between the nodes along the faces"> m</div>` : "";
     tr.innerHTML = `<td title="${escHtml(L.info.path || "")}">${escHtml(L.info.name)}<div class="small">${(L.info.vertices || 0).toLocaleString()} vertices${(L.role === "constraint" || (L.role === "feature" && L.both)) && S.nests.length > 1 ? " &middot; enforced in " + (constraintNestsOf(L.info.id).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}${L.role === "shoreline" && S.nests.length > 1 ? " &middot; used by " + (S.nests.map((n, k) => nestShorelines(n).includes(+L.info.id) && n.source !== "dem" ? k + 1 : 0).filter(Boolean).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}</div>${crsRes(L.info)}${extra}</td>
       <td><select>${Object.entries(ROLES).map(([r, lab]) => `<option value="${r}" ${r === L.role ? "selected" : ""}>${lab}</option>`).join("")}</select></td>`;
     tr.querySelector("select").onchange = (e) => setRole(L, e.target.value);
     const bt = tr.querySelector(".both"); if (bt) bt.onchange = () => { L.both = bt.checked; if (L.both && L.fr === undefined) L.fr = 0.15; staleDomain(); afterLayersChanged(); };
-    for (const [cls, key] of [[".fh", "fh"], [".fx", "fmax"], [".fr", "fr"], [".wc", "crest"], [".ww", "weirWidth"]]) { const el = tr.querySelector(cls); if (el) el.onchange = () => { L[key] = el.value === "" ? null : +el.value; }; }
+    for (const [cls, key] of [[".fh", "fh"], [".fx", "fmax"], [".fr", "fr"], [".wc", "crest"], [".ww", "weirWidth"], [".wsp", "weirSpacing"]]) { const el = tr.querySelector(cls); if (el) el.onchange = () => { L[key] = el.value === "" ? null : +el.value; if (L.role === "weir") staleDomain(); }; }
     t.appendChild(tr);
   }
   const n = (r) => lines.filter(L => L.role === r).length;
@@ -4455,7 +4460,7 @@ function renderAttractors() {
   }
 }
 // ---------------------------------------------------------------- the inputs a generated mesh was made from
-const PARAM_KEYS = ["both", "fh", "fmax", "fr", "crest", "weirWidth"];
+const PARAM_KEYS = ["both", "fh", "fmax", "fr", "crest", "weirWidth", "weirSpacing"];
 function inputParams(L) { const o = {}; for (const k of PARAM_KEYS) if (L[k] !== undefined && L[k] !== null && L[k] !== false) o[k] = L[k]; return o; }
 function inputSig(L) { return L.info.kind === "raster" ? JSON.stringify(demNests(L)) : JSON.stringify([L.role, inputParams(L)]); }
 function nestSig(nests) { return JSON.stringify((nests || []).map(n => ({ ...n, dems: (n.dems || []).map(Number), outline: String(n.outline) }))); }
@@ -4486,7 +4491,7 @@ function describeInput(role, p, nests) {
   let t = ROLE_LABEL[role] || role;
   if (role === "feature" || (role === "constraint" && p.both)) t += ` (min ${p.fh ?? "h0"}, max ${p.fmax ?? "none"}, rate ${p.fr ?? 0.15})`;
   if (p.both) t += role === "feature" ? " + constraint" : " + attractor";
-  if (role === "weir") t += ` (crest ${p.crest ?? 1} m${p.weirWidth ? `, width ${p.weirWidth} m` : ""})`;
+  if (role === "weir") t += ` (crest ${p.crest ?? 1} m${p.weirWidth ? `, width ${p.weirWidth} m` : ""}${p.weirSpacing ? `, spacing ${p.weirSpacing} m` : ""})`;
   return t;
 }
 function renderRecipe() {
@@ -4575,7 +4580,37 @@ function drawPointLayers() {
     }
   }
 }
-function staleDomain() { if (typeof scheduleSizeCheck === "function") scheduleSizeCheck(); if (S.build.domain) { S.build.domain = false; S.build.efx = false; $("st2").classList.remove("done"); $("st3").classList.remove("done"); updateButtons(); } if (typeof renderRecipe === "function") renderRecipe(); }
+// ---- weirs of the domain: list, problems, the suggested repair, and their outlines on the map
+S.weirs = null; S.weirFix = null;
+function setWeirs(r) { S.weirs = { weirs: r.weirs || [], weir_issues: r.weir_issues || [] }; S.weirFix = null; renderWeirs(); }
+function renderWeirs() {
+  const W = S.weirs, box = $("weirbox"); $("hfweirs").innerHTML = "";
+  if (!W || !W.weirs.length) { box.innerHTML = ""; return; }
+  $("hfweirs").innerHTML = `<span class="sw" style="background:#d91abf"></span> ${W.weirs.length} weir${W.weirs.length > 1 ? "s" : ""}, ${W.weirs.reduce((a, w) => a + w.pairs, 0).toLocaleString()} node pairs: both faces are always kept as mesh edges. To change one, edit its line (Edit points) and build the domain again.`;
+  const issues = (i) => W.weir_issues.map((p, k) => [p, k]).filter(([p]) => p.weir === i);
+  box.innerHTML = `<div class="opts"><b>Weirs</b>` + W.weirs.map((w, i) => `<div class="weirrow" data-w="${i}"><a href="#" class="wgo">${escHtml(w.name)}</a> <span class="small">crest ${w.crest} m, width ${+w.width.toFixed(1)} m, ${w.pairs} node pairs ${+w.spacing.toFixed(1)} m apart, nest ${w.nest}</span>` +
+    issues(i).map(([p, k]) => `<div class="small ${p.severity === "error" ? "sev-error" : "sev-warning"}">&#9888; <a href="#" class="wat" data-k="${k}">${escHtml(p.message)}</a>${p.repair ? (S.weirFix && S.weirFix.k === k ? ` <button class="wapply">Cut it back as shown</button><button class="wcancel">Cancel</button>` : ` <button class="wfix" data-k="${k}" title="Show on the map how the weir would be cut back so that it is clear by one spacing">Suggested fix&hellip;</button>`) : ""}</div>`).join("") + `</div>`).join("") + `</div>`;
+  const go = (pts) => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); const px = 0.3 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-7); fitTo([Math.min(...xs) - px, Math.min(...ys) - px, Math.max(...xs) + px, Math.max(...ys) + px]); };
+  box.querySelectorAll(".wgo").forEach(a => a.onclick = (e) => { e.preventDefault(); go(W.weirs[+a.closest(".weirrow").dataset.w].line); });
+  box.querySelectorAll(".wat").forEach(a => a.onclick = (e) => { e.preventDefault(); const p = W.weir_issues[+a.dataset.k], w = W.weirs[p.weir], r = 3 * Math.hypot(w.line[1][0] - w.line[0][0], w.line[1][1] - w.line[0][1]); go([[p.merc[0] - r, p.merc[1] - r], [p.merc[0] + r, p.merc[1] + r]]); });
+  box.querySelectorAll(".wfix").forEach(b => b.onclick = async () => { const k = +b.dataset.k, r = await post("/api/weirs/fix", { issue: k });
+    if (!r.ok) { toast(r.message, "err"); return; } S.weirFix = { k, ...r }; renderWeirs(); go([...r.keep.flat(), ...r.gone.flat()]); redraw(); });
+  const ap = box.querySelector(".wapply"); if (ap) { ap.onclick = async () => { const r = await post("/api/weirs/fix", { issue: S.weirFix.k, apply: true });
+      if (!r.ok) { toast(r.message, "err"); return; } S.weirFix = null; staleDomain(); await reloadLayerGeometry(r.layer, r.info); renderLayerList(); toast(r.message, "ok"); logLine(r.message); redraw(); };
+    box.querySelector(".wcancel").onclick = () => { S.weirFix = null; renderWeirs(); redraw(); }; }
+}
+function drawWeirs() {
+  if (!S.weirs || S.stage !== 1 || !S.build.domain) return;
+  const line = (pts, col, w, dash, close) => { ov.beginPath(); pts.forEach((p, j) => { const [x, y] = toScreen(p[0], p[1]); j ? ov.lineTo(x, y) : ov.moveTo(x, y); }); if (close) ov.closePath(); ov.setLineDash(dash || []); ov.lineWidth = w; ov.strokeStyle = col; ov.lineJoin = "round"; ov.stroke(); ov.setLineDash([]); };
+  for (const w of S.weirs.weirs) {
+    const R = w.ring.length ? w.ring : w.line;
+    line(R, "rgba(255,255,255,0.9)", 5, null, !!w.ring.length); line(R, "#d91abf", 2.6, null, !!w.ring.length);
+    if (w.ring.length > 1) { const a = toScreen(...R[0]), b = toScreen(...R[1]); if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 9) for (const p of R) { const [x, y] = toScreen(p[0], p[1]); if (x < 0 || y < 0 || x > S.W || y > S.H) continue; ov.fillStyle = "#6d0b60"; ov.fillRect(x - 2.5, y - 2.5, 5, 5); } }
+  }
+  if (S.weirFix) { for (const g of S.weirFix.gone) line(g, "#d32f2f", 5, [7, 5]); for (const g of S.weirFix.keep) line(g, "#1a7f37", 5); }
+  for (const p of S.weirs.weir_issues) { const [x, y] = toScreen(...p.merc); ov.beginPath(); ov.arc(x, y, 10, 0, 2 * Math.PI); ov.lineWidth = 3; ov.strokeStyle = p.severity === "error" ? "#d32f2f" : "#e67e00"; ov.stroke(); }
+}
+function staleDomain() { if (S.weirs && S.build.domain) { S.weirs = null; S.weirFix = null; renderWeirs(); } if (typeof scheduleSizeCheck === "function") scheduleSizeCheck(); if (S.build.domain) { S.build.domain = false; S.build.efx = false; $("st2").classList.remove("done"); $("st3").classList.remove("done"); updateButtons(); } if (typeof renderRecipe === "function") renderRecipe(); }
 const NEST_TINTS = [[40, 120, 220], [230, 140, 30], [40, 170, 90], [200, 60, 160], [120, 90, 220], [30, 170, 190]];
 
 // sizing form for the chosen nest
@@ -4679,7 +4714,7 @@ function buildRequest() {
       enabled: n.enabled, size: sizePayload(n.size) })),
     features: lines.filter(L => L.role === "feature" || (L.role === "constraint" && L.both)).map(L => ({ id: L.info.id, h: L.fh || null, rate: L.fr ?? 0.15, max: L.fmax || null })),
     channels: ids("channel"), constraints: lines.filter(L => L.role === "constraint" || (L.role === "feature" && L.both)).map(L => L.info.id),
-    weirs: lines.filter(L => L.role === "weir").map(L => ({ id: L.info.id, crest: L.crest ?? 1, width: L.weirWidth || null })),
+    weirs: lines.filter(L => L.role === "weir").map(L => ({ id: L.info.id, crest: L.crest ?? 1, width: L.weirWidth || null, spacing: L.weirSpacing || null })),
     invert: $("ninvert").checked, blend: $("nblend").value, blend_width: $("nbw").value, blend_power: $("nbp").value,
   };
 }
@@ -4698,13 +4733,14 @@ async function buildDomain() {
   for (const info of r.layers) await installLayer(info);
   busy(false);
   r.notes.push(`in the viewer: ${((tr - tq) / 1000).toFixed(1)} s waiting for the server (which took ${r.seconds.toFixed(1)} s), ${((performance.now() - tr) / 1000).toFixed(1)} s drawing the results`);
-  S.build.domain = true; S.build.efx = false; S.everBuilt.domain = true;
+  setWeirs(r); S.build.domain = true; S.build.efx = false; S.everBuilt.domain = true;
   $("bdominfo").innerHTML = `<b>Meshing region ${Math.round(r.area_km2).toLocaleString()} km&sup2;</b> (${r.seconds.toFixed(1)} s)<br>` + r.notes.join("<br>");
   $("st2s").textContent = `${S.nests.length} nest${S.nests.length > 1 ? "s" : ""}, ${Math.round(r.area_km2).toLocaleString()} km\u00b2`; $("st2").classList.add("done");
   $("st3").classList.remove("done"); $("st3s").textContent = ""; $("befxinfo").textContent = "";
   logLine("Domain: " + r.notes.join("; "));
   const reg = r.layers.find(i => i.role === "region"); if (reg && reg.merc_bbox) fitTo(reg.merc_bbox);
-  afterLayersChanged(); focusBuildStep("domain"); updateButtons(); openSection("b-efx"); refreshConstraintSets();
+  afterLayersChanged(); focusBuildStep("domain"); updateButtons(); openSection(S.weirs.weir_issues.some(p => p.severity === "error") ? "b-nests" : "b-efx"); refreshConstraintSets();
+  if (S.weirs.weir_issues.length) toast(S.weirs.weir_issues[0].message + (S.weirs.weir_issues.length > 1 ? ` (and ${S.weirs.weir_issues.length - 1} more)` : "") + ". See Weirs under Nests and domain.", "");
 }
 async function buildEdgefx() {
   busy(true, "Building the size functions...");
@@ -4719,7 +4755,7 @@ async function buildEdgefx() {
   $("st3s").textContent = `~${r.estimate_nodes.toLocaleString()} nodes`; $("st3").classList.add("done"); S.everBuilt.efx = true;
   logLine(`Size function: ${Math.round(r.h_min)}-${Math.round(r.h_max)} m, about ${r.estimate_nodes.toLocaleString()} nodes.`);
   afterLayersChanged(); focusBuildStep("efx"); updateButtons(); await refreshConstraintSets();
-  openSection(inputLines().some(L => L.role === "constraint" || (L.role === "feature" && L.both)) ? "b-con" : "b-gen");
+  openSection(inputLines().some(L => L.role === "constraint" || L.role === "weir" || (L.role === "feature" && L.both)) ? "b-con" : "b-gen");
 }
 async function generateMesh() {
   if (S.meta.has_mesh && S.meta.can_undo && !confirm("Replace the mesh in the viewer (and its undo history) with a newly generated one?")) return;
@@ -5741,7 +5777,7 @@ function formValues(ids) { const o = {}; for (const id of ids) { const el = $(id
 function setFormValues(o) { for (const [id, v] of Object.entries(o || {})) { const el = $(id); if (!el) continue; if (el.type === "checkbox") el.checked = !!v; else el.value = v; } }
 function projectPayload() {
   const ui = {};
-  for (const [id, L] of S.layerGL) if (!L.info.generated) ui[id] = { role: L.role, both: L.both, fh: L.fh, fr: L.fr, fmax: L.fmax, crest: L.crest, weirWidth: L.weirWidth, width: L.width, visible: L.visible, alpha: L.alpha, colour: L.colour };
+  for (const [id, L] of S.layerGL) if (!L.info.generated) ui[id] = { role: L.role, both: L.both, fh: L.fh, fr: L.fr, fmax: L.fmax, crest: L.crest, weirWidth: L.weirWidth, weirSpacing: L.weirSpacing, width: L.width, visible: L.visible, alpha: L.alpha, colour: L.colour };
   return {
     ui_layers: ui,
     state: { nest_plan: S.nestPlan.map(st => ({ path: st.path, name: st.name, settings: st.settings })), nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest, dem_order: demLayers().map(L => +L.info.id), dem_off: [...S.demOff],
@@ -5788,7 +5824,7 @@ async function openProject(path) {
     for (const l of [...r.layers].reverse()) {           // the file lists the newest first, as the layer panel
       const info = { ...l.info }; if (l.ui.role) info.role = l.ui.role;
       const L = await installLayer(info);
-      for (const k of ["both", "fh", "fr", "fmax", "crest", "weirWidth", "width", "visible", "alpha", "colour"]) if (l.ui[k] !== undefined && l.ui[k] !== null) L[k] = l.ui[k];
+      for (const k of ["both", "fh", "fr", "fmax", "crest", "weirWidth", "weirSpacing", "width", "visible", "alpha", "colour"]) if (l.ui[k] !== undefined && l.ui[k] !== null) L[k] = l.ui[k];
     }
     S.nests = (st.nests || []).map(n => ({ ...n, outline: map(n.outline) ?? "extent", dems: (n.dems || []).map(map).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(map).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.constraints ? { constraints: n.constraints.map(map).filter(v => v !== null && v !== "extent").map(Number) } : {}) }));
     S.nestPlan = []; S.nestZone = null; S.nestPreview = null; S.nestActive = null;

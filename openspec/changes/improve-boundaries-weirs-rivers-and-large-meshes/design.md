@@ -33,12 +33,17 @@ the weir set to the spacing along it.
 - **One geometry.** Faces are now made twice, in `domain.py` (fine spacing) and `meshgen.py` (size spacing), so the hole
   and the fixed points differ on bends. One function makes the paired points, used for the hole, the constraint edges
   and the type 24 pairs. Offsets at bends use the mitre, limited where the bend is sharp.
-- **Constraint set.** Step 4 adds each weir's faces to its nest's set with kind `weir`; the cleaning that drops
-  constraints near the meshing boundary skips them, as a weir is itself a boundary. Moving a face node by hand moves
-  its partner. A weir not in a ticked set is not built, and the log says so.
-- **Checks** (`constraints.check_weirs`, run at the domain and constraints steps): weir crossing or closer than one
+- **Not in the editable sets (changed while building).** The plan was to add the faces to each nest's constraint set, with
+  a face node moved by hand taking its partner along. But the hole is cut when the domain is built, so moving a face
+  node afterwards would leave the mesh and the hole different. The crest line is therefore the one thing to edit;
+  the Constraints step draws and names the weirs, and generation always keeps their faces.
+- **Spacing** is constant along a weir (h0 unless given), as OceanMesh2D's `min_ele`, so the faces are known when the
+  domain is built and the hole, the fixed edges and the pairs are the same points.
+- **Three more causes found.** The boundary test looked 5 % of h0 to either side of a segment, straight through a thin
+  weir; free points pushed onto a face split its edges; a weir's two tips were made into an island string of two nodes.
+- **Checks** (`weirs.check_weirs`, run at the domain and constraints steps): weir crossing or closer than one
   spacing to another weir; crossing itself; crossing a constraint line, the shoreline or a nest's edge; shorter than
-  three spacings; a bend too sharp for its width; wider than its spacing allows. The first four are errors.
+  three spacings; a bend too sharp for its width; wider than its spacing allows. All but the width are errors.
 - Paper: the 2019 paper could not be opened here (fetch limit), so this part rests on the OceanMesh2D code (754d69a),
   including Example 5b (Jamaica Bay). Compare with the paper before building.
 

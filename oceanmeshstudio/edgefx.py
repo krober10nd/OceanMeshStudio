@@ -118,6 +118,14 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
     dshore = edt(G, shore_src) if shore_src.any() else np.full(G.shape, np.inf)
     if o.dis and o.dis > 0:
         parts["distance"] = h0 + o.dis * dshore
+    if any(w.ok for w in D.weirs):                     # the spacing of a weir's nodes at its faces, growing away from it
+        rate = o.dis if o.dis and o.dis > 0 else 0.15
+        f = np.full(G.shape, np.inf)
+        for w in D.weirs:
+            if w.ok:
+                d = edt(G, mark_points(G, densify([w.crest], G.dx * 0.5)))
+                f = np.minimum(f, w.spacing + rate * np.maximum(d - w.spacing, 0))
+        parts["weirs"] = f
     if o.fs and o.fs != 0:
         parts["feature size"], fs_note = _feature_size(G, D.mask, dshore, h0, o.fs)
         notes.append(fs_note)
@@ -156,6 +164,8 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
         near = dshore < 2.0 / 3.0 * h0
         hh = np.where(near & (np.isnan(hh) | (hh > o.max_el_ns)), o.max_el_ns, hh)
     hh = np.where(hh < h0, h0, hh)
+    if "weirs" in parts:
+        hh = np.fmin(hh, parts["weirs"])                # a weir may be set finer than h0
     max_ranges = [] if (np.ndim(o.max_el) == 0 and math.isinf(float(o.max_el))) else _ranges(o.max_el)
     for mx, zlo, zhi in max_ranges:
         sel = (np.isnan(hh) | (hh > mx))

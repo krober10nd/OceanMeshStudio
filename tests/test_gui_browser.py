@@ -346,3 +346,13 @@ def test_select_and_move_points_together():
     x = np.linspace(-75, -74, 21)
     st, _ = _lines_state([np.c_[x, np.full(21, 38.5)], np.c_[x, np.full(21, 38.6)]], [False, False])
     run_part("vector_group", st)
+
+
+def test_weirs():
+    from oceanmeshstudio.gui.server import State
+    from test_weirs import BOX, STRAIGHT, UP, layer
+    st = State(None, None)
+    st._register_layer(layer("outline", [BOX], True), role="domain")
+    st._register_layer(layer("one", [STRAIGHT]), role="weir")
+    st._register_layer(layer("two", [UP]), role="weir")
+    run_part("weirs", st)

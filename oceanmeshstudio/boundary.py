@@ -243,7 +243,7 @@ def _without(b, nodes):
     keep = ~np.isin(b.nodes, nodes)
     if keep.all():
         return b
-    if keep.sum() < 2:
+    if keep.sum() < 2 or not (keep[1:] & keep[:-1]).any():      # only the tips of a weir are left
         return None
     return BoundaryString(b.kind, b.nodes[keep], b.ibtype, None, None)
 
@@ -473,6 +473,17 @@ def string_type(b: BoundaryString):
     return "node string"
 
 
+def weir_details(mesh: Mesh, b: BoundaryString):
+    """A weir's node pairs, median width (metres) and range of crest heights (None if not given)."""
+    crest = []
+    for row in b.extra or []:
+        f = str(row).split()
+        if len(f) > 1:
+            crest.append(float(f[1]))
+    return {"pairs": int(len(b.nodes)), "width": float(np.median(_edge_m(mesh, b.nodes, b.back))),
+            "crest": [min(crest), max(crest)] if crest else None}
+
+
 def list_strings(mesh: Mesh):
     """The labelled boundaries, in the mesh's order: index, type, ADCIRC number, nodes and length (metres)."""
     out = []
@@ -480,6 +491,8 @@ def list_strings(mesh: Mesh):
         L = float(_edge_m(mesh, b.nodes[:-1], b.nodes[1:]).sum()) if len(b.nodes) > 1 else 0.0
         out.append({"index": i, "type": string_type(b), "ibtype": None if b.ibtype is None else int(b.ibtype),
                     "nodes": int(len(b.all_nodes())), "length": L})
+        if b.back is not None:
+            out[-1].update(weir_details(mesh, b))
     return out
 
 

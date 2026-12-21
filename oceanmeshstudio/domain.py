@@ -31,6 +31,7 @@ from .contour import contour_segments, link_segments
 from .grid import Grid, edt, elevation_on_grid, rasterize_rings, ring_edges
 from .mesh import TransverseMercator
 from .cancel import check as _stop_check
+from .weirs import make_weir, subdivide
 from . import progress as _progress
 
 
@@ -263,7 +264,7 @@ class Nest:
     features: list = field(default_factory=list)       # (LineLayer, h, rate, max) lines that attract refinement
     channels: list = field(default_factory=list)       # LineLayers of thalwegs (channel sizing)
     constraints: list = field(default_factory=list)    # LineLayers kept as mesh edges (fixed points)
-    weirs: list = field(default_factory=list)          # (LineLayer, crest elevation, width m)
+    weirs: list = field(default_factory=list)          # (LineLayer, crest elevation, width m[, spacing m])
     enabled: bool = True
 
 
@@ -288,6 +289,7 @@ class Domain:
     def __init__(self, nests, invert=False, progress=None, max_cells=12_000_000, need_dem=False):
         t0 = time.time()
         say_cb = progress or (lambda msg: None)
+        self._weir_tree = None                            # made at the first use of sdf
         nests = [n for n in nests if n.enabled]
         if not nests:
             raise ValueError("no nests to mesh")
@@ -432,17 +434,19 @@ class Domain:
         t_shore = time.time() - t_shore
         weirs = []
         for w in n.weirs:
-            L, crest, width = (list(w) + [None, None, None])[:3]
-            width = float(width or n.h0 / 2)
-            for part in getattr(L, "parts", [L]):
-                c = resample(fwd(np.asarray(part, float)), min(sp, width) / 2, False)
-                if len(c) < 2:
+            L, crest, width, spacing = (list(w) + [None, None, None])[:4]
+            width, spacing = float(width or n.h0 / 2), float(spacing or n.h0)
+            if width <= 0 or spacing <= 0:
+                raise ValueError(f"nest '{n.name}': a weir's width and spacing must be more than zero")
+            lines = getattr(L, "parts", [L])
+            for j, part in enumerate(lines):
+                if len(part) < 2:
                     continue
-                tng = np.gradient(c, axis=0)
-                nrm = np.c_[-tng[:, 1], tng[:, 0]] / np.maximum(np.hypot(*tng.T), 1e-12)[:, None]
-                ring = np.vstack([c + nrm * width / 2, (c - nrm * width / 2)[::-1]])
-                land.append(ring)
-                weirs.append((c, width, crest))
+                name = str(getattr(L, "name", "weir")) + (f", line {j + 1}" if len(lines) > 1 else "")
+                weirs.append(make_weir(fwd(np.asarray(part, float)[:, :2]), width, 1.0 if crest is None else crest, spacing,
+                                       name, L if hasattr(L, "parts") else None, j))
+        # cut out like islands, with edges short enough for the search by midpoints used by the signed distance
+        weir_rings = [subdivide(w.ring, min(sp, 0.5 * w.spacing)) for w in weirs if w.ok]
         if weirs:
             notes.append(f"{len(weirs)} weir(s) cut into the domain")
         z = None
@@ -459,7 +463,8 @@ class Domain:
                 raise ValueError(f"nest '{n.name}': shoreline from the elevation model needs an elevation model")
             notes.append(f"shoreline: the {n.level:g} m contour of the elevation model")
         D = _NestData(n, grid, outline, land, open_lines, z, ring_edges(outline), ring_edges(land), notes=notes)
-        D.weirs = weirs
+        D.weirs, D.weir_rings, D.coast = weirs, weir_rings, land
+        D.weir_edges = ring_edges(weir_rings) if weir_rings else None
         D.times = {"shorelines": t_shore, "elevation": t_dem}
         return D
 
@@ -468,26 +473,67 @@ class Domain:
         n = D.nest
         if n.source == "dem":
             z = D.z if G is D.grid else self._z_at(D, G.points()).reshape(G.shape)
-            return np.isfinite(z) & (z < n.level)
+            return self._cut_weirs(D, np.isfinite(z) & (z < n.level), G=G)
         water = ~rasterize_rings(G, D.land, D.land_edges)
         if n.floodplain is not None and D.z is not None:
             z = D.z if G is D.grid else self._z_at(D, G.points()).reshape(G.shape)
             water |= np.isfinite(z) & (z < n.floodplain)
-        return water
+        return self._cut_weirs(D, water, G=G)
+
+    @staticmethod
+    def _cut_weirs(D, water, G=None, P=None):
+        """Water with the weirs taken out, on a grid or at points (whatever the water comes from)."""
+        if D.weir_edges is None:
+            return water
+        return water & ~(rasterize_rings(G, D.weir_rings, D.weir_edges) if P is None else inpoly(P, D.weir_edges))
 
     def _z_at(self, D, P):
         return D.grid.interp(np.where(np.isfinite(D.z), D.z, np.nan), P, outside=np.nan)
 
-    def _water_at(self, D: _NestData, P):
+    def _water_at(self, D: _NestData, P, weirs=True):
         n = D.nest
         if n.source == "dem":
             z = self._z_at(D, P)
-            return np.isfinite(z) & (z < n.level)
+            water = np.isfinite(z) & (z < n.level)
+            return self._cut_weirs(D, water, P=P) if weirs else water
         water = ~inpoly(P, D.land_edges)
         if n.floodplain is not None and D.z is not None:
             z = self._z_at(D, P)
             water |= np.isfinite(z) & (z < n.floodplain)
-        return water
+        return self._cut_weirs(D, water, P=P) if weirs else water
+
+    # -- weirs
+    def all_weirs(self):
+        """Every nest's weirs, nest by nest (weir_nest gives the nest of each)."""
+        return [w for D in self.data for w in D.weirs]
+
+    @property
+    def weir_nest(self):
+        return [k for k, D in enumerate(self.data) for _ in D.weirs]
+
+    def dry_without_weirs(self, P):
+        """Points that would be outside the water even with no weirs."""
+        k_of = self.nest_of(P)
+        dry = k_of < 0
+        for k, D in enumerate(self.data):
+            sel = np.flatnonzero(k_of == k)
+            if len(sel):
+                w = self._water_at(D, P[sel], weirs=False)
+                dry[sel] = w if self.invert else ~w
+        return dry
+
+    def _weir_index(self):
+        """Points along every crest line (for the distance to the weirs), with the half width there."""
+        W = [w for w in self.all_weirs() if w.ok]
+        if not W:
+            return None
+        P, H = [], []
+        for w in W:
+            step = max(0.1 * w.spacing, 1e-6)
+            for a, b in zip(w.crest[:-1], w.crest[1:]):
+                n = max(1, int(np.ceil(np.hypot(*(b - a)) / step)))
+                P.append(a + np.arange(n + 1)[:, None] / n * (b - a)); H.append(np.full(n + 1, w.width))
+        return cKDTree(np.vstack(P)), np.concatenate(H)
 
     def mask_on(self, G: Grid):
         """Combined inside mask of the domain on any grid (finest nest decides)."""
@@ -527,6 +573,7 @@ class Domain:
     def _build_boundary(self):
         """Segments of every outline, land polygon and contour that lie on the combined boundary."""
         A, B, F = [], [], []
+        thin = []                                          # how far to look to either side of each group's segments
         for D in self.data:
             for r in D.outline:
                 A.append(r)
@@ -536,6 +583,13 @@ class Domain:
                 A.append(r)
                 B.append(np.roll(r, -1, axis=0))
                 F.append(np.zeros(len(r), bool))
+            thin += [np.inf] * (len(A) - len(thin))
+            for r in D.weir_rings:
+                A.append(r)
+                B.append(np.roll(r, -1, axis=0))
+                F.append(np.zeros(len(r), bool))
+            wd = [w.width for w in D.weirs if w.ok]
+            thin += [x / 10.0 for x in wd]
             for l in D.open_lines:
                 A.append(l[:-1])
                 B.append(l[1:])
@@ -551,14 +605,16 @@ class Domain:
                     A.append(s[:, 0])
                     B.append(s[:, 1])
                     F.append(np.zeros(len(s), bool))
+        thin += [np.inf] * (len(A) - len(thin))
+        thin = np.repeat(np.asarray(thin, float), [len(a) for a in A])
         A, B, F = np.vstack(A), np.vstack(B), np.concatenate(F)
         L = np.hypot(*(B - A).T)
         keep = L > 1e-9
-        A, B, L, F = A[keep], B[keep], L[keep], F[keep]
+        A, B, L, F, thin = A[keep], B[keep], L[keep], F[keep], thin[keep]
         # keep a segment when the two sides of its midpoint differ (inside / outside)
         M = 0.5 * (A + B)
         nrm = np.c_[-(B - A)[:, 1], (B - A)[:, 0]] / L[:, None]
-        eps = np.minimum(0.25 * L, 0.05 * self.h0)[:, None]
+        eps = np.minimum(np.minimum(0.25 * L, 0.05 * self.h0), thin)[:, None]       # stay inside a thin weir
         s1, s2 = self.inside(M + eps * nrm), self.inside(M - eps * nrm)
         on = s1 != s2
         self.A, self.B = A[on], B[on]
@@ -611,6 +667,16 @@ class Domain:
             d[out] = np.inf
             band[out] = np.inf
         near = np.abs(d) < band
+        if self._weir_tree is None:
+            self._weir_tree = self._weir_index() or False
+        if self._weir_tree:
+            # a weir can be narrower than a grid cell: the grid then does not know it is there, so points near a
+            # crest line always get the exact distance, and no point is deeper inside than its distance to a weir
+            tree, wide = self._weir_tree
+            dw, i = tree.query(P, workers=-1 if len(P) > 200_000 else 1)
+            near |= dw < band + wide[i]
+            ins = d < 0
+            d[ins] = np.maximum(d[ins], -np.maximum(dw[ins] - wide[i[ins]], 1e-9))
         if near.any() and self.tree is not None:
             idx = np.flatnonzero(near)
             ins, dist = self._band_sign(P[idx])

@@ -44,6 +44,7 @@ from ..io import read_mesh, write_mesh
 from ..issues import CATEGORY_INFO, Thresholds, find_issues, update_report
 from ..mesh import Mesh
 from ..patch import points_in_polygon, select_elements
+from ..weirs import check_weirs, cut_back
 from ..pipeline import DEFAULT_SEQUENCE, Objective, apply_on_region, improve
 
 HERE = Path(__file__).resolve().parent
@@ -1726,7 +1727,7 @@ class State:
                 nests[finest(L)].constraints.append(L)
         for w in ex.get("weirs", []):
             L = self.layers[int(w["id"])]
-            nests[finest(L)].weirs.append((L, w.get("crest", 1.0), w.get("width")))
+            nests[finest(L)].weirs.append((L, w.get("crest", 1.0), w.get("width"), w.get("spacing")))
         return nests
 
     def _nests_from_specs(self, specs):
@@ -1748,7 +1749,7 @@ class State:
                 floodplain=num("floodplain"), size=size_options(s.get("size") or {}),
                 features=[(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in s.get("features", [])],
                 channels=self._lines(s.get("channels")), constraints=self._lines(s.get("constraints")),
-                weirs=[(self.layers[int(w["id"])], w.get("crest", 1.0), w.get("width")) for w in s.get("weirs", [])],
+                weirs=[(self.layers[int(w["id"])], w.get("crest", 1.0), w.get("width"), w.get("spacing")) for w in s.get("weirs", [])],
                 enabled=bool(s.get("enabled", True))))
         if not nests:
             raise ValueError("add at least one nest")
@@ -1769,6 +1770,8 @@ class State:
             D = ED.Domain(nests, invert=bool(req.get("invert", False)), need_dem=need_dem)
             tm["domain"] = time.time() - t1
             CANCEL.check()
+            self.build["weir_edit_mark"] = {i: (L.__dict__.get("_edits") or [None])[-1] for i, L in self.layers.items()
+                                            if any(x[0] is L for n in nests for x in n.weirs)}
             self._drop_generated(("region", "prepared", "edgefx"))
             t1 = time.time()
             area = float(D.area() / 1e6)
@@ -1780,13 +1783,59 @@ class State:
             layers.append(self._mask_layer(D))
             tm["region image"] = time.time() - t1
             self.build.update(domain=D, efx=None, invert=D.invert, nests=req.get("nests"))
-            self._made_from(layers, self._req_inputs(req, ("outline", "shorelines", "dems")), "domain")
+            self._made_from(layers, self._req_inputs(req, ("outline", "shorelines", "dems", "weirs")), "domain")
+            self.build["weir_issues"] = check_weirs(D)
             notes = [f"nest {k + 1} ({d.nest.name}): " + "; ".join(d.notes) for k, d in enumerate(D.data)] + D.notes
             total = time.time() - t0
             notes.append("build time " + f"{total:.1f} s: " + ", ".join(f"{k} {v:.1f} s" for k, v in tm.items()))
             return {"ok": True, "notes": notes, "area_km2": area, "seconds": total, "timing": tm,
                     "nests": [{"name": d.nest.name, "h0": d.nest.h0, "cell": d.grid.dx, "cells": [d.grid.nx, d.grid.ny]} for d in D.data],
-                    "layers": layers}
+                    "layers": layers, **self.weirs_info()}
+
+    # -- weirs of the domain: what they are, what is wrong with them, and the suggested repair
+    def weirs_info(self):
+        """{weirs: [...], weir_issues: [...]} for the last domain build (empty when none is built)."""
+        D = self.build.get("domain")
+        if D is None:
+            return {"weirs": [], "weir_issues": []}
+        def merc(P):
+            ll = D.to_lonlat(np.atleast_2d(np.asarray(P, float)))
+            return lonlat_to_merc(ll[:, 0], ll[:, 1]).round(12).tolist()
+        ids = {id(L): i for i, L in self.layers.items()}
+        ws = [{"name": w.name, "layer": ids.get(id(w.layer)), "part": w.part, "nest": k + 1, "width": w.width, "crest": w.height,
+               "spacing": w.spacing, "pairs": len(w.front), "ring": merc(w.ring) if w.ok else [], "line": merc(w.crest)}
+              for w, k in zip(D.all_weirs(), D.weir_nest)]
+        iss = [{**{k: p[k] for k in ("severity", "kind", "weir", "other", "message", "repair")}, "merc": merc(p["at"])[0]}
+               for p in self.build.get("weir_issues") or []]
+        return {"weirs": ws, "weir_issues": iss}
+
+    def weir_fix(self, req):
+        """The suggested repair of weir problem `issue`: the weir's line cut back from what it meets.  A preview
+        (kept and removed stretches) unless apply=true, which edits the layer (one undo step of Edit points)."""
+        with self.lock:
+            D, iss = self.build.get("domain"), self.build.get("weir_issues") or []
+            i = int(req.get("issue", -1))
+            if D is None or not 0 <= i < len(iss) or not iss[i]["repair"]:
+                return {"ok": False, "message": "There is no suggested repair for this: edit the weir's line by hand."}
+            w = D.all_weirs()[iss[i]["weir"]]
+            lid = next((j for j, L in self.layers.items() if L is w.layer), None)
+            if lid is None or w.part >= len(w.layer.parts):
+                return {"ok": False, "message": "The weir's layer has changed: build the domain again."}
+            if (w.layer.__dict__.get("_edits") or [None])[-1] is not self.build.get("weir_edit_mark", {}).get(lid):
+                return {"ok": False, "message": "The weir's line was edited since the domain was built: build the domain again."}
+            keep, gone = cut_back(D, iss[i])
+            if not keep:
+                return {"ok": False, "message": f"Cutting {w.name} back would leave nothing long enough (three spacings of {w.spacing:g} m): "
+                                                "move it, or give it a smaller spacing."}
+            m = lambda P: lonlat_to_merc(P[:, 0], P[:, 1]).round(12).tolist()
+            if not req.get("apply"):
+                return {"ok": True, "keep": [m(P) for P in keep], "gone": [m(P) for P in gone], "layer": lid,
+                        "message": f"{w.name} would be cut back" + (f" into {len(keep)} pieces" if len(keep) > 1 else "")}
+            r = self.vector_edit({"id": lid, "op": "replace", "part": w.part, "pieces": [P.tolist() for P in keep]})
+            if r["ok"]:
+                r.update(layer=lid, message=f"{w.name} cut back" + (f" into {len(keep)} pieces" if len(keep) > 1 else "") + ": build the domain again")
+                self.log.append(r["message"])
+            return r
 
     def _req_inputs(self, req, kinds):
         """Layer ids a build request uses, of the given kinds (outline, shorelines, dems, constraints, features, channels)."""
@@ -1799,6 +1848,8 @@ class State:
                     ids += list(s.get(k) or [])
         if "features" in kinds:
             ids += [f.get("id") for f in req.get("features") or []]
+        if "weirs" in kinds:
+            ids += [w.get("id") for w in req.get("weirs") or []]
         if "channels" in kinds:
             ids += list(req.get("channels") or [])
         out = []
@@ -2638,6 +2689,8 @@ class State:
                     pieces = [(q, ring)]
                 elif op == "delete_part":
                     pieces = []
+                elif op == "replace":                # the part by these open lines (longitude/latitude)
+                    pieces = [(np.asarray(p, float)[:, :2], False) for p in req.get("pieces") or [] if len(p) > 1]
                 elif op == "delete_range":
                     j = int(req["index2"])
                     if rep:
@@ -2694,7 +2747,7 @@ class State:
         D = self.build.get("domain")
         if D is not None:
             for d in D.data:
-                if any(x is L for x in list(d.nest.shorelines) + list(d.nest.dems) + list(d.nest.channels)):
+                if any(x is L for x in list(d.nest.shorelines) + list(d.nest.dems) + list(d.nest.channels) + [w[0] for w in d.nest.weirs]):
                     out.add("domain")
                 if any(x is L for x in d.nest.constraints):
                     out.add("constraints")
@@ -3372,7 +3425,9 @@ class State:
             C["sets"] = [dict(self._rec_from(sub, D, k), built=(id(D), id(S))) for k, sub in split_by_nest(cs, D)]
             self.build["constraints"] = (D, S, (collar, clean), cs)
             if not st["chains_in"]:
-                return {**self._cset_payload("No constraints: give line layers the role constraint (Inputs)."), "stats": st}
+                n = sum(w.ok for w in D.all_weirs())
+                return {**self._cset_payload(f"No constraint lines; the {n} weir{'s are' if n != 1 else ' is'} kept as edges of the mesh in any case." if n else
+                                             "No constraints: give line layers the role constraint (Inputs)."), "stats": st}
             msg = (f"{st['chains_in']:,} constraint lines and polygons resampled to {st['points_in']:,} points by the size function; "
                    f"kept {st['points']:,} points and {st['segments']:,} segments in {st['chains']:,} chains"
                    + (f"; dropped {st['near_boundary']:,} points within {0.5:g} h of the boundary, {st['conflicts']:,} in conflicts "
@@ -3739,6 +3794,10 @@ class State:
             D, S = self.build.get("domain"), self.build.get("efx")
             if D is None or S is None:
                 return {"ok": False, "message": "Build the domain and the size function first."}
+            bad = [p["message"] for p in self.build.get("weir_issues") or [] if p["severity"] == "error"]
+            if bad:
+                return {"ok": False, "message": "Fix the weirs first (Nests and domain): " + "; ".join(bad[:3])
+                                                + (f"; and {len(bad) - 3} more" if len(bad) > 3 else "")}
             if self.job and self.job.get("running"):
                 return {"ok": False, "message": "Mesh generation is already running."}
             job = {"running": True, "log": [], "progress": 0.0, "error": None, "done": False}
@@ -3763,7 +3822,7 @@ class State:
                 cset = self.chosen_constraints(D, S, None if chosen is None else [int(k) for k in chosen], collar, cclean,
                                                job["log"])
                 mesh = MG.generate(D, S, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset)
-                n_seg = int(len(cset.segs))
+                n_seg = int(len(cset.segs)) + sum(len(w.segments()) for w in D.all_weirs() if w.ok)     # weir faces too
                 n_gen = int(mesh.constraint_edges_present().sum()) if n_seg else 0
                 if clean:
                     from ..pipeline import improve
@@ -4046,7 +4105,7 @@ class State:
             if b.back is not None:
                 for a, c in zip(b.nodes, b.back):
                     groups["weirs"].append(m.xy[[a, c]])
-                groups["weirs"].append(m.xy[b.nodes])
+                groups["weirs"] += [m.xy[b.nodes], m.xy[b.back]]
                 continue
             t = BC.string_type(b)
             key = f"{t} boundaries" if f"{t} boundaries" in groups else "mainland boundaries"
@@ -4935,6 +4994,11 @@ def make_handler(state: State):
                     return self._json(state.bc_path(req))
                 if path == "/api/bc/assign":
                     return self._json(state.bc_assign(req))
+                if path == "/api/weirs":
+                    with state.lock:
+                        return self._json({"ok": True, **state.weirs_info()})
+                if path == "/api/weirs/fix":
+                    return self._json(state.weir_fix(req))
                 if path == "/api/bc/list":
                     return self._json(state.bc_list(req))
                 if path == "/api/bc/at":

@@ -126,6 +126,38 @@ def resample_by_size(line, size, h_floor):
     return np.c_[np.interp(st, s, line[:, 0]), np.interp(st, s, line[:, 1])]
 
 
+def _clear_of_weirs(P, seg, weirs):
+    """Constraint segments that do not cross a weir, and how many did (the nodes stay)."""
+    from .weirs import _seg_cross
+    bad = np.zeros(len(seg), bool)
+    for w in weirs:
+        r = w.ring
+        _, j, _ = _seg_cross(r, np.roll(r, -1, axis=0), P[seg[:, 0]], P[seg[:, 1]])
+        bad[j] = True
+    return seg[~bad], int(bad.sum())
+
+
+def weir_report(mesh, domain, weirs=None):
+    """For each weir: how many of its outline's edges are element edges, of how many, and the elements inside it."""
+    from scipy.spatial import cKDTree
+    from .domain import inpoly, ring_edges
+    weirs = [w for w in domain.all_weirs() if w.ok] if weirs is None else weirs
+    P = domain.from_lonlat(mesh.xy)
+    tree, cen = cKDTree(P), P[mesh.tri].mean(axis=1)
+    n = mesh.n_nodes
+    e = np.sort(mesh.edges, axis=1).astype(np.int64)
+    keys = np.sort(e[:, 0] * n + e[:, 1])
+    out = []
+    for w in weirs:
+        d, i = tree.query(w.ring)
+        s = np.sort(i[w.segments()], axis=1)
+        k = s[:, 0] * n + s[:, 1]
+        at = np.minimum(np.searchsorted(keys, k), len(keys) - 1)
+        ok = (keys[at] == k) & (d[w.segments()] < 1e-3 * w.width + 1e-6).all(1)
+        out.append({"faces": int(ok.sum()), "of": len(s), "inside": int(inpoly(cen, ring_edges([w.ring])).sum())})
+    return out
+
+
 def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qual_tol=0.85, progress=None,
              clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="random", step=0.2):
     """Generate a mesh of `domain` (Domain) with sizes `size` (SizeField).  pfix: extra fixed points
@@ -151,19 +183,24 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
                   + (f"; dropped {st['near_boundary']:,} near the boundary, {st['conflicts']:,} in conflicts, {st['short']:,} in short pieces"
                      if st['near_boundary'] or st['conflicts'] or st['short'] else ""))
     cseg = cs.segs.copy() if len(cs.points) else np.zeros((0, 2), np.int64)
-    for k, Dk in enumerate(domain.data):
-        for c, width, crest in getattr(Dk, "weirs", []):
-            pts = resample_by_size(c, size, Dk.nest.h0)
-            tng = np.gradient(pts, axis=0) if len(pts) > 1 else np.array([[1.0, 0.0]])
-            nrm = np.c_[-tng[:, 1], tng[:, 0]] / np.maximum(np.hypot(*tng.T), 1e-12)[:, None]
-            widx = weir_count
-            weir_count += 1
-            fixed.append(pts + nrm * width / 2)
-            tags.append(np.full(len(pts), 1000 + 2 * widx))
-            orders.append(np.arange(len(pts)))
-            fixed.append(pts - nrm * width / 2)
-            tags.append(np.full(len(pts), 1001 + 2 * widx))
-            orders.append(np.arange(len(pts)))
+    weirs = [w for w in domain.all_weirs() if w.ok]
+    weir_count = len(weirs)
+    n_faces = 0
+    if weirs:
+        # both faces and the tips of every weir: fixed points joined by edges the mesh must keep
+        base = sum(len(f) for f in fixed)
+        if len(cseg):
+            cseg, cut = _clear_of_weirs(cs.points, cseg, weirs)
+            if cut:
+                say(0, 0, f"warning: {cut:,} constraint segment{'s' if cut != 1 else ''} crossing a weir left out")
+        for i, w in enumerate(weirs):
+            n = len(w.front)
+            fixed.append(w.ring)
+            tags.append(np.r_[-3, np.full(n, 1000 + 2 * i), -3, np.full(n, 1001 + 2 * i)])
+            orders.append(np.r_[0, np.arange(n), 0, np.arange(n)[::-1]])
+            cseg = np.vstack([cseg, base + w.segments()])
+            base += 2 * n + 2
+            n_faces += 2 * n + 2
     if pfix is not None and len(pfix):
         P = domain.from_lonlat(np.asarray(pfix, float))
         fixed.append(P)
@@ -174,7 +211,7 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
     pord = np.concatenate(orders) if orders else np.zeros(0, int)
     if len(pf):
         keep = domain.sdf(pf) <= 1e-3 * h0
-        keep |= ptag >= 1000
+        keep |= (ptag >= 1000) | (ptag == -3)
         if len(cseg):
             remap = np.cumsum(keep) - 1
             ok = keep[cseg[:, 0]] & keep[cseg[:, 1]]
@@ -375,6 +412,15 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
     if T is not None:
         rebuilds += T.rebuilds
         flips += T.flips
+    if weirs:                                    # points pushed onto a weir's face would split its edges
+        near = np.zeros(len(p), bool)
+        from .weirs import distance_to_line
+        for w in weirs:
+            r = np.vstack([w.ring, w.ring[:1]])
+            pad = 0.3 * w.spacing
+            sel = nfix + np.flatnonzero((p[nfix:] > r.min(0) - pad).all(1) & (p[nfix:] < r.max(0) + pad).all(1))
+            near[sel] |= distance_to_line(p[sel], r)[0] < pad
+        p = p[~near]
     # ---- final triangulation, with the constraint segments recovered as edges
     tri = Delaunay(p)
     t = tri.simplices
@@ -410,9 +456,11 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         mesh = fill_holes(mesh).mesh
     if weir_count:
         from .boundary import weirs_from_tags
-        specs = [(crest if crest is not None else 1.0, 1.0, 1.0) for Dk in domain.data for (_, _, crest) in Dk.weirs]
-        mesh, made = weirs_from_tags(mesh, specs)
+        mesh, made = weirs_from_tags(mesh, [(w.height, 1.0, 1.0) for w in weirs])
         say(itmax, mesh.n_nodes, f"{made} weir boundary pair string(s) made")
+        for w, r in zip(weirs, weir_report(mesh, domain, weirs)):
+            say(itmax, mesh.n_nodes, ("" if r["faces"] == r["of"] and not r["inside"] else "warning: ")
+                + f"{w.name}: {r['faces']:,} of {r['of']:,} face edges present, {r['inside']:,} elements inside, {len(w.front):,} node pairs")
     say(itmax, mesh.n_nodes, f"done: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements in {time.time() - t0:.0f} s "
                               f"({rebuilds} full triangulations, {flips:,} edge flips, {held:,} point moves held back)")
     return mesh
