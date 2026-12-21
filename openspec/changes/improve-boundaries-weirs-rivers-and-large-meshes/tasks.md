@@ -39,11 +39,11 @@ commit per part.
 - [ ] D5 If an ADCIRC executable is available on Keith's computer: a short run that reads both files
 
 ## E. Running generation
-- [ ] E1 Two-level stop; checks inside distance, size and cleaning; valid mesh kept
-- [ ] E2 Measure the wait from request to stop at 100 thousand and 1 million nodes, before and after
-- [ ] E3 Time estimate from earlier runs or a trial; time left including the final steps
-- [ ] E4 Message kinds, one progress line, Details; status strip
-- [ ] E5 Mesh name field; automatic saving; same stem for every file; no overwriting
+- [x] E1 Two-level stop; checks inside distance, size and cleaning; valid mesh kept
+- [x] E2 Measure the wait from request to stop at 100 thousand and 1 million nodes, before and after
+- [x] E3 Time estimate from earlier runs or a trial; time left including the final steps
+- [x] E4 Message kinds, one progress line, Details; status strip
+- [x] E5 Mesh name field; automatic saving; same stem for every file; no overwriting
 
 ## F. Out-of-date results
 - [ ] F1 One dependency list with a fingerprint of each step's inputs, on the server
@@ -65,6 +65,8 @@ commit per part.
 - [ ] I2 Quick preview; controls per pair of nests, with dragging
 
 ## J. Large meshes
+- [x] J0 `tests/tools/large_mesh.py`: a synthetic coast with 190 islands, 4.6 million nodes and 9.2 million elements in
+      under 2 minutes, standing in for Keith's mesh
 - [ ] J1 Profile opening, one edit, one patch and panning at 5 million nodes (synthetic, then Keith's); record in design
 - [ ] J2 `workarea.py`: take, put back, local checks and tiles; exact round trip
 - [ ] J3 Undo by changed parts; memory measured over 50 edits

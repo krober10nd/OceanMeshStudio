@@ -244,6 +244,28 @@ def _vertex_neighbors_mask(mesh, nodes):
 @planar_op
 def delete_dangling(mesh: Mesh, max_iter: int = 1000) -> OpResult:
     """Delete elements with at most one edge neighbour, repeatedly (a deletion can expose the next)."""
+    if mesh.n_elems and mesh.edge_count.max() > 2:       # an edge of three elements gains a neighbour when one goes
+        return _delete_dangling_by_rebuilding(mesh, max_iter)
+    # one neighbour table for every pass: after the first, only the neighbours of what was just deleted are looked at
+    nbr, prot = mesh.neighbors, _protected_elems(mesh)
+    alive = np.ones(mesh.n_elems, bool)
+    look, it = np.arange(mesh.n_elems), 0
+    while it < max_iter and len(look):
+        nb = nbr[look]
+        nn = ((nb >= 0) & alive[nb]).sum(axis=1)
+        dang = look[(nn <= 1) & ~prot[look]]
+        if not len(dang):
+            break
+        alive[dang] = False
+        it += 1
+        look = np.unique(nbr[dang])
+        look = look[look >= 0]
+        look = look[alive[look]]
+    total = int((~alive).sum())
+    return OpResult(mesh.subset_elements(alive) if total else mesh, "delete_dangling", total, {"passes": it})
+
+
+def _delete_dangling_by_rebuilding(mesh, max_iter):
     total, it = 0, 0
     while it < max_iter:
         nn = (mesh.neighbors >= 0).sum(axis=1)

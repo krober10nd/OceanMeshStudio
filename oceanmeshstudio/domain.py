@@ -283,6 +283,9 @@ class _NestData:  # noqa: D101
     notes: list = field(default_factory=list)
 
 
+SDF_BLOCK = 250_000                      # points per block of a signed distance evaluation
+
+
 class Domain:
     """The combined meshing domain of one or more nests, in a local transverse Mercator projection."""
 
@@ -654,6 +657,12 @@ class Domain:
 
     def sdf(self, P, exact_band=2.0):
         """Signed distance (metres, projected) to the domain boundary, negative inside."""
+        if len(P) > SDF_BLOCK:                            # in blocks, so that a stop is noticed quickly
+            out = np.empty(len(P))
+            for i in range(0, len(P), SDF_BLOCK):
+                _stop_check()
+                out[i:i + SDF_BLOCK] = self.sdf(P[i:i + SDF_BLOCK], exact_band)
+            return out
         d = np.empty(len(P))
         g = self.grid_of(P)
         band = np.zeros(len(P))

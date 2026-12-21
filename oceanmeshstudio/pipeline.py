@@ -30,6 +30,7 @@ from .issues import CATEGORY_INFO, Thresholds, find_issues
 from .mesh import Mesh
 from .patch import clusters, extract_patch, reinsert, select_elements
 from .cancel import check as _stop_check
+from .cancel import finish_requested as _finish_requested
 from . import progress as _progress
 
 # OceanMesh2D msh.clean order, extended with the local topology operators and the two other smoothers
@@ -137,6 +138,9 @@ def hill_climb(mesh: Mesh, ops=DEFAULT_SEQUENCE, objective: Objective | None = N
         if strategy == "first":
             for op in ops:
                 _stop_check()
+                if _finish_requested():                     # keep what has been improved so far
+                    improved = False
+                    break
                 name, params = _op_spec(op)
                 _progress.note(f"Improving the mesh: round {rnd} of at most {max_rounds}, {name.replace('_', ' ')}")
                 _progress.advance()
@@ -266,6 +270,8 @@ def improve(mesh: Mesh, ops=DEFAULT_SEQUENCE, *, polygon=None, bbox=None, elemen
         occupied = np.zeros(mesh.n_elems, bool)
         todo, results = [], []
         for b in batches:
+            if _finish_requested():
+                break
             p = extract_patch(mesh, b, halo)
             if occupied[p.elem_index].any():
                 continue                                  # touches another patch of this round: next round
@@ -281,6 +287,8 @@ def improve(mesh: Mesh, ops=DEFAULT_SEQUENCE, *, polygon=None, bbox=None, elemen
             break
         mesh, nm, em = reinsert(mesh, todo, results, return_maps=True)
         maps = _compose(maps, nm, em)
+        if _finish_requested():
+            break
     after = find_issues(mesh, thresholds) if final_check else None
     nm, em = maps if maps is not None else (None, None)
     return ImproveResult(mesh, n_patches, n_improved, climbs, time.time() - t0, before, after, nm, em)

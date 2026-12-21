@@ -192,6 +192,15 @@
   ul.wl { list-style:none; padding-left:2px; } ul.wl li { margin:2px 0; }
   #legend { position:absolute; right:10px; bottom:10px; background:rgba(251,250,247,.92); border:1px solid var(--line); padding:6px 8px; font-size:11px; }
   #legend canvas { display:block; width:200px; height:10px; margin:3px 0; }
+  #strip { position:absolute; right:0; top:var(--top); width:var(--right); height:80px; box-sizing:border-box; background:#1d1d1b; color:#fff; padding:5px 10px; z-index:7; display:none; font-size:12px; }
+  body.striped #strip { display:block; } body.striped #right { top:calc(var(--top) + 80px); }
+  #strip .srow { display:flex; align-items:center; gap:6px; white-space:nowrap; } #strip .stxt { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:bold; }
+  #strip .ssub { font-size:11px; color:#cfcdc6; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #strip .sbar, #fstrip .sbar { height:4px; background:#4a4945; border-radius:2px; overflow:hidden; margin:4px 0 3px; } #strip .sbar > div, #fstrip .sbar > div { height:100%; width:0; background:#8fc1ff; transition:width .4s; }
+  #strip button { border:none; border-radius:3px; padding:2px 7px; cursor:pointer; font-size:11px; background:#5b5a55; color:#fff; } #strip button.now { background:#b3261e; } #strip button:disabled { background:#777; cursor:default; }
+  #strip.done { background:#1a7f37; } #strip.failed { background:#b3261e; } #strip.stopped { background:#7a5b00; }
+  #fstrip { display:none; background:#1d1d1b; color:#fff; font-size:11px; padding:4px 8px; border-radius:3px; margin-bottom:5px; } body.striped #fstrip { display:block; }
+  #genlog .gm { padding:1px 0; } #genlog .warning { color:#8a5a00; } #genlog .error { color:#b3261e; } #genlog .done { color:#1a7f37; font-weight:bold; } #genlog .gm b { font-weight:bold; }
   #busy { position:absolute; left:50%; top:12px; transform:translateX(-50%); background:#1d1d1b; color:#fff; padding:4px 5px 4px 12px; border-radius:3px; display:none; z-index:6; white-space:nowrap; max-width:min(640px, 90%); }
   #busy .brow { display:flex; align-items:center; gap:8px; }
   #busy #busytxt { overflow:hidden; text-overflow:ellipsis; }
@@ -202,6 +211,7 @@
   @keyframes busyind { 0% { left:-30%; } 100% { left:100%; } }
   #busytime, #busydet { font-size:11px; color:#cfcdc6; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #busystop, #genstop { margin-left:10px; background:#b3261e; color:#fff; border:none; border-radius:3px; padding:2px 9px; font-weight:bold; cursor:pointer; }
+  #genafter { margin-left:10px; padding:2px 9px; }
   #busystop:disabled, #genstop:disabled { background:#777; cursor:default; }
   #tip { position:absolute; pointer-events:none; background:rgba(255,255,255,.93); border:1px solid #bbb; padding:4px 7px; font-size:11px; line-height:1.35; display:none; white-space:nowrap; z-index:5; }
   #tip .bad { color:var(--err); font-weight:bold; }
@@ -414,6 +424,7 @@
   <div id="attrib"></div>
 </div>
 
+<div id="strip" role="status" aria-live="polite"><div class="srow"><span class="stxt"></span><button class="shut" title="Close" aria-label="Close">&#10005;</button></div><div class="sbar"><div></div></div><div class="ssub"></div><div class="srow" style="margin-top:4px"><button class="after" title="Finish the iteration in hand and keep the mesh made so far">Stop after this iteration</button><button class="now" title="Stop as soon as possible and change nothing">Stop now</button></div></div>
 <div id="right">
   <!-- stage 1: build a mesh -->
   <div id="pane1" class="pane">
@@ -481,8 +492,12 @@
       <label class="row" title="Fix invalid and poor elements, then smooth"><input type="checkbox" id="gclean" checked> clean afterwards</label>
       <label class="row" title="Open, land and island boundaries from the outline (ocean) and the shorelines (land); off by default: make them after looking at the mesh, under Next steps or Boundaries. Weir pairs from the nests are always made"><input type="checkbox" id="gbc"> make boundaries</label>
       <div class="opts" id="gensetbox"><b>Constraint sets to keep as element edges</b><div id="gensets" class="small"></div></div>
+      <div class="grid2"><label for="gname">mesh name</label><input type="text" id="gname" placeholder="mesh" autocomplete="off"></div>
+      <div class="small"><span id="gfile"></span> <a href="#" id="gfolder">change folder</a></div>
+      <div id="gtime" class="small" title="Expected nodes from the size function; time from earlier runs on this computer, or a short trial"></div>
       <button id="bgen" class="primary">Generate mesh</button><div id="genwhy" class="small sev-warning"></div>
-      <div class="row" style="align-items:center"><div class="bar" style="flex:1"><div id="gbar"></div></div><button id="genstop" style="display:none" title="Stop the generation (Esc); the mesh is not changed">&#9632; Stop</button></div>
+      <div class="row" style="align-items:center"><div class="bar" style="flex:1"><div id="gbar"></div></div><button id="genafter" style="display:none" title="Finish the iteration in hand and keep the mesh made so far">Stop after this iteration</button><button id="genstop" style="display:none" title="Stop as soon as possible; the mesh is not changed">&#9632; Stop now</button></div>
+      <div id="genlive" class="small" style="white-space:pre-line"></div>
       <div id="genlog"></div>
     </div></details>
     <details class="acc" id="b-next"><summary><span class="step" id="st5">6</span>Next steps</summary><div class="body">
@@ -730,6 +745,7 @@
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="excancel">Cancel</button><button id="exok" class="primary">Set up the region</button></div>
 </div></div>
 <div id="fdlg" class="modal"><div class="mbox">
+  <div id="fstrip"><span class="stxt"></span><div class="sbar"><div></div></div></div>
   <div class="mh"><b id="ftitle">Choose a file</b><button class="ic" id="fclose">&#10005;</button></div>
   <div class="row"><button id="fup" title="Parent folder">&#8593; Up</button><button id="fhome">Home</button><span id="fdrives"></span><span class="small" id="ffilter" style="margin-left:auto"></span></div>
   <input id="fdir" type="text" title="Folder: type or paste a path and press Enter">
@@ -2771,7 +2787,9 @@ window.addEventListener("blur", () => { if (S.spacePan) setSpacePan(false); });
 window.addEventListener("keydown", (e) => {
   if (e.code === "Space" && !e.ctrlKey && !e.metaKey && !e.altKey && !typingIn(e.target) && $("fdlg").style.display !== "block") {
     e.preventDefault(); if (!e.repeat && !S.spacePan) setSpacePan(true); return; }
-  if (e.key === "Escape" && ($("busy").style.display === "block" || S.build.running || S.batch)) { e.preventDefault(); stopAction(); return; }
+  if (e.key === "Escape" && ($("busy").style.display === "block" || S.batch)) { e.preventDefault(); stopAction(); return; }
+  if (e.key === "Escape" && S.build.running && !S.build.stopping && !S.drawing && !S.vedit && !S.cedit && !S.measure && !S.bcPick && !S.bcDel && $("fdlg").style.display !== "block") { e.preventDefault();
+    if (confirm("Stop generating now and discard the mesh made so far?\n\nTo keep it, press Cancel and use 'Stop after this iteration'.")) stopGeneration(false); return; }
   if (e.key === "Escape" && $("keys").style.display !== "none") { toggleKeys(false); return; }
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   if (mod && e.altKey && (key === "s" || e.code === "KeyS")) { e.preventDefault(); if ($("fdlg").style.display !== "block") saveProject(); return; }
@@ -3180,7 +3198,7 @@ for (const id of ["info", "legend", "marklegend", "keys", "banner"]) {
 // stop the action that is running (the server leaves everything as it was)
 async function stopAction() {
   if (S.batch) S.batch.stop = true;
-  const b = S.build.running ? $("genstop") : $("busystop");
+  const b = $("busystop");
   if (b.disabled) return;
   b.disabled = true; b.textContent = "Stopping...";
   if ($("busy").style.display === "block") $("busytxt").textContent = "Stopping at the next step...";
@@ -3190,7 +3208,7 @@ async function stopAction() {
 $("busystop").onclick = stopAction;
 $("pjdebug").onclick = () => { $("projmenu").classList.remove("open"); debugReportDialog(""); };
 $("msgdebug").onclick = () => debugReportDialog("");
-$("genstop").onclick = stopAction;
+$("genstop").onclick = () => stopGeneration(false); $("genafter").onclick = () => stopGeneration(true);
 async function post(url, body) {
   const r = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   const j = await r.json();
@@ -3230,6 +3248,61 @@ function debugReportDialog(what) {
 
 // progress of the action in hand: stage, bar, elapsed time and time left, read from /api/progress (no state lock)
 function clockText(s) { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; }
+// the status strip above the right-hand panel (and in the file window): what is running, how far it is, and Stop
+let stripTimer = null;
+function strip(o) {
+  clearTimeout(stripTimer); const el = $("strip");
+  if (!o) { document.body.classList.remove("striped"); return; }
+  document.body.classList.add("striped"); el.className = o.kind || "";
+  for (const b of [el, $("fstrip")]) { b.querySelector(".stxt").textContent = o.text; b.querySelector(".stxt").title = o.text; b.querySelector(".sbar").style.visibility = o.kind ? "hidden" : "visible"; b.querySelector(".sbar > div").style.width = (100 * Math.min(1, o.frac || 0)).toFixed(1) + "%"; }
+  el.querySelector(".ssub").textContent = o.sub || ""; el.querySelector(".ssub").title = o.sub || "";
+  const gen = !!o.gen && !o.kind; el.querySelector(".after").style.display = gen ? "" : "none"; el.querySelector(".after").disabled = !!S.build.stopping;
+  el.querySelector(".now").style.display = o.kind ? "none" : ""; el.querySelector(".now").disabled = gen ? S.build.stopping === "now" : $("busystop").disabled;
+  el.querySelector(".shut").style.display = o.kind ? "" : "none";
+  if (o.kind) stripTimer = setTimeout(() => strip(null), o.kind === "failed" ? 30000 : 8000);
+}
+$("strip").querySelector(".after").onclick = () => stopGeneration(true);
+$("strip").querySelector(".now").onclick = () => { if ($("busy").style.display === "block") stopAction(); else stopGeneration(false); };
+$("strip").querySelector(".shut").onclick = () => strip(null);
+async function stopGeneration(after) {
+  if (!S.build.running || S.build.stopping === "now" || (after && S.build.stopping)) return;
+  S.build.stopping = after ? "after" : "now"; $("genafter").disabled = true; $("genstop").disabled = !after; genStrip(S.build.job || {});
+  logLine(after ? "Stop asked for: generation ends after this iteration and keeps the mesh made so far." : "Stop asked for: generation ends as soon as it can and changes nothing.");
+  try { await post("/api/cancel", { after_iteration: after }); } catch (e) { }
+}
+function roughTime(s) { return s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; }
+function genStrip(j) {
+  const v = j.live, st = S.build.stopping, wait = j.doing ? `: waiting for "${j.doing}" to finish` : "";
+  const text = st === "after" ? (j.stage === "cleaning" ? "Stopping after this patch" : "Stopping after this iteration") + wait : st === "now" ? "Stopping now" + (wait || ": waiting for the current step") : j.stage === "cleaning" ? "Cleaning the mesh" + (j.eta != null ? `, about ${roughTime(j.eta)} in all` : "") : v ? `Iteration ${v.iteration} of ${v.of}` + (j.eta != null ? `, at most ${roughTime(j.eta)} left` : "") : "Generating the mesh: placing the first points";
+  const sub = [j.elapsed != null ? clockText(j.elapsed) + " elapsed" : "", v ? `${v.nodes.toLocaleString()} nodes` : "", v && j.stage === "iterations" ? `quality ${v.reached.toFixed(2)} of ${v.target}` : ""].filter(Boolean).join(" \u00b7 ");
+  $("genlive").textContent = text + (sub ? "\n" + sub : "");
+  strip({ text, sub, frac: j.progress, gen: true });
+}
+function renderGenLog(j) {
+  const M = j.messages || [], bad = M.filter(m => m.kind === "warning" || m.kind === "error"), end = M.filter(m => m.kind === "done").slice(-1), W = { warning: "Warning", error: "Error", done: "Done", progress: "" };
+  const row = (m) => `<div class="gm ${m.kind}">${W[m.kind] && !(m.kind === "done" && /^(done|stopped)/.test(m.text)) ? `<b>${W[m.kind]}:</b> ` : ""}${escHtml(m.text)}${/marked on the map/.test(m.text) && j.constraints && j.constraints.missing.length ? ` <a href="#" class="gmiss">show</a>` : ""}</div>`;
+  const open = $("gendet") && $("gendet").open;
+  $("genlog").innerHTML = bad.map(row).join("") + end.map(row).join("") + (M.length ? `<details id="gendet" ${open ? "open" : ""}><summary>Details</summary>${M.map(row).join("")}</details>` : "");
+  for (const a of $("genlog").querySelectorAll(".gmiss")) a.onclick = (e) => { e.preventDefault(); const P = j.constraints.missing.flat(), xs = P.map(p => p[0]), ys = P.map(p => p[1]), d = 0.2 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-7); setStage(1); fitTo([Math.min(...xs) - d, Math.min(...ys) - d, Math.max(...xs) + d, Math.max(...ys) + d]); };
+}
+// the mesh's name and folder, and the time generation will take, before it starts
+S.genDir = null; let genTimer = null;
+function genName() { return $("gname").value.trim() || (S.project ? S.project.split(/[\\/]/).pop().replace(/\.om2c$/, "") : "mesh"); }
+function genFolder() { return S.genDir || (S.project ? S.project.replace(/[\\/][^\\/]*$/, "") : null) || lastDir("mesh"); }
+function scheduleGenTime() { clearTimeout(genTimer); genTimer = setTimeout(genTime, 250); }
+async function genTime() {
+  if (!$("b-gen").open || S.build.running) return;
+  $("gname").placeholder = S.project ? genName() : "mesh";
+  let r; try { r = await post("/api/build/time", { name: genName(), folder: genFolder(), itmax: +$("gitmax").value || 100, clean: $("gclean").checked }); } catch (e) { return; }
+  S.nameError = r.name_error || null;
+  $("gfile").innerHTML = r.name_error ? `<span class="sev-error">${escHtml(r.name_error)}</span>` : `Saved as <b>${escHtml(r.file)}</b> in ${escHtml(r.folder)}`;
+  $("gtime").innerHTML = S.build.efx && r.nodes ? `About <b>${(+r.nodes.toPrecision(3)).toLocaleString()} nodes</b>; at most <b>${roughTime(r.low)} to ${roughTime(r.high)}</b> on this computer, less if the quality target is reached before iteration ${r.iterations}${r.known ? "" : " (a rough figure until one mesh has been generated here)"}.` : "";
+  updateButtons();
+}
+for (const id of ["gname", "gitmax", "gclean"]) $(id).addEventListener("input", scheduleGenTime);
+$("b-gen").addEventListener("toggle", scheduleGenTime);
+$("gfolder").onclick = (e) => { e.preventDefault(); openBrowser({ kind: "mesh", mode: "save", title: "Name and folder of the generated mesh", okLabel: "Use", name: genName() + ".14", dir: genFolder(), extra: `<div class="small">Nothing is written now. An existing file is never replaced: the next free name is used.</div>`,
+  onOk: (p) => { S.genDir = p.replace(/[\\/][^\\/]*$/, ""); $("gname").value = p.split(/[\\/]/).pop().replace(/\.(14|grd)$/i, ""); genTime(); } }); };
 function showProgress(p, text) {
   const el = (performance.now() - S.busyT0) / 1000;
   if (el < 0.6 && !(p && p.stage)) return;
@@ -3246,6 +3319,7 @@ function showProgress(p, text) {
   $("busytime").textContent = tt;
   $("busydet").textContent = p && p.active && p.detail ? p.detail + (p.detail_fraction != null ? ` (${Math.round(100 * p.detail_fraction)} %)` : "") : "";
   S.lastProgress = p;
+  if (el > 1.5 && !S.build.running) strip({ text: $("busytxt").textContent, sub: [tt, $("busydet").textContent].filter(Boolean).join(" \u00b7 "), frac: p && p.active ? p.fraction : 0 });
 }
 async function pollProgress(text) {
   if ($("busy").style.display !== "block") return;
@@ -3257,6 +3331,7 @@ function busy(on, text) {
   $("busy").style.display = on ? "block" : "none"; $("busytxt").textContent = text || "Working...";
   clearInterval(S.busyTimer); $("busyprog").style.display = "none"; $("busybar").style.width = "0"; $("busytime").textContent = ""; $("busydet").textContent = "";
   if (on) { S.busyT0 = performance.now(); S.busyTimer = setInterval(() => pollProgress(text), 500); }
+  if (!on && document.body.classList.contains("striped") && !S.build.running && !$("strip").className) strip(null);
   $("busystop").disabled = false; $("busystop").innerHTML = "&#9632; Stop";
   for (const b of document.querySelectorAll("#right button, #top button")) { if (on) { b.dataset.was = b.disabled ? "1" : ""; b.disabled = true; } else b.disabled = b.dataset.was === "1"; }
   if (!on) updateButtons();
@@ -3353,6 +3428,8 @@ function renderSteps() {
   const mo = meshOutOfDate();
   set("st4", mo === null ? "todo" : mo ? "stale" : "done", 5);
 }
+let genFor = null;
+function scheduleGenTimeOnce() { const k = $("befxinfo").textContent; if (k !== genFor) { genFor = k; scheduleGenTime(); } }
 function updateButtons() {
   const m = S.meta; if (!m) return;
   try { renderSteps(); } catch (e) { /* early in loading */ }
@@ -3361,7 +3438,7 @@ function updateButtons() {
   markUnsaved();
   $("bedgefx").disabled = !S.build.domain || !!(S.sizeErrors && S.sizeErrors.length);
   const wbad = S.build.domain && S.weirs ? S.weirs.weir_issues.filter(p => p.severity === "error").length : 0;
-  $("bgen").disabled = !S.build.efx || S.build.running || wbad > 0;
+  $("bgen").disabled = !S.build.efx || S.build.running || wbad > 0 || !!S.nameError; if (S.build.efx) scheduleGenTimeOnce();
   $("genwhy").innerHTML = wbad ? `${wbad} weir problem${wbad > 1 ? "s" : ""} to fix first: <a href="#" onclick="openSection('b-nests'); return false">Nests and domain</a>` : "";
   $("bbuild").disabled = S.build.running;
 }
@@ -4840,32 +4917,35 @@ async function generateMesh() {
   if (S.meta.has_mesh && S.meta.can_undo && !confirm("Replace the mesh in the viewer (and its undo history) with a newly generated one?")) return;
   const sets = S.hf && S.hf.sets && S.hf.sets.length && S.genSets ? [...S.genSets.on] : undefined;
   const r = await post("/api/build/generate", { itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, bc: $("gbc").checked ? "domain" : "none",
-    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, sets });
+    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, sets, name: genName(), folder: genFolder() });
   if (!r.ok) { toast(r.message, "err"); return; }
-  S.build.running = true; updateButtons(); $("genlog").textContent = "starting..."; $("st4s").textContent = "running";
-  $("genstop").style.display = "inline-block"; $("genstop").disabled = false; $("genstop").innerHTML = "&#9632; Stop";
+  S.build.running = true; S.build.stopping = null; S.build.job = null; updateButtons(); $("genlog").innerHTML = ""; genStrip({}); $("st4s").textContent = "running";
+  for (const b of [$("genstop"), $("genafter")]) { b.style.display = "inline-block"; b.disabled = false; }
   pollJob();
 }
 async function pollJob() {
   let j;
   try { j = await (await fetch("/api/job")).json(); } catch (e) { setTimeout(pollJob, 1500); return; }
   $("gbar").style.width = (100 * Math.min(1, j.progress || 0)).toFixed(0) + "%";
-  $("genlog").textContent = (j.log || []).join("\n");
-  if (j.running) { setTimeout(pollJob, 800); return; }
-  S.build.running = false; updateButtons(); $("genstop").style.display = "none";
+  S.build.job = j; renderGenLog(j);
+  if (j.running) { genStrip(j); setTimeout(pollJob, 500); return; }
+  S.build.running = false; S.build.stopping = null; updateButtons(); $("genstop").style.display = "none"; $("genafter").style.display = "none"; $("genlive").textContent = "";
+  if (j.cancelled) strip({ text: "Stopped: the earlier mesh is unchanged", sub: "Mesh generation", kind: "stopped" }); else if (j.error) strip({ text: "Mesh generation failed", sub: j.error, kind: "failed" });
   if (j.cancelled) { toast("Mesh generation stopped; the mesh was not changed.", "ok"); logLine("Mesh generation stopped by the user."); $("st4s").textContent = "stopped"; $("gbar").style.width = "0%"; return; }
   if (j.error) { toast("Mesh generation failed: " + j.error, "err"); logLine("Mesh generation failed: " + j.error); $("st4s").textContent = "failed"; return; }
   $("gbar").style.width = "100%";
+  const res = j.result || {}; strip({ text: res.stopped === "cleaning" ? "Stopped while cleaning: the mesh so far is shown" : res.stopped ? `Stopped after iteration ${res.iterations}: the mesh so far is shown` : "Mesh generated" + (res.warnings ? `, ${res.warnings} warning${res.warnings > 1 ? "s" : ""}` : ""), sub: res.saved ? "saved as " + res.path : res.path && res.warnings ? "NOT saved: see the messages under Generate mesh" : "", kind: res.stopped ? "stopped" : "done" });
   if (j.constraints) { if (!S.hf) S.hf = { points: [], chains: [], dropped: [], conflicts: [], h: [], stats: {}, per_layer: [] };
     S.hf.missing = j.constraints.missing; renderHfInfo(); }
   await reloadMesh(true);
   if (S.builtInputs) S.recipe = { ...S.builtInputs, when: new Date().toISOString(), nodes: S.meta.nodes, elements: S.meta.elements, version: S.meta.version };
   S.recipeOnly = false;
+  if (res.saved) { S.save = { path: res.path, renumber: true, format: null, constraints: true }; S.savedVersion = S.meta.version; rememberDir("mesh", res.path.replace(/[\\/][^\\/]*$/, "")); markUnsaved(); }
   await loadBcLayers();
   focusBuildStep("mesh");
   $("st4").classList.add("done"); $("st4s").textContent = `${S.meta.nodes.toLocaleString()} nodes`;
-  toast(`Mesh generated: ${S.meta.nodes.toLocaleString()} nodes, ${S.meta.elements.toLocaleString()} elements`, "ok");
-  logLine((j.log || []).slice(-1)[0] || "Mesh generated.");
+  toast((res.stopped === "cleaning" ? "Stopped while cleaning" : res.stopped ? `Stopped after iteration ${res.iterations}` : "Mesh generated") + `: ${S.meta.nodes.toLocaleString()} nodes, ${S.meta.elements.toLocaleString()} elements` + (res.saved ? `; saved as ${res.path.split(/[\\/]/).pop()}` : ""), "ok");
+  logLine(res.message || "Mesh generated.");
   openSection("b-next");
 }
 async function loadBcLayers(layers) {
@@ -5408,7 +5488,7 @@ async function reloadShownField() { if (!S.meta || !S.meta.has_mesh) return; awa
 $("f13read").onclick = () => openBrowser({ kind: "f13", mode: "open", title: "Read a fort.13 onto the mesh", okLabel: "Read",
   onOk: async (path) => { busy(true, "Reading fort.13..."); let r; try { r = await post("/api/f13/io", { op: "read", path }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
     logLine(r.message); toast(r.message, r.ok ? "ok" : "err"); if (r.ok) { await loadF13(); S.meta = await (await fetch("/api/meta")).json(); updateMeta(); buildControls(); await reloadShownField(); } } });
-$("f13write").onclick = () => openBrowser({ kind: "f13", mode: "save", title: "Write fort.13", okLabel: "Write", name: "fort.13",
+$("f13write").onclick = () => openBrowser({ kind: "f13", mode: "save", title: "Write fort.13", okLabel: "Write", name: "fort.13", dir: S.save ? S.save.path.replace(/[\\/][^\\/]*$/, "") : null,
   extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">Every attribute on the mesh is written; each attribute's most common value is its default, so only the other nodes are listed.</div>`,
   onOk: async (path) => { busy(true, "Writing fort.13..."); let r; try { r = await post("/api/f13/io", { op: "write", path, overwrite: $("overwrite").checked }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
     logLine(r.message); toast(r.message, r.ok ? "ok" : "err"); } });
@@ -5456,7 +5536,7 @@ $("f15trackb").onclick = () => openBrowser({ kind: "track", mode: "open", title:
 $("f15owib").onclick = () => openBrowser({ kind: "owi", mode: "open", title: "Oceanweather (OWI) wind or pressure file", okLabel: "Use", onOk: (p) => { $("f15owi").value = p; windCheck(); } });
 $("f15go").onclick = () => {
   if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }
-  openBrowser({ kind: "f15", mode: "save", title: "Write fort.15", okLabel: "Write", name: "fort.15",
+  openBrowser({ kind: "f15", mode: "save", title: "Write fort.15", okLabel: "Write", name: "fort.15", dir: S.save ? S.save.path.replace(/[\\/][^\\/]*$/, "") : null,
     extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label>`,
     onOk: async (path) => {
       busy(true, "Writing fort.15...");
@@ -5848,7 +5928,7 @@ if (IS_MAC) for (const el of document.querySelectorAll(".kbd")) el.textContent =
 
 // ---------------------------------------------------------------- projects
 S.project = null;          // path of the project file
-const FORM_IDS = { build: ["ninvert", "nblend", "nbw", "nbp", "gitmax", "gqual", "gclean", "gbc"],
+const FORM_IDS = { build: ["ninvert", "nblend", "nbw", "nbp", "gitmax", "gqual", "gclean", "gbc", "gname"],
                    improve: ["bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
                              "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp", "f20step"],
                    display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
@@ -5878,7 +5958,7 @@ async function saveProjectTo(path, overwrite) {
 function showProjectName() { $("pjname").textContent = S.project ? "Project: " + S.project : "No project file yet."; document.title = (S.project ? S.project.split(/[\\/]/).pop().replace(/\.om2c$/, "") + " \u2013 " : "") + "OceanMeshStudio"; }
 function saveProjectAs() {
   closeMenus();
-  const p = S.project || "", base = p.split(/[\\/]/).pop() || "project.om2c", dir = p ? p.slice(0, p.length - base.length) : null;
+  const p = S.project || (S.save && !S.project ? S.save.path.replace(/\.[^.\\/]*$/, "") + ".om2c" : ""), base = p.split(/[\\/]/).pop() || "project.om2c", dir = p ? p.slice(0, p.length - base.length) : null;
   openBrowser({ kind: "project", mode: "save", title: "Save the project", okLabel: "Save", dir, name: base,
     extra: `<label class="row"><input type="checkbox" id="pjmesh" checked> include the mesh (written next to the project as <i>name</i>_mesh.14, with its boundaries)</label>
       <label class="row"><input type="checkbox" id="overwrite" ${S.project ? "checked" : ""}> overwrite an existing file</label>

@@ -140,6 +140,27 @@ setting, the view, and the mesh, written next to the project as *name*_mesh.14 w
 strings, and its nodal attributes as *name*_mesh.13 (with each attribute's units and any default you set). *Open project* restores all of it, rebuilds the domain and size function if they had been built, and
 lists any file it cannot find. Ctrl+Alt+S saves the project again.
 
+**Running generation.** Before you press *Generate mesh*, step 5 shows the expected number of nodes and the time it can take
+at most on this computer. The time comes from the last runs here (kept in the cache folder), or from a trial of about a
+second until there has been one; it is usually shorter, because generation ends when the quality target is reached. While it
+runs, a strip above the right-hand panel (and in the file window) shows the iteration, nodes, elements, quality against
+the target and the time left, in both stages and however far the panel is scrolled. It has two buttons:
+- **Stop after this iteration** finishes the iteration in hand and keeps the mesh: the points so far are triangulated,
+  constraint and weir edges put in place and loose elements trimmed. It is not cleaned (*Automatic improvement* does the
+  same later). During cleaning it ends after the change in hand and keeps what has been improved.
+- **Stop now** ends as soon as it can and changes nothing: the earlier mesh stays. Esc asks first. The one step that
+  cannot be interrupted is a triangulation of every point (a few seconds for a million nodes); the strip then says what
+  it is waiting for.
+
+Warnings and errors stay in view under the button and are counted in the closing message; everything else is under
+*Details*.
+
+**Name and saving.** Give the mesh a name in step 5 (the project's name unless you type one). The finished mesh is saved
+by itself as *name*.14 in the project's folder, or the folder last used; *change folder* picks another. A file that is there
+already is never replaced: *name*_2 is used. The name is also the layer's name, the first line of the file, and the start
+of the constraint and project files' names. fort.13, fort.15 and fort.20 keep the names ADCIRC looks for and are offered in the same
+folder. If the disk is full or the folder cannot be written, the mesh stays open and a warning says that it is not saved.
+
 **Clearing.** *File &#9662; Clear the mesh* removes the mesh and its boundary layers but keeps the data layers,
 nests and size function, and the view fits what is left; *Start over* also removes every layer and everything
 built, and the view goes back to the whole world. Both ask first when the mesh has unsaved changes; files on disk
@@ -735,7 +756,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
-            cancel.py (Stop)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
+            cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
 tests/      python -m pytest -q   (78 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt

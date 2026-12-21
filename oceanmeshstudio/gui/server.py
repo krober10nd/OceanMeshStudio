@@ -105,6 +105,7 @@ from .. import progress as PROGRESS
 from .. import debuglog as DEBUG
 from .. import wind as W
 from .. import rivers as RV
+from .. import speed as SPEED
 
 
 def _stop_check_safe():
@@ -122,8 +123,36 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/files", "/api/examples/find"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
+
+
+BAD_NAME = re.compile(r'[<>:"/\\\\|?*\x00-\x1f]')
+RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10))}
+
+
+def mesh_name(text):
+    """A mesh name that is also a file name on Windows, macOS and Linux; ValueError says what is wrong with it."""
+    s = " ".join(str(text or "").split())
+    if s.lower().endswith((".14", ".grd")):
+        s = s[: s.rindex(".")].rstrip()
+    if not s:
+        raise ValueError("Give the mesh a name.")
+    bad = BAD_NAME.findall(s)
+    if bad:
+        raise ValueError("The name cannot hold " + " ".join(dict.fromkeys(bad)) + " because it is also the file's name.")
+    if len(s) > 80 or s.endswith(".") or s.startswith(".") or s.split(".")[0].lower() in RESERVED:
+        raise ValueError("That name cannot be used for a file: choose another (at most 80 characters, no full stop at either end).")
+    return s
+
+
+def free_path(folder, name, ext=".14"):
+    """folder/name.14, or name_2, name_3 ... when that file is there already."""
+    p, k = Path(folder) / f"{name}{ext}", 1
+    while p.exists():
+        k += 1
+        p = Path(folder) / f"{name}_{k}{ext}"
+    return p
 
 
 class State:
@@ -3813,7 +3842,16 @@ class State:
                                                 + (f"; and {len(bad) - 3} more" if len(bad) > 3 else "")}
             if self.job and self.job.get("running"):
                 return {"ok": False, "message": "Mesh generation is already running."}
-            job = {"running": True, "log": [], "progress": 0.0, "error": None, "done": False}
+            name = None
+            if req.get("name") is not None:                    # the viewer always gives one; without it nothing is saved
+                try:
+                    name = mesh_name(req["name"])
+                except ValueError as e:
+                    return {"ok": False, "message": str(e)}
+            folder = self.mesh_folder(req.get("folder"))
+            CANCEL.clear()
+            job = {"running": True, "log": [], "progress": 0.0, "error": None, "done": False, "messages": [], "live": None,
+                   "eta": None, "stage": "iterations", "t0": time.time()}
             self.job = job
         itmax = int(req.get("itmax", 100))
         collar = float(req.get("collar") or 0.5)
@@ -3827,32 +3865,70 @@ class State:
             token = PROGRESS.start("/api/build/generate")
             PROGRESS.stage("Generating the mesh: iterations", itmax)
             try:
+                clock = {"iter": [], "used": 0, "nodes": 0, "start": time.time()}
+
+                def note(msg, kind="progress"):
+                    if msg.startswith("warning: "):
+                        msg, kind = msg[9:], "warning"
+                    job["log"].append(msg if kind == "progress" else f"{kind}: {msg}")
+                    job["messages"].append({"kind": kind, "text": msg})
+
                 def prog(it, n, msg):
+                    if not msg.startswith("iteration ") or "/" not in msg.split(":")[0]:      # the counts have their own line
+                        note(msg)
+                    else:
+                        job["log"].append(msg)
+
+                def step(it, n, elems, mean, lcl):
+                    now = time.time()
+                    clock["iter"] = (clock["iter"] + [now])[-12:]
+                    clock["used"], clock["nodes"], clock["last"] = it, n, now
+                    T = clock["iter"]
+                    per = (T[-1] - T[0]) / (len(T) - 1) if len(T) > 1 else now - clock["start"]
+                    after = n * (tail["final"] + (tail["clean"] if clean else 0.0))
+                    job["eta"] = (itmax - it) * per + after
+                    job["live"] = {"iteration": it, "of": itmax, "nodes": int(n), "elements": int(elems), "quality": mean,
+                                   "reached": lcl, "target": qual}
                     job["progress"] = min(1.0, it / max(itmax, 1))
-                    job["log"].append(msg)
                     PROGRESS.set_done(min(it, itmax))
                 chosen = req.get("sets")
-                cset = self.chosen_constraints(D, S, None if chosen is None else [int(k) for k in chosen], collar, cclean,
-                                               job["log"])
-                mesh = MG.generate(D, S, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset)
+                said = []
+                cset = self.chosen_constraints(D, S, None if chosen is None else [int(k) for k in chosen], collar, cclean, said)
+                for s in said:
+                    note(s, "warning" if "out of date" in s else "progress")
+                tail = SPEED.rates(self._n_est[1] if getattr(self, "_n_est", None) and self._n_est[0] is S else None)[0]
+                clock["start"] = time.time()
+                mesh = MG.generate(D, S, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset, on_iteration=step)
+                t_gen = time.time()
+                halted = "iteration" if CANCEL.finish_requested() else None
+                job["eta"], job["stage"] = (mesh.n_nodes * tail["clean"] if clean and not halted else None), "cleaning" if clean else "finishing"
                 n_seg = int(len(cset.segs)) + sum(len(w.segments()) for w in D.all_weirs() if w.ok)     # weir faces too
                 n_gen = int(mesh.constraint_edges_present().sum()) if n_seg else 0
-                if clean:
+                cleaned = clean and not halted
+                if cleaned:
                     from ..pipeline import improve
                     PROGRESS.stage("Cleaning the mesh: fixing invalid and poor elements, smoothing")
-                    job["log"].append("cleaning: fixing invalid and poor elements, smoothing ...")
+                    note("cleaning: fixing invalid and poor elements, smoothing")
                     mesh = improve(mesh, thresholds=self.thresholds).mesh
-                    job["log"].append(f"cleaned: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements")
+                    if CANCEL.finish_requested():
+                        halted = "cleaning"
+                        note("cleaning stopped as asked: what it had improved is kept")
+                    note(f"cleaned: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements")
+                elif clean:
+                    note("not cleaned, because generation was stopped early: Automatic improvement in stage 2 does the same")
+                if clock["used"]:
+                    SPEED.record(clock["nodes"], clock["used"], clock["last"] - clock["start"], t_gen - clock["last"],
+                                 time.time() - t_gen if cleaned and not halted else None)
                 if n_seg:
                     n_end = int(mesh.constraint_edges_present().sum())
                     msg = f"constraint edges: {n_gen:,} of {n_seg:,} after generation"
                     if n_gen < n_seg:
                         msg += " (the rest could not be recovered by edge flips, or lay where elements were removed)"
-                    if clean:
+                    if cleaned:
                         msg += f", {n_end:,} of {n_seg:,} after cleaning"
                         if n_end < n_gen:
                             msg += f" ({n_gen - n_end:,} removed by cleaning)"
-                    job["log"].append(msg)
+                    note(msg)
                 if len(cset.segs):                       # every kept constraint segment should be an element edge
                     from scipy.spatial import cKDTree
                     d, idx = cKDTree(mesh.xy).query(D.to_lonlat(cset.points))
@@ -3863,7 +3939,7 @@ class State:
                     present &= ok[cset.segs[:, 0]] & ok[cset.segs[:, 1]]
                     have = int(present.sum())
                     if have < len(cset.segs):
-                        job["log"].append(f"{len(cset.segs) - have:,} constraint segments are not mesh edges: marked on the map")
+                        note(f"{len(cset.segs) - have:,} constraint segments are not mesh edges: marked on the map", "warning")
                     miss = cset.segs[~present]
                     mll = D.to_lonlat(cset.points)
                     mm = lonlat_to_merc(mll[:, 0], mll[:, 1])
@@ -3871,10 +3947,10 @@ class State:
                                           "missing": mm[miss].round(10).tolist() if len(miss) else []}
                 if bc and bc != "none":
                     mesh, cnt = BC.make_bc(mesh, method="domain", domain=D)
-                    job["log"].append("boundaries: " + ", ".join(f"{v} {k}" for k, v in cnt.items() if v))
+                    note("boundaries: " + ", ".join(f"{v} {k}" for k, v in cnt.items() if v))
                 hist = [{"step": "generated", "time": time.strftime("%Y-%m-%d %H:%M"), "nodes": int(mesh.n_nodes),
                          "label": f"generated: {mesh.n_nodes:,} nodes (stop at {qual:g}, up to {itmax} iterations"
-                                  + (", cleaned" if clean else "") + (", boundaries made" if bc and bc != "none" else "") + ")",
+                                  + (f", stopped after iteration {clock['used']}" if halted == "iteration" else "") + (", cleaning stopped early" if halted == "cleaning" else ", cleaned" if cleaned else "") + (", boundaries made" if bc and bc != "none" else "") + ")",
                          "layers": [i for i, L in self.layers.items() if L.info.get("generated") and L.info.get("role") in ("prepared", "region", "edgefx")],
                          "inputs": sorted({j for i, L in self.layers.items() if L.info.get("generated") and L.info.get("role") in ("prepared", "region", "edgefx")
                                            for j in L.info.get("made_from", [])} | {i for d in D.data for L2 in d.nest.constraints
@@ -3882,22 +3958,71 @@ class State:
                          "names": {str(i): L.name for i, L in self.layers.items()},
                          "sets": [int(k) for k in (req.get("sets") if req.get("sets") is not None else
                                                    [r["nest"] for r in (self.build.get("csets") or {}).get("sets", []) if not self._cset_stale(r)])]}]
-                self.set_mesh(mesh, (self.path.parent if self.path else Path.home()) / "generated.14", history=hist)
+                path, saved = (self.path.parent if self.path else Path.home()) / "generated.14", False
+                if name:
+                    path = free_path(folder, name)
+                    mesh.title = path.stem
+                    try:
+                        write_mesh(path, mesh, constraints=True)
+                        saved = True
+                        note(f"saved as {path}" + (f" ({name}.14 was there already)" if path.stem != name else ""))
+                    except OSError as e:
+                        note(f"the mesh is NOT saved: {path} could not be written ({e.strerror or e}). It is open here: use Save as", "warning")
+                self.set_mesh(mesh, path, history=hist)
                 self.generated_from = D
-                self.log.append(job["log"][-1])
+                n_warn = sum(m["kind"] == "warning" for m in job["messages"])
+                end = (f"{'stopped while cleaning' if halted == 'cleaning' else 'stopped after iteration ' + str(clock['used']) if halted else 'done'}: {mesh.n_nodes:,} nodes, "
+                       f"{mesh.n_elems:,} elements in {RV.duration(time.time() - job['t0'])}"
+                       + (f", {n_warn} warning{'s' if n_warn != 1 else ''}" if n_warn else ""))
+                note(end, "done")
+                job["result"] = {"path": str(path), "saved": saved, "name": path.stem, "stopped": halted, "iterations": clock["used"],
+                                 "warnings": n_warn, "message": end}
+                self.log.append(end)
                 job["done"] = True
             except CANCEL.Cancelled:
                 job["error"] = "stopped by the user; the mesh was not changed"
                 job["cancelled"] = True
+                job["messages"].append({"kind": "done", "text": "stopped: nothing was changed, the earlier mesh stays"})
             except Exception as exc:
                 traceback.print_exc()
                 DEBUG.error("mesh generation", exc, params=req)
                 job["error"] = f"{type(exc).__name__}: {exc}"
+                job["messages"].append({"kind": "error", "text": job["error"]})
             finally:
-                job["running"] = False
+                CANCEL.clear()                       # a stop asked for as it ended must not reach the next action
+                job["running"], job["eta"] = False, None
                 PROGRESS.finish(token)
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True, "message": "Mesh generation started."}
+
+    def mesh_folder(self, folder=None):
+        """Where a generated mesh is saved: the folder asked for, else the project's, else that of the open mesh or the
+        folder last used, else the home folder."""
+        for f in (clean_path(folder) if folder else None, self.project_path.parent if getattr(self, "project_path", None) else None,
+                  self.path.parent if self.path else None):
+            if f and Path(f).is_dir():
+                return Path(f)
+        return Path.home()
+
+    def build_time(self, req):
+        """Before generating: the expected nodes and time for the current size function, and the file the mesh will be
+        saved to (or why its name cannot be used)."""
+        with self.lock:
+            S = self.build.get("efx")
+            out = {"ok": True, "nodes": None}
+            try:
+                p = free_path(self.mesh_folder(req.get("folder")), mesh_name(req.get("name")))
+                out.update(path=str(p), folder=str(p.parent), file=p.name)
+            except ValueError as e:
+                out["name_error"] = str(e)
+            if S is None:
+                return out
+            c = getattr(self, "_n_est", None)
+            if c is None or c[0] is not S:
+                c = self._n_est = (S, S.estimate_nodes())
+        itmax = max(1, int(req.get("itmax") or 100))
+        out.update(nodes=c[1], iterations=itmax, **SPEED.estimate(c[1], itmax, bool(req.get("clean", True))))
+        return out
 
     # -- whole-mesh operations (boundaries, remesh, extract, merge, Courant limit)
     def _replace_mesh(self, new, msg):
@@ -5001,7 +5126,11 @@ def make_handler(state: State):
                     j = state.job or {}
                     return self._json({"running": bool(j.get("running")), "done": bool(j.get("done")), "error": j.get("error"),
                                        "progress": j.get("progress", 0), "log": (j.get("log") or [])[-6:],
-                                       "cancelled": bool(j.get("cancelled")),
+                                       "cancelled": bool(j.get("cancelled")), "messages": (j.get("messages") or [])[-200:],
+                                       "live": j.get("live"), "eta": j.get("eta"), "stage": j.get("stage"),
+                                       "elapsed": time.time() - j["t0"] if j.get("running") and j.get("t0") else None,
+                                       "doing": PROGRESS.snapshot().get("detail") if j.get("running") else "",
+                                       "result": j.get("result"),
                                        "constraints": j.get("constraints") if not j.get("running") else None})
                 if parts[:2] == ["api", "layer"] and len(parts) == 4 and parts[3] == "vertices":
                     with state.lock:
@@ -5051,10 +5180,14 @@ def make_handler(state: State):
                 path = urlparse(self.path).path
                 self._post_path, self._post_req = path, req
                 if path == "/api/cancel":                   # answered at once: the action itself is on another thread
-                    CANCEL.request()
                     running = bool(state.job and state.job.get("running"))
+                    if req.get("after_iteration"):
+                        if running:
+                            CANCEL.request_finish()
+                    elif running or PROGRESS.active():       # with nothing to stop, the next action must not be stopped
+                        CANCEL.request()
                     return self._json({"ok": True, "running": running})
-                if path not in QUICK_PATHS:
+                if path not in QUICK_PATHS and not (state.job and state.job.get("running")):
                     CANCEL.clear()
                 if path in MESH_PATHS and state.mesh is None:
                     return self._json({"ok": False, "message": "No mesh yet: open one, or build one in the Build stage."})
@@ -5217,6 +5350,8 @@ def make_handler(state: State):
                     return self._json(state.vector_edit(req))
                 if path == "/api/vector/save":
                     return self._json(state.vector_save(req))
+                if path == "/api/build/time":
+                    return self._json(state.build_time(req))
                 if path == "/api/build/generate":
                     return self._json(state.build_generate(req))
                 if path == "/api/pick":

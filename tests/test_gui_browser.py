@@ -364,3 +364,13 @@ def test_river_discharge(tmp_path):
     (tmp_path / "q.csv").write_text("date,Passaic,Hudson\n2026-01-01,40,300\n2026-01-02,90,800\n2026-01-03,60,500\n2026-01-04,50,400\n")
     run_part("rivers", State(bay(), tmp_path / "a.14"), {"TABLE": str(tmp_path / "q.csv"), "OUT": str(tmp_path)})
     assert (tmp_path / "fort.15").exists() and len((tmp_path / "fort.20").read_text().split()) == 1 + 4 * 10
+
+
+def test_generation_run(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_generation_run import BOX, ISLAND, layer
+    st = State(None, None)
+    st._register_layer(layer("outline", [BOX], True), role="domain")
+    st._register_layer(layer("coast", [ISLAND], True), role="shoreline")
+    run_part("generation_run", st, {"OUT": str(tmp_path)})
+    assert [p.name for p in tmp_path.glob("*.14")] == ["Delaware Bay v3.14"]

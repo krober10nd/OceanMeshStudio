@@ -4,7 +4,8 @@
 The system SHALL stop any long build at the Stop button or Esc without leaving a half-made state. For mesh generation it
 SHALL offer:
 - **Stop after this iteration**: finish the current iteration, then only the steps needed for a valid mesh (final
-  triangulation, constraint and weir edges, orientation), and keep that mesh; cleaning is skipped unless asked for;
+  triangulation, constraint and weir edges, orientation), and keep that mesh; cleaning is skipped, and Automatic
+  improvement can do it later; during cleaning, end after the change in hand and keep what has been improved;
 - **Stop now**: end at the next check and keep the previous mesh.
 The request SHALL be acknowledged on screen within 0.5 s, naming what is being waited for, and a message SHALL say when
 the process has stopped and which mesh is shown. "Stop now" SHALL be checked within distance and size evaluation and
@@ -42,8 +43,9 @@ include the steps after the iterations.
 
 ### Requirement: Mesh name and saving
 Generate mesh SHALL have a mesh name field. The finished mesh SHALL be saved by itself as `<name>.14` in the project's
-folder, or the last folder used when there is no project, and that name SHALL be used for its layer, its title line and,
-by default, every file written from it (constraints, fort.13, fort.15, fort.20, project). An existing file SHALL NOT be
+folder, or the last folder used when there is no project, and that name SHALL be used for its layer, its title line, its
+constraints file and, by default, its project. The files ADCIRC looks for by name (fort.13, fort.15, fort.20) SHALL keep
+their names and be offered in the same folder. An existing file SHALL NOT be
 replaced: the next free `<name>_2` is used and the message says so. Characters a file name cannot hold SHALL be refused
 as they are typed. If saving fails, the mesh SHALL stay open and the message SHALL say that it is not saved.
 

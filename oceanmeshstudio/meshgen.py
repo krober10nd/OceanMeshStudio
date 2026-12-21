@@ -31,6 +31,8 @@ from .delaunay import KeptDelaunay, _orient
 
 from .mesh import Mesh
 from .cancel import check as _stop_check
+from .cancel import finish_requested as _finish_requested
+from . import progress as _progress
 
 
 def _quality(p, t):
@@ -159,10 +161,13 @@ def weir_report(mesh, domain, weirs=None):
 
 
 def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qual_tol=0.85, progress=None,
-             clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="random", step=0.2):
+             clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="random", step=0.2,
+             on_iteration=None):
     """Generate a mesh of `domain` (Domain) with sizes `size` (SizeField).  pfix: extra fixed points
     (lon/lat).  Returns a geographic Mesh with depth 0 and, where the nests define them, weir pairs
-    (mesh.node_attrs['_fixed_tag'] marks fixed points)."""
+    (mesh.node_attrs['_fixed_tag'] marks fixed points).  on_iteration(iteration, nodes, elements, mean quality,
+    mean minus 3 standard deviations) is called after every iteration.  cancel.request_finish() ends the run
+    after the iteration in hand: the mesh made so far is triangulated, its constraint edges recovered, and returned."""
     t0 = time.time()
     rng = np.random.default_rng(seed)
     say = progress or (lambda *a: None)
@@ -331,6 +336,9 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
                 tri = None
                 say(it, len(p), f"iteration {it}: short bars merged and long bars split in place "
                                 f"({n_before:,} -> {len(p):,} points)")
+                if _finish_requested():
+                    say(it, len(p), f"stopped after iteration {it}, as asked; making the mesh from the points so far")
+                    break
                 continue
         elif density_control and it % 10 == 0 and it < itmax - 5:
             n_before = len(p)
@@ -350,6 +358,9 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
                 T = None
                 say(it, len(p), f"iteration {it}: {int(drop.sum()):,} short bars collapsed, {len(add):,} long bars split "
                                 f"({n_before:,} -> {len(p):,} points)")
+                if _finish_requested():
+                    say(it, len(p), f"stopped after iteration {it}, as asked; making the mesh from the points so far")
+                    break
                 continue
         F = np.maximum(L0 - L, 0)
         Fv = (F / np.maximum(L, 1e-12))[:, None] * v
@@ -402,12 +413,17 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         q = np.abs(q)
         lcl = float(q.mean() - 3 * q.std()) if len(q) else 0.0
         history.append(lcl)
+        if on_iteration is not None:
+            on_iteration(it, len(p), int(keep.sum()), float(q.mean()) if len(q) else 0.0, lcl)
         if it % 5 == 0 or it == 1:
             say(it, len(p), f"iteration {it}/{itmax}: {len(p):,} points, {int(keep.sum()):,} elements, "
                             f"quality mean {q.mean():.3f}, mean - 3 std {lcl:.3f}")
         if it > 15 and (lcl >= qual_tol or move < dptol or
                         (len(history) > 10 and max(history[-6:]) - min(history[-6:]) < 0.002 and it > 40)):
             say(it, len(p), f"stopped at iteration {it}: mean - 3 std {lcl:.3f}, largest move {move:.4f} h")
+            break
+        if _finish_requested():
+            say(it, len(p), f"stopped after iteration {it}, as asked: mean - 3 std {lcl:.3f}; making the mesh from the points so far")
             break
     if T is not None:
         rebuilds += T.rebuilds
@@ -422,7 +438,10 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
             near[sel] |= distance_to_line(p[sel], r)[0] < pad
         p = p[~near]
     # ---- final triangulation, with the constraint segments recovered as edges
+    _stop_check()
+    _progress.stage("Generating the mesh: final triangulation")
     tri = Delaunay(p)
+    _stop_check()
     t = tri.simplices
     neg = _quality(p, t) < 0
     t[neg] = t[neg][:, [0, 2, 1]]

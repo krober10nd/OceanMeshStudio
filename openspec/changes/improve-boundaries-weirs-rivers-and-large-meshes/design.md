@@ -76,6 +76,13 @@ the weir set to the spacing along it.
 - Name: a field in step 5, filled from the project. The file is `<name>.14` in the project's folder (else the last used
   folder); an existing file is never replaced: `<name>_2.14`. Constraints, fort.13, 15 and 20 use the same stem.
 
+- **Measured** (2 cores, no other load), longest of six waits from "Stop now" to the end: 1.15 s to 0.21 s at 98,000 nodes,
+  7.5 s to 2.5 s at 754,000. "After this iteration" then has to finish the mesh: that took 32 s at 744,000 nodes, because
+  trimming loose elements rebuilt the neighbour tables on every pass (about 20). One table now serves every pass, with
+  the same result to the bit, and it takes about 15 s including the iteration.
+- ADCIRC's files keep the names it looks for; only the mesh, its constraints and the project share the user's name.
+- Esc asks before discarding a mesh in the making, because Esc also leaves drawing tools.
+
 ## F. Out-of-date results
 - One dependency list: inputs -> domain -> size function -> constraint sets -> mesh. A change hides everything after it.
 - Results are taken off the map and panel at once but kept in memory until rebuilt. If the setting goes back to what

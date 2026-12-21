@@ -14,7 +14,7 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
   viewer work, a headless-browser check with no page errors.
 
 ## Working on it
-- Tests: `python -m pytest -q` (318 tests, about 7 minutes on 2 cores). `tests/test_gui_browser.py` runs one
+- Tests: `python -m pytest -q` (334 tests, about 7 minutes on 2 cores). `tests/test_gui_browser.py` runs one
   headless-browser script per feature from `tests/browser/` (skipped without node, Playwright and Chrome).
 - Run: `python -m oceanmeshstudio gui [mesh] --port 8765 --no-browser`, then open http://127.0.0.1:8765/.
 - Browser checks: Playwright with Chrome (`--use-gl=angle --use-angle=swiftshader`); wait for
@@ -24,7 +24,7 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
   `crs.py`, `geodata.py` (layers, elevation model stacks), `domain.py`, `edgefx.py`, `meshgen.py`, `operators.py`,
   `issues.py`, `vectors.py`, `nodal.py`, `tides.py`, `fort15.py`, `wind.py`, `boundary.py`, `meshops.py` (merge, nests),
   `h5lite.py`, `tiff.py` (GeoTIFF, overviews, LZW, fast copy), `constraints.py` (constraint sets, Build step 4),
-  `weirs.py` (weir geometry, checks, repair), `rivers.py` (discharge, fort.20), `progress.py` (progress box), `cancel.py` (Stop), `debuglog.py` (session log, debug reports).
+  `weirs.py` (weir geometry, checks, repair), `rivers.py` (discharge, fort.20), `speed.py` (time estimates), `progress.py` (progress box), `cancel.py` (Stop), `debuglog.py` (session log, debug reports).
 
 ## Git
 - Branch: `dev-v1.6` (from `main` at v1.5.0; pull request #1 is merged). `main` needs a pull request approved by
