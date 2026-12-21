@@ -1,7 +1,7 @@
 # Change: Boundary deletion, group point editing, weirs as real barriers, river discharge, controlled stopping, large and global meshes
 
-Status: proposed 2026-12-21 on `dev-v1.6` (from `main` at v1.5.0), at Keith's request. **Not built; waiting for Keith's
-agreement and the decisions at the end.** Causes below were read in the code at 1d195ba; those marked *measured* were
+Status: proposed 2026-12-21 on `dev-v1.6` (from `main` at v1.5.0), at Keith's request. **Agreed by Keith 2026-12-21**
+(decisions at the end); being built part by part, see tasks.md. Causes below were read in the code at 1d195ba; those marked *measured* were
 also reproduced by running it.
 
 ## Why
@@ -93,11 +93,9 @@ Lettered parts, one commit each, in this order (most useful and least risky firs
 - K needs GSHHS and SRTM15+ for the full 4 to 20 km run.
 - The request list breaks off at "Consider replaci..." under 5.3; part G covers only what comes before it.
 
-## Decisions for Keith
-1. **Out-of-date meshes (F).** Proposed: hide the mesh and its row's tick, but never delete a mesh, as it may hold hand
-   edits. Alternative: remove it like the other layers.
-2. **B key (G).** Proposed: B draws a box and the basemap moves to Shift+B in both stages.
-3. **Crossing weirs (C).** Proposed: generation stops until they are fixed, offering to cut one weir back at the
-   crossing. Joined weirs (a shared node) are not supported in this change.
-4. **Global meshes (K).** Proposed: last in this change, starting with a trial that sets the memory limit; it can move
-   to a change of its own without affecting A to J.
+## Decisions (Keith, 2026-12-21)
+1. **Out-of-date meshes (F):** hidden, never deleted.
+2. **B key (G):** B draws a box in both stages; the basemap moves to Shift+B.
+3. **Crossing weirs (C):** generation stops until they are fixed, with a suggested repair (cut one weir back at the
+   crossing). Joined weirs (a shared node) are not supported in this change.
+4. **Global meshes (K):** not answered; kept as the last part, starting with the trial that sets the memory limit.

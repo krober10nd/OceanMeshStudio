@@ -37,6 +37,10 @@
   .kbd { color:#888; font-size:11px; }
   #top .more { overflow:visible; }
   .bctypes { flex-wrap:wrap; gap:3px; }
+  #bclist .bh { display:flex; align-items:center; gap:5px; margin-top:4px; font-weight:bold; }
+  #bclist .bh button { margin-left:auto; } #bclist .brs { max-height:170px; overflow:auto; }
+  #bclist .br { display:flex; align-items:center; gap:6px; padding:1px 4px; cursor:pointer; border-radius:3px; }
+  #bclist .br:hover { background:#eef3fa; } #bclist .br.on { background:#d8e6f8; } #bclist .br button { margin-left:auto; padding:0 5px; }
   #tbready { font-size:11.5px; white-space:nowrap; } #tbready.ok { background:#e3f2e6; color:#1d6b32; border-color:#9cc9a5; } #tbready.bad { background:#fbe7e4; color:#a1251b; border-color:#e3a59c; }
   #walkcard .wc { border:1px solid #ddd; border-left:4px solid #c0392b; border-radius:4px; padding:5px 7px; margin:4px 0; font-size:12px; }
   #walkcard .wc.warn { border-left-color:#d8a12b; }
@@ -652,6 +656,10 @@
         <div class="row"><button id="bcpick">Click start and end&hellip;</button><button id="bcfill" title="Every boundary edge without a type becomes land: mainland on the outer boundary, island on the others">Make the rest land</button></div>
         <div class="small">Click a node on the boundary, then another: the boundary between them, the shorter way round, gets the type (hold <b>Shift</b> for the other way; the same node twice sets the whole loop, such as an island). The way it will go is shown as you move. The rest keeps its types; Ctrl+Z undoes.</div></div>
       <div id="bcinfo" class="small"></div>
+      <div class="opts" id="bclistbox"><b>Labelled boundaries</b>
+        <div class="row"><button id="bcdelpick" title="Click a labelled boundary on the map to delete its label">Delete a boundary&hellip;</button><button id="bcdelall" title="Delete every label at once; the mesh is unchanged">Delete all</button><label class="small" title="Weir pairs hold crest heights, so Delete all leaves them unless this is ticked"><input type="checkbox" id="bcdelweirs"> weirs too</label></div>
+        <div id="bclist" class="small"></div>
+        <div class="small">Deleting removes the label only, never nodes or elements. Ctrl+Z undoes.</div></div>
     </div></details>
     <details class="acc" id="i-ops"><summary>Mesh operations</summary><div class="body">
       <div class="opts"><b>Remesh the drawn area</b><div class="row">element size <input type="number" id="rmh" placeholder="as now" step="any" style="width:80px"> m <button id="rmrun">Remesh</button></div>
@@ -2028,7 +2036,7 @@ function drawOverlay() {
   drawNestLabels();
   drawVectorEdit(); drawPatch();
   drawShape();
-  drawBcPick(path);
+  drawBcSel(path); drawBcPick(path);
   if (S.smoothPreview) for (const part of S.smoothPreview.parts) {
     path(part, false); ov.lineWidth = 4; ov.strokeStyle = "rgba(255,255,255,0.85)"; ov.stroke();
     ov.lineWidth = 2; ov.setLineDash([6, 4]); ov.strokeStyle = "#c2185b"; ov.stroke(); ov.setLineDash([]);
@@ -2223,7 +2231,7 @@ function measureHint() {
   h.style.display = "block";
 }
 function setMeasure(on) {
-  if (on) { setMode(null); stopBcPick(); S.drawing = null; setDrawButtons(); S.measure = { pts: [], hover: null, done: false }; mapEl.style.cursor = "crosshair"; }
+  if (on) { setMode(null); stopBcPick(); stopBcDelete(); S.drawing = null; setDrawButtons(); S.measure = { pts: [], hover: null, done: false }; mapEl.style.cursor = "crosshair"; }
   else { S.measure = null; mapEl.style.cursor = "default"; }
   $("tbmeasure").classList.toggle("on", !!S.measure); measureHint(); redrawOverlay();
 }
@@ -2240,7 +2248,7 @@ $("edgelen").onchange = () => { scheduleLabels(); updateFillButtons(); legend &&
 
 // ---------------------------------------------------------------- boundaries by clicking a start and an end node
 S.bcType = "ocean";
-const BC_COLOURS = { ocean: "#16c0d8", mainland: "#f08c1c", island: "#e3c916", river: "#2f6fd6", none: "#888" };
+const BC_COLOURS = { ocean: "#16c0d8", mainland: "#f08c1c", island: "#e3c916", river: "#2f6fd6", weir: "#d91abf", none: "#888" };
 document.querySelectorAll(".bct").forEach(b => b.onclick = () => {
   S.bcType = b.dataset.t; document.querySelectorAll(".bct").forEach(x => x.classList.toggle("on", x === b));
   if (!S.bcPick) startBcPick(); else { bcHint(); redraw(); }
@@ -2248,9 +2256,84 @@ document.querySelectorAll(".bct").forEach(b => b.onclick = () => {
 function startBcPick() {
   if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }
   setMode(null); if (S.measure) setMeasure(false); S.drawing = null; setDrawButtons();
-  S.bcPick = { start: null, preview: null, hoverNode: null, shift: false };
+  stopBcDelete(); S.bcPick = { start: null, preview: null, hoverNode: null, shift: false };
   $("bcpick").classList.add("on"); mapEl.style.cursor = "crosshair"; bcHint(); redraw();
 }
+// labelled boundaries: the list, the one highlighted, deleting one, a type or all
+S.bcRows = null; S.bcSel = null; S.bcDel = null;
+const BC_ROW = { open: ["Open", "ocean"], mainland: ["Mainland", "mainland"], island: ["Island", "island"], river: ["River", "river"], weir: ["Weir", "weir"], "node string": ["Node string", "none"] };
+async function loadBcList() {
+  const box = $("bclist");
+  if (!S.meta || !S.meta.has_mesh) { S.bcRows = null; S.bcSel = null; box.textContent = "There is no mesh yet."; return; }
+  if (!$("i-bc").open) { S.bcRows = null; S.bcSel = null; return; }       // read when the panel opens
+  const r = await post("/api/bc/list", {}); if (!r.ok) return;
+  S.bcRows = r; S.bcSel = null; renderBcList();
+}
+function renderBcList() {
+  const box = $("bclist"), r = S.bcRows; box.innerHTML = ""; if (!r) return;
+  if (!r.rows.length) { box.textContent = "None."; return; }
+  for (const [t, n] of Object.entries(r.counts)) {
+    const [name, col] = BC_ROW[t], hd = document.createElement("div"); hd.className = "bh";
+    hd.innerHTML = `<span class="sw" style="background:${BC_COLOURS[col]}"></span>${name} (${n.toLocaleString()})<button title="Delete every boundary of this type">Delete these</button>`;
+    hd.querySelector("button").onclick = () => bcDelete({ type: t }, n > 1 || t === "weir" ? `Delete the ${n.toLocaleString()} ${name.toLowerCase()} label${n > 1 ? "s" : ""}?` + (t === "weir" ? " Their crest heights go too." : "") : null);
+    box.appendChild(hd);
+    const list = document.createElement("div"); list.className = "brs"; box.appendChild(list);
+    const rows = r.rows.filter(x => x.type === t);
+    for (const x of rows) {
+      const d = document.createElement("div"); d.className = "br" + (S.bcSel && S.bcSel.index === x.index ? " on" : ""); d.dataset.i = x.index;
+      d.innerHTML = `<span>${x.nodes.toLocaleString()} nodes, ${fmtLen(x.length)}</span><button title="Delete this boundary">&times;</button>`;
+      d.onclick = () => bcHighlight(x.index);
+      d.querySelector("button").onclick = (e) => { e.stopPropagation(); bcDelete({ index: x.index, version: r.version }); };
+      list.appendChild(d);
+    }
+    if (rows.length < n) { const m = document.createElement("div"); m.textContent = `the ${rows.length} longest are listed; use Delete a boundary for the others`; list.appendChild(m); }
+  }
+}
+async function bcHighlight(i) {
+  const r = await post("/api/bc/list", { index: i, version: S.bcRows.version });
+  if (!r.ok) { toast(r.message, "err"); await loadBcList(); return; }
+  S.bcSel = r; renderBcList();
+  const P = r.lines.flat(), xs = P.map(p => p[0]), ys = P.map(p => p[1]), b = [Math.min(...xs.slice(0, 1e5)), Math.min(...ys.slice(0, 1e5)), Math.max(...xs.slice(0, 1e5)), Math.max(...ys.slice(0, 1e5))];
+  const v = viewBox(); if (b[2] < v[0] || b[0] > v[2] || b[3] < v[1] || b[1] > v[3]) fitTo(b);     // bring it into view
+  redraw();
+}
+async function bcDelete(req, question) {
+  if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return false; }
+  if (question && !confirm(question + "\n\nThe mesh itself is unchanged, and Undo brings them back.")) return false;
+  let r; try { r = await post("/api/bc/delete", req); } catch (err) { r = { ok: false, message: String(err) }; }
+  if (!r.ok) { toast(r.message, "err"); if (r.changed_since) await loadBcList(); return false; }
+  S.bcEdited = true; await afterBcEdit(r); return true;
+}
+function startBcDelete() {
+  if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }
+  stopBcPick(); setMode(null); if (S.measure) setMeasure(false); S.drawing = null; setDrawButtons();
+  S.bcDel = { hover: null }; $("bcdelpick").classList.add("on"); mapEl.style.cursor = "crosshair"; bcDelHint(); redraw();
+}
+function stopBcDelete() { if (!S.bcDel) return; S.bcDel = null; $("bcdelpick").classList.remove("on"); mapEl.style.cursor = "default"; $("drawhint").style.display = "none"; redraw(); }
+function bcDelHint() {
+  const h = $("drawhint"), q = S.bcDel && S.bcDel.hover; if (!S.bcDel) return;
+  h.innerHTML = "<b>Delete a boundary</b> &middot; " + (q ? `click to delete this ${BC_ROW[q.type][0].toLowerCase()} label (${q.nodes.toLocaleString()} nodes)` : "point at a labelled boundary") + " &middot; Ctrl+Z undoes &middot; Esc stops";
+  h.style.display = "block";
+}
+let bcDelBusy = false, bcDelNext = null;
+async function bcDelHover(m) {
+  bcDelNext = m; if (bcDelBusy) return; bcDelBusy = true;
+  try { while (bcDelNext && S.bcDel) { const q = bcDelNext; bcDelNext = null;
+    const r = await post("/api/bc/at", { x: q[0], y: q[1], r: 10 / scale() }); if (S.bcDel) S.bcDel.hover = r.ok ? r : null; bcDelHint(); redrawOverlay(); } } catch (err) { }
+  bcDelBusy = false;
+}
+async function bcDelClick(m) {
+  const r = await post("/api/bc/at", { x: m[0], y: m[1], r: 10 / scale() });
+  if (!r.ok) { toast(r.message, "err"); return; }
+  await bcDelete({ index: r.index, version: r.version }); if (S.bcDel) { S.bcDel.hover = null; bcDelHint(); }
+}
+function drawBcSel(path) {
+  for (const [q, col] of [[$("i-bc").open && S.bcSel, "#fff36b"], [S.bcDel && S.bcDel.hover, "#ff6b5e"]]) if (q) for (const l of q.lines) {
+    path(l, false); ov.lineWidth = 9; ov.strokeStyle = "rgba(0,0,0,0.75)"; ov.stroke(); ov.lineWidth = 5; ov.strokeStyle = col; ov.stroke(); }
+}
+$("bcdelpick").onclick = () => S.bcDel ? stopBcDelete() : startBcDelete();
+$("bcdelall").onclick = () => bcDelete({ type: "all", weirs: $("bcdelweirs").checked }, "Delete every boundary label" + ($("bcdelweirs").checked ? ", weirs included?" : " (weirs are kept)?"));
+$("i-bc").addEventListener("toggle", () => { loadBcList(); redraw(); });
 function stopBcPick() { if (!S.bcPick) return; S.bcPick = null; $("bcpick").classList.remove("on"); mapEl.style.cursor = "default"; bcHint(); redraw(); }
 function bcHint() {
   const h = $("drawhint"), B = S.bcPick;
@@ -2428,6 +2511,7 @@ window.addEventListener("mousemove", (e) => {
   if (S.drawing && S.drawing.kind === "poly") { S.drawing.hover = m; redrawOverlay(); }
   if (S.shape && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = shapeHit(sx, sy); mapEl.style.cursor = h ? (h.kind === "rotate" ? "grab" : h.kind === "edge" ? "pointer" : "move") : "default"; }
   if (S.measure && !drag && !S.measure.done) { S.measure.hover = m; redrawOverlay(); }
+  if (S.bcDel && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) bcDelHover(m);
   if (S.bcPick && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) bcHover(m, e.shiftKey);
   if (!drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) sizeReadout(m);
   if (!drag && S.meta && S.meta.has_mesh && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H && e.target.closest && e.target.closest("#map") && !e.target.closest("#island")) hoverAt(m, e.clientX - r.left, e.clientY - r.top);
@@ -2475,6 +2559,7 @@ window.addEventListener("mouseup", (e) => {
   if (!drag.moved && mapEl.contains(e.target)) {
     if (S.drawing && S.drawing.kind === "poly") { S.drawing.pts.push(m); updateDrawHint(); redraw(); }
     else if (S.measure) measureClick(m, e);
+    else if (S.bcDel) bcDelClick(m);
     else if (S.bcPick) bcClick(m, e);
     else if (S.flipMode) doFlip();
     else if (S.createMode) createClick(m);
@@ -2488,7 +2573,7 @@ mapEl.addEventListener("contextmenu", (e) => { if (S.drawing && S.drawing.kind =
 mapEl.addEventListener("dblclick", (e) => {
   if (S.vedit && !S.drawing) { const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     const h = vSegHit(sx, sy); if (h && !vHit(sx, sy, 4)) { e.preventDefault(); const m = toMerc(sx, sy); vectorEdit({ op: "insert", part: h.part, index: h.index, x: m[0], y: m[1] }); return; } }
-  if (!S.drawing && !S.measure && !S.bcPick && !S.createMode && !S.deleteMode && !S.flipMode && !S.moveMode) {   // zoom in (Alt/Option: out)
+  if (!S.drawing && !S.measure && !S.bcPick && !S.bcDel && !S.createMode && !S.deleteMode && !S.flipMode && !S.moveMode) {   // zoom in (Alt/Option: out)
     const r = mapEl.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.altKey ? -1 : 1); return;
   }
   if (S.drawing && S.drawing.kind === "poly") { e.preventDefault(); finishPoly(); }
@@ -2550,6 +2635,7 @@ window.addEventListener("keydown", (e) => {
   if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); if (!$("redo").disabled) $("redo").click(); return; }
   if (!mod && key === "f" && !S.drawing) { fitAll(); return; }
   if (S.measure && e.key === "Escape") { setMeasure(false); return; }
+  if (S.bcDel && e.key === "Escape") { stopBcDelete(); return; }
   if (S.bcPick && e.key === "Escape") { if (S.bcPick.start) { S.bcPick.start = null; S.bcPick.preview = null; bcHint(); redraw(); } else stopBcPick(); return; }
   if (S.measure && e.key === "Backspace") { e.preventDefault(); S.measure.pts.pop(); S.measure.done = false; measureHint(); redraw(); return; }
   if (S.measure && e.key === "Enter") { S.measure.done = true; S.measure.hover = null; measureHint(); redraw(); return; }
@@ -2768,7 +2854,7 @@ async function doFlip() {
   scheduleLabels(); redraw();
 }
 function setMode(mode) {
-  if (mode) { if (S.measure) setMeasure(false); stopBcPick(); }
+  if (mode) { if (S.measure) setMeasure(false); stopBcPick(); stopBcDelete(); }
   S.moveMode = mode === "move"; S.flipMode = mode === "flip"; S.createMode = mode === "create"; S.deleteMode = mode === "delete";
   $("movemode").classList.toggle("on", S.moveMode); $("flipmode").classList.toggle("on", S.flipMode);
   $("createmode").classList.toggle("on", S.createMode); $("delmode").classList.toggle("on", S.deleteMode);
@@ -3068,12 +3154,13 @@ async function refresh(dirty, cats, keepNode) {
   updateMeta();
   // only the chunks the edit touched change (geometry and colours); other chunks are unchanged
   await Promise.all([loadAllChunks(dirty || null, true), loadIssues(cats || null), updateIsland()]);
-  scheduleLabels();
+  scheduleLabels(); loadBcList();
   updateReady();
   if (S.walkPreview && S.walkPreview.after && S.meta.version !== S.walkPreview.after.version) { S.walkPreview = null; S.walkHold = false; renderWalk(); }
   if (S.walk && !S.walkHold) { S.walkTris = null; await loadClusters(false); }
 }
 async function reloadMesh(fit = true) {
+  S.bcSel = null; stopBcDelete(); setTimeout(loadBcList, 0);
   // a different mesh: opened, generated, or reprojected
   for (const ch of S.chunks.values()) { if (ch.buf) gl.deleteBuffer(ch.buf); if (ch.vao) gl.deleteVertexArray(ch.vao); if (ch.valTex) gl.deleteTexture(ch.valTex); }
   S.chunks.clear();
@@ -4599,7 +4686,7 @@ async function loadBcLayers(layers) {
   if (!layers) { const r = await post("/api/bc_layers", {}); layers = r.layers || []; }
   dropGenerated(["bc"]);
   for (const info of layers) { const L = await installLayer(info); L.colour = info.colour || L.colour; L.width = 3; }
-  afterLayersChanged();
+  afterLayersChanged(); await loadBcList();
 }
 $("bbuild").onclick = buildDomain;
 const escHtml = (t) => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -5830,8 +5917,8 @@ function buildControls() {
     runEdit({ mode: "climb", ops, max_rounds: +$("rounds").value, strategy: $("strategy").value }, "Hill climb");
   };
   const hasBcLayers = () => [...S.layerGL.values()].some(L => L.role === "bc");
-  $("undo").onclick = async () => { if (S.walkPreview) { await walkUndoChange(); return; } busy(true, "Undo..."); const r = await post("/api/undo", {}); logLine(r.message); if (r.ok) { await refresh(null); if (hasBcLayers()) await loadBcLayers(); } busy(false); };
-  $("redo").onclick = async () => { busy(true, "Redo..."); const r = await post("/api/redo", {}); logLine(r.message); if (r.ok) { await refresh(null); if (hasBcLayers()) await loadBcLayers(); } busy(false); };
+  $("undo").onclick = async () => { if (S.walkPreview) { await walkUndoChange(); return; } busy(true, "Undo..."); const r = await post("/api/undo", {}); logLine(r.message); if (r.ok) { await refresh(null); if (hasBcLayers() || S.bcEdited) await loadBcLayers(); } busy(false); };
+  $("redo").onclick = async () => { busy(true, "Redo..."); const r = await post("/api/redo", {}); logLine(r.message); if (r.ok) { await refresh(null); if (hasBcLayers() || S.bcEdited) await loadBcLayers(); } busy(false); };
   const showStats = async (region) => {
     if (!S.meta.has_mesh) return;
     busy(true, "Computing statistics...");

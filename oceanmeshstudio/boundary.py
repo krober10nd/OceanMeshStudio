@@ -279,6 +279,7 @@ def weirs_from_tags(mesh: Mesh, weir_specs):
 # Types offered for clicking: (string kind, ADCIRC type).  Open boundaries are elevation specified (type 0);
 # mainland 20, island 21 (no normal flow, free tangential slip), river 22 (specified normal flux).
 BOUNDARY_TYPES = {"ocean": ("open", 0), "mainland": ("land", 20), "island": ("land", 21), "river": ("land", 22)}
+RIVER_TYPES = (2, 12, 22, 32, 52)          # ADCIRC boundaries with a specified normal flux
 _OPEN = -2          # edge code for an open (ocean) boundary; land edges carry their ADCIRC type, -1 no type
 
 
@@ -289,7 +290,7 @@ def _code_name(code):
         return "none"
     if code in (1, 11, 21):
         return "island"
-    if code in (2, 12, 22, 52):
+    if code in RIVER_TYPES:
         return "river"
     return "mainland"
 
@@ -394,7 +395,12 @@ def strings_from_codes(mesh: Mesh, loops, codes):
     if weirs:
         wn = np.unique(np.concatenate([w.all_nodes() for w in weirs]))
         bounds = [x for x in (_without(b, wn) for b in bounds) if x is not None]
-    out = Mesh(mesh.xy, mesh.tri, dict(mesh.node_attrs), dict(mesh.elem_attrs), bounds + keep, mesh.fixed,
+    return _with_strings(mesh, bounds + keep)
+
+
+def _with_strings(mesh: Mesh, bounds):
+    """The same mesh with other boundary strings (nodes and elements are the same, so their topology is kept)."""
+    out = Mesh(mesh.xy, mesh.tri, dict(mesh.node_attrs), dict(mesh.elem_attrs), bounds, mesh.fixed,
                mesh.frozen, mesh.geographic, mesh.projection, mesh.title, mesh.constraints)
     for k in mesh.TOPOLOGY_KEYS:                       # same nodes and elements: keep the derived topology
         if k in mesh._cache and k != "locked":
@@ -450,3 +456,55 @@ def fill_unlabelled(mesh: Mesh, loops=None):
         c[miss] = 20 if (k == 0 and area > 0) else 21
     new = strings_from_codes(mesh, loops, codes)
     return new, {"ok": True, "edges": filled, "counts": boundary_counts(new, loops, codes)}
+
+
+# ----------------------------------------------------------------------------- listing and deleting labels
+STRING_TYPES = ("open", "mainland", "island", "river", "weir", "node string")
+
+
+def string_type(b: BoundaryString):
+    """'open', 'mainland', 'island', 'river', 'weir' or 'node string' (SMS)."""
+    if b.back is not None:
+        return "weir"
+    if b.kind == "open":
+        return "open"
+    if b.kind == "land":
+        return _code_name(b.ibtype if b.ibtype is not None else 20)
+    return "node string"
+
+
+def list_strings(mesh: Mesh):
+    """The labelled boundaries, in the mesh's order: index, type, ADCIRC number, nodes and length (metres)."""
+    out = []
+    for i, b in enumerate(mesh.boundaries):
+        L = float(_edge_m(mesh, b.nodes[:-1], b.nodes[1:]).sum()) if len(b.nodes) > 1 else 0.0
+        out.append({"index": i, "type": string_type(b), "ibtype": None if b.ibtype is None else int(b.ibtype),
+                    "nodes": int(len(b.all_nodes())), "length": L})
+    return out
+
+
+def delete_strings(mesh: Mesh, which, weirs=False):
+    """Delete boundary labels: `which` is 'all', a type (see STRING_TYPES) or a list of indexes into
+    mesh.boundaries.  'all' leaves the weir pairs, which hold crest heights, unless `weirs`.  Nodes and elements
+    are untouched.  Returns (mesh, counts of what was deleted per type)."""
+    types = [string_type(b) for b in mesh.boundaries]
+    if isinstance(which, str):
+        if which == "all":
+            gone = [t != "weir" or weirs for t in types]
+        elif which in STRING_TYPES:
+            gone = [t == which for t in types]
+        else:
+            raise ValueError(f"unknown boundary type {which!r}; use all, {', '.join(STRING_TYPES)} or a list of indexes")
+    else:
+        idx = {int(i) for i in which}
+        bad = [i for i in idx if not 0 <= i < len(types)]
+        if bad:
+            raise ValueError(f"no boundary number {bad[0]}")
+        gone = [i in idx for i in range(len(types))]
+    counts = {}
+    for t, g in zip(types, gone):
+        if g:
+            counts[t] = counts.get(t, 0) + 1
+    if not counts:
+        return mesh, counts
+    return _with_strings(mesh, [b.copy() for b, g in zip(mesh.boundaries, gone) if not g]), counts

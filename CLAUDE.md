@@ -27,7 +27,7 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
   `progress.py` (progress box), `cancel.py` (Stop), `debuglog.py` (session log, debug reports).
 
 ## Git
-- Branch: `dev-v1.5` (pull request #1 into `main`, open). `main` needs a pull request approved by
+- Branch: `dev-v1.6` (from `main` at v1.5.0; pull request #1 is merged). `main` needs a pull request approved by
   @krober10nd (ruleset; he bypasses as admin).
 - Commit as `Keith Roberts <krober10nd@users.noreply.github.com>`; push with `git -c push.negotiate=true push`.
 - Releases are published by Keith on GitHub (sessions cannot create releases or tags).

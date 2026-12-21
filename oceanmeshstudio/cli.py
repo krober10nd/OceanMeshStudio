@@ -111,6 +111,11 @@ def _main(argv=None):
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("bc", help="make open, mainland and island boundaries (ocean where deeper than --depth)")
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--depth", type=float, default=10.0); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("bc-delete", help="delete boundary labels (--type, --index or --all); with none of them, list the boundaries")
+    p.add_argument("mesh"); p.add_argument("out", nargs="?")
+    p.add_argument("--type", choices=("open", "mainland", "island", "river", "weir", "node string"))
+    p.add_argument("--index", type=int, nargs="+", help="numbers from the list"); p.add_argument("--all", action="store_true")
+    p.add_argument("--weirs", action="store_true", help="with --all: the weir pairs too"); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("merge", help="merge nest meshes into a parent in order, each on top (OceanMesh2D plus, with blend zones)")
     p.add_argument("mesh", help="the parent mesh"); p.add_argument("files", nargs="+", help="nest meshes, then the output file")
     p.add_argument("--zone", "--gap", dest="zone", type=float, default=3.0, help="blend zone width in parent elements (default 3)")
@@ -223,6 +228,20 @@ def _main(argv=None):
             print(r.info.get("message") or "nothing changed"); return 1
         write_mesh(a.out, r.mesh, overwrite=a.overwrite, constraints=True)
         print(f"{r.info.get('message')}; wrote {a.out} ({time.time() - t0:.1f} s)")
+        return 0
+
+    if a.cmd == "bc-delete":
+        from .boundary import delete_strings, list_strings
+        mesh = read_mesh(a.mesh)
+        if not (a.type or a.index or a.all):
+            for r in list_strings(mesh):
+                print(f"{r['index']:>6}  {r['type']:<12} {r['nodes']:>8,} nodes  {r['length'] / 1000:,.2f} km")
+            return 0
+        if not a.out:
+            print("give the output file"); return 2
+        out, gone = delete_strings(mesh, "all" if a.all else a.type or a.index, weirs=a.weirs)
+        write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
+        print("deleted " + (", ".join(f"{n} {t}" for t, n in gone.items()) or "nothing") + f"; wrote {a.out}")
         return 0
 
     if a.cmd in ("bc", "merge", "courant"):

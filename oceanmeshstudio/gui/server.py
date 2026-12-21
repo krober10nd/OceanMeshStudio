@@ -120,7 +120,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report",
-               "/api/bc/hover", "/api/files", "/api/examples/find"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/files", "/api/examples/find"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -3854,21 +3854,109 @@ class State:
             self.log.append(msg)
             return {"ok": True, "changed": 1, "message": msg, "counts": cnt, "layers": self._bc_layers(), "light": True}
 
+    # -- labelled boundaries: list, find on the map, delete
+    LIST_LIMIT = 200
+
+    def bc_list(self, req):
+        """The labelled boundaries, longest first within each type (at most `limit` rows per type), with counts
+        and the mesh version the indexes belong to; with index=i, that boundary's line on the map instead."""
+        with self.lock:
+            m = self.mesh
+            if "index" in req:
+                i = int(req["index"])
+                if req.get("version") != self.version or not 0 <= i < len(m.boundaries):
+                    return {"ok": False, "changed_since": True, "message": "The mesh changed: the list was read again."}
+                return {"ok": True, "index": i, "lines": self._bc_lines(m.boundaries[i])}
+            rows = BC.list_strings(m)
+            counts, out = {}, []
+            lim = int(req.get("limit") or self.LIST_LIMIT)
+            for t in BC.STRING_TYPES:
+                rt = sorted((r for r in rows if r["type"] == t), key=lambda r: -r["length"])
+                if rt:
+                    counts[t] = len(rt)
+                    out += rt[:lim]
+            return {"ok": True, "version": self.version, "counts": counts, "rows": out}
+
+    def _bc_lines(self, b):
+        """One boundary as map lines (both faces for a weir), thinned to 20,000 points."""
+        out = []
+        for s in ([b.nodes] if b.back is None else [b.nodes, b.back]):
+            step = max(1, len(s) // 20000)
+            k = np.arange(0, len(s), step)
+            out.append(self.merc[s[k if k[-1] == len(s) - 1 else np.r_[k, len(s) - 1]]].round(9).tolist())
+        return out
+
+    def bc_at(self, req):
+        """The labelled boundary nearest a map point, within r."""
+        with self.lock:
+            m, p = self.mesh, np.array([float(req["x"]), float(req["y"])])
+            c = getattr(self, "_bc_segs", None)
+            if c is None or c[0] != self.version:
+                A, B, I = [], [], []
+                for i, b in enumerate(m.boundaries):
+                    for s in ([b.nodes] if b.back is None else [b.nodes, b.back]):
+                        A.append(s[:-1]); B.append(s[1:]); I.append(np.full(max(len(s) - 1, 0), i))
+                cat = lambda x: np.concatenate(x) if x else np.zeros(0, np.int64)
+                c = self._bc_segs = (self.version, cat(A), cat(B), cat(I))
+            _, A, B, I = c
+            if not len(I):
+                return {"ok": False, "message": "The mesh has no labelled boundaries."}
+            a, ab = self.merc[A], self.merc[B] - self.merc[A]
+            t = np.clip(((p - a) * ab).sum(1) / np.maximum((ab * ab).sum(1), 1e-300), 0, 1)
+            d = np.hypot(*(a + t[:, None] * ab - p).T)
+            k = int(np.argmin(d))
+            if d[k] > float(req.get("r", 1e-6)):
+                return {"ok": False, "message": "Click on a labelled boundary (zoom in if it is hard to hit)."}
+            i = int(I[k])
+            b = m.boundaries[i]
+            return {"ok": True, "index": i, "version": self.version, "type": BC.string_type(b),
+                    "nodes": int(len(b.all_nodes())), "lines": self._bc_lines(b)}
+
+    def bc_delete(self, req):
+        """Delete labels: index (with the version it was listed at), type, or all (weirs too when asked).  One undo
+        step; nodes and elements stay."""
+        with self.lock:
+            if "index" in req:
+                if req.get("version") != self.version:
+                    return {"ok": False, "changed_since": True, "message": "The mesh changed since the list was read: choose the boundary again."}
+                which = [int(req["index"])]
+            else:
+                which = str(req.get("type") or "all")
+            try:
+                new, gone = BC.delete_strings(self.mesh, which, bool(req.get("weirs")))
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+            if not gone:
+                return {"ok": False, "message": "There are no such boundaries to delete."}
+            loops = self._bc_cache()["loops"]
+            self._push_undo()
+            self.mesh = new
+            self._bcc["tkey"] = (id(new.tri), new.tri.shape, new.n_nodes)      # same loops
+            self.version += 1
+            plural = lambda n, t: (f"{n:,} weir" if t == "weir" else f"{n:,} {t}" if t == "node string" else f"{n:,} {t} boundar") \
+                + (("s" if n > 1 else "") if t in ("weir", "node string") else ("ies" if n > 1 else "y"))
+            msg = "deleted " + ", ".join(plural(n, t) for t, n in gone.items()) + " (labels only; the mesh is unchanged)"
+            self.log.append(msg)
+            return {"ok": True, "changed": 1, "message": msg, "deleted": gone, "counts": BC.boundary_counts(new, loops),
+                    "layers": self._bc_layers(), "light": True}
+
     def _bc_layers(self):
-        """Line layers showing the boundary strings (open, mainland, island, weir)."""
+        """Line layers showing the boundary strings (open, mainland, island, river, weir)."""
         self._drop_generated(("bc",))
         m = self.mesh
-        groups = {"open boundaries": [], "mainland boundaries": [], "island boundaries": [], "weirs": []}
+        groups = {"open boundaries": [], "mainland boundaries": [], "island boundaries": [], "river boundaries": [], "weirs": []}
         for b in m.boundaries:
             if b.back is not None:
                 for a, c in zip(b.nodes, b.back):
                     groups["weirs"].append(m.xy[[a, c]])
                 groups["weirs"].append(m.xy[b.nodes])
                 continue
-            key = "open boundaries" if b.kind == "open" else ("island boundaries" if b.ibtype in (1, 11, 21) else "mainland boundaries")
+            t = BC.string_type(b)
+            key = f"{t} boundaries" if f"{t} boundaries" in groups else "mainland boundaries"
             groups[key].append(m.xy[b.nodes])
         out = []
-        colours = {"open boundaries": "cyan", "mainland boundaries": "orange", "island boundaries": "yellow", "weirs": "magenta"}
+        colours = {"open boundaries": "cyan", "mainland boundaries": "orange", "island boundaries": "yellow",
+                   "river boundaries": "#2f6fd6", "weirs": "magenta"}
         for name, parts in groups.items():
             if not parts:
                 continue
@@ -4547,7 +4635,7 @@ def list_dir(d, kind="data"):
             "drives": drives, "home": str(Path.home()), "sep": os.sep}
 
 
-MESH_PATHS = {"/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
+MESH_PATHS = {"/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
               "/api/crs_info", "/api/mesh/title", "/api/inspect"}
@@ -4750,6 +4838,12 @@ def make_handler(state: State):
                     return self._json(state.bc_path(req))
                 if path == "/api/bc/assign":
                     return self._json(state.bc_assign(req))
+                if path == "/api/bc/list":
+                    return self._json(state.bc_list(req))
+                if path == "/api/bc/at":
+                    return self._json(state.bc_at(req))
+                if path == "/api/bc/delete":
+                    return self._json(state.bc_delete(req))
                 if path == "/api/bc_layers":
                     with state.lock:
                         return self._json({"ok": True, "layers": state._bc_layers() if state.mesh is not None else []})

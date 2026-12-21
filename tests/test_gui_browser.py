@@ -333,3 +333,9 @@ def test_file_text_is_escaped(tmp_path):
                     [np.array([[-75.5, 38.3], [-75.4, 38.35]])], [False])
     st._register_layer(L, role="shoreline")
     run_part("escape_text", st, {"LAYER": str(p)})
+
+
+def test_delete_boundaries(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_boundary_delete import plate
+    run_part("bc_delete", State(plate(), tmp_path / "a.14"))

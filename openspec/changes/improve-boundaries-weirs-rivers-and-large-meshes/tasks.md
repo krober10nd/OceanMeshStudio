@@ -1,18 +1,20 @@
 # Tasks
 
 Each part: library and `State` tests, guide text, and for viewer work a headless-browser check with no page errors. One
-commit per part. Nothing is built until Keith agrees to the proposal.
+commit per part.
 
 ## 0. Before building
-- [ ] 0.1 Keith: decisions 1 to 4 in the proposal, the rest of item 5.3, and the 5-million-node mesh
-- [ ] 0.2 `CLAUDE.md` and `openspec/project.md`: branch is `dev-v1.6` (pull request #1 is merged); version 1.6.0
+- [x] 0.1 Keith: agreement and decisions (2026-12-21)
+- [ ] 0.1b Keith: the rest of item 5.3, and the 5-million-node mesh
+- [x] 0.2 `CLAUDE.md` and `openspec/project.md`: branch is `dev-v1.6` (pull request #1 is merged)
+- [ ] 0.3 Version 1.6.0
 
 ## A. Boundaries: delete and colour
-- [ ] A1 `boundary.delete_strings` (indexes, type, all; weirs only when asked); command line
-- [ ] A2 `/api/bc/list`, `/api/bc/delete` with the mesh version; undo
-- [ ] A3 Boundaries panel: list with highlight, row delete, delete a type, delete all; Delete a boundary tool on the map
-- [ ] A4 River group and colour in `_bc_layers`; type 32 as a river; kept on reload and in projects
-- [ ] A5 Tests: one, a type, all, undo, a string off the mesh edge, river colour
+- [x] A1 `boundary.delete_strings` (indexes, type, all; weirs only when asked); command line
+- [x] A2 `/api/bc/list`, `/api/bc/delete` with the mesh version; undo
+- [x] A3 Boundaries panel: list with highlight, row delete, delete a type, delete all; Delete a boundary tool on the map
+- [x] A4 River group and colour in `_bc_layers`; type 32 as a river; kept on reload and in projects
+- [x] A5 Tests: one, a type, all, undo, a string off the mesh edge, river colour
 
 ## B. Vector points: select, move together, add
 - [ ] B1 Server: `select_box`, `select_clear`, `move_selection`, `delete_selection`; crossings of moved segments

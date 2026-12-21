@@ -52,7 +52,7 @@ Guiding principle: everything is done in the visual viewer; the command line and
 
 ### Git Workflow
 - `main` is protected (ruleset: pull request with code-owner approval; Keith bypasses as admin;
-  `.github/CODEOWNERS` = @krober10nd). Work on a feature branch (`dev-v1.5` now) and merge by pull request.
+  `.github/CODEOWNERS` = @krober10nd). Work on a feature branch (`dev-v1.6` now) and merge by pull request.
 - Commits authored "Keith Roberts <krober10nd@users.noreply.github.com>". One commit per feature with tests
   and guide text. Releases are made by Keith on the GitHub release page (not possible from Claude sessions).
 - Spec-driven: changes are proposed in `openspec/changes/<id>/` before building (see `openspec/AGENTS.md`); a batch of
