@@ -349,6 +349,7 @@
   <div class="lyr" id="ly-mesh">
     <div class="lrow"><input type="checkbox" id="showmesh" checked><span class="chip" style="background:linear-gradient(90deg,#d6302a,#e9d33b,#2e9b4b)"></span><span class="lname" id="meshname">Mesh</span><button class="ic" id="fit" title="Zoom to the mesh">&#8982;</button><button class="ic" id="meshmore" title="Display options">&#8943;</button></div>
     <div class="small" id="meshinfo" style="margin:2px 0 0 20px">Loading...</div>
+    <div class="small csstale" id="meshstale" style="margin:2px 0 0 20px;display:none" title="Its inputs, nests or sizes have changed since it was generated. It is hidden while you build and never deleted; tick it to see it.">&#10005; made with other settings</div>
     <div class="lmore" id="meshbox">
       <div class="row" title="The mesh's name: shown here and written as the title line of fort.14, SCHISM and 2dm files">Name <input type="text" id="meshtitle" maxlength="80" style="width:170px"></div>
       <label title="What is drawn of the mesh; it can still be picked and inspected">Show <select id="meshshow"><option value="all">colour and edges</option><option value="edges">edges only</option><option value="lengths">edge lengths only</option><option value="nothing">nothing</option><option value="custom" disabled>(as set below)</option></select></label>
@@ -1331,7 +1332,7 @@ async function removeLayer(id, ask = true) {
   if (S.curLayer === id) S.curLayer = null;
   if (S.hlInput != null && +S.hlInput === +id) S.hlInput = null;
   if (S.shapes) delete S.shapes[id];
-  if (S.recipe) S.recipe.inputs = (S.recipe.inputs || []).map((x, k) => +x.id === +id ? { ...x, id: -1000 - k, removed: true } : x);   // the record keeps its name only
+  if (S.recipe) S.recipe.inputs = (S.recipe.inputs || []).map((x, k) => +x.id === +id ? { ...x, id: -1000 - k, removed: true } : x), keepRecipe();   // the record keeps its name only
   dropLayer(id);
   if (feeds || dropped) staleDomain();
   if (cons) await refreshConstraintSets();
@@ -1339,7 +1340,7 @@ async function removeLayer(id, ask = true) {
   logLine(r.message || `Removed ${L.info.name}.`);
   afterLayersChanged(); updateButtons();
 }
-function dropGenerated(roles) { for (const [id, L] of [...S.layerGL]) if (L.info.generated && roles.includes(L.role)) dropLayer(id); }
+function dropGenerated(roles) { for (const [id, L] of [...S.staleGL]) if (roles.includes(L.role)) { S.staleGL.delete(id); S.layerGL.set(id, L); } for (const [id, L] of [...S.layerGL]) if (L.info.generated && roles.includes(L.role)) dropLayer(id); }
 const intersects = (a, b) => !(a[2] < b[0] || a[0] > b[2] || a[3] < b[1] || a[1] > b[3]);
 async function addLayerPath(path, crs, role) {
   const base = path.replace(/^["']|["']$/g, "").split(/[\\/]/).pop();
@@ -1376,7 +1377,7 @@ function afterLayersChanged() {
   syncDemOrder(); assignNewShorelines(); assignNewConstraints(); scheduleShoreMasks();
   const sig = [...S.layerGL.values()].filter(L => L.info.kind === "raster" && !L.info.generated).map(L => L.info.id).join(",");
   if (sig !== S.demSig) { const first = S.demSig === undefined; S.demSig = sig; if (!first || sig) refreshFields(); }
-  renderLayerList(); renderRoles(); renderDemList(); renderAttractors(); renderHfCount(); renderDemWin(); $("empty").style.display = S.meta.has_mesh || S.layerGL.size ? "none" : "block"; redraw(); }
+  syncBuild(); renderLayerList(); renderRoles(); renderDemList(); renderAttractors(); renderHfCount(); renderDemWin(); $("empty").style.display = S.meta.has_mesh || S.layerGL.size ? "none" : "block"; redraw(); }
 function crsRes(i) { return `<div class="small lres" title="Coordinate system and horizontal resolution in the layer's own units">${escHtml(i.crs || "?")}${i.resolution_text ? " &middot; " + escHtml(i.resolution_text) : ""}</div>`; }
 function layerSize(i) {
   if (i.kind === "raster") return i.cells ? `${i.cells[0].toLocaleString()} x ${i.cells[1].toLocaleString()} cells` : `${i.width} x ${i.height} px`;
@@ -1708,9 +1709,8 @@ async function vectorEdit(req) {
   if (!r.ok) { toast(r.message, "err"); return r; }
   if (r.message) toast(r.message, r.crossings && r.crossings.length ? "err" : "ok");
   if (S.vedit) { S.vedit.nsel = r.selected || 0; S.vedit.cross = r.crossings || null; }
-  if ((r.stale || []).includes("domain") || layerFeedsBuild(id)) staleDomain();
-  if ((r.stale || []).includes("constraints")) await refreshConstraintSets();
-  await reloadLayerGeometry(id, r.info); if (S.vedit) await loadEditParts(); renderLayerList(); veditHint(); redraw();
+  await reloadLayerGeometry(id, r.info); if ((r.stale || []).includes("constraints")) await refreshConstraintSets();
+  staleDomain(); if (S.vedit) await loadEditParts(); renderLayerList(); veditHint(); redraw();
   return r;
 }
 function drawVectorEdit() {
@@ -1801,14 +1801,14 @@ function renderBranches(box, rows) {
     box.appendChild(b);
   };
   const setLine = (nests) => nests.map(k => { const s = sets.find(x => x.nest === k);
-    return { html: `<label class="row" style="margin:0"><input type="checkbox" class="hfvis" ${S.hfHidden ? "" : "checked"} title="Show or hide the constraint sets on the map"><span class="chip" style="background:${HF_STYLE.kept.colour}"></span><b>constraints, nest ${k + 1}</b></label>` + (s ? `<button class="ic csrm" data-nest="${k}" title="Delete this constraint set (undoable)" style="float:right">&#10005;</button>` : "") +
-      `<div class="small">${s ? `${s.points.toLocaleString()} nodes, ${s.segments.toLocaleString()} edges${s.edited ? ", edited" : ""}${s.stale ? " &middot; out of date" : ""}` : "set no longer in view"}</div>`, from: "", hl: false }; });
+    return { html: `<label class="row" style="margin:0"><input type="checkbox" class="hfvis" ${s && !csShown(s) ? 'disabled title="Out of date: build it again, or tick it under Generate mesh to use it as it is"' : (S.hfHidden ? "" : "checked") + ' title="Show or hide the constraint sets on the map"'}><span class="chip" style="background:${HF_STYLE.kept.colour}"></span><b>constraints, nest ${k + 1}</b></label>` + (s ? `<button class="ic csrm" data-nest="${k}" title="Delete this constraint set (undoable)" style="float:right">&#10005;</button>` : "") +
+      `<div class="small">${s ? `${s.points.toLocaleString()} nodes, ${s.segments.toLocaleString()} edges${s.edited ? ", edited" : ""}${s.stale ? " &middot; out of date" + (csShown(s) ? "" : ": off the map") : ""}` : "set no longer in view"}</div>`, from: "", hl: false }; });
   if (m.has_mesh) {
     const items = [];
     if (gen) {
       for (const id of gen.layers) { const L = S.layerGL.get(+id);
         if (L) items.push({ row: layerRow(+id, L), from: fromText(L.info.made_from, gen.names, L.info.removed_inputs), hl: stepUses(L.info.made_from) });
-        else items.push({ html: `<span class="faded">${escHtml(layerName(id, gen.names))}</span> <span class="small">${+id < 0 ? "(not kept in the project file: build it again to see it)" : "(replaced by a newer build)"}</span>`, faded: true }); }
+        else items.push({ html: `<span class="faded">${escHtml(layerName(id, gen.names))}</span> <span class="small">${+id < 0 ? "(not kept in the project file: build it again to see it)" : S.staleGL.has(+id) ? "(out of date: off the map)" : "(replaced by a newer build)"}</span>`, faded: true }); }
       for (const it of setLine(gen.sets || [])) items.push(it);
     }
     for (const s of hist) items.push({ html: escHtml(s.label) + (s.time ? ` <span class="small">${escHtml(s.time)}</span>` : ""), from: fromText(s.inputs, gen && gen.names, s.removed),
@@ -1816,7 +1816,7 @@ function renderBranches(box, rows) {
     branch("mesh", `Mesh '${escHtml(m.title || "mesh")}'`, ` ${(m.nodes || 0).toLocaleString()} nodes`, true, items);
   }
   const fresh = build.filter(([id]) => !used.has(+id)).sort(order);
-  const freshSets = sets.filter(s => !(gen && (gen.sets || []).includes(s.nest)) || !m.has_mesh).map(s => s.nest);
+  const freshSets = sets.filter(csShown).filter(s => !(gen && (gen.sets || []).includes(s.nest)) || !m.has_mesh).map(s => s.nest);
   if (fresh.length || freshSets.length) {
     const items = fresh.map(([id, L]) => ({ row: layerRow(id, L), from: fromText(L.info.made_from, null, L.info.removed_inputs), hl: stepUses(L.info.made_from) }));
     for (const it of setLine(freshSets)) items.push(it);
@@ -1872,6 +1872,7 @@ for (const [g, gid] of Object.entries({ mesh: "g-mesh", in: "g-in", built: "g-bu
   });
 }
 for (const id of ["showmesh", "showmarks", "showbase"]) $(id).addEventListener("change", () => renderGroupHeads());
+$("showmesh").addEventListener("change", () => { $("legend").style.display = S.meta && S.meta.has_mesh && $("showmesh").checked ? "block" : "none"; });
 $("showmarks").addEventListener("change", () => renderMarkLegend());
 
 // ---------------------------------------------------------------- deleting and creating elements
@@ -2141,7 +2142,7 @@ function textAt(x, y, t, size, colour, bold) {
   ov.fillStyle = colour; ov.fillText(t, x, y);
 }
 function drawLabels() {
-  const L = S.labels; if (!L || !L.ok || $("labels").value === "off" || S.moving) return;
+  const L = S.labels; if (!L || !L.ok || $("labels").value === "off" || S.moving || !$("showmesh").checked) return;
   const sc = scale(), quality = $("labels").value === "quality" || S.field === "issues";
   const live = [];                                     // triangles whose values are drawn live elsewhere
   if (S.selNode) live.push(...S.selNode.elements);
@@ -2252,7 +2253,7 @@ function textAlong(ax, ay, bx, by, t, size, colour) {      // text centred on a 
   ov.restore();
 }
 function drawEdgeLengths() {
-  const E = S.edgeLabels; if (!E || !E.ok || !$("edgelen").checked || !S.meta.has_mesh || S.moving) return;
+  const E = S.edgeLabels; if (!E || !E.ok || !$("edgelen").checked || !S.meta.has_mesh || S.moving || !$("showmesh").checked) return;
   const byColour = S.field === "size" && !S.fillOff;          // labels take the fill's colours
   const sc = scale(), cx = S.cx, cy = S.cy, W2 = S.W / 2, H2 = S.H / 2;
   ov.save(); ov.textAlign = "center"; ov.textBaseline = "middle";
@@ -3408,10 +3409,71 @@ async function reloadMesh(fit = true) {
 // the Build steps' badges: a green check when done and up to date, a red cross when an earlier change means
 // it has to be run again, else the step's number
 S.everBuilt = { domain: false, efx: false };
+// ---- what is up to date.  Each result is kept with the settings it was built from (as text): it is up to date while the
+// settings are the same, so putting a setting back brings the result back.  Results that are not are taken off the map and
+// out of the Layers panel (kept aside in S.staleGL) until then, or until they are built again.
+S.built = { domain: null, efx: null, con: null }; S.staleGL = new Map();
+const canon = (v) => JSON.stringify(v, (k, x) => x === undefined || x === "" ? null : typeof x === "string" && x.trim() !== "" && isFinite(+x) ? +x : x);
+function geomStamp(id) { const L = S.layerGL.get(+id); return L ? [+id, L.info.geom || 0] : String(id); }
+const ranged = (v) => /[;\s,]/.test(String(v ?? "").trim());
+function sizeNeedsDem(s) { return !!(s.use_wl || s.use_slp || (s.use_ch && +s.ch > 0) || !["", "off", "none"].includes(String(s.dt ?? "").trim().toLowerCase()) || String(s.bounds ?? "").trim() || ranged(s.max_el) || ranged(s.g)); }
+function buildSigs() {
+  if (!S.nests.length) return { domain: "", efx: "", con: "" };
+  const R = buildRequest(), nests = R.nests.filter(n => n.enabled), at = (ids) => ids.map(geomStamp);
+  const domain = canon({ invert: R.invert, weirs: R.weirs.map(w => ({ ...w, id: geomStamp(w.id) })), nests: nests.map(n => ({ outline: geomStamp(n.outline), h0: n.h0, source: n.source,
+    level: n.source === "dem" ? n.level : null, floodplain: n.floodplain, window: n.window, min_area: n.min_area, shorelines: at(n.shorelines), dems: n.source === "dem" || (n.floodplain !== "" && n.floodplain != null) ? n.dems : null })) });
+  const efx = canon({ domain, sizes: nests.map(n => ({ ...n.size, dems: sizeNeedsDem(n.size) ? n.dems : null })), features: R.features.map(f => ({ ...f, id: geomStamp(f.id) })), channels: at(R.channels),
+    blend: R.blend === "blend" ? [R.blend, R.blend_width, R.blend_power] : R.blend });
+  const cons = nests.map(n => at(n.constraints));
+  return { domain, efx, con: canon({ efx, cons, how: cons.some(c => c.length) ? [$("hfcollar").value, $("hfclean").checked] : null }) };
+}
+const STALE_NAMES = { prepared: "meshing boundary", region: "meshing region", edgefx: "size function" };
+function setAside(role, stale) {                 // layers of one built role off the map and the panel, or back
+  const from = stale ? S.layerGL : S.staleGL, to = stale ? S.staleGL : S.layerGL; let n = 0;
+  for (const [id, L] of [...from]) if (L.info.generated && L.role === role) { from.delete(id); n++; if (stale) to.set(id, L); else S.layerGL = new Map([[id, L], ...S.layerGL]); }
+  return n;
+}
+function markSets(sigs) { let hid = 0; for (const s of (S.hf && S.hf.sets) || []) { const was = s.stale; s.stale = !!(s.srv || !S.build.efx || (S.built.con !== null && S.built.con !== sigs.con)); if (s.stale && !was) hid++; } return hid; }
+let syncing = false;
+function syncBuild(quiet) {
+  if (syncing || !S.meta) return; syncing = true;
+  try {
+    const g = buildSigs(), d0 = !!S.build.domain, e0 = !!S.build.efx, cs = (S.hf && S.hf.sets) || [], c0 = cs.map(s => s.stale).join();
+    S.build.domain = S.built.domain !== null && S.built.domain === g.domain;
+    S.build.efx = S.build.domain && S.built.efx !== null && S.built.efx === g.efx;
+    const gone = [], back = [];
+    for (const [role, ok] of [["prepared", S.build.domain], ["region", S.build.domain], ["edgefx", S.build.efx]]) if (setAside(role, !ok)) (ok ? back : gone).push(STALE_NAMES[role]);
+    const hid = markSets(g); if (hid && cs.some(s => s.stale)) gone.push(`constraint set${hid > 1 ? "s" : ""}`); else if (c0 !== cs.map(s => s.stale).join()) back.push("constraint sets");
+    if (!gone.length && !back.length && d0 === S.build.domain && e0 === S.build.efx) { syncMesh(); return; }
+    for (const [id, ok] of [["st2s", S.build.domain], ["bdominfo", S.build.domain], ["st3s", S.build.efx], ["befxinfo", S.build.efx]]) $(id).style.display = ok ? "" : "none";
+    if (d0 !== S.build.domain) renderWeirs();
+    renderCsets(); renderGenSets(); renderHfInfo(); updateButtons(); renderLayerList(); renderRecipe(); redraw();
+    if (!quiet && gone.length) { const m = `Out of date and off the map: ${gone.join(", ")}. Put the setting back, or build again, to see ${gone.length > 1 ? "them" : "it"}.`; toast(m, ""); logLine(m); }
+    else if (!quiet && back.length) logLine(`Up to date again: ${back.join(", ")}.`);
+  } finally { syncing = false; }
+}
+document.addEventListener("change", (e) => { if (e.target.closest && e.target.closest("#pane1, #left, #demwin")) setTimeout(syncBuild, 0); });
+// a generated mesh made with other settings is hidden while building (never deleted): shown again when the settings match,
+// when its row is ticked, or in the Improve stage, where it is what is being worked on
+S.mstale = { hid: null, shownFor: null };
+function syncMesh() {
+  const M = S.mstale, mo = meshOutOfDate() === true, cb = $("showmesh"); $("meshstale").style.display = mo ? "" : "none";
+  const put = (box, on) => { if (box.checked !== on) { box.checked = on; box.dispatchEvent(new Event("change")); } };
+  if (!mo) M.shownFor = null;
+  if (M.hid && (!mo || S.stage === 2 || S.build.running)) { const h = M.hid; M.hid = null; put(cb, true); if (h.marks) put($("showmarks"), true); for (const id of h.bc) if (S.layerGL.has(id)) S.layerGL.get(id).visible = true; renderLayerList(); redraw(); }
+  else if (mo && !M.hid && S.stage === 1 && !S.build.running && cb.checked && M.shownFor !== buildSigs().con) {
+    M.hid = { marks: $("showmarks").checked, bc: [...S.layerGL].filter(([, L]) => L.role === "bc" && L.visible).map(([id]) => id) };
+    for (const id of M.hid.bc) S.layerGL.get(id).visible = false; put($("showmarks"), false); put(cb, false); renderLayerList(); redraw();
+    logLine(`The mesh was made with other settings: hidden while you build (tick its row to see it). It is not deleted.`);
+  }
+}
+$("showmesh").addEventListener("change", (e) => { if (e.isTrusted && e.target.checked && S.mstale.hid) { const h = S.mstale.hid; S.mstale.hid = null; S.mstale.shownFor = buildSigs().con; for (const id of h.bc) if (S.layerGL.has(id)) S.layerGL.get(id).visible = true; renderLayerList(); } });
 function meshOutOfDate() {
   const R = S.recipe; if (!R || !S.meta || !S.meta.has_mesh) return null;
+  if (R.sig) return R.sig !== buildSigs().con;
   const changed = (R.inputs || []).some(x => recipeRowState(x) !== "same") || nestSig(S.nests) !== R.nestsSig ||
     (R.stack !== undefined && JSON.stringify(stackNow()) !== JSON.stringify(R.stack));       // the models' order decides which wins
+  if (!changed && S.build.restored) R.sig = buildSigs().con;               // a reopened project: from here on by its settings
   return changed;
 }
 function renderSteps() {
@@ -3427,6 +3489,7 @@ function renderSteps() {
   set("stc", !cs.length ? "todo" : (cs.some(s => s.stale) || !S.build.efx) ? "stale" : "done", 4);
   const mo = meshOutOfDate();
   set("st4", mo === null ? "todo" : mo ? "stale" : "done", 5);
+  if (!syncing) syncMesh();
 }
 let genFor = null;
 function scheduleGenTimeOnce() { const k = $("befxinfo").textContent; if (k !== genFor) { genFor = k; scheduleGenTime(); } }
@@ -3446,7 +3509,7 @@ function updateMeta() {
   const m = S.meta, s = m.summary;
   if (m.build) { $("buildtxt").textContent = m.build.text; $("buildtxt").title = `version ${m.build.version}, commit ${m.build.commit}${m.build.dirty ? " with uncommitted edits" : ""}`; }
   $("empty").style.display = m.has_mesh || S.layerGL.size ? "none" : "block";
-  $("legend").style.display = m.has_mesh ? "block" : "none";
+  $("legend").style.display = m.has_mesh && $("showmesh").checked ? "block" : "none";
   if (!m.has_mesh) {
     $("meshname").textContent = "Mesh (none yet)";
     $("meshinfo").innerHTML = "Build one in stage 1, or <b>File &#9662; Open mesh&hellip;</b>.";
@@ -3647,6 +3710,7 @@ function setStage(n) {
   $("tab1").classList.toggle("on", n === 1); $("tab2").classList.toggle("on", n === 2);
   $("pane1").style.display = n === 1 ? "block" : "none"; $("pane2").style.display = n === 2 ? "block" : "none";
   if (n === 1) setMode(null);
+  if (typeof syncMesh === "function" && S.meta) syncMesh();
   if (typeof renderMarkLegend === "function") renderMarkLegend();
 }
 $("tab1").onclick = () => setStage(1);
@@ -3954,7 +4018,7 @@ function renderNests() {
     q(".lv").onchange = (e) => { if (n.source === "dem") n.level = e.target.value === "" ? 0 : +e.target.value; else n.floodplain = e.target.value; staleDomain(); };
     q(".win").onchange = (e) => { n.window = +e.target.value; staleDomain(); };
     q(".ma").onchange = (e) => { n.min_area = e.target.value; staleDomain(); };
-    for (const c of d.querySelectorAll(".cn")) c.onchange = () => { n.constraints = [...d.querySelectorAll(".cn:checked")].map(x => +x.value); staleDomain(); renderHfInfo(); renderHfCount(); renderRoles(); redraw(); };   // the domain holds each nest's constraints
+    for (const c of d.querySelectorAll(".cn")) c.onchange = () => { n.constraints = [...d.querySelectorAll(".cn:checked")].map(x => +x.value); staleDomain(); renderHfInfo(); renderHfCount(); renderRoles(); redraw(); };   // the constraints step and what follows
     for (const c of d.querySelectorAll(".sl")) c.onchange = () => { n.shorelines = [...d.querySelectorAll(".sl:checked")].map(x => +x.value); staleDomain(); renderRoles(); scheduleShoreMasks(); };
     for (const a of d.querySelectorAll(".dmorder")) a.onclick = (e) => { e.preventDefault(); toggleDemWin(true); };
     for (const c of d.querySelectorAll(".dm")) c.onchange = () => { n.dems = [...d.querySelectorAll(".dm:checked")].map(x => +x.value); staleDomain(); renderLayerList(); renderRoles(); };
@@ -4009,14 +4073,17 @@ const HF_STYLE = {          // what happens to each piece of a constraint line
 async function hfPreview(discard) {
   if (!S.build.efx) { toast("Build the domain and the size function first: constraints are resampled with it.", "err"); return; }
   busy(true, "Building the constraint sets...");
-  const body = { collar: +$("hfcollar").value || 0.5, clean: $("hfclean").checked, discard: !!discard };
+  const body = { collar: +$("hfcollar").value || 0.5, clean: $("hfclean").checked, discard: !!discard, nests: buildRequest().nests, page: pageState(S.built) };
   let r; try { r = await post("/api/build/constraints", body); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
   if (!r.ok && r.confirm) { if (confirm(r.message)) return hfPreview(true); return; }
   if (!r.ok) { toast(r.message, "err"); return; }
-  stopCsEdit(); setHf(r); logLine(r.message); focusBuildStep("con"); updateButtons();
+  S.built.con = null; stopCsEdit(); setHf(r, true); logLine(r.message); focusBuildStep("con"); updateButtons();
 }
-function setHf(r) {
+function setHf(r, built) {        // built: the sets were just made, so they go with the settings of now
   const keep = S.hf && S.hf.missing; S.hf = r; if (keep && !r.missing) S.hf.missing = keep;
+  for (const s of r.sets || []) s.srv = s.stale;
+  if ((r.sets || []).some(s => !s.srv) && S.build.efx && (built || S.built.con === null)) S.built.con = buildSigs().con;
+  markSets(buildSigs());
   renderHfInfo(); renderCsets(); renderGenSets(); renderSteps(); redraw();
 }
 async function refreshConstraintSets() {
@@ -4033,8 +4100,8 @@ function renderCsets() {
     if ($("csrestore")) $("csrestore").onclick = restoreCsets; return; }
   box.innerHTML = `<table class="cstab">` + sets.map(s => {
     const fl = Object.entries(s.flags || {}).filter(([k, v]) => v.length).map(([k, v]) => `<span style="color:${CS_FLAG[k].colour}" title="${CS_FLAG[k].label}">${v.length.toLocaleString()} ${k === "near" ? "near the boundary" : k}</span>`).join(" &middot; ");
-    const st = s.stale ? `<span class="csstale" title="Built from an earlier domain or size function: rebuild it, or use it as it is">&#10005; out of date</span>` : `<span class="csok">&#10003;</span>`;
-    return `<tr data-nest="${s.nest}"><td><b>${escHtml(s.name)}</b> ${st}<div class="small">${s.points.toLocaleString()} nodes, ${s.segments.toLocaleString()} edges${s.edited ? ` &middot; ${s.edited} hand edit${s.edited > 1 ? "s" : ""}` : ""}${fl ? "<br>" + fl : ""}</div></td>
+    const st = s.stale ? `<span class="csstale" title="Built with other settings: build it again, or tick it under Generate mesh to use it as it is">&#10005; out of date, off the map</span>` : `<span class="csok">&#10003;</span>`;
+    return `<tr data-nest="${s.nest}"><td><b>${escHtml(s.name)}</b> ${st}<div class="small">${s.points.toLocaleString()} nodes, ${s.segments.toLocaleString()} edges${s.edited ? ` &middot; ${s.edited} hand edit${s.edited > 1 ? "s" : ""}${s.stale ? " kept" : ""}` : ""}${fl ? "<br>" + fl : ""}</div></td>
       <td style="white-space:nowrap"><button class="csed" title="Edit this set's nodes and edges on the map">${S.cedit && S.cedit.nest === s.nest ? "Editing" : "Edit"}</button><button class="cssave" title="Save this set as a shapefile or GeoJSON of lines (its vertices are the nodes)">Save&hellip;</button><button class="csdel" title="Delete this constraint set (undoable): generation then keeps no constraint edges in this nest until a set is built again">Delete set</button></td></tr>`;
   }).join("") + `</table>` + `<div class="row">${sets.length > 1 ? `<button id="csdelall" title="Delete every constraint set (undoable)">Delete all sets</button>` : ""}${undoBtn}</div>`;
   if ($("csdelall")) $("csdelall").onclick = () => deleteCsets({ all: true });
@@ -4072,7 +4139,7 @@ function renderGenSets() {
   }
   if (!S.genSets || S.genSets.sig !== sets.map(s => s.nest + (s.stale ? "s" : "")).join(",")) S.genSets = { sig: sets.map(s => s.nest + (s.stale ? "s" : "")).join(","), on: new Set(sets.filter(s => !s.stale).map(s => s.nest)) };
   box.innerHTML = sets.map(s => `<label class="row" style="margin:1px 0"><input type="checkbox" data-nest="${s.nest}" ${S.genSets.on.has(s.nest) ? "checked" : ""}> ${escHtml(s.name)}${s.stale ? ' <span class="csstale">(out of date)</span>' : ""}${s.edited ? " &middot; edited" : ""}</label>`).join("");
-  for (const c of box.querySelectorAll("input[data-nest]")) c.onchange = () => { if (c.checked) S.genSets.on.add(+c.dataset.nest); else S.genSets.on.delete(+c.dataset.nest); };
+  for (const c of box.querySelectorAll("input[data-nest]")) c.onchange = () => { if (c.checked) S.genSets.on.add(+c.dataset.nest); else S.genSets.on.delete(+c.dataset.nest); renderLayerList(); redraw(); };
 }
 S.cedit = null;            // { nest, tool, first } while a set is edited by hand
 function csSet() { return S.cedit && S.hf && S.hf.sets ? S.hf.sets.find(s => s.nest === S.cedit.nest) : null; }
@@ -4141,7 +4208,7 @@ $("csimport").onclick = () => {
     extra: `<div class="row">for <select id="csimpnest"><option value="">the nest it lies in</option>${S.nests.map((n, k) => `<option value="${k}">nest ${k + 1}: ${escHtml(n.name)}</option>`).join("")}</select></div><div class="small">Every vertex becomes a node, without resampling (hand edits saved earlier are kept). It replaces that nest's set; Undo puts the old one back.</div>`,
     onOk: async (path) => { const nest = $("csimpnest").value; busy(true, "Reading the constraint set...");
       let r; try { r = await post("/api/constraints/import", { path, nest: nest === "" ? null : +nest }); } catch (e) { r = { ok: false, message: String(e) }; } busy(false);
-      logLine(r.message); if (!r.ok) { toast(r.message, "err"); return; } setHf(r); toast(r.message, "ok"); } });
+      logLine(r.message); if (!r.ok) { toast(r.message, "err"); return; } setHf(r, true); toast(r.message, "ok"); } });
 };
 function renderHfInfo() {
   const H = S.hf; if (!H) { $("hfinfo").innerHTML = ""; $("hftable").innerHTML = ""; return; }
@@ -4163,8 +4230,11 @@ function renderHfInfo() {
       `<tr><td class="small" title="resampled points in its nest">${f(r.points - (r.outside_nest || 0))}</td><td>${f(r.kept)}</td><td>${r.near_boundary ? f(r.near_boundary) : ""}</td><td>${r.conflict ? f(r.conflict) : ""}</td><td>${r.short ? f(r.short) : ""}</td></tr>`).join("") + `</table>` : "";
 }
 function hideConstraintLayer(L) { return !!S.hf && S.stage === 1 && !$("hforig").checked && (L.role === "constraint" || (L.role === "feature" && L.both)); }
+// a set that is out of date is off the map, unless it is being edited or ticked to be used as it is (Generate mesh)
+function csShown(s) { return !s.stale || (S.cedit && S.cedit.nest === s.nest) || !!(S.genSets && S.genSets.on.has(s.nest)); }
 function drawHf() {
   const H = S.hf; if (!H || !H.points || S.stage !== 1 || S.hfHidden) return;
+  const shown = new Set((H.sets || []).filter(csShown).map(s => s.nest)); if (H.sets && H.sets.length && !shown.size && !(H.missing || []).length) return;
   const sc = scale(), vb = viewBox(), [x0, y0, x1, y1] = vb;
   const path = (pts, closed) => { ov.beginPath(); pts.forEach((p, j) => { const [sx, sy] = toScreen(p[0], p[1]); j ? ov.lineTo(sx, sy) : ov.moveTo(sx, sy); }); if (closed) ov.closePath(); };
   // collars: a circle of radius collar x h at each kept point, where they are large enough to see
@@ -4186,9 +4256,9 @@ function drawHf() {
     ov.setLineDash(s.dash); ov.lineWidth = 2.2; ov.strokeStyle = s.colour; ov.stroke();
   }
   ov.setLineDash([]);
-  H.chains.forEach((c, k) => { path(c, H.closed && H.closed[k]); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,0.9)"; ov.stroke(); ov.lineWidth = 2.4; ov.strokeStyle = HF_STYLE.kept.colour; ov.stroke(); });
+  H.chains.forEach((c, k) => { if (H.chain_nest && !shown.has(H.chain_nest[k])) return; path(c, H.closed && H.closed[k]); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,0.9)"; ov.stroke(); ov.lineWidth = 2.4; ov.strokeStyle = HF_STYLE.kept.colour; ov.stroke(); });
   let n = 0;
-  if (sc > 0) for (const p of H.points) {
+  if (sc > 0) for (const p of H.sets ? H.sets.filter(s => shown.has(s.nest)).flatMap(s => s.xy) : H.points) {
     if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1) continue; if (++n > 40000) break;
     const [sx, sy] = toScreen(p[0], p[1]); ov.fillStyle = "#0d4f22"; ov.fillRect(sx - 2, sy - 2, 4, 4);
   }
@@ -4200,7 +4270,7 @@ function drawHf() {
   // after generation: kept segments that are not mesh edges
   for (const s of H.missing || []) { path(s, false); ov.lineWidth = 5; ov.strokeStyle = HF_STYLE.missing.colour; ov.stroke(); }
   // each set's checks: flagged edges and nodes
-  for (const s of H.sets || []) {
+  for (const s of H.sets || []) { if (!shown.has(s.nest)) continue;
     const F = s.flags || {};
     for (const key of ["sparse", "dense", "cross"]) for (const k of F[key] || []) {
       const [a, b] = s.segs[k]; path([s.xy[a], s.xy[b]], false); ov.lineWidth = 4; ov.strokeStyle = CS_FLAG[key].colour; ov.stroke(); }
@@ -4619,7 +4689,7 @@ function renderAttractors() {
 const PARAM_KEYS = ["both", "fh", "fmax", "fr", "crest", "weirWidth", "weirSpacing"];
 function inputParams(L) { const o = {}; for (const k of PARAM_KEYS) if (L[k] !== undefined && L[k] !== null && L[k] !== false) o[k] = L[k]; return o; }
 function inputSig(L) { return L.info.kind === "raster" ? JSON.stringify(demNests(L)) : JSON.stringify([L.role, inputParams(L)]); }
-function nestSig(nests) { return JSON.stringify((nests || []).map(n => ({ ...n, dems: (n.dems || []).map(Number), outline: String(n.outline) }))); }
+function nestSig(nests) { return canon((nests || []).map(n => ({ ...n, name: null, dems: (n.dems || []).map(Number), outline: String(n.outline) }))); }
 function snapshotInputs() {
   const used = new Map(), vec = S.nests.some(n => n.enabled && n.source !== "dem");
   for (const L of inputLines()) {
@@ -4702,7 +4772,7 @@ $("recipeback").onclick = () => {
   const gone = R.inputs.filter(x => !have(x.id)).length;
   toast("Inputs set back to how they were for this mesh" + (gone ? ` (${gone} no longer loaded: add ${gone === 1 ? "it" : "them"} again)` : "") + "; build the domain and size function to use them.", gone ? "err" : "ok");
 };
-function staleEfx() { if (S.build.efx) { S.build.efx = false; $("st3").classList.remove("done"); updateButtons(); } renderRecipe(); }
+function staleEfx() { syncBuild(); renderRecipe(); }
 async function attractorFromDrawing(pts, kind) {
   const n = attractors().length + 1;
   const r = await post("/api/layer/from_points", { coords: pts, kind, role: "feature", name: `${kind === "points" ? "point" : "line"} attractor ${n}` });
@@ -4741,7 +4811,7 @@ S.weirs = null; S.weirFix = null;
 function setWeirs(r) { S.weirs = { weirs: r.weirs || [], weir_issues: r.weir_issues || [] }; S.weirFix = null; renderWeirs(); }
 function renderWeirs() {
   const W = S.weirs, box = $("weirbox"); $("hfweirs").innerHTML = "";
-  if (!W || !W.weirs.length) { box.innerHTML = ""; return; }
+  if (!W || !W.weirs.length || !S.build.domain) { box.innerHTML = ""; return; }
   $("hfweirs").innerHTML = `<span class="sw" style="background:#d91abf"></span> ${W.weirs.length} weir${W.weirs.length > 1 ? "s" : ""}, ${W.weirs.reduce((a, w) => a + w.pairs, 0).toLocaleString()} node pairs: both faces are always kept as mesh edges. To change one, edit its line (Edit points) and build the domain again.`;
   const issues = (i) => W.weir_issues.map((p, k) => [p, k]).filter(([p]) => p.weir === i);
   box.innerHTML = `<div class="opts"><b>Weirs</b>` + W.weirs.map((w, i) => `<div class="weirrow" data-w="${i}"><a href="#" class="wgo">${escHtml(w.name)}</a> <span class="small">crest ${w.crest} m, width ${+w.width.toFixed(1)} m, ${w.pairs} node pairs ${+w.spacing.toFixed(1)} m apart, nest ${w.nest}</span>` +
@@ -4752,7 +4822,7 @@ function renderWeirs() {
   box.querySelectorAll(".wfix").forEach(b => b.onclick = async () => { const k = +b.dataset.k, r = await post("/api/weirs/fix", { issue: k });
     if (!r.ok) { toast(r.message, "err"); return; } S.weirFix = { k, ...r }; renderWeirs(); go([...r.keep.flat(), ...r.gone.flat()]); redraw(); });
   const ap = box.querySelector(".wapply"); if (ap) { ap.onclick = async () => { const r = await post("/api/weirs/fix", { issue: S.weirFix.k, apply: true });
-      if (!r.ok) { toast(r.message, "err"); return; } S.weirFix = null; staleDomain(); await reloadLayerGeometry(r.layer, r.info); renderLayerList(); toast(r.message, "ok"); logLine(r.message); redraw(); };
+      if (!r.ok) { toast(r.message, "err"); return; } S.weirFix = null; await reloadLayerGeometry(r.layer, r.info); staleDomain(); renderLayerList(); toast(r.message, "ok"); logLine(r.message); redraw(); };
     box.querySelector(".wcancel").onclick = () => { S.weirFix = null; renderWeirs(); redraw(); }; }
 }
 function drawWeirs() {
@@ -4766,7 +4836,7 @@ function drawWeirs() {
   if (S.weirFix) { for (const g of S.weirFix.gone) line(g, "#d32f2f", 5, [7, 5]); for (const g of S.weirFix.keep) line(g, "#1a7f37", 5); }
   for (const p of S.weirs.weir_issues) { const [x, y] = toScreen(...p.merc); ov.beginPath(); ov.arc(x, y, 10, 0, 2 * Math.PI); ov.lineWidth = 3; ov.strokeStyle = p.severity === "error" ? "#d32f2f" : "#e67e00"; ov.stroke(); }
 }
-function staleDomain() { if (S.weirs && S.build.domain) { S.weirs = null; S.weirFix = null; renderWeirs(); } if (typeof scheduleSizeCheck === "function") scheduleSizeCheck(); if (S.build.domain) { S.build.domain = false; S.build.efx = false; $("st2").classList.remove("done"); $("st3").classList.remove("done"); updateButtons(); } if (typeof renderRecipe === "function") renderRecipe(); }
+function staleDomain() { if (typeof scheduleSizeCheck === "function") scheduleSizeCheck(); syncBuild(); if (typeof renderRecipe === "function") renderRecipe(); }
 const NEST_TINTS = [[40, 120, 220], [230, 140, 30], [40, 170, 90], [200, 60, 160], [120, 90, 220], [30, 170, 190]];
 
 // sizing form for the chosen nest
@@ -4812,7 +4882,7 @@ function renderEfxForm() {
     const apply = () => {
       if (k === "shore") { sz.use_dis = el.value === "dis"; sz.use_fs = el.value === "fs"; }
       else sz[k] = el.type === "checkbox" ? el.checked : (el.type === "number" ? (el.value === "" ? "" : +el.value) : el.value);
-      if (S.build.efx) { S.build.efx = false; $("st3").classList.remove("done"); updateButtons(); }
+      syncBuild();
     };
     el.onchange = () => { apply(); if (k === "shore") renderEfxForm(); else scheduleSizeCheck(); };
     if (el.tagName === "INPUT" && el.type !== "checkbox") el.oninput = () => { apply(); scheduleSizeCheck(); };
@@ -4874,6 +4944,21 @@ function buildRequest() {
     invert: $("ninvert").checked, blend: $("nblend").value, blend_width: $("nbw").value, blend_power: $("nbp").value,
   };
 }
+// what a page reload needs to know which results are still those of the settings: sent with every build
+function pageState(built) {
+  const layers = {}; for (const [id, L] of S.layerGL) if (!L.info.generated) layers[id] = { role: L.role, ...inputParams(L) };
+  return { nests: JSON.parse(JSON.stringify(S.nests)), cur: S.curNest, layers, forms: Object.fromEntries(["nblend", "nbw", "nbp"].map(k => [k, $(k).value])), invert: $("ninvert").checked, built };
+}
+function keepRecipe() { post("/api/build/recipe", { recipe: S.recipe }).catch(() => {}); }    // the mesh's own settings, for a page reload
+async function restoreBuild() {
+  const r = await post("/api/build/state", {}), p = r.ok && r.page; if (!p || !p.nests || !p.nests.length || S.nests.length) return;
+  for (const [id, x] of Object.entries(p.layers || {})) { const L = S.layerGL.get(+id); if (L) { Object.assign(L, x); L.colour = L.info.colour || ROLE_COLOUR[L.role] || L.colour; } }
+  S.nests = p.nests; S.curNest = Math.min(p.cur || 0, S.nests.length - 1); for (const [k, v] of Object.entries(p.forms || {})) $(k).value = v; $("ninvert").checked = !!p.invert;
+  for (const n of S.nests) { for (const i of n.shorelines || []) S.shoreSeen.add(+i); for (const i of n.constraints || []) S.consSeen.add(+i); }
+  S.built = { domain: p.built.domain, efx: r.efx ? p.built.efx : null, con: null }; S.everBuilt = { domain: true, efx: !!p.built.efx };
+  if (r.recipe && S.meta.has_mesh) S.recipe = r.recipe;
+  setWeirs(r); $("nblend").onchange(); renderNests(); renderEfxNestSelect(); afterLayersChanged(); syncBuild(true); renderWeirs(); await refreshConstraintSets(); updateButtons();
+}
 async function buildDomain() {
   ensureNest(); renderNests();
   const lines = inputLines();
@@ -4881,15 +4966,16 @@ async function buildDomain() {
     toast("Add a shoreline or an outline first (Add data\u2026), or take the shoreline from an elevation contour.", "err"); openSection("b-inputs"); return;
   }
   busy(true, "Building the domain (clip, filter, smooth, resample, signed distance)...");
-  let r; const tq = performance.now();
-  try { r = await post("/api/build/domain", buildRequest()); } catch (e) { r = { ok: false, message: String(e) }; }
+  let r; const tq = performance.now(), sig = buildSigs();
+  try { r = await post("/api/build/domain", { ...buildRequest(), page: pageState({ domain: sig.domain, efx: null }) }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (!r.ok) { busy(false); toast("Could not build the domain: " + r.message, "err"); logLine(r.message); return; }
   const tr = performance.now();
   dropGenerated(["prepared", "region", "edgefx"]);
   for (const info of r.layers) await installLayer(info);
   busy(false);
   r.notes.push(`in the viewer: ${((tr - tq) / 1000).toFixed(1)} s waiting for the server (which took ${r.seconds.toFixed(1)} s), ${((performance.now() - tr) / 1000).toFixed(1)} s drawing the results`);
-  setWeirs(r); S.build.domain = true; S.build.efx = false; S.everBuilt.domain = true;
+  S.built.domain = sig.domain; S.built.efx = null; S.build.domain = true; S.build.efx = false; S.everBuilt.domain = true; setWeirs(r);
+  for (const id of ["st2s", "bdominfo"]) $(id).style.display = "";
   $("bdominfo").innerHTML = `<b>Meshing region ${Math.round(r.area_km2).toLocaleString()} km&sup2;</b> (${r.seconds.toFixed(1)} s)<br>` + r.notes.join("<br>");
   $("st2s").textContent = `${S.nests.length} nest${S.nests.length > 1 ? "s" : ""}, ${Math.round(r.area_km2).toLocaleString()} km\u00b2`; $("st2").classList.add("done");
   $("st3").classList.remove("done"); $("st3s").textContent = ""; $("befxinfo").textContent = "";
@@ -4900,12 +4986,12 @@ async function buildDomain() {
 }
 async function buildEdgefx() {
   busy(true, "Building the size functions...");
-  let r;
-  try { r = await post("/api/build/edgefx", buildRequest()); } catch (e) { r = { ok: false, message: String(e) }; }
+  let r; const sig = buildSigs();
+  try { r = await post("/api/build/edgefx", { ...buildRequest(), page: pageState({ domain: S.built.domain, efx: sig.efx }) }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (r.ok) { dropGenerated(["edgefx"]); for (const info of r.layers) await installLayer(info); }
   busy(false);
   if (!r.ok) { toast("Could not build the size function: " + r.message, "err"); logLine(r.message); return; }
-  S.build.efx = true; S.sizeFlags = null; S.hf = null; S.builtInputs = snapshotInputs(); $("hfinfo").textContent = ""; renderEfxLegend();
+  S.built.efx = sig.efx; S.build.efx = true; for (const id of ["st3s", "befxinfo"]) $(id).style.display = ""; S.sizeFlags = null; S.hf = null; S.builtInputs = snapshotInputs(); $("hfinfo").textContent = ""; renderEfxLegend();
   S.meta = await (await fetch("/api/meta")).json(); buildControls();
   $("befxinfo").innerHTML = `Element sizes from <b>${Math.round(r.h_min).toLocaleString()}</b> to <b>${Math.round(r.h_max).toLocaleString()} m</b>; about <b>${r.estimate_nodes.toLocaleString()}</b> nodes expected (${r.seconds.toFixed(1)} s).<br>` + r.notes.join("<br>");
   $("st3s").textContent = `~${r.estimate_nodes.toLocaleString()} nodes`; $("st3").classList.add("done"); S.everBuilt.efx = true;
@@ -4916,7 +5002,8 @@ async function buildEdgefx() {
 async function generateMesh() {
   if (S.meta.has_mesh && S.meta.can_undo && !confirm("Replace the mesh in the viewer (and its undo history) with a newly generated one?")) return;
   const sets = S.hf && S.hf.sets && S.hf.sets.length && S.genSets ? [...S.genSets.on] : undefined;
-  const r = await post("/api/build/generate", { itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, bc: $("gbc").checked ? "domain" : "none",
+  S.genSig = buildSigs().con;
+  const r = await post("/api/build/generate", { nests: buildRequest().nests, page: pageState(S.built), itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, bc: $("gbc").checked ? "domain" : "none",
     collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, sets, name: genName(), folder: genFolder() });
   if (!r.ok) { toast(r.message, "err"); return; }
   S.build.running = true; S.build.stopping = null; S.build.job = null; updateButtons(); $("genlog").innerHTML = ""; genStrip({}); $("st4s").textContent = "running";
@@ -4938,7 +5025,7 @@ async function pollJob() {
   if (j.constraints) { if (!S.hf) S.hf = { points: [], chains: [], dropped: [], conflicts: [], h: [], stats: {}, per_layer: [] };
     S.hf.missing = j.constraints.missing; renderHfInfo(); }
   await reloadMesh(true);
-  if (S.builtInputs) S.recipe = { ...S.builtInputs, when: new Date().toISOString(), nodes: S.meta.nodes, elements: S.meta.elements, version: S.meta.version };
+  if (S.builtInputs) S.recipe = { ...S.builtInputs, sig: S.genSig, when: new Date().toISOString(), nodes: S.meta.nodes, elements: S.meta.elements, version: S.meta.version }; keepRecipe();
   S.recipeOnly = false;
   if (res.saved) { S.save = { path: res.path, renumber: true, format: null, constraints: true }; S.savedVersion = S.meta.version; rememberDir("mesh", res.path.replace(/[\\/][^\\/]*$/, "")); markUnsaved(); }
   await loadBcLayers();
@@ -4971,7 +5058,7 @@ $("bestimate").onclick = estimateNodes;
 $("bedgefx").onclick = buildEdgefx;
 $("bgen").onclick = generateMesh;
 $("ninvert").onchange = staleDomain;
-$("nblend").onchange = () => { const b = $("nblend").value === "blend"; $("nblendrow").style.display = b ? "flex" : "none"; $("nblendhint").style.display = b ? "block" : "none"; S.build.efx = false; updateButtons(); };
+$("nblend").onchange = () => { const b = $("nblend").value === "blend"; $("nblendrow").style.display = b ? "flex" : "none"; $("nblendhint").style.display = b ? "block" : "none"; syncBuild(); };
 $("goimprove").onclick = () => setStage(2);
 $("gobathy").onclick = () => { setStage(2); openSection("i-bathy"); if (!demLayers().length) toast("Add an elevation model first (Add data\u2026).", ""); };
 $("gobc").onclick = () => { setStage(2); openSection("i-bc"); };
@@ -5842,7 +5929,7 @@ $("openmesh").onclick = () => openBrowser({ kind: "mesh", mode: "open", title: "
     busy(true, "Reading " + p.split(/[\\/]/).pop() + "...");
     let r; try { r = await post("/api/open", { path: p }); } catch (e) { r = { ok: false, message: String(e) }; }
     if (!r.ok) { busy(false); toast("Could not open the mesh: " + r.message, "err"); return; }
-    S.recipe = null; S.recipeOnly = false;
+    S.recipe = null; S.recipeOnly = false; keepRecipe();
     await reloadMesh(true); S.save = null; S.savedVersion = S.meta.version; markUnsaved(); renderLayerList();
     busy(false); logLine(r.message); toast(r.message, "ok"); setStage(2);
   } });
@@ -5994,26 +6081,26 @@ async function openProject(path) {
     const f = st.forms || {}; setFormValues(f.build); setFormValues(f.improve); setFormValues(f.display); if (+$("f15nws").value) windCheck();
     $("nblend").onchange && $("nblend").onchange();
     if (st.bc_type) { S.bcType = st.bc_type; document.querySelectorAll(".bct").forEach(x => x.classList.toggle("on", x.dataset.t === S.bcType)); }
-    S.build.domain = false; S.build.efx = false;
+    S.built = { domain: null, efx: null, con: null }; S.build.domain = false; S.build.efx = false; S.build.restored = false; S.mstale = { hid: null, shownFor: null };
     ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
     renderNests(); afterLayersChanged(); updateButtons();
     S.project = path; showProjectName();
     S.save = st.mesh_save || null; S.savedVersion = S.meta.version; S.projectVersion = S.meta.version; markUnsaved();
     S.shapes = {};
     for (const [k, v] of Object.entries(st.shapes || {})) { const id = map(k); if (id !== null && id !== "extent" && S.layerGL.has(+id)) S.shapes[+id] = v; }
-    S.recipe = null; S.recipeOnly = false;
+    S.recipe = null; S.recipeOnly = false; keepRecipe();
     if (st.recipe && S.meta.has_mesh) {          // the inputs the mesh was made from, with this session's layer ids
       const R = st.recipe, mp = (id) => map(id);
       const nests = (R.nests || []).map(n => ({ ...n, outline: mp(n.outline) ?? "extent", dems: (n.dems || []).map(mp).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.constraints ? { constraints: n.constraints.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}) }));
       const inputs = (R.inputs || []).map(x => { const id = mp(x.id); return { ...x, id: id === null || id === "extent" ? -1 - Math.abs(+x.id) : +id }; });
       const stack = R.stack === undefined ? undefined : R.stack.map(mp).filter(v => v !== null && v !== "extent").map(Number);
-      S.recipe = { ...R, inputs, nests, nestsSig: nestSig(nests), stack, version: S.meta.version };
+      S.recipe = { ...R, sig: undefined, inputs, nests, nestsSig: nestSig(nests), stack, version: S.meta.version };
       for (const x of inputs) { const L = S.layerGL.get(+x.id); if (!L) continue;
         // a signature from this session (layer ids for elevation models changed when reopened)
         if (L.info.kind === "raster") x.sig = JSON.stringify(nests.map((n, k) => n.enabled && n.dems.map(Number).includes(+x.id) ? k + 1 : 0).filter(Boolean));
       }
     }
-    busy(false);
+    S.build.restored = true; busy(false);
     if (S.meta.has_mesh && S.meta.has_boundaries) await loadBcLayers();
     // rebuild what was built (domain and size function), then go back to where the work was
     if (st.built && st.built.domain && S.nests.length) { await buildDomain(); if (st.built.efx && S.build.domain) await buildEdgefx(); }
@@ -6066,10 +6153,10 @@ async function clearMesh(everything) {
   if (!r.ok) { toast(r.message, "err"); return; }
   setMode(null); if (S.measure) setMeasure(false); stopBcPick();
   S.walk = null; S.walkTris = null; S.sizeFlags = null; S.picked = null; S.hover = null; S.save = null; S.base = null; S.beforeLast = null; S.lastSum = null;
-  dropGenerated(["bc"]); S.recipe = null; S.recipeOnly = false;
+  dropGenerated(["bc"]); S.recipe = null; S.recipeOnly = false; keepRecipe();
   if (everything) {
-    for (const id of [...S.layerGL.keys()]) dropLayer(id);
-    S.nests = []; S.curNest = 0; S.build.domain = false; S.build.efx = false; S.hf = null; S.smoothPreview = null; S.shapes = {}; S.shape = null; renderShapeCard();
+    dropGenerated(["prepared", "region", "edgefx"]); for (const id of [...S.layerGL.keys()]) dropLayer(id);
+    S.built = { domain: null, efx: null, con: null }; S.nests = []; S.curNest = 0; S.build.domain = false; S.build.efx = false; S.hf = null; S.smoothPreview = null; S.shapes = {}; S.shape = null; renderShapeCard();
     ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
     S.project = null; showProjectName(); renderNests();
   }
@@ -6264,7 +6351,7 @@ async function init() {
   updateMeta(); buildControls(); setColormap();
   initCats();
   for (const info of await (await fetch("/api/layers")).json()) await installLayer(info);      // layers given on the command line
-  afterLayersChanged();
+  afterLayersChanged(); await restoreBuild();
   setStage(S.meta.has_mesh ? 2 : 1); setMode(null);
   if (S.meta.has_mesh) {
     fitTo(S.meta.bbox);

@@ -228,6 +228,23 @@ nest (h0, outline, shorelines, smoothing) or an input puts crosses on Nests and 
 a size setting puts one on Mesh size; Generate mesh gets one when the inputs or nest settings differ from those
 the current mesh was made with (the mesh's own record under the Mesh layer lists what changed).
 
+**Out-of-date results leave the map at once**, and the Layers panel with it, so what you see always belongs to the
+settings in the panel:
+
+| Change | What leaves |
+|---|---|
+| a nest or an input (h0, outline, shoreline, weir) | meshing boundary, meshing region, size function, constraint sets |
+| a mesh size | size function, constraint sets |
+| a constraint line, its nests, the collar | constraint sets |
+
+A message names what left. **Put the setting back (or undo the edit of a line) and it all returns, with nothing built
+again.** Building again replaces it. A **mesh** made with other settings is only *hidden* while you build, never
+deleted: its row says *made with other settings*, ticking the row shows it, and so does the Improve stage. A mesh opened
+from a file is left alone. A constraint set with **hand edits** stays listed in step 4 with their number; to use an
+out-of-date set as it is, tick it under Generate mesh, which also shows it on the map. Changing a nest's name, or which
+nests a constraint line applies in, does not ask for a new domain. Reloading the page brings back the nests and
+settings of the last build with its results; changes made after that build are lost.
+
 **The mesh layer** (its &#8943;) has the mesh's **name**, also reached by double-clicking the name in the layer
 list; it is the title line written in fort.14, SCHISM hgrid and 2dm files and is kept by projects, and a rename
 can be undone. **Show** chooses what is drawn: *colour and edges*, *edges only*, *edge lengths only* (no fill, no

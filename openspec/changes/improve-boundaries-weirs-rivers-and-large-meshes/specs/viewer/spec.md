@@ -9,7 +9,8 @@ the Layers panel, with no refresh by the user:
 A generated mesh that no longer matches SHALL be hidden and marked out of date, but never deleted; its row stays so it
 can be shown again. Layers that do not depend on the change SHALL stay as they were. A rebuilt step SHALL show its new
 layers. If the change is taken back before a rebuild, the earlier results SHALL return without one. A mesh opened from a
-file SHALL NOT be affected.
+file SHALL NOT be affected. After a page reload the settings of the last build SHALL be back with the results made from
+them.
 
 #### Scenario: h0 changed
 - **WHEN** everything is built and nest 2's h0 is changed
@@ -23,6 +24,10 @@ file SHALL NOT be affected.
 #### Scenario: Sizes only
 - **WHEN** the gradation is changed
 - **THEN** the meshing boundary stays on the map and the size function leaves it
+
+#### Scenario: Edit undone
+- **WHEN** a point of a line used by the last build is moved and the move is undone
+- **THEN** the results made from that line leave the map and then return, with nothing rebuilt
 
 ### Requirement: Status strip
 While any action runs, the system SHALL show a strip at the top of the panel being used, and of any open dialog, with the

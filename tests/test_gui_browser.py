@@ -245,6 +245,10 @@ def test_constraint_step():
     run_part("constraint_step", _constraint_state())
 
 
+def test_out_of_date_results_leave_the_map():
+    run_part("stale_results", _constraint_state())
+
+
 def test_constraint_edit():
     run_part("constraint_edit", _constraint_state())
 

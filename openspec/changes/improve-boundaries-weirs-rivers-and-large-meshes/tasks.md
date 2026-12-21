@@ -46,9 +46,10 @@ commit per part.
 - [x] E5 Mesh name field; automatic saving; same stem for every file; no overwriting
 
 ## F. Out-of-date results
-- [ ] F1 One dependency list with a fingerprint of each step's inputs, on the server
-- [ ] F2 Hide, restore on taking back, replace on rebuild; mesh hidden, not deleted (decision 1)
-- [ ] F3 Tests for each step and for hand-edited constraint sets; page reload while out of date
+- [x] F1 One dependency list with a fingerprint of each step's inputs (made in the viewer from the request it would
+  send; the server numbers the edits of each line layer, so an undone edit is recognised)
+- [x] F2 Hide, restore on taking back, replace on rebuild; mesh hidden, not deleted (decision 1)
+- [x] F3 Tests for each step and for hand-edited constraint sets; page reload while out of date
 
 ## G. Small fixes
 - [ ] G1 Add node tool (element, inner edge, mesh edge); boundaries and constraints updated

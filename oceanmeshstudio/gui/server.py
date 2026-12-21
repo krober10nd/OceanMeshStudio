@@ -1289,6 +1289,10 @@ class State:
                 self.dem_order = [i for i in self.dem_order if i != lid] or None
             if self.build.get("nests") is not None:
                 self.build["nests"] = self.clean_nests(self.build["nests"], lid)
+            if self.build.get("page"):                     # what a page reload brings back
+                pg = self.build["page"]
+                pg["nests"] = self.clean_nests(pg.get("nests") or [], lid)
+                (pg.get("layers") or {}).pop(str(lid), None)
             for sid in [sid for sid, st in self.nest_plan.items() if st.get("layer") == lid]:
                 self.nest_plan.pop(sid)
             name = L.name
@@ -1814,7 +1818,7 @@ class State:
             t1 = time.time()
             layers.append(self._mask_layer(D))
             tm["region image"] = time.time() - t1
-            self.build.update(domain=D, efx=None, invert=D.invert, nests=req.get("nests"))
+            self.build.update(domain=D, efx=None, invert=D.invert, nests=req.get("nests"), page=req.get("page"))
             self._made_from(layers, self._req_inputs(req, ("outline", "shorelines", "dems", "weirs")), "domain")
             self.build["weir_issues"] = check_weirs(D)
             notes = [f"nest {k + 1} ({d.nest.name}): " + "; ".join(d.notes) for k, d in enumerate(D.data)] + D.notes
@@ -2764,13 +2768,20 @@ class State:
                 else:
                     return {"ok": False, "message": f"unknown edit {op!r}"}
                 hist.append(self._replace_parts(L, {k: pieces}))
-            del hist[:-100]
+            ids = L.__dict__.setdefault("_edit_ids", [])
+            if op == "undo":
+                if ids:
+                    ids.pop()
+            else:
+                L._edit_seq = L.__dict__.get("_edit_seq", 0) + 1
+                ids.append(L._edit_seq)
+            if len(ids) > 100:
+                L._edit_base = ids[-101]                   # the state the oldest undo still leads back to
+            del hist[:-100], ids[:-100]
+            L.info["geom"] = ids[-1] if ids else L.__dict__.get("_edit_base", 0)
             if op != "move_selection":
                 L._selection = {}                          # indexes change with every other edit
             feeds = self._layer_feeds(L)
-            if "constraints" in feeds:                    # sets made from it are out of date
-                for r in (self.build.get("csets") or {}).get("sets", []):
-                    r["built"] = None
             L.edited = True
             L.saved_edits = False
             self._pack_lines(L, L.info)
@@ -3068,7 +3079,7 @@ class State:
             if errs:
                 return {"ok": False, "message": "Size settings to fix first: " + "; ".join(errs), "checks": chk}
             t0 = time.time()
-            specs = req.get("nests") or []
+            specs = [s for s in req.get("nests") or [] if s.get("enabled", True)]       # a domain holds the nests in use only
             feats = [(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in req.get("features", [])]
             chans = self._lines(req.get("channels"))
             for d, s in zip(D.data, specs):            # sizing options may have changed since the domain was built
@@ -3084,6 +3095,7 @@ class State:
             S = EF.build_size(D, blend=req.get("blend", "gradation"), blend_width=None if bw in (None, "") else float(bw),
                               blend_power=float(req.get("blend_power") or 1.0))
             self.build["efx"] = S
+            self.build["page"] = req.get("page") or self.build.get("page")
             self.build.pop("constraints", None)           # constraint sets stay, marked out of date
             self.fields.pop("size_ratio", None)
             self._drop_generated(("edgefx",))
@@ -3398,7 +3410,25 @@ class State:
 
     def _cset_stale(self, rec):
         D, S = self.build.get("domain"), self.build.get("efx")
-        return rec.get("built") is None or D is None or S is None or rec["built"] != (id(D), id(S))
+        return rec.get("built") is None or D is None or S is None or rec["built"] != (id(D), id(S)) or \
+            rec.get("geom", self._constraint_geoms(D)) != self._constraint_geoms(D)
+
+    def _constraint_geoms(self, D):
+        """Which constraint lines the nests of a domain hold, and the edit each of them is at: a constraint set made
+        from others is out of date (and up to date again once the edit is undone or the tick put back)."""
+        ids = {id(L): i for i, L in self.layers.items()}
+        return tuple(tuple(sorted((ids.get(id(L), -1), int(L.info.get("geom") or 0)) for L in d.nest.constraints)) for d in D.data)
+
+    def _use_constraints(self, D, req):
+        """The constraint layers ticked per nest now (they may have changed since the domain was built, which does not
+        depend on them)."""
+        if req.get("page"):
+            self.build["page"] = req["page"]
+        specs = [s for s in req.get("nests") or [] if s.get("enabled", True)]
+        if len(specs) == len(D.data):
+            for d, s in zip(D.data, specs):
+                if s.get("constraints") is not None:
+                    d.nest.constraints = self._lines(s["constraints"])
 
     def _cset_payload(self, message=""):
         """Everything the page draws and lists: each set's nodes, segments and flags, and (from the last build)
@@ -3406,7 +3436,7 @@ class State:
         from ..constraints import check_set, chains_as_lines
         C = self._csets()
         D, S = self.build.get("domain"), self.build.get("efx")
-        sets, chains, closed, points, hh = [], [], [], [], []
+        sets, chains, closed, points, hh, chain_nest = [], [], [], [], [], []
         for rec in C["sets"]:
             ll = np.asarray(rec["ll"], float)
             mm = lonlat_to_merc(ll[:, 0], ll[:, 1]) if len(ll) else np.zeros((0, 2))
@@ -3419,6 +3449,7 @@ class State:
                 for ln in chains_as_lines(cs):
                     chains.append(mm[ln].round(10).tolist())
                     closed.append(False)
+                    chain_nest.append(int(rec["nest"]))
                 k = D.data[0].grid.scale_factor(cs.points)
                 hh.extend((np.asarray(rec["h"], float) / np.maximum(k, 1e-12)).round(2).tolist())
             else:
@@ -3431,7 +3462,7 @@ class State:
                          "can_undo": bool(rec.get("undo")), "can_redo": bool(rec.get("redo"))})
         st = dict(C.get("stats") or {})
         st.update(points=int(sum(s["points"] for s in sets)), segments=int(sum(s["segments"] for s in sets)), chains=len(chains))
-        return {"ok": True, "message": message, "sets": sets, "stats": st, "chains": chains, "closed": closed,
+        return {"ok": True, "message": message, "sets": sets, "stats": st, "chains": chains, "closed": closed, "chain_nest": chain_nest,
                 "points": points, "h": hh, "conflicts": C.get("conflicts", []), "collar": C["collar"],
                 "dropped": C.get("pieces", []), "per_layer": C.get("per_layer", []),
                 "can_restore": bool(C.get("deleted")), "none": bool(C.get("none"))}
@@ -3450,6 +3481,7 @@ class State:
                 return {"ok": False, "confirm": True, "edits": edited,
                         "message": f"Discard {edited:,} hand edit{'s' if edited != 1 else ''}? Rebuilding replaces the edited constraint sets."}
             t0 = time.time()
+            self._use_constraints(D, req)
             collar = float(req.get("collar") or 0.5)
             clean = bool(req.get("clean", True))
             cs = build_constraints(D, S, collar=collar, clean=clean)
@@ -3464,7 +3496,7 @@ class State:
                 qll = D.to_lonlat(Q)
                 pieces.append({"reason": FATES[f], "layer": name, "pts": lonlat_to_merc(qll[:, 0], qll[:, 1]).round(10).tolist()})
             C["pieces"] = pieces
-            C["sets"] = [dict(self._rec_from(sub, D, k), built=(id(D), id(S))) for k, sub in split_by_nest(cs, D)]
+            C["sets"] = [dict(self._rec_from(sub, D, k), built=(id(D), id(S)), geom=self._constraint_geoms(D)) for k, sub in split_by_nest(cs, D)]
             self.build["constraints"] = (D, S, (collar, clean), cs)
             if not st["chains_in"]:
                 n = sum(w.ok for w in D.all_weirs())
@@ -3617,7 +3649,7 @@ class State:
             C = self._csets()
             rec = self._cset_rec({"nest": k})
             if rec is None:
-                rec = {"nest": k, "edited": 0, "undo": [], "redo": [], "built": (id(D), id(S)) if S is not None else None,
+                rec = {"nest": k, "edited": 0, "undo": [], "redo": [], "built": (id(D), id(S)) if S is not None else None, "geom": self._constraint_geoms(D),
                        "ll": np.zeros((0, 2)), "segs": np.zeros((0, 2), np.int64), "h": np.zeros(0)}
                 C["sets"].append(rec)
                 C["sets"].sort(key=lambda r: r["nest"])
@@ -3849,6 +3881,7 @@ class State:
                 except ValueError as e:
                     return {"ok": False, "message": str(e)}
             folder = self.mesh_folder(req.get("folder"))
+            self._use_constraints(D, req)
             CANCEL.clear()
             job = {"running": True, "log": [], "progress": 0.0, "error": None, "done": False, "messages": [], "live": None,
                    "eta": None, "stage": "iterations", "t0": time.time()}
@@ -5273,6 +5306,14 @@ def make_handler(state: State):
                     return self._json(state.bc_path(req))
                 if path == "/api/bc/assign":
                     return self._json(state.bc_assign(req))
+                if path == "/api/build/state":            # a page reload: the settings of the last build
+                    with state.lock:
+                        return self._json({"ok": True, "recipe": state.build.get("recipe"), "page": state.build.get("page") if state.build.get("domain") is not None else None,
+                                           "efx": state.build.get("efx") is not None, **state.weirs_info()})
+                if path == "/api/build/recipe":
+                    with state.lock:
+                        state.build["recipe"] = req.get("recipe")
+                    return self._json({"ok": True})
                 if path == "/api/weirs":
                     with state.lock:
                         return self._json({"ok": True, **state.weirs_info()})
