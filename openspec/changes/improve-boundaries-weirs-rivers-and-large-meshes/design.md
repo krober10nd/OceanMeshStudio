@@ -1,0 +1,100 @@
+# Design
+
+## A. Deleting boundaries
+- `boundary.delete_strings(mesh, which)`; `which` is a list of string indexes, a type, or "all". It edits
+  `Mesh.boundaries` directly, not through `loop_codes`, so an imported string that does not follow a loop can go too.
+- Labels only: nodes, elements and the gap of a weir stay. Weir pairs hold crest heights, so "all" leaves them unless
+  "weirs too" is ticked. A river's discharge goes with it and returns on Undo.
+- Indexes are valid for one mesh version; the page sends the version and a mismatch reloads the list.
+- `_bc_layers` gets a "river boundaries" group (#2f6fd6, as the button). Type 32 joins the river types in
+  `_code_name`.
+
+## B. Selecting and moving points
+- While editing, the default tool is **Select and move**: drag on empty map draws a box, drag on a selected point moves
+  the selection, drag on an unselected point moves that point alone, as now. Space pans.
+- The server holds the selection (part and index arrays); `/api/vector/edit` gains `select_box`, `select_clear`,
+  `move_selection` (dx, dy in map units) and `delete_selection`. Any other edit clears it, since indexes change.
+- The shift is applied in map (Mercator) coordinates, so what was dragged is what is kept. A ring's repeated first and
+  last points move together. One move is one undo step, using the existing `_replace_parts`.
+- After a move, only the moved segments are checked for crossings; crossings are marked, not refused.
+- **Add points**: one click on a line inserts a point there; a click beyond an open line's end extends it. Double-click
+  keeps working.
+- Applies to every line layer (shorelines, outlines, constraint lines, weir crests). Constraint sets keep their own
+  editor.
+
+## C. Weirs
+Follows OceanMesh2D (`GenerateWeirGeometry.m`, `geodata.m`, `edgefx.m`, `meshgen.m`): a weir is a thin artificial island
+with paired points on both faces and one point at each tip (a knife edge), all face edges fixed, and element size near
+the weir set to the spacing along it.
+
+- **The cause:** near a weir the exact distance must be used whatever the grid says. `Domain.sdf` marks points within a
+  band of any weir crest (a tree of crest points) as near. A finer grid was rejected: a 5 m weir in a 1 km nest would
+  need cells 200 times smaller.
+- **One geometry.** Faces are now made twice, in `domain.py` (fine spacing) and `meshgen.py` (size spacing), so the hole
+  and the fixed points differ on bends. One function makes the paired points, used for the hole, the constraint edges
+  and the type 24 pairs. Offsets at bends use the mitre, limited where the bend is sharp.
+- **Constraint set.** Step 4 adds each weir's faces to its nest's set with kind `weir`; the cleaning that drops
+  constraints near the meshing boundary skips them, as a weir is itself a boundary. Moving a face node by hand moves
+  its partner. A weir not in a ticked set is not built, and the log says so.
+- **Checks** (`constraints.check_weirs`, run at the domain and constraints steps): weir crossing or closer than one
+  spacing to another weir; crossing itself; crossing a constraint line, the shoreline or a nest's edge; shorter than
+  three spacings; a bend too sharp for its width; wider than its spacing allows. The first four are errors.
+- Paper: the 2019 paper could not be opened here (fetch limit), so this part rests on the OceanMesh2D code (754d69a),
+  including Example 5b (Jamaica Bay). Compare with the paper before building.
+
+## D. Rivers
+- As `Riverflux_distribution.m`: a node's share of the discharge is its flow area (trapezoids over half of each
+  neighbouring edge, from depth) over the total; flux per metre is its share divided by its width.
+- fort.20 is the time step, then one value per node per time, for flux boundaries in fort.14 order. fort.15 gets
+  NFFR = 0. Both are written from the same mesh in one action because the order must match.
+- Better than the original: real dates (it reads only the hour or day column), any even or uneven interval
+  (interpolated to the chosen step), and series tied to the boundary by name, not column order.
+- Input: comma-separated `year,month,day,hour,minute,second,flow...` (OceanMesh2D's file) or `date,flow...`; m3/s,
+  positive into the mesh. Times are UTC unless an offset is given.
+- Refused: a dry node (depth zero or less) on a river; a series that does not cover the run.
+- Discharge is stored on the boundary string and follows it through merge, remesh and renumbering; saved in the project.
+
+## E. Generation
+- `cancel` gains a second level: "after this iteration" and "now". The loop reads the first at its end and goes straight
+  to the final triangulation, constraint recovery and orientation, skipping cleaning unless asked.
+- "Now" is also checked between nests, inside distance and size evaluation (in blocks) and between cleaning patches. One
+  scipy triangulation cannot be interrupted, so the wait can be as long as one triangulation; the strip says "Stopping:
+  waiting for the triangulation to finish". Running it in a separate process was rejected for memory.
+- Estimate: predicted nodes (existing estimate) x iterations x seconds per node per iteration. The rate comes from this
+  computer's earlier runs in the cache folder, else a trial of about a second. Shown as a range and as "at most",
+  because generation can stop early at the quality target.
+- Name: a field in step 5, filled from the project. The file is `<name>.14` in the project's folder (else the last used
+  folder); an existing file is never replaced: `<name>_2.14`. Constraints, fort.13, 15 and 20 use the same stem.
+
+## F. Out-of-date results
+- One dependency list: inputs -> domain -> size function -> constraint sets -> mesh. A change hides everything after it.
+- Results are taken off the map and panel at once but kept in memory until rebuilt. If the setting goes back to what
+  they were built with, they return without a rebuild, so a mistyped h0 does not cost a long build.
+- Constraint sets with hand edits are kept and named in step 4 ("14 hand edits kept; rebuild or use anyway"), as the
+  constraints spec promises.
+
+## G. Small fixes
+- Add node: inside an element, 3 new elements; on an inner edge, 4; on the mesh's edge, 2, and boundary strings and
+  constraint segments gain the node. Depths and attributes are interpolated. A weir face is refused.
+- Bilinear samples single points, so where elements are much coarser than the elevation model it misses what lies
+  between nodes; the panel says so and offers cell averaging when the median element is over 4 cells wide.
+- Boundary spacing colours compare the distance between points with the target h0/2: blue below 0.75 times it, green
+  near it, red over 1.5 times it.
+
+## J. Large meshes
+- A work area is a mesh of the elements in view (plus two rings held fixed), with maps to the full mesh. Every existing
+  tool runs on it unchanged. Because its rim is fixed, putting it back replaces those elements and renumbers only new
+  or removed nodes: no whole-mesh check, only the changed drawing tiles.
+- Moving on puts the area back and opens the new view. Undo holds the changed parts, not whole meshes.
+- Work areas are limited to 200,000 elements; a larger view asks to zoom in.
+- Measure first (tasks J1): the order of work follows the profile, not this guess.
+
+## K. Global meshes
+- As Example 7: extent -180 to 180 and -89 to 90, 4 to 20 km, stereographic for meshing, Robinson for drawing.
+- One stereographic plane centred on the North Pole holds the whole ocean without a seam: the point it cannot show, the
+  South Pole, is on land. It keeps angles, so triangles keep their shape; target sizes are multiplied by its scale.
+- The plane's scale reaches about 15 at 60 degrees south, so one even h0/2 grid there is far too large. Distance and
+  size are held on two grids, north and south, each centred on its own pole and meeting at the equator with an overlap.
+  At 2 km cells that is about 160 million cells each, so tiles are needed; the trial (K1) sets the limit.
+- Elements that cross 180 degrees keep ordinary longitudes in files. Lengths, areas, quality, the size check and drawing
+  take longitude differences the short way round. A node on the pole is handled in the plane.
