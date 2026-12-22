@@ -435,3 +435,12 @@ def test_a_fine_globe_asks_first_and_never_refuses(monkeypatch):
     r = s.build_domain(req)
     assert not r["ok"] and r["confirm"] and s.build.get("domain") is None
     assert s.build_domain({**req, "go_ahead": True})["ok"] and s.build["domain"].whole_globe
+
+
+def test_labels_of_a_view_without_ends():
+    """A sphere seen from far out has no box: the page sends nulls."""
+    from oceanmeshstudio.gui.server import State
+    from test_boundary_delete import plate
+    s = State(plate(8), "a.14")
+    all_ = [None, None, None, None]
+    assert s.edge_labels(all_)["ok"] and s.labels(all_)["ok"]

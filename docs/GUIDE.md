@@ -996,7 +996,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
-tests/      python -m pytest -q   (503 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (504 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

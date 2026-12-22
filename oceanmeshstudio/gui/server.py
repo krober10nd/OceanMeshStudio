@@ -170,6 +170,11 @@ def shared_edges(tri, n_nodes):
     return np.c_[o[k] % len(t), o[k + 1] % len(t)] if len(t) else np.zeros((0, 2), np.int64)
 
 
+def _whole_box(bbox):
+    """A view's box; sides without an end (a sphere seen from far out: sent as null) reach everywhere."""
+    return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
+
+
 class State(LocalEdits):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
@@ -1041,6 +1046,7 @@ class State(LocalEdits):
         return n
 
     def labels(self, bbox, name="quality", limit=4000):
+        bbox = _whole_box(bbox)
         if self._in_view_estimate(bbox) > 3 * limit:        # far too many: answer at once
             return {"ok": False, "count": int(self._in_view_estimate(bbox))}
         x0, y0, x1, y1 = bbox
@@ -1080,7 +1086,7 @@ class State(LocalEdits):
 
     def edge_labels(self, bbox, limit=6000):
         """The edges of the elements in view with their lengths (metres), for drawing along the edges."""
-        x0, y0, x1, y1 = bbox
+        x0, y0, x1, y1 = _whole_box(bbox)
         es = []
         total = 0
         for c, b in enumerate(self.chunk_box):
