@@ -84,9 +84,16 @@ dragged, hide its far side, and keep the place under the pointer when zooming. E
 
 ### Requirement: Start dialog
 While nothing is open the start dialog SHALL lead to adding data and to opening a mesh, and hold nothing else. The whole-globe nest SHALL
-be offered with the other ways to add a nest, in step 2. The README and the top of the guide SHALL show whole-globe meshes and the
+be offered with the other ways to add a nest, in step 2. The README and the top of the guide SHALL lead with a mesh on the sphere, and show whole-globe meshes and the
 control over how smoothly nests join, the latter with one domain and nest meshed at several growth rates side by side.
 
 #### Scenario: Whole globe round nests already made
 - **WHEN** "+ Nest: whole globe" is pressed with two nests in the list
 - **THEN** it becomes nest 1 and the two become nests 2 and 3
+
+### Requirement: Large line layers
+Line layers SHALL be drawn from copies without the points that would fall within half a pixel of the one before, and only where in view. Meshing SHALL use all points.
+
+#### Scenario: Turning the sphere
+- **WHEN** the sphere is turned with a shoreline of 3.5 million points
+- **THEN** a frame takes less than a tenth of what drawing every point takes

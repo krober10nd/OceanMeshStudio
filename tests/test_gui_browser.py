@@ -453,6 +453,15 @@ def test_part_k_whole_globe_and_projections(monkeypatch, tmp_path):
     run_part("globe", s)
 
 
+def test_domains_anywhere(monkeypatch, tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_globe import world
+    monkeypatch.setenv("OUT_DIR", str(tmp_path))
+    s = State(None, None)
+    s._register_layer(world(), role="shoreline")
+    run_part("domains_anywhere", s)
+
+
 def test_part_k_map_in_the_coordinate_system_of_the_mesh():
     import json
     import numpy as np

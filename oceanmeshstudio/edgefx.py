@@ -113,7 +113,10 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
     shore_src = np.zeros(G.shape, bool)
     lines = list(D.land) + list(D.open_lines)
     if lines:
-        shore_src |= mark_points(G, densify(lines, G.dx * 0.5, [True] * len(D.land) + [False] * len(D.open_lines)))
+        S = densify(lines, G.dx * 0.5, [True] * len(D.land) + [False] * len(D.open_lines))
+        x0, y0, x1, y1 = G.box
+        e = 1e-3 * G.dx                                       # where land was cut at the rim of the grid there is no shore
+        shore_src |= mark_points(G, S[(S[:, 0] > x0 + e) & (S[:, 1] > y0 + e) & (S[:, 0] < x1 - e) & (S[:, 1] < y1 - e)])
     if n.source == "dem" or (n.floodplain is not None and D.z is not None):
         m = D.mask
         shore_src |= (m != np.roll(m, 1, 0)) | (m != np.roll(m, 1, 1))
@@ -340,6 +343,8 @@ class SizeField:
                 finer = D.nest_of(Dk.grid.points()).reshape(Dk.grid.shape) > k
                 own &= ~finer
             h = N.H[own].astype(float)
+            if not isinstance(Dk.grid.proj, TransverseMercator):
+                h *= Dk.grid.scale_factor()[own]
             part = float(np.sum(1.0 / (h ** 2 * math.sqrt(3) / 2))) * Dk.grid.dx ** 2
             shares.append(part)
             total += part
@@ -456,16 +461,20 @@ def size_bands(hmin, hmax, step=None, target=10):
 
 
 def quick_estimate(nests, invert=False, rate=None, width=None, budget_cells=2_000_000, progress=None):
-    """How many nodes a design will have, before meshing and quickly: the domain and size function are built
-    with every nest's h0 raised by factors f, 2f and 4f so the grids stay within `budget_cells`, and the node
-    count is carried back to the real h0 along a curve through the three (log N quadratic in log h0; N goes as
-    about h0^-1 where the coast sets the sizes and h0^-2 where h0 fills an area).  Small designs are built at
-    their own h0.  Returns a dict: nodes, per-nest nodes, the exponent p (halving every h0 multiplies the
-    nodes by about 2^p), the factors used and the seconds taken."""
+    """How many nodes a design will have, in a few seconds, before anything is built at full resolution.
+
+    A mesh of size h has about one node for every sqrt(3)/2 h^2 of area, so the nodes are the sum of 1 / (sqrt(3)/2 h^2) over the
+    domain.  The sizes are worked out exactly as asked, h0 included, but on a grid with cells f times as wide, so that there are
+    about `budget_cells` of them.  Once more at 2.5 f shows how much the grid matters, and once each with every h0 halved and doubled
+    how the count goes with h0.  (Before, h0 itself was raised and the count carried back; that came out up to three times too low
+    where largest sizes were set, and on the globe.)  Small designs are built on their own grid.
+
+    Returns a dict: nodes, per-nest nodes, half and double (the nodes with every h0 halved or doubled), off (the likely error, as a
+    fraction), factors, exact and the seconds taken."""
     import dataclasses
     import time
+    from . import globe
     from .domain import Domain
-    from .globe import make_domain
     t0 = time.time()
     say = progress or (lambda m: None)
     nests = [n for n in nests if n.enabled]
@@ -473,52 +482,42 @@ def quick_estimate(nests, invert=False, rate=None, width=None, budget_cells=2_00
         raise ValueError("no nests to estimate")
     cells = 0.0
     for n in nests:
+        if n.globe:
+            cells += globe.cost(n.h0)["cells"] / 2
+            continue
         ll = Domain._extent_points(n)
         lo, hi = ll.min(axis=0), ll.max(axis=0)
         lat = math.radians(float(np.clip((lo[1] + hi[1]) / 2, -89, 89)))
         w = (hi[0] - lo[0]) * 111_320.0 * math.cos(lat)
         h = (hi[1] - lo[1]) * 110_574.0
-        cells += max(w * h, 1.0) / (n.h0 / 2) ** 2         # uncapped: the factor must bring the real grid within budget
+        cells += max(w * h, 1.0) / (n.h0 / 2) ** 2
     f = max(1.0, math.sqrt(cells / budget_cells))
+    f = 1.0 if f < 1.25 else f
     need_dem = any(n.size is not None and n.size.needs_dem() for n in nests)
 
-    def run(k):
+    def run(k, scale=1.0):
+        """Nodes of each nest on a grid k times as coarse, every h0 times `scale`."""
         _stop_check()
-        say(f"estimating with h0 x {k:.1f}")
-        def coarser(n):                                     # a size-option h0 (preferred when set) scales with the nest's
-            sz = n.size
-            if sz is not None and getattr(sz, "h0", None):
-                sz = dataclasses.replace(sz, h0=sz.h0 * k)
-            if nests[0].globe and sz is not None:             # mid-ocean sizes matter as much as the coast: every size scales
-                up = lambda v: v * k if np.ndim(v) == 0 else [(r[0] * k, *r[1:]) for r in v]
-                sz = dataclasses.replace(sz, max_el=up(sz.max_el), max_el_ns=sz.max_el_ns * k)
-            tr = n.transition
-            if tr and tr.get("width") not in (None, ""):      # sizes and distances scale together, so the rate stays
-                tr = {**tr, "width": float(tr["width"]) * k}
-            return dataclasses.replace(n, h0=n.h0 * k, size=sz, transition=tr)
-        scaled = [coarser(n) for n in nests]
-        D = make_domain(scaled, invert=invert, need_dem=need_dem)
-        S = build_size(D, rate=rate, width=None if width is None else width * k)
-        return np.asarray(S.estimate_nodes(per_nest=True), float)
+        say(f"estimating on a grid {k:.1f} times as coarse")
 
-    if f < 1.25:
-        per = run(1.0)
-        return {"nodes": int(per.sum()), "per_nest": [int(v) for v in per], "p": None, "factors": [1.0],
-                "seconds": time.time() - t0, "exact": True}
-    ks = np.array([f, 2 * f, 4 * f])
-    levels = np.array([run(k) for k in ks])                  # (3, nests)
-
-    def extrapolate(N):
-        if (N <= 0).any():
-            return 0.0, None
-        x, y = np.log(ks), np.log(N)
-        s1, s2 = (y[1] - y[0]) / (x[1] - x[0]), (y[2] - y[1]) / (x[2] - x[1])
-        g = float(np.clip((s2 - s1) / (x[2] - x[0]), -0.5, 0.5))
-        return math.exp(y[0] + s1 * (0 - x[0]) + g * (0 - x[0]) * (0 - x[1])), float(-s1)
-    per = [extrapolate(levels[:, j])[0] for j in range(levels.shape[1])]
-    _, p = extrapolate(levels.sum(axis=1))
-    return {"nodes": int(round(sum(per))), "per_nest": [int(round(v)) for v in per], "p": p,
-            "factors": [float(k) for k in ks], "seconds": time.time() - t0, "exact": False}
+        def coarser(n):
+            z = n.size or SizeOptions()
+            h0 = float(getattr(z, "h0", None) or n.h0) * scale
+            z = dataclasses.replace(z, h0=h0)
+            if n.globe and np.ndim(z.max_el) == 0 and not math.isfinite(float(z.max_el)):
+                z = dataclasses.replace(z, max_el=globe.largest_size(n) * scale)
+            weirs = [tuple(list(w) + [None] * (4 - len(w))) for w in n.weirs]
+            weirs = [(L, c, wd or n.h0 / 2, sp or n.h0) for L, c, wd, sp in weirs]
+            return dataclasses.replace(n, h0=n.h0 * k, size=z, weirs=weirs)
+        D = globe.make_domain([coarser(n) for n in nests], invert=invert, need_dem=need_dem)
+        return np.asarray(build_size(D, rate=rate, width=width).estimate_nodes(per_nest=True), float)
+    per = run(f)
+    side = max(2.5 * f, math.sqrt(6 * cells / budget_cells))                          # the coarser grid for the comparisons
+    ref, half, double = run(side), run(side, 0.5), run(side, 2.0)
+    total, base = per.sum(), max(ref.sum(), 1.0)
+    off = 0.1 if f == 1.0 else min(0.5, max(0.15, abs(base / max(total, 1.0) - 1)))
+    return {"nodes": int(round(total)), "per_nest": [int(round(v)) for v in per], "half": int(round(total * half.sum() / base)),
+            "double": int(round(total * double.sum() / base)), "off": off, "factors": [round(f, 2)], "seconds": time.time() - t0, "exact": f == 1.0}
 
 
 # ----------------------------------------------------------------------------- settings checked against each other

@@ -309,12 +309,11 @@ class Domain:
                     _progress.advance()
         self.invert = bool(invert)
         self.notes = []
-        # projection centred on the outermost nest
+        # the plane to work on, about the middle of the outermost nest
         self.proj = proj
         if proj is None:
-            ll = self._extent_points(nests[0])
-            lo, hi = ll.min(axis=0), ll.max(axis=0)
-            self.proj = TransverseMercator(float((lo[0] + hi[0]) / 2))
+            from .globe import own_plane
+            self.proj, nests = own_plane(nests)
         self.h0 = min(n.h0 for n in nests)
         self.data = []
         for k, n in enumerate(nests):
@@ -363,7 +362,8 @@ class Domain:
         sp = n.h0 / 2.0
         notes = []
         if n.outline:
-            outline = [resample(fwd(np.asarray(r, float)), sp, True) for r in n.outline if len(r) >= 3]
+            from .globe import as_drawn                       # sides as they are drawn on the map
+            outline = [resample(fwd(as_drawn(r)), sp, True) for r in n.outline if len(r) >= 3]
         else:
             P = fwd(self._extent_points(n))
             b = np.r_[P.min(0), P.max(0)]
@@ -454,7 +454,9 @@ class Domain:
                 if len(part) < 2:
                     continue
                 name = str(getattr(L, "name", "weir")) + (f", line {j + 1}" if len(lines) > 1 else "")
-                weirs.append(make_weir(fwd(np.asarray(part, float)[:, :2]), width, 1.0 if crest is None else crest, spacing,
+                W = fwd(np.asarray(part, float)[:, :2])
+                k = 1.0 if isinstance(self.proj, TransverseMercator) else float(self.proj.scale(W.mean(axis=0)))      # metres on the plane
+                weirs.append(make_weir(W, k * width, 1.0 if crest is None else crest, k * spacing,
                                        name, L if hasattr(L, "parts") else None, j))
         # cut out like islands, with edges short enough for the search by midpoints used by the signed distance
         weir_rings = [subdivide(w.ring, min(sp, 0.5 * w.spacing)) for w in weirs if w.ok]
@@ -645,8 +647,27 @@ class Domain:
     def boundary_lines_lonlat(self):
         """The boundary as polylines in longitude/latitude (for display)."""
         segs = np.stack([self.A, self.B], axis=1)
-        lines = link_segments(segs, tol=1e-6 * self.h0)
-        return [self.proj.inverse(l[:, 0], l[:, 1]) for l in lines]
+        lines = [self.proj.inverse(l[:, 0], l[:, 1]) for l in link_segments(segs, tol=1e-6 * self.h0)]
+        from .globe import _winds, cut_at_180
+        if isinstance(self.proj, TransverseMercator) or not any(_winds(self.proj.inverse(r[:, 0], r[:, 1])) for r in self.data[0].outline):
+            return lines                                       # (longitudes run on evenly over it, past 180 too)
+        return [q for l in lines for q in cut_at_180(l)]
+
+    def lonlat_box(self):
+        """Corners of what a picture of the domain shows: its outlines, or all longitudes when it holds a pole."""
+        from .globe import _winds
+        R = [self.proj.inverse(r[:, 0], r[:, 1]) for D in self.data[:1] for r in D.outline]
+        P = np.vstack(R)
+        lo, hi = P.min(axis=0), P.max(axis=0)
+        if any(_winds(r) for r in R):
+            north = P[:, 1].mean() > 0
+            return np.array([-180.0, lo[1] if north else -89.0]), np.array([180.0, 89.0 if north else hi[1]])
+        m = 0.02 * (hi - lo)
+        return np.maximum(lo - m, [-1e3, -89]), np.minimum(hi + m, [1e3, 89])
+
+    @property
+    def weir_stretch(self):
+        return [1.0 if isinstance(self.proj, TransverseMercator) else float(self.proj.scale(w.crest.mean(axis=0))) for w in self.all_weirs()]
 
     # -- queries
     def grid_of(self, P):
@@ -754,7 +775,7 @@ class Domain:
                 P = np.c_[D.grid.xs[ix[xx]], D.grid.ys[iy[yy]]]
                 inn = inpoly(P, E.outline_edges)
                 own[iy[yy[inn]], ix[xx[inn]]] = False
-            total += float(own.sum()) * D.grid.dx ** 2
+            total += (float(own.sum()) if isinstance(self.proj, TransverseMercator) else float((own / D.grid.scale_factor() ** 2).sum())) * D.grid.dx ** 2
         return total
 
     def island_classes(self):

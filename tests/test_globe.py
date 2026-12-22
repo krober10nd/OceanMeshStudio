@@ -250,7 +250,7 @@ def test_only_the_first_nest_covers_the_globe_and_a_missing_south_is_said():
 
 def test_estimate_and_cost():
     from oceanmeshstudio.edgefx import quick_estimate
-    e = quick_estimate([nest(60e3, 120e3)], budget_cells=150_000)
+    e = quick_estimate([nest(60e3, 120e3)], budget_cells=60_000)
     S = build_size(GL.make_domain([nest(60e3, 120e3)]))
     assert not e["exact"] and 0.85 < e["nodes"] / S.estimate_nodes() < 1.15
     a, b = GL.cost(4000), GL.cost(2000)

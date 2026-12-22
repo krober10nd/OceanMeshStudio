@@ -4,17 +4,19 @@
 triangular meshes with the OceanMesh2D sizing functions, then walks you through every problem area and
 fixes the obvious ones for you. It runs on your own computer and needs only Python, numpy and scipy.
 
-![The US East Coast and Gulf of Mexico example: a 1 km to 50 km mesh with a 30 m New York inset, shaded by topography and bathymetry](docs/hero.png)
+## New: meshes on the sphere, the whole globe, and nests that join smoothly
 
-## New: the whole globe, and nests that join smoothly
+![One mesh of the world ocean on the sphere: the Atlantic, the Pacific across 180 degrees, and the North Pole](docs/sphere_view.png)
+
+**See any mesh on the sphere.** Choose *Sphere (3D)* as the map projection and turn the globe with the mouse. Shorelines, sizes,
+meshes and every drawing and editing tool work on it, and further in it becomes an ordinary map of the place. Robinson, North Pole
+and South Pole maps are there too, and a mesh with a coordinate system of its own is shown in that system.
 
 **Mesh the world ocean in one piece.** Set the first nest to *the whole globe*: one mesh with no seam, not at 180&deg; and not
-at the North Pole, with ordinary finer nests on top wherever you need detail. The map follows, laid out in the coordinate system
-of the mesh, on a sphere you can turn, or as a Robinson, North Pole or South Pole map.
+at the North Pole, with ordinary finer nests on top wherever you need detail. Smaller domains can lie anywhere: across an ocean,
+across 180&deg; or round a pole.
 
 ![One mesh of the world ocean on a Robinson map, and the same mesh over the North Pole](docs/global_mesh.png)
-
-![The same mesh on the sphere: the Atlantic, the Pacific across 180 degrees, and the North Pole](docs/sphere_view.png)
 
 **You decide how smoothly nests join.** One number for each nest says how fast elements may grow away from it, and the size
 function never grows faster. See the result on the map before you build. Below, the same domain and the same nest; only the
@@ -22,9 +24,14 @@ growth differs.
 
 ![The same domain and nest meshed with growth rates of 5, 12 and 35 percent away from the nest](docs/nest_smoothness.png)
 
+**From the shoreline to the ready mesh.** The US East Coast and Gulf of Mexico at 1 km to 50 km, with New York at 30 m:
+
+![The US East Coast and Gulf of Mexico example: a 1 km to 50 km mesh with a 30 m New York inset, shaded by topography and bathymetry](docs/hero.png)
+
 ## What it does
 
 - **Mesh the whole globe**: one mesh joined across 180&deg; and the North Pole, 4 km and up as usual, with finer nests on top.
+- **See it on a sphere**, or on a map laid out in the mesh's own coordinate system.
 - **Build a mesh**: shorelines, a domain you draw (boxes you can rotate, edges you can bow into arcs) and
   nested finer regions; distance, feature size, wavelength, slope and channel sizing; gradation and a
   Courant number limit; lines kept as mesh edges; boundary conditions made for you.

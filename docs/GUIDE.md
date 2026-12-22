@@ -8,8 +8,11 @@ Coastal ocean mesh generation and mesh improvement in one browser viewer, using 
 pictures in this guide follow one example from start to finish: OceanMesh2D's Example 3, the US East Coast
 and Gulf of Mexico (ECGC), with a New York inset (section 2, *Global elevation models and the ECGC example*).
 
-**New in this version:** [meshes of the whole globe](#meshes-of-the-whole-globe) in one piece, [nests that join as smoothly as you
+**New in this version:** [any mesh on the sphere](#the-sphere-3d), [meshes of the whole globe](#meshes-of-the-whole-globe) in one
+piece, [domains anywhere](#large-domains-across-180-degrees-or-round-a-pole), [nests that join as smoothly as you
 choose](#stage-1-build-a-mesh) (*Between nests*), and [a map in the coordinate system of the mesh](#the-maps-projection).
+
+![One mesh of the world ocean on the sphere: the Atlantic, the Pacific across 180 degrees, and the North Pole](sphere_view.png)
 
 ![One mesh of the world ocean on a Robinson map, and the same mesh over the North Pole](global_mesh.png)
 
@@ -354,8 +357,17 @@ from 30 m to 5 km. (A Courant number limit can still raise sizes afterwards in i
 the size function closely but not exactly.)
 
 **Preview** shows this before anything is built: the region in which the nest changes the sizes around it is shaded, with
-contours of size, and a plot gives size against distance along a line across the nest's edge (blue; dashed grey: without the
-finer nest). Growth faster than the coarser nest's own gradation is flagged in red, with the distance it would need. Click near
+contours of size.
+
+![The preview of a 500 m nest in a 2 km one: the shaded region where sizes grow, the blue line across the nest's edge, and the plot of element size along that line](between_nests.png)
+
+The plot, *Element size along the blue line on the map*, is a walk along the blue line, from inside the finer nest (left) out into the
+coarser one (right). Its height is the size of the elements there. The flat part on the left is the nest, the dotted upright line is
+the nest's edge, and the climb over the shaded part is where elements grow: a steeper climb means quicker growth. The dashed grey line
+is the size there would be without the finer nest, and the two meet where the change is complete. In the picture the elements grow
+from 1 km at the edge to 24 km, 196 km further out.
+
+Growth faster than the coarser nest's own gradation is flagged in red, with the distance it would need. Click near
 the nest's edge to move the line. Drag the dashed edge of the region outwards for slower growth, inwards for quicker: twice as
 far is half the growth. The first preview takes a few seconds and later ones about half a second or less. Changing a growth puts
 the size function out of date, not the domain.
@@ -374,20 +386,52 @@ are over 1.5 times it (the coast is simplified and may cut corners).
 greyed out, with the reason and a link to choose or add a model. What was typed stays in the form, is not used, and comes
 back when the nest has a model. A largest size or gradation typed as elevation ranges is left out in the same way.
 
-**Estimating the size of a design before meshing.** *Estimate nodes* (under Nests and domain) says how many
-nodes the current nests and sizes will give, without building them at full resolution: the domain and size
-function are built with every h0 multiplied by f, 2f and 4f (f chosen so the grids stay near 2 million cells),
-and the counts are carried back to the real h0 along a curve through the three. It also says what halving or
-doubling every h0 would give, and splits the total by nest. On the ECGC example it takes 4 s (the full domain
-and size function take 22 s) and gives 87,353 against 85,115 from the full size function and 81,657 in the
-mesh made. Small designs are simply built at their own h0. Once the size function is built, its own estimate
-appears under Mesh size.
+**Estimating the number of nodes.** *Estimate nodes*, beside **Build domain**, answers one question: *if I meshed this design now, how
+large would the mesh be?* Use it while you choose h0, the largest sizes and the nests, before you wait for a build. It takes a few
+seconds, builds nothing and changes nothing. All it needs is a nest with its shoreline, and an elevation model if a size function uses one.
+
+![The answer: about 35,900 nodes, how sure that is, the nodes of each nest, and the count with every h0 halved or doubled](estimate_nodes.png)
+
+How to read the answer:
+
+* **About 35,900 nodes (likely 32,300 to 39,500).** The estimate, and the range the finished mesh should fall in. Elements number a
+  little under twice the nodes.
+* **One line for each nest**: where the nodes are. Here the New York nest takes three quarters of them, so that is the nest to change
+  if the mesh is too large.
+* **With every h0 halved, or doubled**: how much the smallest sizes matter. If doubling h0 hardly lowers the count, as here, the nodes come
+  from something else: the largest size, the gradation, the growth around a nest or a wavelength setting. Change those instead.
+
+*How it works.* A mesh with elements of size h has about one node for every 0.87 h&sup2; of water. The size function is worked out over
+the domain with your own settings, but on a coarser grid (about 2 million cells), and these nodes are added up. It is done again on a
+still coarser grid, which shows how much the grid matters and gives the likely range, and with every h0 halved and doubled. A small
+design is worked out on its full grid.
+
+*How close it is.* Three designs were estimated and then meshed: two nests at 1.5 km and 500 m, 137,000 against 142,900 nodes in the mesh (4% low); the
+same at 900 m and 300 m, 316,000 against 357,400 (11% low); and the whole globe at 4 km with a 500 m nest, 1,247,000 against 1,243,400. Each
+took 5 to 10 s. It tends to be low where a coast is full of inlets narrower than the coarser grid can show. Nodes added
+along constraint lines are not counted. Once the size function is built, a closer estimate from its full grid appears under
+*Mesh size*, with the time to expect under *Generate mesh*. (Versions before 1.6 could come out three times too low where largest sizes were set.)
 
 ![Nests and domain: the ECGC outer domain and the New York inset, with the meshing region shaded](build_nests.png)
 ![The size function in whole-metre bands, from 30 m in the New York inset to 50 km offshore](build_edgefx.png)
 ![Step 4: a constraint set being edited by hand, one edge flagged as too long for the local size (blue)](build_constraints.png)
 ![The shape editor: a box over Chesapeake Bay turned 24 degrees, with one edge bowed outwards as an arc](shape_editor.png)
 ![The generated ECGC mesh (81,657 nodes) with its open, mainland and island boundaries](build_generated.png)
+
+### Large domains, across 180 degrees, or round a pole
+
+An outline can be drawn anywhere and at any size up to a little more than a hemisphere, on any of the maps: a whole ocean, a box across 180&deg;, a ring
+round the Arctic. What is meshed is what you drew. A side is straight on the web map; on the sphere and the polar maps it goes the short way
+round. Coasts are cut to the outline, and it does not matter whether a shoreline file splits its land at 180&deg;.
+
+* **Without an outline**, a domain covers everything its shoreline does. For a world shoreline that is the whole globe, so **Build domain** stops,
+  says so, and offers to make nest 1 [the whole globe](#meshes-of-the-whole-globe). The same happens for an outline that reaches more than about 115&deg; from its middle.
+* **How it works.** A domain is meshed on a flat plane. While that stretches lengths by less than 15%, it is the usual one (transverse Mercator
+  about its middle). Otherwise it is a stereographic plane about its middle, which keeps angles true, and the stretch is taken out of
+  every size, distance and area, so sizes are true metres.
+* **Longitudes** run on evenly over a domain across 180&deg; (172 to 188, say), so its elements are not torn there. Check that your model accepts longitudes above 180. Round a pole
+  they go from -180 to 180.
+* On the web map, shorelines and basemaps go on past 180&deg;, so both sides of such a domain can be seen.
 
 ### Meshes of the whole globe
 
@@ -427,11 +471,14 @@ shorelines, pictures of sizes and elevation, basemaps, markers and all editing t
 web map bend as they should, a dragged box is a box on the screen, and longitude and latitude lines carry their values. The scale bar holds for the
 middle of the map. The choice is kept in the project.
 
-**Sphere (3D)** shows the mesh on a lit globe. Drag to turn it (north stays up), scroll to zoom in on the place under the pointer; further in it
+#### The sphere (3D)
+
+**Sphere (3D)** shows the mesh on a lit globe, as at the top of this guide. Drag to turn it (north stays up), scroll to zoom in on the place under the pointer; further in it
 becomes a flat map of that place. The far side is hidden. It is for any mesh in longitude and latitude, and shows a whole-globe mesh
 without the distortion of a flat map. Editing works on it too. A mesh of more than 1.5 million elements is redrawn when you let go.
 
-![The same mesh of the world ocean on the sphere: the Atlantic, the Pacific across 180 degrees, and the North Pole](sphere_view.png)
+**Large shorelines** (GSHHS at full resolution, say) are drawn in levels: from far out, points that would fall on the same half pixel are left
+out, and close in only the part in view is drawn. Meshing always uses every point.
 
 ### Large elevation models (regional 10 m grids)
 
@@ -893,7 +940,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
-tests/      python -m pytest -q   (464 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (478 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

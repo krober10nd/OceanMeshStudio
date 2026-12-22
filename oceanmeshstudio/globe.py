@@ -29,7 +29,7 @@ from .domain import (Domain, Nest, _NestData, clip_open, clip_ring, make_weir, p
 from .geodata import LineLayer
 from .grid import Grid, elevation_on_grid
 from .mesh import EARTH_RADIUS as R
-from .mesh import PolarStereographic, Stereographic
+from .mesh import PolarStereographic, Stereographic, TransverseMercator
 
 RIM = 5.0                               # degrees a half reaches past the equator
 SOUTH = -89.0                           # nothing is meshed south of here
@@ -59,6 +59,104 @@ def cost(h0):
     cells = 2 * n * n
     nodes = 2.0e6 * (4000.0 / float(h0)) ** 1.45
     return {"cells": cells, "nodes": nodes, "bytes": 0.1e9 + max(45 * cells, 10 * cells + 2500 * nodes), "seconds": 0.6e-6 * cells + 4.5e-4 * nodes}
+
+
+# ----------------------------------------------------------------------------- the plane of an ordinary domain
+FLAT = 1.15                                                    # transverse Mercator is used while it stretches lengths by less than this
+FAR = 115.0                                                    # degrees round the globe from its middle that one plane can hold
+
+
+class TooWide(ValueError):
+    """An outline that goes round too much of the globe for one plane."""
+
+
+def as_drawn(r, step=0.5):
+    """A ring in longitude/latitude with points along its sides, where the sides are straight on the web map: that is how outlines are
+    drawn.  A side that jumps more than half a turn goes on past 180 degrees, unless it is a side of a box over the whole map."""
+    r = np.asarray(r, float)[:, :2]
+    if len(r) > 1 and np.allclose(r[0], r[-1]):
+        r = r[:-1]
+    psi = lambda la: np.degrees(np.arcsinh(np.tan(np.radians(np.clip(la, -89.9, 89.9)))))
+    q = np.c_[r[:, 0], psi(r[:, 1])]
+    if len(q) <= 12:                                           # with points in between it is no jump
+        out = []
+        for a, b in zip(q, np.roll(q, -1, axis=0)):
+            n = int(np.ceil(abs(b[0] - a[0]) / 90.0)) if abs(b[0] - a[0]) > 359 and abs(b[1] - a[1]) < 1e-6 else 1
+            out += [a + (b - a) * i / n for i in range(n)]
+        q = np.array(out)
+    q = _dense(q, True, step)
+    return np.c_[q[:, 0], np.degrees(np.arctan(np.sinh(np.radians(q[:, 1]))))]
+
+
+def short_ways(layer):
+    """The segments of a line layer for drawing: one that jumps more than half a turn goes on past 180 degrees, as in as_drawn."""
+    s = layer.segments()
+    d = s[:, 1, 0] - s[:, 0, 0]
+    far = np.abs(d) > 180
+    if far.any():
+        i = 0                                                  # the sides of a box over the whole map are meant as they are
+        for p, c in zip(layer.parts, layer.closed):
+            n = len(p) if c and len(p) > 2 else max(len(p) - 1, 0)
+            if n and c and len(p) <= 13:
+                far[i:i + n] &= (np.abs(s[i:i + n, 1, 1] - s[i:i + n, 0, 1]) > 1e-6) | (np.abs(d[i:i + n]) <= 359)
+            i += n
+        s = s.copy()
+        s[far, 1, 0] -= 360.0 * np.round(d[far] / 360.0)
+    return s
+
+
+def _winds(r):
+    """Whether a ring goes round a pole."""
+    t = np.unwrap(np.r_[r[:, 0], r[0, 0]], period=360.0)
+    return abs(t[-1] - t[0]) > 180
+
+
+def own_plane(nests):
+    """(plane, nests as they are to be used on it) of an ordinary domain.  Transverse Mercator about its middle where it is good; for a
+    large outline, one past 180 degrees or round a pole, the stereographic plane about its middle, with the shorelines cut to the
+    outline there, so that neither 180 degrees nor a pole matters.  Longitudes run on evenly over the domain unless it holds a pole."""
+    rings = [as_drawn(r) for r in nests[0].outline] if nests[0].outline else [as_drawn(_rings_of(nests[0])[0])]
+    try:
+        proj = plane_of(rings, Domain._extent_points(nests[0]), f"nest 1 '{nests[0].name}'")
+    except TooWide:
+        if nests[0].outline:
+            raise
+        raise TooWide(f"nest 1 '{nests[0].name}' has no outline of its own, so it would cover everything its shoreline does, which goes round the globe. "
+                      "Draw an outline for it, or make it the whole globe") from None
+    if isinstance(proj, TransverseMercator):
+        return proj, nests
+    Q = np.vstack([proj.forward(r[:, 0], r[:, 1]) for r in rings])
+    m = 6 * float(proj.scale(Q).max()) * nests[0].h0
+    box = (*(Q.min(axis=0) - m), *(Q.max(axis=0) + m))
+    got = {}
+    cut = lambda layers: [got.setdefault(id(L), _cut_out(L, proj, box)) for L in layers]
+    out = [dataclasses.replace(n, outline=rings if i == 0 else _rings_of(n) if n.outline else None, shorelines=cut(n.shorelines)) for i, n in enumerate(nests)]
+    return proj, out
+
+
+def plane_of(rings, corners=None, what="the outline"):
+    """The plane for what lies in `rings` (longitude/latitude, as from as_drawn); `corners` give the middle of a transverse Mercator plane."""
+    A = np.vstack(rings)
+    P = A if corners is None else corners
+    pole = any(_winds(r) for r in rings)
+    lo, hi = A.min(axis=0), A.max(axis=0)
+    mid = 0.5 * (lo[0] + hi[0])
+    east = np.cos(np.radians(A[:, 1])) * np.sin(np.radians(np.clip(A[:, 0] - mid, -90, 90)))
+    k = 1 / math.sqrt(max(1e-9, 1 - float((east ** 2).max())))
+    if not pole and k < FLAT and hi[0] - lo[0] < 180 and lo[0] >= -180 and hi[0] <= 180:
+        return TransverseMercator(float((P[:, 0].min() + P[:, 0].max()) / 2))
+    V = _unit(A)
+    if pole:
+        c = np.array([0.0, 0.0, 1.0 if A[:, 1].mean() > 0 else -1.0]) * 0.5 + V.mean(axis=0)
+    else:                                                      # the middle of the box round it, in its own direction
+        a, b = np.radians(mid), np.radians(np.degrees(np.arctan2(V[:, 2].mean(), np.hypot(V[:, 0], V[:, 1]).mean())))
+        c = np.array([math.cos(b) * math.cos(a), math.cos(b) * math.sin(a), math.sin(b)])
+    c = c / np.linalg.norm(c)
+    far = math.degrees(float(np.arccos(np.clip(V @ c, -1, 1)).max()))
+    if far > FAR:
+        raise TooWide(f"{what} reaches {far:.0f} degrees round the globe from its middle, too far for one map plane. "
+                      "Use a whole-globe nest instead (+ Nest: whole globe), with finer nests where you need them, or draw it smaller")
+    return Stereographic(math.degrees(math.atan2(c[1], c[0])), math.degrees(math.asin(max(-1.0, min(1.0, c[2])))), 0.0 if pole else float(mid))
 
 
 # ----------------------------------------------------------------------------- the halves
@@ -242,6 +340,7 @@ def _cut_out(L, proj, box):
     mid = _unit(np.c_[0.5 * (B[:, 0] + B[:, 2]), 0.5 * (B[:, 1] + B[:, 3])])
     size = np.radians(np.hypot(B[:, 2] - B[:, 0], B[:, 3] - B[:, 1]))
     parts, closed = [], []
+    opposite = Stereographic((proj.lon0 + 360.0) % 360.0 - 180.0, -proj.lat0)
     for jj, j in enumerate(np.flatnonzero(np.arccos(np.clip(mid @ c, -1, 1)) <= far + size)):
         if jj % 256 == 0:
             _stop_check()
@@ -249,6 +348,12 @@ def _cut_out(L, proj, box):
         r = _dense(L.parts[j], ring)
         P = proj.forward(r[:, 0], r[:, 1])
         near = ((P >= (box[0], box[1])) & (P <= (box[2], box[3]))).all(axis=1)
+        if ring and near.any() and _around(r, opposite):    # land that holds the place opposite the middle: on this plane it lies outside its ring
+            w = clip_ring(P, box)
+            for P in [_box_ring(box)] + ([w] if len(w) >= 3 else []):
+                parts.append(proj.inverse(P[:, 0], P[:, 1]))
+                closed.append(True)
+            continue
         if near.all():
             parts.append(r)
         elif near.any():

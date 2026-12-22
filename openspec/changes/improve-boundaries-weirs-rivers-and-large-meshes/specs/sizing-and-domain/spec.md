@@ -76,6 +76,23 @@ on the meshing boundary is half the nest's h0, given in metres. The legend SHALL
 - **WHEN** the domain of a nest with h0 = 30 m is shown
 - **THEN** the legend gives the target as 15 m, blue as under 11 m and red as over 23 m
 
+### Requirement: Domains anywhere
+A domain SHALL be meshed where its outline was drawn, at any size up to 115 degrees from its middle, across 180 degrees and round a pole, with
+sizes in true metres. Its boundary, its shading and its mesh SHALL agree with the outline on every map. Where nest 1 has no outline and
+its shoreline goes round the globe, or its outline is wider than that, the build SHALL stop, say why, and offer the whole globe.
+
+#### Scenario: Across 180 degrees
+- **WHEN** an outline from 150 to 260 degrees east is drawn over a world shoreline split at 180, and meshed
+- **THEN** the mesh covers the water in it on both sides of 180, its area on the sphere is within 2% of the drawn one, and it ends on the outline
+
+#### Scenario: No outline
+- **WHEN** a world shoreline is added and Build domain is pressed without an outline
+- **THEN** nothing is built, and the message offers to make nest 1 the whole globe
+
+### Requirement: Estimate of the number of nodes
+*Estimate nodes* SHALL work with the sizes as set, on a coarser grid, and show the nodes, a likely range, the nodes of each nest and the count with every
+h0 halved and doubled, without building anything. The guide SHALL say how to read and use it, and how close it is.
+
 ## MODIFIED Requirements
 
 ### Requirement: Multiscale nests

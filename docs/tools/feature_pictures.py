@@ -1,6 +1,6 @@
 """Retakes the pictures of whole-globe meshes and of nest smoothness for the front page and the guide.
 
-    python docs/tools/feature_pictures.py ne_10m_land.geojson [globe] [nests]
+    python docs/tools/feature_pictures.py ne_10m_land.geojson [globe] [nests] [panel]
 
 The shoreline is Natural Earth's 1:10 million land (public domain, naturalearthdata.com).  Needs Pillow, node, Playwright and
 Chrome (PLAYWRIGHT and CHROME name them where they are not in the usual place).  Every panel is a mesh made by the tool and drawn by
@@ -110,8 +110,27 @@ def nests(land):
            [f"{a.split('; ')[1]} \u00b7 {b}" for a, b in zip(notes, ("wide and gentle", "in between", "short and steep"))], DOCS / "nest_smoothness.png")
 
 
+def panel(land):
+    """The step where nests are set up, with the plot of sizes between nests and an estimate of the nodes."""
+    s = State(None, None)
+    s._register_layer(land, role="shoreline")
+    for name, r in (("outer", [[-77.0, 36.0], [-65.5, 36], [-65.5, 43.2], [-77, 43.2]]), ("inner", [[-74.6, 40.15], [-71.6, 40.15], [-71.6, 41.5], [-74.6, 41.5]])):
+        s._register_layer(G.LineLayer(name, "", G.CRS.geographic(), [np.array(r + r[:1])], [True]), role="domain")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(s))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([os.environ.get("NODE", "node"), str(HERE / "feature_pictures.js"), f"http://127.0.0.1:{httpd.server_address[1]}/", tmp,
+                        json.dumps({"panel": True, "size": [1500, 900]})], check=True)
+        im = Image.open(Path(tmp) / "panel.png").convert("RGB")
+        im.crop((262, 42, 1500, 878)).save(DOCS / "between_nests.png")
+        w = Image.open(Path(tmp) / "estimate.png").convert("RGB")
+        w.save(DOCS / "estimate_nodes.png")
+        print(w.size)
+    httpd.shutdown()
+
+
 if __name__ == "__main__":
     L = G.read_geojson(sys.argv[1])
     L = L[0] if isinstance(L, list) else L
-    for what in sys.argv[2:] or ("globe", "nests"):
-        {"globe": globe, "nests": nests}[what](L)
+    for what in sys.argv[2:] or ("globe", "nests", "panel"):
+        {"globe": globe, "nests": nests, "panel": panel}[what](L)

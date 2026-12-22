@@ -91,6 +91,7 @@ class Stereographic:
     """The sphere on a plane that touches it at any place (conformal, true there), y to the north."""
     lon0: float
     lat0: float
+    middle: float = 0.0                       # longitudes given back lie within half a turn of this
 
     def forward(self, lon, lat):
         dl, la, l0 = np.radians(np.asarray(lon, float) - self.lon0), np.radians(np.asarray(lat, float)), math.radians(self.lat0)
@@ -107,7 +108,7 @@ class Stereographic:
         s = np.where(r > 0, np.sin(c) / np.maximum(r, 1e-300), 1 / EARTH_RADIUS)
         lat = np.degrees(np.arcsin(np.clip(np.cos(c) * math.sin(l0) + y * s * math.cos(l0), -1, 1)))
         lon = self.lon0 + np.degrees(np.arctan2(x * s, math.cos(l0) * np.cos(c) - y * s * math.sin(l0)))
-        ref = 0.0 if lon_ref is None else lon_ref
+        ref = self.middle if lon_ref is None else lon_ref
         return np.c_[ref + (lon - ref + 180.0) % 360.0 - 180.0, lat]
 
     def scale(self, P):

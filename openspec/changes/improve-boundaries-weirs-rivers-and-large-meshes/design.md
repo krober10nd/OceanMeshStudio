@@ -193,3 +193,14 @@ Not faster yet: opening (about 40 s after 13 s of reading), hand labelling of bo
   generation 163 s; 4.4 GB. Memory: 45 bytes a cell while sizes are built, then about 2.5 kB a node.
 - Found on the way: the size function's GeoTIFF stored its row spacing with the wrong sign, so this tool read it upside down; fixed.
 
+- **Domains anywhere.** An outline drawn at will showed three faults of ordinary domains: with a world shoreline and no outline the domain was
+  laid on a transverse Mercator plane of the whole globe, and its lines came back scattered over the map; the shading of large domains did
+  not match their boundary; coasts past 180 degrees were ignored. Now the plane is chosen by the outline (`own_plane`): transverse
+  Mercator while it stretches by less than 15%, else stereographic about the outline's middle, with the shoreline cut there and the stretch
+  taken out as for the globe's regions. More than 115 degrees from the middle is refused with the whole globe as the way on. Sides are straight on the web map, as
+  drawn (`as_drawn`); the viewer keeps points every 60 degrees on long sides, so the way round is never guessed.
+- **Lines in levels.** The sphere is drawn anew while it turns, 1.8 s a frame with a shoreline of 3.5 million points (software
+  drawing). Line layers now have copies without the points closer than 1/2^20, 1/2^19, ... of the map, chosen so that nothing over half a pixel
+  is lost, in blocks of 4,096 pieces of which only those in view are drawn: 0.13 s. Generation takes the same time whatever map is shown.
+- **Estimate.** The old way (h0 raised, then the count carried back) was 7, 35 and 66% low on three designs; sizes as asked on a coarser
+  grid are 4 and 11% low and right.

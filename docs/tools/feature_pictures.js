@@ -5,6 +5,17 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
   const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
   const page = await browser.newPage({ viewport: { width: size[0], height: size[1] } });
   await page.goto(url); await page.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
+  if (JSON.parse(spec).panel) {
+    await page.evaluate(async () => {
+      const id = (n) => [...S.layerGL.values()].find(L => L.info.name === n).info.id; $("showbase").checked = false; setStage(1); S.nests = []; newNest(id("outer"), "outer"); newNest(id("inner"), "New York");
+      Object.assign(S.nests[0], { h0: 2000 }); Object.assign(S.nests[1], { h0: 500, trans: { rate: 0.12, width: "" } }); Object.assign(S.nests[0].size, { dis: 0.35, max_el: 25000, g: 0.35 }); Object.assign(S.nests[1].size, { dis: 0.2, max_el: 1000, g: 0.2 });
+      renderNests(); openSection("b-nests"); openTrans(1); });
+    await page.waitForFunction(() => S.trans && S.trans.r && !S.trans.busy, null, { timeout: 60000 });
+    await page.evaluate(async () => { await estimateNodes(); renderTrans(); redraw(); }); await page.waitForTimeout(800);
+    await page.evaluate(() => $("bestinfo").scrollIntoView({ block: "end" })); await page.waitForTimeout(400);
+    await page.screenshot({ path: `${dir}/panel.png` }); await page.locator('#bestinfo').screenshot({ path: `${dir}/estimate.png` });
+    await browser.close(); return;
+  }
   await page.addStyleTag({ content: `#map { position:fixed !important; left:0 !important; top:0 !important; width:${size[0]}px !important; height:${size[1]}px !important; z-index:9999; }
     #map > *:not(canvas) { display:none !important; }` });
   await page.evaluate(() => { $("showbase").checked = false; $("showmarks").checked = false; $("labels").value = "off"; $("edgelen").checked = false; document.querySelector('#cmap').value = "viridis"; });
@@ -13,7 +24,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
       S.projChoice = v.projection; await syncProj(false); resize();
       S.field = "size"; const f = $("field"); if (f) { f.value = "size"; f.onchange && await f.onchange(); }
       setColormap(); S.vmin = v.range[0]; S.vmax = v.range[1]; await loadAllChunks();
-      if (v.box) { const a = llToMerc(v.box[0], v.box[1]), b = llToMerc(v.box[2], Math.min(v.box[3], 89.9)); fitTo([a[0], b[1], b[0], a[1]]); const w = view(); setView(w.C[0], w.C[1], w.Z / 0.9); } else { if (v.at) { S.cx = (v.at[0] + 180) / 360; S.cy = yOf(v.at[1] * DEG); } fitTo(S.meta.bbox); }
+      if (v.box) { const a = llToMerc(v.box[0], v.box[1]), b = llToMerc(v.box[2], Math.min(v.box[3], 89.9)); fitTo([a[0], b[1], b[0], a[1]]); const w = view(); setView(w.C[0], w.C[1], w.Z / 0.9); } else { if (v.at) { S.cx = (v.at[0] + 180) / 360; S.cy = yOf(v.at[1] * DEG); } fitTo([0, -0.3, 1, 1.3]); S.cy = yOf(v.at[1] * DEG); S.zoom = Math.log2(0.46 * Math.min(S.W, S.H) * stretchAt(S.cx, S.cy) / 256); if (v.half && v.half < 100) S.zoom += Math.log2(Math.min(12, 75 / v.half)); }
       if (!v.box && !v.at) { const w = view(); setView(w.C[0], w.C[1], w.Z * 1.07); }
       S.labels = null; S.edgeLabels = null; redraw();
     }, v);

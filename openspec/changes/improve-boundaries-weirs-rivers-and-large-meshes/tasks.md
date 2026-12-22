@@ -94,6 +94,10 @@ commit per part.
       3.5 minutes, 4.4 GB)
 - [x] K6 Whole-globe meshes and nest smoothness up front: README and guide (`docs/tools/feature_pictures.py`)
 - [x] K8 The map on a sphere (3D), as one of the projections; start dialog leads only to adding data or opening a mesh
+- [x] K9 Domains anywhere: large, across 180 degrees, round a pole (`globe.own_plane`, `as_drawn`); no outline under a world shoreline is said,
+      with a way on; outlines smoothed on a plane that suits them; line layers drawn in levels (Keith: a domain came out scrambled over the
+      world, and the sphere was slow)
+- [x] K10 *Estimate nodes* rewritten (it could be three times too low) and explained; the plot between nests redrawn and explained; the sphere up front
 - [ ] K7 Keith: Example 7 with GSHHS and SRTM15+ on his computer
 
 ## Closing

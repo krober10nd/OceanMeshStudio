@@ -1516,7 +1516,7 @@ def test_quick_estimate_before_meshing(build_inputs):
     q = quick_estimate(nests, budget_cells=60_000)
     assert not q["exact"] and q["factors"][0] > 1.25 and len(q["per_nest"]) == 2
     assert abs(q["nodes"] - full) / full < 0.15, (q, full)
-    assert 0.5 <= q["p"] <= 2.5
+    assert q["half"] > q["nodes"] > q["double"] and 0.1 <= q["off"] <= 0.5
 
 
 # ----------------------------------------------------------------------------- vector checks (1.5)

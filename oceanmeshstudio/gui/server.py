@@ -1252,7 +1252,7 @@ class State(LocalEdits):
             (notes if notes is not None else []).append(f"display shows every {stride}th vertex ({nv:,} vertices in the file, all used for meshing)")
         else:
             shown = layer
-        seg = shown.segments().reshape(-1, 2)
+        seg = globe.short_ways(shown).reshape(-1, 2)
         mm = lonlat_to_merc(seg[:, 0], seg[:, 1]) if len(seg) else np.zeros((0, 2))
         o = mm.min(axis=0) if len(mm) else np.zeros(2)
         layer._payload = (mm - o).astype(np.float32).tobytes()
@@ -2053,7 +2053,10 @@ class State(LocalEdits):
             tm["inputs"] = time.time() - t0
             need_dem = any(n.size.needs_dem() for n in nests if n.size)
             t1 = time.time()
-            D = globe.make_domain(nests, invert=bool(req.get("invert", False)), need_dem=need_dem)
+            try:
+                D = globe.make_domain(nests, invert=bool(req.get("invert", False)), need_dem=need_dem)
+            except globe.TooWide as e:                         # not a mistake to stop at: the page offers the whole globe instead
+                return {"ok": False, "too_wide": True, "message": str(e)}
             tm["domain"] = time.time() - t1
             CANCEL.check()
             self.build["weir_edit_mark"] = {i: (L.__dict__.get("_edits") or [None])[-1] for i, L in self.layers.items()
@@ -2168,7 +2171,8 @@ class State(LocalEdits):
         A, B = D.A, D.B
         mid = 0.5 * (A + B)
         seg = np.hypot(*(B - A).T)
-        if getattr(D, "whole_globe", False):
+        from ..mesh import TransverseMercator
+        if not isinstance(D.proj, TransverseMercator):
             seg = seg / D.proj.scale(mid)
         h0_at = np.full(len(A), D.h0)
         k_of = D.nest_of(mid)
@@ -2184,7 +2188,8 @@ class State(LocalEdits):
         return info
 
     def _merc_raster(self, D, max_px):
-        if getattr(D, "whole_globe", False):
+        from ..mesh import TransverseMercator
+        if not isinstance(D.proj, TransverseMercator):
             lo, hi = D.lonlat_box()
         else:
             boxes = [d.grid.box for d in D.data]
@@ -2254,7 +2259,6 @@ class State(LocalEdits):
         """Smooth and resample the lines of a layer (in a local projection, spacing in metres).  preview: the
         result in map coordinates only; otherwise a new layer with the same role (the original is kept)."""
         from ..crs import lonlat_to_merc
-        from ..mesh import TransverseMercator
         with self.lock:
             L = self.layers.get(int(req["id"]))
             if L is None or L.kind != "lines":
@@ -2267,8 +2271,10 @@ class State(LocalEdits):
             allp = np.vstack([q for q in L.parts if len(q)]) if L.parts else np.zeros((0, 2))
             if not len(allp):
                 return {"ok": False, "message": "The layer is empty."}
-            lon0 = float(np.mean(allp[:, 0]))
-            tm = TransverseMercator(lon0)
+            try:                                          # a plane that suits it: outlines may be large, cross 180 degrees or go round a pole
+                tm = globe.plane_of([globe.as_drawn(q) if c and len(q) > 2 else q for q, c in zip(L.parts, L.closed) if len(q)])
+            except globe.TooWide as e:
+                return {"ok": False, "message": str(e)}
             to_xy = lambda q: np.asarray(tm.forward(q[:, 0], q[:, 1])).reshape(-1, 2)
             from_xy = lambda xy: np.asarray(tm.inverse(xy[:, 0], xy[:, 1])).reshape(-1, 2)
             n0 = n1 = 0
@@ -2276,6 +2282,8 @@ class State(LocalEdits):
                 if len(q) < 2:
                     continue
                 n0 += len(q)
+                if c and len(q) > 2 and method == "none":      # new points along the sides as they are drawn
+                    q = globe.as_drawn(q)
                 r = ED.smooth_outline(q, bool(c), method, it, sp, to_xy, from_xy)
                 n1 += len(r)
                 parts.append(r); closed.append(bool(c))
@@ -3294,11 +3302,9 @@ class State(LocalEdits):
             except ValueError as e:
                 return {"ok": False, "message": str(e)}
             names = [n.name for n in nests if n.enabled]
-            how = ("built at the real h0" if r["exact"] else
-                   f"from coarser builds (h0 x {r['factors'][0]:.1f}, x {r['factors'][1]:.1f}, x {r['factors'][2]:.1f})")
-            msg = f"about {r['nodes']:,} nodes ({how}, {r['seconds']:.1f} s)"
-            if r["p"]:
-                msg += f"; halving every h0 would give about {int(r['nodes'] * 2 ** r['p']):,}"
+            how = "on its own grid" if r["exact"] else f"on a grid {r['factors'][0]:.1f} times as coarse"
+            msg = (f"about {r['nodes']:,} nodes, give or take {100 * r['off']:.0f}% ({how}, {r['seconds']:.1f} s); every h0 halved: about "
+                   f"{r['half']:,}; doubled: about {r['double']:,}")
             self.log.append("estimate: " + msg)
             return {"ok": True, **r, "names": names, "message": msg}
 
