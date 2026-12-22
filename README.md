@@ -9,7 +9,8 @@ fixes the obvious ones for you. It runs on your own computer and needs only Pyth
 ![One mesh, four views: the world ocean on the sphere, the north-west Atlantic, Long Island and New Jersey, and New York Harbor](docs/sphere_view.png)
 
 *One mesh of 118,000 nodes, from 330 km in the open ocean to 100 m in New York Harbor. Nine of every ten interior nodes have six
-neighbours, and the mean element quality is 0.986 (1 is equilateral). It comes straight from the generator: nothing was edited by hand.*
+neighbours, and the mean element quality is 0.986 (1 is equilateral). It was generated and cleaned by the software's automatic
+steps; nothing was edited by hand.*
 
 **See any mesh on the sphere.** Choose *Sphere (3D)* as the map projection and turn the globe with the mouse. Shorelines, sizes,
 meshes and every drawing and editing tool work on it, and further in it becomes an ordinary map of the place. Robinson, North Pole
@@ -27,8 +28,8 @@ growth differs.
 
 ![The same domain and nest meshed with growth rates of 5, 12 and 35 percent away from the nest](docs/nest_smoothness.png)
 
-**Cleaner elements by themselves.** After generation the connections are evened out: nearly every interior node ends with six
-neighbours, elements are close to equilateral, and the shoreline's nodes are spaced in step with the sizes. Inlets too narrow for
+**Cleaner elements by themselves.** After generation the connections are evened out: about nine in ten interior nodes end with
+six neighbours (seven in ten without it), elements are close to equilateral, and the shoreline's nodes are spaced in step with the sizes. Inlets too narrow for
 an element can be left out, with the shoreline exact everywhere else.
 
 **From the shoreline to the finished mesh.** The US East Coast and Gulf of Mexico at 1 km to 50 km, with New York at 30 m:
@@ -42,7 +43,7 @@ an element can be left out, with the shoreline exact everywhere else.
 - **Build a mesh**: shorelines, a domain you draw (boxes you can rotate, edges you can bow into arcs) and
   nested finer regions; distance, feature size, wavelength, slope and channel sizing; gradation and a
   Courant number limit; lines kept as mesh edges; boundary conditions made for you.
-- **Even out the connections**: six neighbours at nearly every interior node, by itself after generation or on any mesh you open.
+- **Even out the connections**: six neighbours at about nine in ten interior nodes, by itself after generation or on any mesh you open.
 - **Fix it with the automated walkthrough**: problem areas are visited worst first, each change is shown
   before and after, and changes that are clearly safe can be kept automatically (see below).
 - **Estimate it first**: how many nodes a design will have, in seconds, before building it.
