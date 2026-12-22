@@ -32,6 +32,7 @@ from .grid import Grid, edt, elevation_on_grid, rasterize_rings, ring_edges
 from .mesh import TransverseMercator
 from .cancel import check as _stop_check
 from .weirs import make_weir, subdivide
+from . import parallel as par
 from . import progress as _progress
 
 
@@ -140,6 +141,73 @@ def clip_ring(r, box):
     return P
 
 
+def without_narrow_water(grid, land, width, scale=None, min_area=0.0):
+    """Land rings with the water taken out that is narrower than `width` (metres): what a disc of that width cannot reach.  Inlets,
+    creeks and gaps between islands that one element could not cross close up; everywhere else the shoreline stays where it was.
+    scale(P): how much the plane stretches lengths at P, where it does.  Rings smaller than min_area are dropped."""
+    if not land or width <= 0:
+        return land
+    dx, rad = grid.dx, 0.5 * width
+    lines = [np.vstack([a, a[:1]]) for a in land]
+    coast = [resample(a, 0.12 * dx, False) for a in lines]
+    whose = np.repeat(np.arange(len(coast)), [len(a) for a in coast])
+    coast = np.vstack(coast)
+    x0, y0, x1, y1 = grid.box
+    e = 1e-6 * dx
+    rim = (coast[:, 0] < x0 + e) | (coast[:, 1] < y0 + e) | (coast[:, 0] > x1 - e) | (coast[:, 1] > y1 - e)
+    coast, whose = coast[~rim], whose[~rim]
+    wet = ~rasterize_rings(grid, land, ring_edges(land))
+    if not len(coast) or wet.all():
+        return land
+    P = grid.points()
+    k = np.ones(len(P)) if scale is None else np.asarray(scale(P), float)
+    most = rad * float(k.max()) + 3 * dx
+
+    def reach(points):                                             # true distance to the nearest of the points, as far as it matters
+        T, hit = cKDTree(points), np.zeros(grid.shape, bool)
+        j, i = np.rint((points[:, 0] - x0) / dx).astype(np.int64), np.rint((points[:, 1] - y0) / dx).astype(np.int64)
+        ok = (i >= 0) & (j >= 0) & (i < grid.ny) & (j < grid.nx)
+        hit[i[ok], j[ok]] = True
+        out = most / k
+        c = np.flatnonzero(edt(grid, hit).ravel() < most + 1.5 * dx)
+        if len(c):
+            out[c] = par.rows(lambda s: np.minimum(T.query(P[c[s]], distance_upper_bound=most)[0], most) / k[c[s]], len(c))
+        return out
+    d = reach(coast)
+    w = wet.ravel()
+    disc = contour_segments((rad - np.where(w, d, -d)).reshape(grid.shape), 0.0, grid.x0, grid.y0, dx)    # where a disc's middle can go
+    if not len(disc):
+        return [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])]
+    a, b = disc[:, 0], disc[:, 1]
+    d2 = reach(np.vstack([a + t * (b - a) for t in (0.0, 0.2, 0.4, 0.6, 0.8)]))
+    f = np.where(w & (d >= rad), -np.minimum(d2, rad) - rad, d2 - rad)
+    Z = f.reshape(grid.shape).copy()
+    for edge in (Z[0], Z[-1], Z[:, 0], Z[:, -1]):                  # land that runs off the grid ends at its rim
+        np.minimum(edge, -1e-6 * rad, out=edge)
+    segs = contour_segments(Z, 0.0, grid.x0, grid.y0, dx)
+    T, out = cKDTree(coast), []
+    for q in link_segments(segs):
+        if len(q) < 4 or np.hypot(*(q[0] - q[-1])) > 1e-3 * dx:
+            continue
+        q = q[:-1]
+        c = float(scale(q.mean(axis=0)[None])[0]) if scale is not None else 1.0
+        if abs(ring_area(q)) / c ** 2 < min_area:
+            continue
+        near, i = T.query(q)                                       # onto the shoreline itself where it is still the edge
+        inside = (q[:, 0] > x0 + dx) & (q[:, 1] > y0 + dx) & (q[:, 0] < x1 - dx) & (q[:, 1] < y1 - dx)
+        on = (near < 0.45 * dx) & inside
+        q = np.where(on[:, None], coast[i], q)
+        j = np.roll(i, -1)                                         # and along it between two such places: a headland keeps its corner
+        n = np.where(on & np.roll(on, -1) & (whose[i] == whose[j]) & (np.abs(j - i) * 0.12 < 4), np.maximum(np.abs(j - i) - 1, 0), 0)
+        at = np.repeat(np.arange(len(q)), n + 1)
+        step = np.arange(len(at)) - np.repeat(np.cumsum(n + 1) - n - 1, n + 1)
+        q = np.where((step == 0)[:, None], q[at], coast[np.clip(i[at] + np.sign(j - i)[at] * step, 0, len(coast) - 1)])
+        q = q[np.r_[True, np.hypot(*np.diff(q, axis=0).T) > 1e-9 * dx]]
+        if len(q) >= 3:
+            out.append(q)
+    return out
+
+
 def part_boxes(L):
     """Bounding boxes (lon0, lat0, lon1, lat1) of every part of a line layer, computed once and kept on it,
     so that choosing the parts near a nest does not visit every vertex of a large file each time."""
@@ -211,19 +279,28 @@ def inpoly(pts, edges, bands=None):
     porder = np.argsort(pb, kind="stable")
     pstart = np.searchsorted(pb[porder], np.arange(K + 1))
     x1, y1, x2, y2 = edges[:, 0, 0], edges[:, 0, 1], edges[:, 1, 0], edges[:, 1, 1]
-    for k in np.unique(pb):
+
+    def band_of(k):
         pi = porder[pstart[k]:pstart[k + 1]]
         ei = eid[bstart[k]:bstart[k + 1]]
         if len(pi) == 0 or len(ei) == 0:
-            continue
-        step = max(1, 4_000_000 // max(len(ei), 1))
+            return
+        X1, Y1, X2, Y2 = x1[ei], y1[ei], x2[ei], y2[ei]
+        run, rise = X2 - X1, np.where(Y2 == Y1, 1e-300, Y2 - Y1)
+        step = max(1, 250_000 // max(len(ei), 1))
         for c in range(0, len(pi), step):
             p = pi[c:c + step]
             px, py = pts[p, 0][:, None], pts[p, 1][:, None]
-            cross = (y1[ei] > py) != (y2[ei] > py)
+            cross = (Y1 > py) != (Y2 > py)
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-                xint = x1[ei] + (py - y1[ei]) * (x2[ei] - x1[ei]) / np.where(y2[ei] == y1[ei], 1e-300, y2[ei] - y1[ei])
+                xint = X1 + (py - Y1) * run / rise
             inside[p] = (np.count_nonzero(cross & (px < xint), axis=1) % 2) == 1
+    bands_in = np.unique(pb)
+    if n < 20_000:
+        for k in bands_in:
+            band_of(k)
+    else:
+        par.each(lambda s: [band_of(k) for k in bands_in[s]], len(bands_in), 16)
     return inside
 
 
@@ -231,7 +308,9 @@ def segment_project(P, A, B, tree, k=6, full=False):
     """Nearest point on a set of segments A-B (whose midpoints are in `tree`) and the distance to it
     (with full=True also the segment index and the position t along it)."""
     k = min(k, len(A))
-    _, idx = tree.query(P, k=k, workers=-1)
+    if len(P) > par.GRAIN:                                # in pieces: they fit in a core's cache, and several go at a time
+        return par.rows(lambda s: segment_project(P[s], A, B, tree, k, full), len(P))
+    _, idx = tree.query(P, k=k, workers=1)
     idx = idx.reshape(len(P), k)
     a, b = A[idx], B[idx]
     ab = b - a
@@ -257,6 +336,7 @@ class Nest:
     min_area: float | None = None          # m^2; default (4 h0)^2
     window: int = 0                        # moving average of shoreline vertices (OceanMesh2D 'window'); off by default
                                            # because it moves the meshing boundary off the shoreline
+    narrow: float = 0.0                    # water narrower than this many times h0 is left out (0: every inlet is kept)
     source: str = "vector"                 # 'vector' | 'dem' (shoreline = contour of the elevation model)
     level: float = 0.0                     # contour level for source='dem' (metres, positive up)
     floodplain: float | None = None        # also mesh ground below this elevation (vector source)
@@ -286,7 +366,6 @@ class _NestData:  # noqa: D101
     notes: list = field(default_factory=list)
 
 
-SDF_BLOCK = 250_000                      # points per block of a signed distance evaluation
 
 
 class Domain:
@@ -321,7 +400,8 @@ class Domain:
             _stop_check()
             self.data.append(self._prepare(n, max_cells, need_dem))
         # each nest's own region and combined water mask, then its signed distance grid
-        for k, D in enumerate(self.data):
+        def distances(kD):
+            k, D = kD
             say(f"nest {k + 1}/{len(nests)}: signed distance on {D.grid.nx:,} x {D.grid.ny:,} cells")
             _stop_check()
             t_sdf = time.time()
@@ -337,6 +417,7 @@ class Domain:
             D.mask = mask
             D.times["signed distance"] = time.time() - t_sdf
             D.notes.append("time: " + ", ".join(f"{k2} {v:.1f} s" for k2, v in D.times.items()))
+        par.over(distances, enumerate(self.data), most=par.room([60 * D.grid.nx * D.grid.ny for D in self.data]))
         say("boundary segments")
         _stop_check()
         self._build_boundary()
@@ -442,6 +523,11 @@ class Domain:
                 s_all = s_all[s_all > 0]
                 if len(s_all):
                     notes.append(f"shoreline vertices about {np.median(s_all):,.0f} m apart (median)")
+            if n.narrow and n.narrow > 0 and land:
+                _stop_check()
+                scale = None if isinstance(self.proj, TransverseMercator) else self.proj.scale
+                land = [resample(q, sp, True) for q in without_narrow_water(grid, land, n.narrow * n.h0, scale, min_area)]
+                notes.append(f"water narrower than {n.narrow * n.h0:,.0f} m ({n.narrow:g} h0) left out")
         t_shore = time.time() - t_shore
         weirs = []
         for w in n.weirs:
@@ -686,12 +772,10 @@ class Domain:
 
     def sdf(self, P, exact_band=2.0):
         """Signed distance (metres, projected) to the domain boundary, negative inside."""
-        if len(P) > SDF_BLOCK:                            # in blocks, so that a stop is noticed quickly
-            out = np.empty(len(P))
-            for i in range(0, len(P), SDF_BLOCK):
-                _stop_check()
-                out[i:i + SDF_BLOCK] = self.sdf(P[i:i + SDF_BLOCK], exact_band)
-            return out
+        if self._weir_tree is None:
+            self._weir_tree = self._weir_index() or False
+        if len(P) > par.GRAIN:                            # in pieces, several at a time
+            return par.rows(lambda s: self.sdf(P[s], exact_band), len(P))
         d = np.empty(len(P))
         g = self.grid_of(P)
         band = np.zeros(len(P))
@@ -705,13 +789,11 @@ class Domain:
             d[out] = np.inf
             band[out] = np.inf
         near = np.abs(d) < band
-        if self._weir_tree is None:
-            self._weir_tree = self._weir_index() or False
         if self._weir_tree:
             # a weir can be narrower than a grid cell: the grid then does not know it is there, so points near a
             # crest line always get the exact distance, and no point is deeper inside than its distance to a weir
             tree, wide = self._weir_tree
-            dw, i = tree.query(P, workers=-1 if len(P) > 200_000 else 1)
+            dw, i = tree.query(P)
             near |= dw < band + wide[i]
             ins = d < 0
             d[ins] = np.maximum(d[ins], -np.maximum(dw[ins] - wide[i[ins]], 1e-9))
@@ -725,7 +807,7 @@ class Domain:
         """Exact distance to the boundary segments and the side, from the pseudo-normal (the sum of the
         inward normals of every nearest segment, so corners shared by two segments are decided correctly)."""
         k = min(k, len(self.A))
-        _, idx = self.tree.query(P, k=k, workers=-1 if len(P) > 200_000 else 1)   # threads cost more than they save on small sets
+        _, idx = self.tree.query(P, k=k)
         idx = idx.reshape(len(P), k)
         a, b = self.A[idx], self.B[idx]
         ab = b - a

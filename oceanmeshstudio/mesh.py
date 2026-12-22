@@ -21,6 +21,9 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy import sparse
 
+from . import parallel as par
+from .cancel import unbroken as _unbroken
+
 EARTH_RADIUS = 6378137.0
 WORK_ATTR = "_work"       # node attribute of a work area: 1 + the node's number in the full mesh, 0 for new nodes
 ORIGIN_ATTR = "_origin"   # node attribute: index of the node in the mesh the planar copy was made from
@@ -222,6 +225,9 @@ class Mesh:
                 raise ValueError(f"element attribute {k!r} has {len(v)} rows, mesh has {m} elements")
         self._cache = {}
 
+    def __getstate__(self):                                      # sent to a helper program (crew.py): without what can be made again
+        return {**{k: v for k, v in self.__dict__.items() if k != "near"}, "_cache": {}}
+
     # -- basic properties
     @property
     def n_nodes(self):
@@ -399,6 +405,7 @@ class Mesh:
         """Forget derived data (it is rebuilt on demand); used for meshes kept only for undo."""
         self._cache = {}
 
+    @_unbroken
     def _cached(self, key, fn):
         if key not in self._cache:
             self._cache[key] = fn()
@@ -409,7 +416,17 @@ class Mesh:
         """Planar coordinates: the mesh's own for planar meshes, a transverse Mercator copy for geographic ones."""
         if not self.geographic:
             return self.xy
-        return self._cached("P", lambda: self.plane().forward(self.xy[:, 0], self.xy[:, 1]))
+        plane = self.plane()
+        return self._cached("P", lambda: par.rows(lambda s: plane.forward(self.xy[s, 0], self.xy[s, 1]), self.n_nodes))
+
+    def on_sphere(self):
+        """Nodes of a geographic mesh as places in space (metres from the middle of the Earth): flat maps stretch large elements far
+        from their middle, and by how much depends on the rest of the mesh."""
+        def one(s):
+            lon, lat = np.radians(self.xy[s, 0]), np.radians(self.xy[s, 1])
+            c = np.cos(lat)
+            return EARTH_RADIUS * np.c_[c * np.cos(lon), c * np.sin(lon), np.sin(lat)]
+        return self._cached("sphere", lambda: par.rows(one, self.n_nodes))
 
     def plane(self):
         """The projection P() uses for a geographic mesh."""
@@ -432,10 +449,15 @@ class Mesh:
             X[:, :, 0] = across(X[:, :, 0])
         return X
 
+    @_unbroken
     def signed_area(self, P=None):
         P = self.P() if P is None else P
-        a, b, c = P[self.tri[:, 0]], P[self.tri[:, 1]], P[self.tri[:, 2]]
-        return 0.5 * ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]))
+
+        def one(s):
+            t = self.tri[s]
+            a, b, c = P.take(t[:, 0], axis=0), P.take(t[:, 1], axis=0), P.take(t[:, 2], axis=0)
+            return 0.5 * ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]))
+        return par.rows(one, len(self.tri))
 
     def centroids(self):
         return self.corners().mean(axis=1)
@@ -446,27 +468,39 @@ class Mesh:
         def build():
             t = self.tri
             m, n = len(t), max(self.n_nodes, 1)
-            he = np.concatenate([t[:, [1, 2]], t[:, [2, 0]], t[:, [0, 1]]])   # half-edge k is opposite vertex k
-            lo, hi = np.minimum(he[:, 0], he[:, 1]), np.maximum(he[:, 0], he[:, 1])
-            key = lo * n + hi
-            del he, lo, hi
-            uk, inv = np.unique(key, return_inverse=True)
-            del key
             idt = _index_dtype(max(n, 3 * m))
-            edges = np.c_[uk // n, uk % n].astype(idt)
-            elem_edge = inv.reshape(3, m).T.astype(idt)
-            count = np.bincount(inv, minlength=len(uk))
-            # the (up to two) elements on each edge
-            el = np.tile(np.arange(m), 3)
-            order = np.argsort(inv, kind="stable")
-            first = np.full(len(uk), -1, np.int64)
-            second = np.full(len(uk), -1, np.int64)
-            starts = np.r_[0, np.cumsum(count)[:-1]]
-            first[:] = el[order[starts]]
-            has2 = count >= 2
-            second[has2] = el[order[starts[has2] + 1]]
-            return dict(edges=edges, elem_edge=elem_edge, edge_count=count.astype(np.int32),
-                        edge_elems=np.c_[first, second].astype(idt))
+            if not m:
+                return dict(edges=np.zeros((0, 2), idt), elem_edge=np.zeros((0, 3), idt), edge_count=np.zeros(0, np.int32),
+                            edge_elems=np.zeros((0, 2), idt))
+
+            def ends(s):                                            # half-edge k*m + i of element i is opposite its vertex k
+                k = s.start // m
+                a, b = t[s.start - k * m:s.stop - k * m, (k + 1) % 3], t[s.start - k * m:s.stop - k * m, (k + 2) % 3]
+                return np.minimum(a, b).astype(idt), np.maximum(a, b).astype(idt)
+            lo, hi = (np.concatenate(v) for v in zip(*[par.rows(lambda s, k=k: ends(slice(k * m + s.start, k * m + s.stop)), m) for k in range(3)]))
+            # in order of the lower node, then the higher, then the element: sorted twice by counting
+            by = par.order(hi, n)[0]
+            by = par.take(by, par.order(par.take(lo, by), n)[0])
+            lo, hi = par.together(lambda: par.take(lo, by), lambda: par.take(hi, by))
+            new = np.ones(3 * m, bool)
+            par.each(lambda s: np.logical_or(lo[s.start + 1:s.stop + 1] != lo[s.start:s.stop], hi[s.start + 1:s.stop + 1] != hi[s.start:s.stop],
+                                             out=new[s.start + 1:s.stop + 1]), 3 * m - 1)
+            starts = np.flatnonzero(new)
+            edges = par.rows(lambda s: np.c_[lo[starts[s]], hi[starts[s]]], len(starts))
+            del lo, hi
+            count = np.diff(np.r_[starts, 3 * m])
+            num = np.cumsum(new, dtype=idt)                          # the edge of each half-edge, from 1
+            elem_edge = np.empty((m, 3), idt)
+
+            def put(s):
+                h = by[s]
+                elem_edge[h % m, h // m] = num[s] - 1
+            par.each(put, 3 * m)
+
+            def sides(s):                                            # the (up to two) elements on each edge
+                a, two = starts[s], count[s] >= 2
+                return np.c_[by[a] % m, np.where(two, by[np.minimum(a + 1, 3 * m - 1)] % m, -1)].astype(idt)
+            return dict(edges=edges, elem_edge=elem_edge, edge_count=count.astype(np.int32), edge_elems=par.rows(sides, len(starts)))
         return self._cached("edges", build)
 
     @property
@@ -490,11 +524,18 @@ class Mesh:
     def neighbors(self):
         """nbr[i, k] is the element across the edge opposite vertex k of element i, or -1."""
         def build():
-            ee = self.edge_elems[self.elem_edge]                # (m, 3, 2)
-            me = np.arange(self.n_elems)[:, None]
-            other = np.where(ee[:, :, 0] == me, ee[:, :, 1], ee[:, :, 0])
-            other[self.edge_count[self.elem_edge] > 2] = -1      # ambiguous: treat as boundary
-            return other
+            both, elem_edge, count = self.edge_elems, self.elem_edge, self.edge_count
+            many = bool((count > 2).any())
+
+            def one(s):
+                e = elem_edge[s]
+                ee = both.take(e, axis=0)                          # (rows, 3, 2)
+                me = np.arange(s.start, s.stop)[:, None]
+                other = np.where(ee[:, :, 0] == me, ee[:, :, 1], ee[:, :, 0])
+                if many:
+                    other[count[e] > 2] = -1                         # ambiguous: treat as boundary
+                return other
+            return par.rows(one, self.n_elems)
         return self._cached("nbr", build)
 
     @property
@@ -527,10 +568,8 @@ class Mesh:
     def node_elems(self):
         """Compressed node-to-element map: elements of node v are idx[ptr[v]:ptr[v+1]]."""
         def build():
-            flat = self.tri.ravel()
-            order = np.argsort(flat, kind="stable")
-            ptr = np.r_[0, np.cumsum(np.bincount(flat, minlength=self.n_nodes))]
-            return ptr, (order // 3).astype(_index_dtype(self.n_elems))
+            order, ptr = par.order(self.tri.ravel(), self.n_nodes)
+            return ptr.astype(np.int64), (order // 3).astype(_index_dtype(self.n_elems))
         return self._cached("vtoe", build)
 
     @property

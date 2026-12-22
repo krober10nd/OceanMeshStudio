@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import parallel as par
 from .issues import boundary_loops
 from .mesh import BoundaryString, Mesh
 
@@ -212,7 +213,7 @@ def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None, use_depth=None):
     X, K, IB = np.vstack(xs), np.concatenate(ks), np.concatenate(ibs)
     tree = cKDTree(X)
     bn = np.flatnonzero(new.boundary_nodes)
-    d, j = tree.query(Pn[bn], workers=-1)
+    d, j = tree.query(Pn[bn], workers=par.workers())
     node_k = np.full(new.n_nodes, -1, np.int8)
     node_ib = np.full(new.n_nodes, -1, np.int64)
     exact = d <= tol

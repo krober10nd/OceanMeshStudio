@@ -875,14 +875,69 @@ def _color(free_idx, adj):
     return col
 
 
-def _local_worst(P, t, n, eid=None):
-    eid = np.arange(len(t)) if eid is None else eid
-    q = _quality(P, t[eid])
-    w = np.full(n, np.inf)
-    np.minimum.at(w, t[eid].ravel(), np.repeat(q, 3))
-    s = np.bincount(t[eid].ravel(), weights=np.repeat(q, 3), minlength=n)
-    c = np.bincount(t[eid].ravel(), minlength=n)
-    return w, s / np.maximum(c, 1)
+class _Movers:
+    """The nodes S of one colour, with the elements round them: no two share an element, so each element belongs to one of them and
+    all can try places at the same time.  Only these elements are looked at, whatever the size of the mesh."""
+
+    def __init__(self, S, col, c, t, tb, adj, deg):
+        self.S = S
+        at = col[t[tb]] == c
+        on = at.any(axis=1)
+        self.e = tb[on]                                          # the elements, the corner that moves, and whose it is
+        self.t = t[self.e]
+        self.k = np.argmax(at[on], axis=1)
+        self.r = np.arange(len(self.e))
+        loc = np.searchsorted(S, self.t[self.r, self.k])
+        self.own = loc
+        self.adj, self.deg = adj[S], deg[S][:, None]
+        self.count = np.bincount(loc, minlength=len(S))
+        o = np.argsort(loc, kind="stable")                       # the elements node by node
+        self.o, self.first = o, np.r_[0, np.cumsum(self.count)[:-1]]
+
+    def mean(self, P):
+        """The mean of each node's neighbours."""
+        return (self.adj @ P) / self.deg
+
+    def corners(self, P, places):
+        """(places, elements, 3, 2) corners with the nodes at each of some places (each (len(S), 2))."""
+        X = np.repeat(P[self.t][None], len(places), axis=0)
+        for i, q in enumerate(places):
+            X[i, self.r, self.k] = q[self.own]
+        return X
+
+    def least(self, q):
+        """The smallest value of each node's elements: q (places, elements) -> (places, nodes)."""
+        return np.minimum.reduceat(q[:, self.o], self.first, axis=1)
+
+    def total(self, v):
+        """The sum over each node's elements, for each place."""
+        n = len(self.S)
+        i = np.arange(len(v))[:, None] * n + self.own
+        return np.bincount(i.ravel(), weights=v.ravel(), minlength=len(v) * n).reshape(len(v), n)
+
+
+def _corner_area2(X):
+    a, b, c = X[..., 0, :], X[..., 1, :], X[..., 2, :]
+    return (b[..., 0] - a[..., 0]) * (c[..., 1] - a[..., 1]) - (b[..., 1] - a[..., 1]) * (c[..., 0] - a[..., 0])
+
+
+def _corner_quality(X, area2=None):
+    a, b, c = X[..., 0, :], X[..., 1, :], X[..., 2, :]
+    l2 = ((b - a) ** 2).sum(-1) + ((c - b) ** 2).sum(-1) + ((a - c) ** 2).sum(-1)
+    return 2.0 * SQ3 * (_corner_area2(X) if area2 is None else area2) / np.maximum(l2, 1e-300)
+
+
+def _movers(free, t, adj, deg):
+    """The free nodes by colour (_Movers), in order."""
+    col = _color(np.flatnonzero(free), adj)
+    tb = np.flatnonzero(free[t].any(axis=1))
+    return [_Movers(S, col, c, t, tb, adj, deg) for c in range(1, int(col.max()) + 1) for S in [np.flatnonzero(col == c)] if S.size]
+
+
+def _few(places, n_elems, most=2_000_000):
+    """Places in lots that together fill no more than some hundred megabytes."""
+    k = max(1, most // max(n_elems, 1))
+    return [places[i:i + k] for i in range(0, len(places), k)]
 
 
 @planar_op
@@ -904,44 +959,43 @@ def hill_climb_smooth(mesh: Mesh, passes: int = 6, region=None, max_move: float 
     t = mesh.tri
     n = mesh.n_nodes
     adj = mesh.adjacency
-    deg = np.asarray(adj.sum(axis=1)).ravel()
-    col = _color(np.flatnonzero(free), adj)
-    tb = np.flatnonzero(free[t].any(axis=1))
+    groups = _movers(free, t, adj, np.asarray(adj.sum(axis=1)).ravel())
     moved = np.zeros(n, bool)
     P0 = P.copy()
     reach = (max_move if max_move and max_move > 0 else np.inf) * _mean_edge(mesh)
     R = np.array([[0.5, -SQ3 / 2], [SQ3 / 2, 0.5]])           # rotation by +60 degrees
+    for g in groups:
+        g.by_corner = np.argsort(g.k, kind="stable")
+
+    def measures(g, places):
+        w, m = [], []
+        for lot in _few(places, len(g.e)):
+            q = _corner_quality(g.corners(P, lot))
+            w.append(g.least(q)); m.append(g.total(q) / np.maximum(g.count, 1))
+        return np.vstack(w), np.vstack(m)
     for _ in range(passes):
         any_move = False
-        for c in range(1, int(col.max()) + 1):
-            S = np.flatnonzero(col == c)
-            if S.size == 0:
-                continue
-            eid = tb[(col[t[tb]] == c).any(axis=1)]
-            w0, m0 = _local_worst(P, t, n, eid)
-            # equilateral apex target of each element for each of its vertices
-            te = t[eid]
-            apex = np.zeros((n, 2)); cnt = np.zeros(n)
-            for k in range(3):
-                a, b = P[te[:, (k + 1) % 3]], P[te[:, (k + 2) % 3]]
-                tgt = a + (R @ (b - a).T).T                    # apex left of a->b, i.e. where vertex k should sit
-                np.add.at(apex, te[:, k], tgt)
-                np.add.at(cnt, te[:, k], 1)
-            apex = apex[S] / np.maximum(cnt[S], 1)[:, None]
-            lap = (adj[S] @ P) / deg[S][:, None]
-            bestw, bestm, bestP = w0[S].copy(), m0[S].copy(), P[S].copy()
-            for tgt in (apex, lap):
+        for g in groups:
+            S, x = g.S, P[g.S]
+            # equilateral apex target of each element for its moving vertex
+            j, k = g.by_corner, g.k[g.by_corner]
+            a, b = P[g.t[j, (k + 1) % 3]], P[g.t[j, (k + 2) % 3]]
+            tgt = a + (R @ (b - a).T).T                        # apex left of a->b, i.e. where the vertex should sit
+            apex = np.c_[np.bincount(g.own[j], tgt[:, 0], len(S)), np.bincount(g.own[j], tgt[:, 1], len(S))] / np.maximum(g.count, 1)[:, None]
+            places = [x]
+            for tgt in (apex, g.mean(P)):
                 for s in (1.0, 0.5, 0.25):
-                    cand = P[S] + s * (tgt - P[S])
+                    cand = x + s * (tgt - x)
                     off = cand - P0[S]
                     mag = np.hypot(off[:, 0], off[:, 1])
-                    cand = P0[S] + off * np.minimum(1.0, reach[S] / np.maximum(mag, 1e-300))[:, None]
-                    Pn = P.copy(); Pn[S] = cand
-                    w1, m1 = _local_worst(Pn, t, n, eid)
-                    better = (w1[S] > bestw + 1e-9) | ((w1[S] >= bestw - 1e-12) & (m1[S] > bestm + 1e-9))
-                    better &= w1[S] > 0
-                    bestw[better], bestm[better], bestP[better] = w1[S][better], m1[S][better], cand[better]
-            take = np.any(bestP != P[S], axis=1)
+                    places.append(P0[S] + off * np.minimum(1.0, reach[S] / np.maximum(mag, 1e-300))[:, None])
+            w, m = measures(g, places)
+            bestw, bestm, bestP = w[0].copy(), m[0].copy(), x.copy()
+            for cand, w1, m1 in zip(places[1:], w[1:], m[1:]):
+                better = (w1 > bestw + 1e-9) | ((w1 >= bestw - 1e-12) & (m1 > bestm + 1e-9))
+                better &= w1 > 0
+                bestw[better], bestm[better], bestP[better] = w1[better], m1[better], cand[better]
+            take = np.any(bestP != x, axis=1)
             if take.any():
                 P[S[take]] = bestP[take]
                 moved[S[take]] = True
@@ -1000,60 +1054,58 @@ def _area_round(P, tri, nbr, adj, free, A, soft, q_floor, passes):
     el = np.hypot(*(P[e[:, 0]] - P[e[:, 1]]).T)
     ml = (np.bincount(e[:, 0], el, n) + np.bincount(e[:, 1], el, n)) / np.maximum(np.bincount(e.ravel(), minlength=n), 1)
     ml = np.maximum(ml, 1e-12)
-    col = _color(np.flatnonzero(free), adj)
-    tb = np.flatnonzero(free[tri].any(axis=1))
+    groups = _movers(free, tri, adj, deg)
     moved = np.zeros(n, bool)
+    row = np.full(len(tri), -1, np.int64)
+    for g in groups:                                             # the neighbours of each element: which of them change as well
+        row[g.e] = g.r
+        ne = nbr[g.e]
+        g.nbr, g.gap = np.maximum(ne, 0), ne < 0
+        inside = np.where(ne >= 0, row[g.nbr], -1)
+        g.at, g.changing = np.maximum(inside, 0), inside >= 0
+        row[g.e] = -1
 
-    def measures(Pc, eid):
-        te = tri[eid]
-        Ac = A.copy()
-        Ac[eid] = np.abs(_area2(Pc, te)) / 2.0
-        Ae = Ac[eid][:, None]
-        ne = nbr[eid]
-        Af = np.where(ne >= 0, Ac[np.maximum(ne, 0)], np.nan)
-        C = np.nan_to_num(np.abs(Ae - Af) / np.maximum(Ae, Af), nan=0.0)
-        Ve = (np.maximum(0.0, C - soft) ** 2).sum(axis=1)
-        J = np.bincount(te.ravel(), weights=np.repeat(Ve, 3), minlength=n)
-        q = _quality(Pc, te)
-        qmin = np.full(n, np.inf)
-        np.minimum.at(qmin, te.ravel(), np.repeat(q, 3))
-        return J, qmin
+    def measures(g, places):
+        """For each place of the nodes: how far the steps in area round each exceed `soft`, and its worst quality."""
+        Js, qs = [], []
+        for lot in _few(places, len(g.e)):
+            X = g.corners(P, lot)
+            a2 = _corner_area2(X)
+            Ac = np.abs(a2) / 2.0
+            Af = np.where(g.changing, Ac[:, g.at], A[g.nbr])
+            Ae = Ac[:, :, None]
+            C = np.abs(Ae - Af) / np.maximum(Ae, Af)
+            C[np.broadcast_to(g.gap, C.shape) | np.isnan(C)] = 0.0
+            Js.append(g.total((np.maximum(0.0, C - soft) ** 2).sum(axis=2)))
+            qs.append(g.least(_corner_quality(X, a2)))
+        return np.vstack(Js), np.vstack(qs)
 
     for _ in range(passes):
-        for c in range(1, int(col.max()) + 1):
-            S = np.flatnonzero(col == c)
-            if S.size == 0:
-                continue
-            eid = tb[(col[tri[tb]] == c).any(axis=1)]
-            J0, qm0 = measures(P, eid)
-            bestJ = J0[S].copy(); bestP = P[S].copy()
-            qlim = np.minimum(qm0[S], q_floor) - 1e-9
-            cands = []
-            tgt = (adj[S] @ P) / deg[S][:, None]
-            for w in (1.0, 0.5, 0.25):
-                cands.append(P[S] + w * (tgt - P[S]))
+        for g in groups:
+            S, x = g.S, P[g.S]
+            tgt = g.mean(P)
+            places = [x + w * (tgt - x) for w in (1.0, 0.5, 0.25)]
             h = 0.02 * ml[S]
-            g = np.zeros((S.size, 2))
             for k in range(2):
-                Pp = P.copy(); Pp[S, k] += h
-                Pm = P.copy(); Pm[S, k] -= h
-                Jp, _q = measures(Pp, eid)
-                Jm, _q = measures(Pm, eid)
-                g[:, k] = (Jp[S] - Jm[S]) / (2.0 * h)
-            gn = np.hypot(g[:, 0], g[:, 1])
-            direction = -g / np.maximum(gn, 1e-300)[:, None]
-            for s in (0.3, 0.15, 0.07):
-                cands.append(P[S] + (s * ml[S] * (gn > 0))[:, None] * direction)
-            for cand in cands:
-                Pn = P.copy(); Pn[S] = cand
-                J1, qm1 = measures(Pn, eid)
-                acc = (J1[S] < bestJ - 1e-12) & (qm1[S] >= qlim) & (qm1[S] > 0)
-                bestJ[acc] = J1[S][acc]
-                bestP[acc] = cand[acc]
-            take = bestJ < J0[S] - 1e-12
+                for sign in (1, -1):
+                    q = x.copy()
+                    q[:, k] = q[:, k] + h if sign > 0 else q[:, k] - h
+                    places.append(q)
+            J, Q = measures(g, [x] + places)
+            J0, qlim = J[0], np.minimum(Q[0], q_floor) - 1e-9
+            slope = np.stack([(J[4] - J[5]) / (2.0 * h), (J[6] - J[7]) / (2.0 * h)], axis=1)
+            gn = np.hypot(slope[:, 0], slope[:, 1])
+            direction = -slope / np.maximum(gn, 1e-300)[:, None]
+            down = [x + (s * ml[S] * (gn > 0))[:, None] * direction for s in (0.3, 0.15, 0.07)]
+            J1, Q1 = measures(g, down)
+            bestJ, bestP = J0.copy(), x.copy()
+            for cand, j1, q1 in [*zip(places[:3], J[1:4], Q[1:4]), *zip(down, J1, Q1)]:
+                acc = (j1 < bestJ - 1e-12) & (q1 >= qlim) & (q1 > 0)
+                bestJ[acc], bestP[acc] = j1[acc], cand[acc]
+            take = bestJ < J0 - 1e-12
             P[S[take]] = bestP[take]
             moved[S[take]] = True
-            A[eid] = np.abs(_area2(P, tri[eid])) / 2.0
+            A[g.e] = np.abs(_area2(P, g.t)) / 2.0
     return P, moved
 
 
@@ -1096,6 +1148,15 @@ def untangle(mesh: Mesh, max_iter: int = 30, rings: int = 1) -> OpResult:
     return _finish_move(mesh, P, moved, "untangle", {"inverted_left": int((_area2(P, t) <= 0).sum())})
 
 
+@planar_op
+def regularize(mesh: Mesh, rounds: int = 60, ratio=None, seed: int = 0, say=None) -> OpResult:
+    """Give interior nodes six neighbours nearly everywhere: many small trials at once (a node more or less, or a shake, then flips
+    and smoothing), each kept only where its surroundings come out better.  Boundary nodes, fixed nodes and constraint edges stay.
+    More rounds bring more, each less than the one before."""
+    from .regular import regularize_mesh
+    return regularize_mesh(mesh, rounds, ratio, seed, say)
+
+
 # ----------------------------------------------------------------------------- registry
 OPERATORS = {
     "untangle": (untangle, "Untangle inverted elements", {"max_iter": 30}),
@@ -1113,6 +1174,7 @@ OPERATORS = {
     "direct_smooth": (direct_smooth, "Direct smoother (implicit)", {"guard": True, "q_floor": 0.75, "max_move": 0.5}),
     "hill_climb_smooth": (hill_climb_smooth, "Hill-climbing smoother", {"passes": 6, "max_move": 0.5}),
     "area_change_smooth": (area_change_smooth, "Area-change smoother", {"change_limit": 0.5}),
+    "regularize": (regularize, "Even out the connections (six neighbours)", {"rounds": 60}),
 }
 
 

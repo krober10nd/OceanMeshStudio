@@ -22,9 +22,10 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 
+from . import parallel as par
 from . import edgefx as EF
 from .cancel import check as _stop_check
-from .domain import (Domain, Nest, _NestData, clip_open, clip_ring, make_weir, part_boxes, resample, ring_area, ring_edges,
+from .domain import (Domain, Nest, _NestData, clip_open, clip_ring, make_weir, part_boxes, resample, ring_area, ring_edges, without_narrow_water,
                      smooth, subdivide)
 from .geodata import LineLayer
 from .grid import Grid, elevation_on_grid
@@ -129,7 +130,7 @@ def own_plane(nests):
     m = 6 * float(proj.scale(Q).max()) * nests[0].h0
     box = (*(Q.min(axis=0) - m), *(Q.max(axis=0) + m))
     got = {}
-    cut = lambda layers: [got.setdefault(id(L), _cut_out(L, proj, box)) for L in layers]
+    cut = lambda layers: [got.setdefault(id(L), _cut_out(L, proj, box, _least(nests))) for L in layers]
     out = [dataclasses.replace(n, outline=rings if i == 0 else _rings_of(n) if n.outline else None, shorelines=cut(n.shorelines)) for i, n in enumerate(nests)]
     return proj, out
 
@@ -207,7 +208,10 @@ class Half(Domain):
             for L in n.shorelines:
                 PB = part_boxes(L)
                 lat = (-PB[:, 3], -PB[:, 1]) if self.is_south else (PB[:, 1], PB[:, 3])          # towards this half's pole
-                for jj, j in enumerate(np.flatnonzero(lat[1] > cut)):
+                here, speck = lat[1] > cut, _specks(L, min_area)
+                gone = np.flatnonzero(here & speck)
+                n_in, n_small, n_v = n_in + len(gone), n_small + len(gone), n_v + sum(len(L.parts[j]) for j in gone)
+                for jj, j in enumerate(np.flatnonzero(here & ~speck)):
                     if jj % 256 == 0:
                         _stop_check()
                     part, closed = np.asarray(L.parts[j], float)[:, :2], L.closed[j] and len(L.parts[j]) >= 3
@@ -237,6 +241,9 @@ class Half(Domain):
                         lines.append(smooth(resample(P, sp, False), n.window, False))
             notes.append(f"{n_in:,} shoreline parts reach this half ({n_v:,} vertices); {n_small:,} smaller than {min_area / 1e6:.3g} km2 "
                          f"dropped; {len(land):,} land polygons kept")
+            if n.narrow and n.narrow > 0 and land:
+                land = [resample(q, sp, True) for q in without_narrow_water(grid, land, n.narrow * n.h0, self.proj.scale, min_area)]
+                notes.append(f"water narrower than {n.narrow * n.h0:,.0f} m ({n.narrow:g} h0) left out")
         t_shore = time.time() - t0
         weirs = []
         for w in n.weirs:
@@ -328,9 +335,22 @@ def _box_ring(b, n=60):
     return np.vstack([c[i] + t[:, None] * (c[(i + 1) % 4] - c[i]) for i in range(4)])
 
 
-def _cut_out(L, proj, box):
+def _least(nests):
+    """The smallest land area (m2) any of the nests keeps."""
+    return min((4 * n.h0) ** 2 if n.min_area is None else float(n.min_area) for n in nests)
+
+
+def _specks(L, least):
+    """Rings of a line layer too small to be kept, told from the boxes round them alone: world shorelines have a hundred thousand."""
+    B = part_boxes(L)
+    ring = np.fromiter((bool(c) and len(p) >= 3 for p, c in zip(L.parts, L.closed)), bool, len(L.parts))
+    near = np.where(B[:, 1] * B[:, 3] <= 0, 0.0, np.minimum(np.abs(B[:, 1]), np.abs(B[:, 3])))
+    return ring & ((B[:, 2] - B[:, 0]) * np.cos(np.radians(near)) * (B[:, 3] - B[:, 1]) * 111.4e3 ** 2 < least)
+
+
+def _cut_out(L, proj, box, least=0.0):
     """What a region needs of a line layer: the parts that reach a box on its plane, cut to it.  Works on the region's plane, so
-    neither 180 degrees nor a pole is special."""
+    neither 180 degrees nor a pole is special.  Rings that hold less than `least` square metres are left out."""
     B = part_boxes(L)
     pad = 0.03 * max(box[2] - box[0], box[3] - box[1])
     box = (box[0] - pad, box[1] - pad, box[2] + pad, box[3] + pad)
@@ -341,14 +361,15 @@ def _cut_out(L, proj, box):
     size = np.radians(np.hypot(B[:, 2] - B[:, 0], B[:, 3] - B[:, 1]))
     parts, closed = [], []
     opposite = Stereographic((proj.lon0 + 360.0) % 360.0 - 180.0, -proj.lat0)
-    for jj, j in enumerate(np.flatnonzero(np.arccos(np.clip(mid @ c, -1, 1)) <= far + size)):
+    away = np.arccos(np.clip(mid @ c, -1, 1))
+    for jj, j in enumerate(np.flatnonzero((away <= far + size) & ~_specks(L, least))):
         if jj % 256 == 0:
             _stop_check()
         ring = L.closed[j] and len(L.parts[j]) >= 3
         r = _dense(L.parts[j], ring)
         P = proj.forward(r[:, 0], r[:, 1])
         near = ((P >= (box[0], box[1])) & (P <= (box[2], box[3]))).all(axis=1)
-        if ring and near.any() and _around(r, opposite):    # land that holds the place opposite the middle: on this plane it lies outside its ring
+        if ring and near.any() and size[j] > 0.9 * (math.pi - far) and _around(r, opposite):    # land that holds the place opposite the middle: on this plane it lies outside its ring
             w = clip_ring(P, box)
             for P in [_box_ring(box)] + ([w] if len(w) >= 3 else []):
                 parts.append(proj.inverse(P[:, 0], P[:, 1]))
@@ -366,7 +387,7 @@ def _cut_out(L, proj, box):
                 parts.append(proj.inverse(P[:, 0], P[:, 1]))
                 closed.append(ring)
             continue
-        elif ring and _around(r, proj):                    # all of the region is on this land
+        elif ring and size[j] >= away[j] and _around(r, proj):                    # all of the region is on this land
             parts.append(proj.inverse(q[:, 0], q[:, 1]))
         else:
             continue
@@ -391,8 +412,8 @@ def region_nests(nests, plan):
     proj = Stereographic(*plan["at"])
     q = _box_ring(plan["cut"])
     ring = proj.inverse(q[:, 0], q[:, 1])
-    got = {}
-    cut = lambda layers: [got.setdefault(id(L), _cut_out(L, proj, plan["cut"])) for L in layers]
+    got, least = {}, _least([nests[0]] + [nests[k] for k in plan["nests"]])
+    cut = lambda layers: [got.setdefault(id(L), _cut_out(L, proj, plan["cut"], least)) for L in layers]
     first = dataclasses.replace(_limited(nests[0]), globe=False, outline=[ring], transition=None, shorelines=cut(nests[0].shorelines))
     return [first] + [dataclasses.replace(nests[k], outline=_rings_of(nests[k]), shorelines=cut(nests[k].shorelines)) for k in plan["nests"]]
 
@@ -530,6 +551,8 @@ class GlobalDomain:
 
     # -- as Domain
     def sdf(self, P, exact_band=2.0):
+        if len(P) > par.GRAIN:
+            return par.rows(lambda s: self.sdf(P[s], exact_band), len(P))
         out = np.empty(len(P))
         for p, s, Q, k in self.each(P):
             out[s] = p.domain.sdf(Q, exact_band) * k
@@ -725,6 +748,8 @@ class GlobalSize:
 
     def __call__(self, P):
         P = np.asarray(P, float).reshape(-1, 2)
+        if len(P) > par.GRAIN:
+            return par.rows(lambda s: self(P[s]), len(P))
         out = np.empty(len(P))
         for p, s, Q, k in self.domain.each(P):
             out[s] = p.size(Q) / p.domain.data[0].grid.scale_factor(Q) * MESH_PLANE.scale(P[s])

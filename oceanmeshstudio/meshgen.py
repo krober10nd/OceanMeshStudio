@@ -27,7 +27,8 @@ import time
 import numpy as np
 from scipy.spatial import Delaunay
 
-from .delaunay import KeptDelaunay, _orient
+from .delaunay import KeptDelaunay, inverted, triangulate
+from . import parallel as par
 
 from .mesh import Mesh
 from .cancel import check as _stop_check
@@ -36,10 +37,12 @@ from . import progress as _progress
 
 
 def _quality(p, t):
-    a = p[t]
-    l2 = ((a[:, 1] - a[:, 0]) ** 2).sum(1) + ((a[:, 2] - a[:, 1]) ** 2).sum(1) + ((a[:, 0] - a[:, 2]) ** 2).sum(1)
-    ar = (a[:, 1, 0] - a[:, 0, 0]) * (a[:, 2, 1] - a[:, 0, 1]) - (a[:, 1, 1] - a[:, 0, 1]) * (a[:, 2, 0] - a[:, 0, 0])
-    return 2 * math.sqrt(3) * ar / np.maximum(l2, 1e-300)
+    def some(s):
+        a = p.take(t[s], axis=0)
+        l2 = ((a[:, 1] - a[:, 0]) ** 2).sum(1) + ((a[:, 2] - a[:, 1]) ** 2).sum(1) + ((a[:, 0] - a[:, 2]) ** 2).sum(1)
+        ar = (a[:, 1, 0] - a[:, 0, 0]) * (a[:, 2, 1] - a[:, 0, 1]) - (a[:, 1, 1] - a[:, 0, 1]) * (a[:, 2, 0] - a[:, 0, 0])
+        return 2 * math.sqrt(3) * ar / np.maximum(l2, 1e-300)
+    return par.rows(some, len(t))
 
 
 def _bars(tri, keep):
@@ -260,7 +263,7 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
     # drop free points that sit on top of fixed points
     if nfix:
         from scipy.spatial import cKDTree
-        dd, _ = cKDTree(pf).query(p[nfix:], workers=-1)
+        dd, _ = cKDTree(pf).query(p[nfix:], workers=par.workers(len(p)))
         p = np.vstack([pf, p[nfix:][dd > 0.5 * np.maximum(size(p[nfix:]), h0)]])
     p = np.vstack([p[:nfix], p[nfix:][_morton_order(p[nfix:])]])
     say(0, len(p), f"{len(p):,} initial points ({nfix:,} fixed)")
@@ -294,8 +297,11 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
             if dp is None or len(dp) != len(p):
                 dp = domain.sdf(p)
             tv = T.tri
-            e2 = np.maximum.reduce([((p[tv[:, i]] - p[tv[:, (i + 1) % 3]]) ** 2).sum(1) for i in range(3)])
-            dmax = dp[tv].max(axis=1)
+
+            def reach(s):
+                a = p.take(tv[s], axis=0)
+                return np.maximum.reduce([((a[:, i] - a[:, (i + 1) % 3]) ** 2).sum(1) for i in range(3)]), dp.take(tv[s]).max(axis=1)
+            e2, dmax = par.rows(reach, len(tv))
             need = dmax > -np.sqrt(e2)
             same = getattr(T, "touched", None) is not None and keep is not None and len(keep) == len(tv)
             if same:
@@ -307,15 +313,18 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
                 knew = np.ones(len(tv), bool)
             need = np.flatnonzero(need)
             if len(need):
-                knew[need] = domain.sdf(p[tv[need]].mean(axis=1)) < -geps
+                knew[need] = domain.sdf(par.rows(lambda s: p.take(tv[need[s]], axis=0).mean(axis=1), len(need))) < -geps
             keep = knew
             T.touched = np.zeros(len(tv), bool)
             bars = T.bars(keep)
             retri += 1
-        v = p[bars[:, 0]] - p[bars[:, 1]]
-        L = np.hypot(v[:, 0], v[:, 1])
         hp_all = size(p)                               # once per point; bars take the mean of their ends
-        hb = 0.5 * (hp_all[bars[:, 0]] + hp_all[bars[:, 1]])
+
+        def along(s):
+            i, j = bars[s, 0], bars[s, 1]
+            v = p.take(i, axis=0) - p.take(j, axis=0)
+            return v, np.hypot(v[:, 0], v[:, 1]), 0.5 * (hp_all.take(i) + hp_all.take(j))
+        v, L, hb = par.rows(along, len(bars))
         L0 = hb * Fscale * math.sqrt(np.sum(L ** 2) / np.sum(hb ** 2))
         # density control every 10 iterations (not near the end)
         if density_control and it % 10 == 0 and it < itmax - 5 and kept_mode and T is not None and T.n == len(p):
@@ -368,11 +377,11 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
                     say(it, len(p), f"stopped after iteration {it}, as asked; making the mesh from the points so far")
                     break
                 continue
-        F = np.maximum(L0 - L, 0)
-        Fv = (F / np.maximum(L, 1e-12))[:, None] * v
         n = len(p)
-        Ft = np.c_[np.bincount(bars[:, 0], Fv[:, 0], n) - np.bincount(bars[:, 1], Fv[:, 0], n),
-                   np.bincount(bars[:, 0], Fv[:, 1], n) - np.bincount(bars[:, 1], Fv[:, 1], n)]
+        Fv = par.rows(lambda s: (np.maximum(L0[s] - L[s], 0) / np.maximum(L[s], 1e-12))[:, None] * v[s], len(bars))
+        # (one sum for each end and direction at a time: adding up in pieces would round differently)
+        f = par.together(*[(lambda e=e, c=c: np.bincount(bars[:, e], Fv[:, c], n)) for c in (0, 1) for e in (0, 1)])
+        Ft = np.c_[f[0] - f[1], f[2] - f[3]]
         Ft[:nfix] = 0
         p_prev = p
         p = p + deltat * Ft
@@ -392,10 +401,9 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         if kept_mode and T is not None and T.n == len(p):
             # hold back, for this step, the few points whose move would invert a triangle, so the
             # triangulation can be repaired by flips instead of being rebuilt
-            check = np.ones(len(T.tri), bool)
+            sub = None                                 # every triangle
             for rnd in range(10):
-                sub = np.flatnonzero(check)
-                bad = sub[_orient(p, T.tri[sub]) <= 0]
+                bad = inverted(p, T.tri) if sub is None else sub[inverted(p, T.tri[sub])]
                 if len(bad) == 0:
                     break
                 v = np.unique(T.tri[bad])
@@ -407,7 +415,7 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
                 held += len(v)
                 vm = np.zeros(len(p), bool)
                 vm[v] = True
-                check = vm[T.tri].any(axis=1)
+                sub = par.pick(lambda s: s.start + np.flatnonzero(vm.take(T.tri[s]).any(axis=1)), len(T.tri))
             else:
                 T.valid = False
         dp = d
@@ -446,11 +454,8 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
     # ---- final triangulation, with the constraint segments recovered as edges
     _stop_check()
     _progress.stage("Generating the mesh: final triangulation")
-    tri = Delaunay(p)
+    t = triangulate(p)
     _stop_check()
-    t = tri.simplices
-    neg = _quality(p, t) < 0
-    t[neg] = t[neg][:, [0, 2, 1]]
     n_rec = 0
     if len(cseg):
         t, n_rec, miss = recover_edges(p, t, cseg)

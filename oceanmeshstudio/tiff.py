@@ -419,14 +419,15 @@ _pool, _pool_n = None, 0
 
 
 def workers():
-    """Worker processes for block decoding: OCEANMESHSTUDIO_WORKERS, else one fewer than the cores (at most 16)."""
+    """Worker processes for block decoding: OCEANMESHSTUDIO_WORKERS, else as many as the cores set (at most 16)."""
     env = os.environ.get("OCEANMESHSTUDIO_WORKERS", "").strip()
     if env:
         try:
             return max(1, int(env))
         except ValueError:
             pass
-    return max(1, min(16, (os.cpu_count() or 2) - 1))
+    from .parallel import cores
+    return max(1, min(16, cores()))
 
 
 def _get_pool(n):
@@ -758,7 +759,8 @@ class TiledWriter:
             self.imgs.append({"f": f, "w": w, "h": h, "off": np.zeros(nb, np.int64), "cnt": np.zeros(nb, np.int64),
                               "buf": [], "nbuf": 0, "done_rows": 0})
         from concurrent.futures import ThreadPoolExecutor
-        self.ex = ThreadPoolExecutor(max_workers=threads or max(1, min(16, os.cpu_count() or 2)))
+        from .parallel import cores
+        self.ex = ThreadPoolExecutor(max_workers=threads or max(1, min(16, cores())))
         self.rows_in = 0
 
     def _emit(self, img, rows):

@@ -34,4 +34,5 @@ module.exports = async (page, h) => {
   h.ok(await page.evaluate(() => /replaced/.test($('pinfo').innerText)), 'remesh preview lists the replaced elements');
   await page.click('#pno');
   h.ok(await page.evaluate((n) => !S.patchPrev && S.meta.elements === n && $('pok').disabled, n0), 'Discard leaves the mesh as it was');
+  h.ok(await page.evaluate(() => { const was = $('pno').disabled; $('pno').disabled = false; busy(true); busy(true); busy(false); const a = $('pno').disabled; $('pno').disabled = false; busy(false); const b = $('pno').disabled; $('pno').disabled = was; return !a && !b; }), 'buttons come back when two jobs overlap');
 };

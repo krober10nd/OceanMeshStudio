@@ -105,6 +105,13 @@ def _keys(tri, n):
     return k
 
 
+def _way(tri):
+    """Which way round each element's node numbers go: whether they rise from the lowest number on."""
+    t = np.asarray(tri, np.int64)
+    k, i = np.argmin(t, axis=1), np.arange(len(t))
+    return t[i, (k + 1) % 3] < t[i, (k + 2) % 3]
+
+
 @dataclass
 class WorkArea:
     """What is needed to put an area back: where its elements and nodes came from."""
@@ -266,6 +273,8 @@ def put_back(mesh: Mesh, area: WorkArea, now: Mesh, touching=None) -> Change:
     we = np.zeros(len(neu), bool)
     we[fresh] = True
     kept = np.flatnonzero(keep)
+    # new nodes take the numbers of removed ones, so the same three numbers may by chance be another element, going round the other way
+    we[kept] = _way(t_now[kept]) != _way(mesh.tri[row[kept]])
     for name, v in mesh.elem_attrs.items():
         we[kept] |= (now.elem_attrs[name][kept] != v[row[kept]]).reshape(len(kept), -1).any(axis=1)
     e = np.flatnonzero(we)

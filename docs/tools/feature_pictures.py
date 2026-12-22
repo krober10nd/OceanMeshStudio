@@ -1,10 +1,10 @@
-"""Retakes the pictures of whole-globe meshes and of nest smoothness for the front page and the guide.
+"""Retakes the pictures of the ocean-to-harbor mesh, the whole globe and nest smoothness for the front page and the guide.
 
-    python docs/tools/feature_pictures.py ne_10m_land.geojson [globe] [nests] [panel]
+    python docs/tools/feature_pictures.py GSHHS_f_L1.shp etopo2.tif [ocean] [nests] [panel] [--also GSHHS_f_L6.shp]
 
-The shoreline is Natural Earth's 1:10 million land (public domain, naturalearthdata.com).  Needs Pillow, node, Playwright and
-Chrome (PLAYWRIGHT and CHROME name them where they are not in the usual place).  Every panel is a mesh made by the tool and drawn by
-its viewer.
+The shoreline is GSHHS at full resolution (Wessel and Smith; levels 1 and 5 or 6, so that Antarctica is there), the depths are ETOPO2 (NOAA,
+public domain) or any elevation model of the whole globe.  Needs Pillow, node, Playwright and Chrome (PLAYWRIGHT and CHROME name
+them where they are not in the usual place).  Every panel is a mesh made by the tool, with nothing touched up, and drawn by its viewer.
 
 Author: Keith Roberts.
 """
@@ -23,25 +23,42 @@ from PIL import Image, ImageDraw, ImageFont
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parents[1]))
 from oceanmeshstudio import geodata as G                                    # noqa: E402
+from oceanmeshstudio import channels as CH                                  # noqa: E402
 from oceanmeshstudio import globe as GL                                     # noqa: E402
+from oceanmeshstudio import operators as O                                  # noqa: E402
+from oceanmeshstudio import quality as Q                                    # noqa: E402
+from oceanmeshstudio import regular as RG                                   # noqa: E402
+from oceanmeshstudio.crs import CRS                                         # noqa: E402
 from oceanmeshstudio.domain import Nest                                     # noqa: E402
 from oceanmeshstudio.edgefx import SizeOptions, build_size                  # noqa: E402
 from oceanmeshstudio.gui.server import State, make_handler                  # noqa: E402
+from oceanmeshstudio.issues import find_issues                              # noqa: E402
 from oceanmeshstudio.meshgen import generate                                # noqa: E402
 from oceanmeshstudio.pipeline import improve                                # noqa: E402
 
 DOCS = HERE.parent
 
 
-def mesh_of(nests, itmax=60):
-    D = GL.make_domain(nests)
-    m = improve(generate(D, build_size(D), itmax=itmax, init="lattice")).mesh
-    print(m, flush=True)
-    return m
+def mesh_of(nests, itmax=100, rounds=200):
+    """Generated, channels one element wide refined or taken out, connections evened out, cleaned."""
+    D = GL.make_domain(nests, need_dem=any(n.size.needs_dem() for n in nests))
+    S = build_size(D)
+    m = generate(D, S, itmax=itmax, init="lattice", qual_tol=0.99, max_nodes=10 ** 9)
+    m = improve(CH.fix_mesh(m)[0]).mesh
+    m = RG.finish(m, D, S, rounds)[0]
+    for _ in range(2):
+        m = improve(O.apply(m, "delete_poor_boundary", min_quality=0.35).mesh).mesh
+    q = Q.element_quality(m)
+    inner = ~m.boundary_nodes
+    facts = {"nodes": m.n_nodes, "elements": m.n_elems, "mean": float(q.mean()), "low": float(q.mean() - 3 * q.std()), "worst": float(q.min()),
+             "six": float((m.valence[inner] == 6).mean()), "issues": {k: v for k, v in find_issues(m).counts().items() if v}}
+    print(facts, flush=True)
+    return m, facts
 
 
-def shoot(mesh, views, size, outline=None):
-    """Pictures of a mesh: views are {projection, box (longitude/latitude, or None: all), range (metres)}."""
+def shoot(mesh, views, size, outline=None, density=1.5, finer=5 / 3):
+    """Pictures of a mesh: views are {projection, box (longitude/latitude, or None: all), range (metres)}.  They are
+    drawn `finer` times as large as wanted and scaled down, which shows smaller elements and smooths the lines."""
     s = State(mesh, None)
     s._hook() if hasattr(s, "_hook") else None
     if outline is not None:
@@ -51,9 +68,10 @@ def shoot(mesh, views, size, outline=None):
     out = []
     with tempfile.TemporaryDirectory() as tmp:
         subprocess.run([os.environ.get("NODE", "node"), str(HERE / "feature_pictures.js"), f"http://127.0.0.1:{httpd.server_address[1]}/", tmp,
-                        json.dumps({"views": views, "size": size})], check=True)
+                        json.dumps({"views": views, "size": size, "density": density * finer})], check=True)
         for i in range(len(views)):
-            out.append(Image.open(Path(tmp) / f"{i}.png").convert("RGB").copy())
+            p = Image.open(Path(tmp) / f"{i}.png").convert("RGB")
+            out.append(p.resize((round(size[0] * density), round(size[1] * density)), Image.LANCZOS))
     httpd.shutdown()
     return out
 
@@ -67,50 +85,71 @@ def font(size, bold=False):
     return ImageFont.load_default()
 
 
-def panels(pictures, titles, notes, path, gap=16, top=74):
-    w = sum(p.width for p in pictures) + gap * (len(pictures) + 1)
-    im = Image.new("RGB", (w, pictures[0].height + top + gap), "white")
-    d, x = ImageDraw.Draw(im), gap
-    for p, a, b in zip(pictures, titles, notes):
-        d.text((x, 12), a, "#17324a", font(23, True))
-        d.text((x, 43), b, "#4a5866", font(17))
-        im.paste(p, (x, top))
-        d.rectangle((x, top, x + p.width - 1, top + p.height - 1), outline="#9aa7b3")
-        x += p.width + gap
-    im.save(path)
-    print(path, im.size)
+def panels(rows, path, gap=20, top=66):
+    """Rows of (picture, title, note)."""
+    w = max(sum(p.width for p, _, _ in r) + gap * (len(r) + 1) for r in rows)
+    h = sum(r[0][0].height + top + gap for r in rows)
+    im = Image.new("RGB", (w, h), "white")
+    d, y = ImageDraw.Draw(im), 0
+    for r in rows:
+        x = gap
+        for p, a, b in r:
+            d.text((x, y + 8), a, "#17324a", font(25, True))
+            d.text((x, y + 38), b, "#4a5866", font(18))
+            im.paste(p, (x, y + top))
+            d.rectangle((x, y + top, x + p.width - 1, y + top + p.height - 1), outline="#9aa7b3")
+            x += p.width + gap
+        y += r[0][0].height + top + gap
+    im.save(path, optimize=True)
+    print(path, im.size, f"{Path(path).stat().st_size / 1e6:.1f} MB")
 
 
-def globe(land):
-    ring = np.array([[-83.0, 23.0], [-60, 23], [-60, 46], [-83, 46.0]])
-    m = mesh_of([Nest("world ocean", globe=True, shorelines=[land], h0=90e3, size=SizeOptions(dis=0.25, max_el=450e3, g=0.25)),
-                 Nest("western Atlantic", outline=[ring], shorelines=[land], h0=30e3, size=SizeOptions(dis=0.2, max_el=70e3, g=0.2))])
-    rng = [30e3, 450e3]
-    a = shoot(m, [{"projection": "robinson", "box": None, "range": rng, "wire": 0.75}], [1180, 620])[0]
-    b = shoot(m, [{"projection": "north", "box": [-180, 22, 180, 90], "range": rng}], [620, 620])[0]
-    panels([a, b], ["One mesh of the world ocean", "No seam: the same mesh over the North Pole"],
-           [f"{m.n_nodes:,} nodes; 90 km at the coast, 450 km offshore, a 30 km nest in the western Atlantic",
-            "joined across 180\u00b0 and at the pole itself"], DOCS / "global_mesh.png")
-    c = shoot(m, [{"projection": "sphere", "box": None, "at": at, "range": rng} for at in ([-45, 25], [180, 5], [-150, 72])], [590, 560])
-    panels(c, ["On the sphere: the Atlantic", "The Pacific, across 180\u00b0", "The Arctic"], ["the finer nest off North America", "no seam", "no hole at the pole"], DOCS / "sphere_view.png")
+BOX = lambda w, e, s, n: np.array([[w, s], [e, s], [e, n], [w, n]], float)
 
 
-def nests(land):
-    outer = np.array([[-77.0, 36.0], [-65.5, 36], [-65.5, 43.2], [-77, 43.2]])
-    inner = np.array([[-74.6, 40.15], [-71.6, 40.15], [-71.6, 41.5], [-74.6, 41.5]])
-    pics, notes = [], []
-    rates = (0.05, 0.12, 0.35)
-    for r in rates:
-        m = mesh_of([Nest("outer", outline=[outer], shorelines=[land], h0=8e3, size=SizeOptions(dis=0.35, max_el=45e3, g=0.35)),
-                     Nest("inner", outline=[inner], shorelines=[land], h0=2.5e3, size=SizeOptions(dis=0.2, max_el=3.5e3, g=0.2), transition={"rate": r})])
-        pics += shoot(m, [{"projection": "auto", "box": [-76.2, 37.2, -67.2, 42.4], "range": [2.5e3, 45e3]}], [590, 480], inner)
-        notes.append(f"each element at most {100 * r:.0f} % of the distance larger; {m.n_nodes:,} nodes")
-    notes = [f"{n}" for n in notes]
-    panels(pics, [f"Growth away from the nest: {100 * r:.0f} %" for r in rates],
-           [f"{a.split('; ')[1]} \u00b7 {b}" for a, b in zip(notes, ("wide and gentle", "in between", "short and steep"))], DOCS / "nest_smoothness.png")
+def ocean(land, dem):
+    """One mesh from the ocean basins to New York Harbor."""
+    z = lambda **a: SizeOptions(**a)
+    N = [Nest("world ocean", globe=True, shorelines=[land], h0=45e3, narrow=1.5, dems=[dem], size=z(dis=0.22, slp=10, max_el=330e3, g=0.18)),
+         Nest("north-west Atlantic", outline=[np.array([[-82.5, 24.5], [-60, 24.5], [-57, 44], [-62, 47.5], [-72, 47.5], [-82.5, 33.0]])], shorelines=[land],
+              h0=10e3, narrow=1.5, dems=[dem], size=z(dis=0.18, slp=12, max_el=60e3, g=0.15), transition={"rate": 0.15}),
+         Nest("Mid-Atlantic Bight", outline=[np.array([[-75.7, 38.5], [-73.2, 37.7], [-69.4, 39.4], [-69.4, 42.3], [-74.6, 42.3]])], shorelines=[land],
+              h0=1.5e3, narrow=1.5, dems=[dem], size=z(dis=0.15, max_el=10e3, g=0.15), transition={"rate": 0.15}),
+         Nest("New York Harbor", outline=[BOX(-74.32, -73.65, 40.38, 40.98)], shorelines=[land], h0=100.0, narrow=0.6, min_area=3e5,
+              size=z(dis=0.12, fs=3, max_el=1.2e3, g=0.12), transition={"rate": 0.12})]
+    for name, b, h in (("Strait of Gibraltar", (-6.4, -4.6, 35.3, 36.6), 3.5e3), ("Danish straits", (9.6, 13.2, 54.0, 57.6), 4e3)):
+        N.append(Nest(name, outline=[BOX(*b)], shorelines=[land], h0=h, narrow=1.0, size=z(dis=0.25, max_el=5 * h, g=0.3), transition={"rate": 0.3}))
+    m, f = mesh_of(N)
+    _, elevation = G.grid_data(m, dem, CRS.geographic(), method="linear")
+    m.node_attrs["depth"] = np.maximum(-elevation, 2.0)
+    deep = {"field": "elevation", "range": [-6000, 10], "alpha": 1}
+    a = shoot(m, [{"projection": "sphere", "box": None, "at": [-48, 33], **deep},
+                  {"projection": "web", "box": [-82, 30, -58, 46], **deep, "range": [-5500, 10]},
+                  {"projection": "web", "box": [-75.6, 39.2, -70.4, 41.9], **deep, "range": [-2500, 10]},
+                  {"projection": "web", "box": [-74.09, 40.62, -73.98, 40.712], **deep, "range": [-25, 10]}], [640, 640])
+    size = f"{f['nodes']:,} nodes"
+    panels([[(a[0], "The world ocean", f"one mesh, {size}, elements up to 330 km"), (a[1], "The north-west Atlantic", "10 km at the coast, finer on the shelf break")],
+            [(a[2], "Long Island and New Jersey", "1.5 km at the coast"), (a[3], "New York Harbor", "100 m at the shore, in the same mesh")]], DOCS / "sphere_view.png")
+    wide = shoot(m, [{"projection": "robinson", "box": None, **deep}], [1306, 690])[0]
+    b = shoot(m, [{"projection": "sphere", "box": None, "at": at, **deep} for at in ([178, 8], [-150, 80])], [640, 640])
+    panels([[(wide, "The same mesh on a Robinson map", "it goes on past 180\u00b0: no seam at the edges of the map")],
+            [(b[0], "The Pacific, across 180\u00b0", "ridges, trenches and seamounts drawn from the mesh's own depths"), (b[1], "The Arctic", "no hole at the pole")]],
+           DOCS / "global_mesh.png")
+    return m
 
 
-def panel(land):
+def nests(land, dem):
+    outer, inner = BOX(-77.0, -65.5, 36.0, 43.2), BOX(-74.6, -71.6, 40.15, 41.5)
+    row = []
+    for r, words in ((0.05, "wide and gentle"), (0.12, "in between"), (0.35, "short and steep")):
+        m, f = mesh_of([Nest("outer", outline=[outer], shorelines=[land], h0=6e3, narrow=1.5, size=SizeOptions(dis=0.35, max_el=35e3, g=0.35)),
+                        Nest("inner", outline=[inner], shorelines=[land], h0=2e3, narrow=1.5, size=SizeOptions(dis=0.2, max_el=3e3, g=0.2), transition={"rate": r})])
+        p = shoot(m, [{"projection": "auto", "box": [-75.6, 37.6, -67.6, 42.3], "range": [2e3, 35e3], "alpha": 0.8}], [560, 462], inner, 1.45)[0]
+        row.append((p, f"Growth away from the nest: {100 * r:.0f}%", f"{m.n_nodes:,} nodes \u00b7 {words}"))
+    panels([row], DOCS / "nest_smoothness.png")
+
+
+def panel(land, dem):
     """The step where nests are set up, with the plot of sizes between nests and an estimate of the nodes."""
     s = State(None, None)
     s._register_layer(land, role="shoreline")
@@ -130,7 +169,12 @@ def panel(land):
 
 
 if __name__ == "__main__":
-    L = G.read_geojson(sys.argv[1])
-    L = L[0] if isinstance(L, list) else L
-    for what in sys.argv[2:] or ("globe", "nests", "panel"):
-        {"globe": globe, "nests": nests, "panel": panel}[what](L)
+    args = sys.argv[1:]
+    more = args[args.index("--also") + 1:] if "--also" in args else []
+    args = args[:args.index("--also")] if more else args
+    L, Z = G.load_layer(args[0]), G.load_layer(args[1])
+    for f in more:
+        M = G.load_layer(f)
+        L = G.LineLayer(L.name, L.path, L.crs, L.parts + M.parts, L.closed + M.closed, L.notes)
+    for what in args[2:] or ("ocean", "nests", "panel"):
+        {"ocean": ocean, "nests": nests, "panel": panel}[what](L, Z)

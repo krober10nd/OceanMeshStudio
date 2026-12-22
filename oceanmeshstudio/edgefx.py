@@ -39,11 +39,12 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from .grid import (Grid, densify, edt, filt2, limit_gradation, mark_points, rossby_filtered_gradient,
+from .grid import (Grid, densify, edt, filt2, limit_gradation, mark_points, rossby_filtered_gradient, steepness,
                    elevation_on_grid)
 from .cones import Base, Joined
 from .mesh import TransverseMercator
 from .cancel import check as _stop_check
+from . import parallel as par
 from . import progress as _progress
 
 GRAV = 9.807
@@ -230,8 +231,7 @@ def _feature_size(G: Grid, mask, dshore, h0, fs, K=1.0):
     """OceanMesh2D feature size: medial axis where |grad d| < 0.9 and d < -h0/2, plus cells of one-cell
     channels; spurious medial points pruned; W = distance to the medial axis + distance to the shoreline."""
     d = np.where(mask, -dshore, dshore)
-    gy, gx = np.gradient(d, G.dx)
-    grad = np.hypot(gx, gy) * K
+    grad = steepness(d, G.dx) * K
     med = (grad < 0.9) & (d < -0.5 * h0)
     # one-cell-wide channels
     m = mask
@@ -242,7 +242,7 @@ def _feature_size(G: Grid, mask, dshore, h0, fs, K=1.0):
     note = f"{len(ii):,} medial-axis cells"
     if len(ii) > 12:
         pts = np.c_[jj, ii].astype(float) * G.dx
-        dd, _ = cKDTree(pts).query(pts, k=4, workers=-1)
+        dd, _ = cKDTree(pts).query(pts, k=4, workers=par.workers(len(pts)))
         co = 2 * math.sqrt(2) * G.dx
         prune = (dd[:, 1] > co) | (dd[:, 2] > 2 * co) | (dd[:, 3] > 3 * co)
         med[ii[prune], jj[prune]] = False
@@ -284,8 +284,7 @@ def _slope(G: Grid, z, ranges, fl, lat, K=1.0):
                 zf = zf + filt2(zc, G.dx, lam[1], "highpass")
             else:
                 zf = zf + filt2(zc, G.dx, lam, "bandpass")
-        gy, gx = np.gradient(zf, G.dx)
-        bs = np.hypot(gx, gy)
+        bs = steepness(zf, G.dx)
     out = np.full(z.shape, np.nan)
     for slp, zlo, zhi in ranges:
         h = (2 * math.pi / slp) * np.maximum(1.0, -zc) / (bs * K + 1e-12)
@@ -327,6 +326,8 @@ class SizeField:
         return float(min(np.nanmin(n.H) for n in self.nests))
 
     def __call__(self, P):
+        if len(P) > par.GRAIN:
+            return par.rows(lambda s: self(P[s]), len(P))
         out = Base(self.domain, [N.grid for N in self.nests], [N.H for N in self.nests])(P, self.tiles)
         # sizes are true metres; the projection stretches lengths by its scale factor
         return out * self.nests[0].grid.scale_factor(P)
@@ -362,14 +363,16 @@ def build_size(domain, rate=None, width=None, progress=None):
         from .globe import GlobalSize
         return GlobalSize(domain, rate=rate, width=width, progress=progress)
     say = progress or (lambda m: None)
-    nests = []
     _progress.stage("Building the size function", len(domain.data) + 1)
-    for k in range(len(domain.data)):
+
+    def one(k):
         say(f"sizes for nest {k + 1}/{len(domain.data)}")
         _progress.note(f"Building the size function: nest {k + 1} of {len(domain.data)}")
         _stop_check()
-        nests.append(build_nest_size(domain, k))
+        N = build_nest_size(domain, k)
         _progress.advance()
+        return N
+    nests = par.over(one, range(len(domain.data)), most=par.room([100 * D.grid.nx * D.grid.ny for D in domain.data]))
     if len(nests) == 1:
         return SizeField(domain, nests)
     _progress.note("Building the size function: joining the nests")

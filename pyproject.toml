@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "oceanmeshstudio"
-version = "1.5.0"
+version = "1.7.0"
 description = "OceanMeshStudio: build and improve coastal ocean meshes in your browser (multiscale, OceanMesh2D sizing functions); numpy and scipy only"
 readme = "README.md"
 requires-python = ">=3.9"

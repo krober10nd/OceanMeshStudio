@@ -28,7 +28,7 @@ import math
 
 import numpy as np
 
-from .cancel import check as _stop_check
+from . import parallel as par
 from .domain import inpoly
 from .grid import Grid
 
@@ -64,29 +64,46 @@ class Cones:
             self._thin[m] = A[head], B[tail], va[head] + f, vb[tail] + f
         return self._thin[m]
 
-    def _block(self, P, seg, cap):
-        """The cones at a compact group of places; None when none of them is below cap."""
+    def _blocks(self, P, cuts, seg, cap):
+        """The cones at compact groups of places, P[cuts[i]:cuts[i + 1]]; inf where none of them is below the group's cap.
+        Many small groups are worked out in one go: large arrays leave the other cores free, small ones do not."""
         A, B, va, vb = seg
         r = self.rate
-        lo, hi = P.min(axis=0), P.max(axis=0)
-        c, rho = 0.5 * (lo + hi), 0.5 * math.hypot(*(hi - lo))
+        head, count = cuts[:-1], np.diff(cuts)
+        lo, hi = np.minimum.reduceat(P, head, axis=0), np.maximum.reduceat(P, head, axis=0)
+        c, rho = 0.5 * (lo + hi), 0.5 * np.hypot(*(hi - lo).T)
         U = B - A
         L = np.hypot(U[:, 0], U[:, 1])
-        D = r * np.hypot(0.5 * (A[:, 0] + B[:, 0]) - c[0], 0.5 * (A[:, 1] + B[:, 1]) - c[1])
-        least, most = np.minimum(va, vb) + D - 0.5 * r * L, 0.5 * (va + vb) + D        # at c, for each segment
-        if least.min() - r * rho >= cap:
-            return None
-        j = np.flatnonzero(least <= most.min() + 2 * r * rho * (1 + 1e-9))
+        D = r * np.hypot(0.5 * (A[:, 0] + B[:, 0]) - c[:, 0, None], 0.5 * (A[:, 1] + B[:, 1]) - c[:, 1, None])
+        least, most = np.minimum(va, vb) + D - 0.5 * r * L, 0.5 * (va + vb) + D        # at c, for each group and segment
+        some = least <= most.min(axis=1)[:, None] + (2 * r * (1 + 1e-9)) * rho[:, None]
+        some[least.min(axis=1) - r * rho * (1 + 1e-9) >= cap] = False
         out = np.full(len(P), np.inf)
-        U, m = U / np.maximum(L, 1e-300)[:, None], (vb - va) / np.maximum(L, 1e-300)
-        lean = np.where(np.abs(m) < r, m / np.sqrt(np.maximum(r * r - m * m, 1e-300)), np.sign(m) * 1e30)
-        step = max(1, 1_000_000 // len(P))
-        for a in range(0, len(j), step):
-            s = j[a:a + step]
-            dx, dy = P[:, 0, None] - A[s, 0], P[:, 1, None] - A[s, 1]
-            along, off = dx * U[s, 0] + dy * U[s, 1], np.abs(dy * U[s, 0] - dx * U[s, 1])
-            at = np.clip(along - lean[s] * np.maximum(off, 1e-12), 0, L[s])        # the place on the segment that gives the least
-            np.minimum(out, (va[s] + m[s] * at + r * np.hypot(off, along - at)).min(axis=1), out=out)
+        of, near = np.nonzero(some)                                    # the segments that matter to each group
+        if not len(of):
+            return out
+        m = np.bincount(of, minlength=len(count))
+        first = np.cumsum(m) - m
+        U, lean_m = U / np.maximum(L, 1e-300)[:, None], (vb - va) / np.maximum(L, 1e-300)
+        lean = np.where(np.abs(lean_m) < r, lean_m / np.sqrt(np.maximum(r * r - lean_m * lean_m, 1e-300)), np.sign(lean_m) * 1e30)
+        pairs = np.cumsum(m * count)
+        a = 0
+        while a < len(count):                                          # so many pairs of a place and a segment at a time
+            b = max(a + 1, int(np.searchsorted(pairs, (pairs[a - 1] if a else 0) + 100_000, side="right")))
+            g = a + np.flatnonzero(m[a:b])
+            a = b
+            if not len(g):
+                continue
+            n = count[g]
+            q = np.repeat(head[g] - (np.cumsum(n) - n), n) + np.arange(int(n.sum()))        # the places
+            k = np.repeat(m[g], n)                                                           # their number of segments
+            start = np.cumsum(k) - k
+            s = near.take(np.repeat(np.repeat(first[g], n) - start, k) + np.arange(int(k.sum())))
+            x, y = np.repeat(P[q, 0], k) - A[:, 0].take(s), np.repeat(P[q, 1], k) - A[:, 1].take(s)
+            ux, uy = U[:, 0].take(s), U[:, 1].take(s)
+            along, off = x * ux + y * uy, np.abs(y * ux - x * uy)
+            at = np.minimum(np.maximum(along - lean.take(s) * np.maximum(off, 1e-12), 0), L.take(s))      # the place on the segment that gives the least
+            out[q] = np.minimum.reduceat(va.take(s) + lean_m.take(s) * at + r * np.hypot(off, along - at), start)
         return out
 
     def below(self, P, values, spacing=None):
@@ -101,13 +118,14 @@ class Cones:
         key = b[:, 0] * (b[:, 1].max() + 1) + b[:, 1]
         order = np.argsort(key, kind="stable")
         cuts = np.r_[0, np.flatnonzero(np.diff(key[order])) + 1, len(P)]
-        for i in range(len(cuts) - 1):
-            if i % 256 == 0:
-                _stop_check()
-            s = order[cuts[i]:cuts[i + 1]]
-            r = self._block(P[s], seg, out[s].max())
-            if r is not None:
-                out[s] = np.minimum(out[s], r)
+
+        Q, caps = P[order], np.maximum.reduceat(out[order], cuts[:-1])
+
+        def some(b):
+            c = cuts[b.start:b.stop + 1]
+            s = order[c[0]:c[-1]]
+            out[s] = np.minimum(out[s], self._blocks(Q[c[0]:c[-1]], c - c[0], seg, caps[b]))
+        par.each(some, len(cuts) - 1, max(1, min(256, 400_000 // len(seg[2]))))
         return out
 
     def lower_grid(self, G, H, where, B=32):
@@ -116,19 +134,35 @@ class Cones:
         mid = 0.5 * (A + E)
         slack = 0.5 * float(np.hypot(*(E - A).T).max(initial=0)) + 0.71 * B * G.dx
         xs, ys = G.xs, G.ys
-        for i in range(0, G.ny, B):
-            _stop_check()
-            for j in range(0, G.nx, B):
-                w = where[i:i + B, j:j + B]
-                if not w.any():
-                    continue
-                h = H[i:i + B, j:j + B]
-                X, Z = np.meshgrid(xs[j:j + B], ys[i:i + B])
-                # a place far away needs the edge in less detail: pieces of a fiftieth of the distance
-                off = np.hypot(mid[:, 0] - X.mean(), mid[:, 1] - Z.mean()).min() - slack
-                r = self._block(np.c_[X[w], Z[w]], self.thinned(max(0.5 * G.dx, 0.02 * off)), float(h[w].max()))
-                if r is not None:
-                    h[w] = np.minimum(h[w], r)
+        rows, cols = np.arange(0, G.ny, B), np.arange(0, G.nx, B)
+        i, j = np.nonzero(np.logical_or.reduceat(np.logical_or.reduceat(where, rows, axis=0), cols, axis=1))
+        if not len(i):
+            return
+        ij = np.c_[i, j] * B
+        cx = np.array([xs[j:j + B].mean() for j in range(0, G.nx, B)])[ij[:, 1] // B]
+        cy = np.array([ys[i:i + B].mean() for i in range(0, G.ny, B)])[ij[:, 0] // B]
+        # a place far away needs the edge in less detail: pieces of a fiftieth of the distance
+        off = par.rows(lambda s: np.hypot(mid[:, 0] - cx[s, None], mid[:, 1] - cy[s, None]).min(axis=1), len(ij), max(1, 200_000 // len(mid))) - slack
+        detail = np.array([len(self.thinned(max(0.5 * G.dx, 0.02 * o))[2]) for o in off])
+        jobs = []
+        for d in np.unique(detail):
+            i = np.flatnonzero(detail == d)
+            step = max(1, min(48, 400_000 // int(d)))
+            jobs += [i[a:a + step] for a in range(0, len(i), step)]
+
+        u = np.arange(B)
+
+        def some(these):
+            seg = self.thinned(max(0.5 * G.dx, 0.02 * off[these[0]]))
+            y, x = (np.broadcast_to(v, (len(these), B, B)).ravel() for v in (ij[these, 0, None, None] + u[:, None], ij[these, 1, None, None] + u))
+            use = np.flatnonzero((y < G.ny) & (x < G.nx))
+            use = use[where[y[use], x[use]]]
+            y, x = y[use], x[use]
+            h = H[y, x]
+            cuts = np.r_[0, np.cumsum(np.bincount(use // (B * B), minlength=len(these)))]           # (each of the blocks has some)
+            low = self._blocks(np.c_[xs[x], ys[y]], cuts, seg, np.maximum.reduceat(h, cuts[:-1]))
+            H[y, x] = np.minimum(h, low)
+        par.over(some, jobs)
 
 
 class Edge:

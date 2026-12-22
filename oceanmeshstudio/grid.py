@@ -23,6 +23,7 @@ from dataclasses import dataclass
 import numpy as np
 from scipy import ndimage
 
+from . import parallel as par
 from .mesh import TransverseMercator
 from .cancel import check as _stop_check
 
@@ -150,7 +151,21 @@ def rasterize_rings(grid: Grid, rings, edges=None):
         toggles += np.bincount(row * (grid.nx + 1) + col, minlength=len(toggles)).astype(np.int32)
         start = stop
     t = toggles.reshape(grid.ny, grid.nx + 1)[:, :grid.nx]
-    return (np.cumsum(t, axis=1) & 1).astype(bool)
+    return par.rows(lambda s: (np.cumsum(t[s], axis=1) & 1).astype(bool), grid.ny, _lines(grid.nx))
+
+
+def _lines(nx):
+    """Grid lines to a piece of work."""
+    return max(1, 4 * par.GRAIN // max(nx, 1))
+
+
+def steepness(Z, dx):
+    """|grad Z| of grid values (central differences, one-sided at the rim)."""
+    def some(s):
+        a, b = max(s.start - 1, 0), min(s.stop + 1, len(Z))
+        gy, gx = np.gradient(Z[a:b], dx)
+        return np.hypot(gx, gy)[s.start - a:s.stop - a]
+    return par.rows(some, len(Z), max(3, _lines(Z.shape[1])))
 
 
 def densify(lines, spacing, closed=None):
@@ -191,8 +206,15 @@ def edt(grid: Grid, sources, return_indices=False):
     if not sources.any():
         d = np.full(grid.shape, np.inf)
         return (d, None) if return_indices else d
-    r = ndimage.distance_transform_edt(~sources, sampling=grid.dx, return_indices=return_indices)
-    return r
+    ij = ndimage.distance_transform_edt(~sources, sampling=grid.dx, return_distances=False, return_indices=True)
+    j = np.arange(grid.nx)
+
+    def some(s):
+        a = (ij[0, s] - np.arange(s.start, s.stop)[:, None]).astype(float) * grid.dx
+        b = (ij[1, s] - j).astype(float) * grid.dx
+        return np.sqrt(a * a + b * b)
+    d = par.rows(some, grid.ny, _lines(grid.nx))
+    return (d, ij) if return_indices else d
 
 
 def distance_to_lines(grid: Grid, lines, closed=None):
@@ -290,8 +312,7 @@ def rossby_filtered_gradient(grid: Grid, Z, lat, factor=1.0, baroclinic=False):
     for lv in np.unique(level):
         sel = level == lv
         Zl = Zf if lv == 0 else filt2(Zf, grid.dx, grid.dx * (2.01 if lv == 1 else 2 ** lv), "lowpass")
-        gy, gx = np.gradient(Zl, grid.dx)
-        out[sel] = np.hypot(gx, gy)[sel]
+        out[sel] = steepness(Zl, grid.dx)[sel]
     return out
 
 

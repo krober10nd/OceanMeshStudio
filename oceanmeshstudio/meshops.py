@@ -14,6 +14,7 @@ import math
 import numpy as np
 from scipy.spatial import Delaunay, cKDTree
 
+from . import parallel as par
 from .domain import inpoly, ring_edges
 from .mesh import Mesh, TransverseMercator, plane_for
 from .operators import _quality, delete_elements, OpResult
@@ -68,7 +69,7 @@ def boundary_graded_size(base_size, pfix, bedges, g=0.2):
     tree = cKDTree(mid)
 
     def size(Q):
-        d, i = tree.query(Q, workers=-1)
+        d, i = tree.query(Q, workers=par.workers())
         h = base_size(Q)
         lb = Lb[i]
         w = np.clip(1 - g * d / np.maximum(np.abs(h - lb), 1e-9), 0, 1)
@@ -150,10 +151,14 @@ class PolyRegion:
         return q
 
 
+PATCH_POINTS = 1.2       # (measured on 48 patches: 1.0 gave elements 6% too large, and in the worst patch 39% within 25% of the size; now 2% and 66%)
+
+
 def fill_region(region: PolyRegion, size, pfix, itmax=60, seed=0, bedges=None, clearance=1.05, oversample=4.0):
     """Small DistMesh: a triangulation of `region` with sizes size(P) whose fixed points pfix (the hole's
     boundary nodes) stay put.  Returns (points, triangles) with pfix first.  oversample: initial points per
-    node of an equilateral mesh of the sizes (1: element sizes follow size(P); the merge gap filler uses 4)."""
+    node of an equilateral mesh of the sizes (PATCH_POINTS: element sizes follow size(P), as points near the edge are left out; the merge
+    gap filler uses 4)."""
     rng = np.random.default_rng(seed)
     lo = np.r_[region.A, region.B].min(axis=0)
     hi = np.r_[region.A, region.B].max(axis=0)
@@ -278,7 +283,7 @@ def _weir_nodes(mesh: Mesh):
     return np.unique(np.concatenate(w)) if w else np.zeros(0, np.int64)
 
 
-def remesh_patch(mesh: Mesh, polygon_lonlat=None, elements=None, h=None, itmax=60, size_fn=None, oversample=1.0,
+def remesh_patch(mesh: Mesh, polygon_lonlat=None, elements=None, h=None, itmax=60, size_fn=None, oversample=PATCH_POINTS,
                  labels=True) -> OpResult:
     """Replace the elements inside a polygon (or the given elements) by a new mesh with size h (metres;
     None: the sizes of the elements removed, interpolated), joined to the rest edge to edge.  size_fn: element
@@ -590,7 +595,7 @@ def patch(mesh: Mesh, polygon_lonlat, mode="both", size=None, size_fn=None, doma
     miss = None
     for attempt in range(4):
         p, t = fill_region(region, sz, pfix, itmax=itmax, bedges=pairs if len(pairs) else None, seed=attempt,
-                           clearance=1.05 + 0.25 * attempt, oversample=1.0)
+                           clearance=1.05 + 0.25 * attempt, oversample=PATCH_POINTS)
         miss = _missing_edges(t, pairs.tolist()) if len(pairs) else 0
         if not miss and len(t):
             break
@@ -724,7 +729,7 @@ def _merge_zone(base, insert, fwd, gap=3.0, width_m=None, zone=None, lock=2.0, l
     li = np.concatenate([np.hypot(*np.diff(np.vstack([Pi[l], Pi[l[:1]]]), axis=0).T) for l in iloops]) if iloops else np.zeros(0)
     hloc = float(np.median(li)) if len(li) else 1.0
     hmax = float(li.max()) if len(li) else hloc
-    d_node, _ = cKDTree(Pi[ibn]).query(Pb, workers=-1)
+    d_node, _ = cKDTree(Pi[ibn]).query(Pb, workers=par.workers())
     bad = inpoly(Pb, iedges_poly)
     if zone is not None and len(zone) >= 3:
         zq = fwd(np.asarray(zone, float)[:, :2])
@@ -757,7 +762,7 @@ def merge_zone(base: Mesh, insert: Mesh, gap=3.0, width_m=None, zone=None, lock=
         Pb = Z["Pb"]
         out["zone"] = [back(Pb[l]) for l in _loops_of(base.tri[Z["drop"]])]
         hole_nodes = np.unique(base.tri[Z["drop"]].ravel())
-        d, _ = cKDTree(Pb[hole_nodes]).query(Pb[base.tri].mean(axis=1), workers=-1)
+        d, _ = cKDTree(Pb[hole_nodes]).query(Pb[base.tri].mean(axis=1), workers=par.workers())
         near = np.flatnonzero(d <= Z["lock"])
         near = np.union1d(near, Z["drop"])
         out["lock"] = [back(Pb[l]) for l in _loops_of(base.tri[near])]
@@ -797,7 +802,7 @@ def merge(base: Mesh, insert: Mesh, gap=3.0, itmax=40, width_m=None, zone=None, 
     g = max(float(grade), 1e-3)
 
     def size(Q):
-        d, i = tr.query(Q, k=kk, workers=-1)
+        d, i = tr.query(Q, k=kk, workers=par.workers())
         d, i = d.reshape(len(Q), -1), i.reshape(len(Q), -1)
         return (val[i] + g * d).min(axis=1)                    # graded: no faster than `grade` from any element
     # only the nodes on the gap's edges hold the filling in place (the rest of the parent is far away; giving
@@ -833,7 +838,7 @@ def merge(base: Mesh, insert: Mesh, gap=3.0, itmax=40, width_m=None, zone=None, 
     out = _keep_bc(out, [base, insert])
     # smoothing within the lock distance of the zone; everything beyond it stays
     zone_pts = np.vstack([gapP, Pb[np.unique(np.concatenate(hloops))]]) if len(gapP) else Pb[np.unique(np.concatenate(hloops))]
-    dz, _ = cKDTree(zone_pts).query(fwd(out.xy), workers=-1)
+    dz, _ = cKDTree(zone_pts).query(fwd(out.xy), workers=par.workers())
     region_nodes = dz <= Z["lock"]
     moved = 0
     if smooth and int(smooth) > 0 and region_nodes.any():
@@ -849,9 +854,9 @@ def merge(base: Mesh, insert: Mesh, gap=3.0, itmax=40, width_m=None, zone=None, 
     Po = fwd(out.xy)
     keys = [k for k in dict.fromkeys(list(insert.node_attrs) + list(base.node_attrs)) if not k.startswith("_")]
     if keys:
-        di, ii = cKDTree(Pi).query(Po, workers=-1)
+        di, ii = cKDTree(Pi).query(Po, workers=par.workers())
         kb = np.flatnonzero(used_b)
-        db, ib = cKDTree(Pb[kb]).query(Po, workers=-1) if len(kb) else (np.full(len(Po), np.inf), np.zeros(len(Po), int))
+        db, ib = cKDTree(Pb[kb]).query(Po, workers=par.workers()) if len(kb) else (np.full(len(Po), np.inf), np.zeros(len(Po), int))
         from_nest = di <= db * (1 + 1e-9) + 1e-9
         for k in keys:
             a, b = base.node_attrs.get(k), insert.node_attrs.get(k)

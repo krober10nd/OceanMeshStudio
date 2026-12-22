@@ -2,8 +2,11 @@
 
 The viewer's Stop button sets a flag; long loops (building the domain and the size function, generation,
 improvement, reading large grids, contours, bathymetry) call check() between steps, which raises Cancelled.
-Results are only put in place when an action finishes, so a stopped action changes nothing.
+Results are only put in place when an action finishes, so a stopped action changes nothing.  Work that puts them in place, or
+writes a file, is marked `unbroken`: a stop asked for meanwhile is seen after it.
 """
+import contextvars
+import functools
 import threading
 
 
@@ -14,6 +17,7 @@ class Cancelled(BaseException):
 
 _flag = threading.Event()
 _finish = threading.Event()
+_whole = contextvars.ContextVar("oceanmeshstudio_unbroken", default=False)      # (goes along to the threads of parallel.py)
 
 
 def request():
@@ -41,5 +45,19 @@ def requested():
 
 
 def check():
-    if _flag.is_set():
+    if _flag.is_set() and not _whole.get():
         raise Cancelled("stopped")
+
+
+def unbroken(fn):
+    """fn, never stopped part-way."""
+    @functools.wraps(fn)
+    def whole(*a, **kw):
+        if _whole.get():
+            return fn(*a, **kw)
+        was = _whole.set(True)
+        try:
+            return fn(*a, **kw)
+        finally:
+            _whole.reset(was)
+    return whole

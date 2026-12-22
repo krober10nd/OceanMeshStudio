@@ -35,6 +35,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import parallel as par
 from . import cancel
 from . import progress
 
@@ -922,14 +923,14 @@ def _bilinear_bands(raster, c, r, max_pixels):
         good = np.isfinite(z)
         cc = np.clip(c[idx_all] - C0, 0, z.shape[1] - 1)
         rr = np.clip(r[idx_all] - R0, 0, z.shape[0] - 1)
-        res = np.full(len(idx_all), np.nan)
-        for s0 in range(0, len(idx_all), 4_000_000):       # in pieces: memory, and a chance to stop
-            _stop_check()
-            co = np.vstack([rr[s0:s0 + 4_000_000], cc[s0:s0 + 4_000_000]])
-            num = map_coordinates(np.where(good, z, 0), co, order=1, mode="nearest", prefilter=False)
-            den = map_coordinates(good.astype(np.float32), co, order=1, mode="nearest", prefilter=False)
-            res[s0:s0 + 4_000_000] = np.where(den > 1e-9, num / np.maximum(den, 1e-9), np.nan)
-        out[idx_all] = res
+        filled, there = np.where(good, z, 0), good.astype(np.float32)
+
+        def piece(s):
+            co = np.vstack([rr[s], cc[s]])
+            num = map_coordinates(filled, co, order=1, mode="nearest", prefilter=False)
+            den = map_coordinates(there, co, order=1, mode="nearest", prefilter=False)
+            return np.where(den > 1e-9, num / np.maximum(den, 1e-9), np.nan)
+        out[idx_all] = par.rows(piece, len(idx_all), 250_000)
         return out
     c0, c1 = np.clip(cf[idx_all], 0, raster.width - 1), np.clip(cf[idx_all] + 1, 0, raster.width - 1)
     r0, r1 = np.clip(rf[idx_all], 0, raster.height - 1), np.clip(rf[idx_all] + 1, 0, raster.height - 1)
@@ -976,27 +977,42 @@ def grid_data(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="line
     if method == "linear":
         return K, _bilinear_bands(raster, c, r, max_pixels)
     # element centres around each node, in grid coordinates
-    es = mesh.ring_elements(K, 1)
-    nodes_es = np.unique(mesh.tri[es].ravel())
-    loc = np.full(mesh.n_nodes, -1, np.int64)
-    loc[nodes_es] = np.arange(len(nodes_es))
-    Pn = to_grid(mesh.xy[nodes_es])
-    X = Pn[loc[mesh.tri[es]]]
-    if raster.crs.kind == "geographic" and len(X):
-        X[:, :, 0] = across(X[:, :, 0])
-    cen = X.mean(axis=1)
+    whole = len(K) == mesh.n_nodes
+    es = np.arange(mesh.n_elems) if whole else mesh.ring_elements(K, 1)
+    if whole:
+        Pn, loc = P, None
+    else:
+        nodes_es = np.unique(mesh.tri[es].ravel())
+        loc = np.full(mesh.n_nodes, -1, np.int64)
+        loc[nodes_es] = np.arange(len(nodes_es))
+        Pn = to_grid(mesh.xy[nodes_es])
+    degrees = raster.crs.kind == "geographic"
+
+    def centre(s):
+        t = mesh.tri[es[s]]
+        X = Pn.take(t if whole else loc[t], axis=0)
+        if degrees and len(X):
+            X[:, :, 0] = across(X[:, :, 0])
+        return X.mean(axis=1)
+    cen = par.rows(centre, len(es))
     posK = np.full(mesh.n_nodes, -1, np.int64)
     posK[K] = np.arange(len(K))
-    lo = np.full((len(K), 2), np.inf)
-    hi = np.full((len(K), 2), -np.inf)
-    for k in range(3):
-        v = mesh.tri[es, k]
-        ok = posK[v] >= 0
-        q = cen[ok]
-        if raster.crs.kind == "geographic" and len(q):          # on the node's side of the 180 degree meridian
-            q[:, 0] -= 360.0 * np.round((q[:, 0] - P[posK[v[ok]], 0]) / 360.0)
-        np.minimum.at(lo, posK[v[ok]], q)
-        np.maximum.at(hi, posK[v[ok]], q)
+    v = posK[mesh.tri[es].ravel()]
+    at = np.flatnonzero(v >= 0)
+    order, first = par.order(v[at], len(K))                      # the elements of each node, one node after the other
+    of = at[order] // 3
+
+    def box(s):
+        a, b = first[s.start:s.stop].astype(np.int64), first[s.start + 1:s.stop + 1].astype(np.int64)
+        lo, hi = np.full((len(a), 2), np.inf), np.full((len(a), 2), -np.inf)
+        got = np.flatnonzero(b > a)
+        if len(got):
+            q = cen.take(of[a[0]:b[-1]], axis=0)
+            if degrees:                                          # on the node's side of the 180 degree meridian
+                q[:, 0] -= 360.0 * np.round((q[:, 0] - np.repeat(P[s, 0], b - a)) / 360.0)
+            lo[got], hi[got] = np.minimum.reduceat(q, a[got] - a[0]), np.maximum.reduceat(q, a[got] - a[0])
+        return lo, hi
+    lo, hi = par.rows(box, len(K))
     pmax = np.maximum(hi, 2 * P - lo)
     pmin = np.minimum(lo, 2 * P - hi)
     pmax = N * pmax + (1 - N) * P

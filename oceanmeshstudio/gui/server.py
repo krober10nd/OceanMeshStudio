@@ -66,26 +66,37 @@ class ChunkTree:
     def __init__(self, pts, leaf=150000):
         self.axis, self.value, self.left, self.right, self.leaf_of = [], [], [], [], []
         self.n_leaves = 0
-        self._build(pts, np.arange(len(pts)), leaf, 0)
+        self.of = np.zeros(len(pts), np.int64)                   # the leaf of each point it was made from
+        parts = self._split(pts, np.arange(len(pts)), leaf, 0)
+        self._number(parts)
 
-    def _build(self, pts, idx, leaf, depth):
+    def _split(self, pts, idx, leaf, depth):
+        """(axis, value, both sides), or the points of a leaf; the sides of the first few planes at the same time."""
+        if len(idx) <= leaf or depth > 20:
+            return idx
+        p = PAR.take(pts, idx)
+        wide = [p[:, k].max() - p[:, k].min() for k in (0, 1)]
+        ax = int(wide[1] > wide[0])
+        x = p[:, ax].copy()
+        v = float(np.median(x))
+        lo = x < v
+        if lo.all() or (~lo).all():
+            return idx
+        sides = (idx[lo], idx[~lo])
+        go = lambda i: self._split(pts, sides[i], leaf, depth + 1)
+        return (ax, v, *(PAR.over(go, (0, 1)) if depth < 6 else (go(0), go(1))))
+
+    def _number(self, part):
         node = len(self.axis)
         self.axis.append(-1); self.value.append(0.0); self.left.append(-1); self.right.append(-1); self.leaf_of.append(-1)
-        if len(idx) <= leaf or depth > 20:
+        if not isinstance(part, tuple):
             self.leaf_of[node] = self.n_leaves
+            self.of[part] = self.n_leaves
             self.n_leaves += 1
             return node
-        p = pts[idx]
-        ax = int(np.argmax(p.max(0) - p.min(0)))
-        v = float(np.median(p[:, ax]))
-        lo = p[:, ax] < v
-        if lo.all() or (~lo).all():
-            self.leaf_of[node] = self.n_leaves
-            self.n_leaves += 1
-            return node
-        self.axis[node], self.value[node] = ax, v
-        self.left[node] = self._build(pts, idx[lo], leaf, depth + 1)
-        self.right[node] = self._build(pts, idx[~lo], leaf, depth + 1)
+        self.axis[node], self.value[node] = part[0], part[1]
+        self.left[node] = self._number(part[2])
+        self.right[node] = self._number(part[3])
         return node
 
     def assign(self, pts):
@@ -107,8 +118,10 @@ from .. import progress as PROGRESS
 from .. import debuglog as DEBUG
 from .. import wind as W
 from .. import rivers as RV
+from .. import parallel as PAR
 from .. import speed as SPEED
 from .. import workarea as A
+from .batch import Batch
 from .localedit import LocalEdits
 
 
@@ -127,7 +140,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -169,7 +182,12 @@ def shared_edges(tri, n_nodes):
     return np.c_[o[k] % len(t), o[k + 1] % len(t)] if len(t) else np.zeros((0, 2), np.int64)
 
 
-class State(LocalEdits):
+def _whole_box(bbox):
+    """A view's box; sides without an end (a sphere seen from far out: sent as null) reach everywhere."""
+    return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
+
+
+class State(LocalEdits, Batch):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -252,19 +270,21 @@ class State(LocalEdits):
                     "built": {"domain": self.build.get("domain") is not None, "efx": self.build.get("efx") is not None}}
 
     # -- whole-mesh preparation (load, undo, redo)
+    @CANCEL.unbroken
     def _full_prepare(self, first=False):
         t0 = time.time()
         m = self.mesh
         self.merc = self.view.to_merc(m.xy)
-        cen = self._tri_merc(m.tri).mean(axis=1)
+        cen = PAR.rows(lambda s: self._tri_merc(m.tri[s]).mean(axis=1), m.n_elems)
         if first:
             self.tree = ChunkTree(cen, self.leaf)
             self.chunk_version = [self.version + 1] * self.tree.n_leaves
         else:
             self.chunk_version = [v + 1 for v in self.chunk_version]
-        self.chunk_of = self.tree.assign(cen)
+        self.chunk_of = self.tree.of if first else PAR.rows(lambda s: self.tree.assign(cen[s]), m.n_elems)
+        self.tree.of = None
         self._rebuild_chunk_lists()
-        self.chunk_box = [self._box(e) for e in self.chunk_elems]
+        self.chunk_box = PAR.over(self._box, self.chunk_elems)
         self.fields = {}
         self._summary_key = None
         self._tile_sums = {}
@@ -285,9 +305,8 @@ class State(LocalEdits):
         return T
 
     def _rebuild_chunk_lists(self):
-        order = np.argsort(self.chunk_of, kind="stable")
-        counts = np.bincount(self.chunk_of, minlength=self.tree.n_leaves)
-        starts = np.r_[0, np.cumsum(counts)]
+        order, starts = PAR.order(self.chunk_of, self.tree.n_leaves)
+        order = order.astype(np.int64, copy=False)
         self.chunk_elems = [order[starts[i]:starts[i + 1]] for i in range(self.tree.n_leaves)]
 
     def _box(self, e):
@@ -342,7 +361,7 @@ class State(LocalEdits):
                "progress": PROGRESS.snapshot(), "log": self.log[-40:]}
         return out
 
-    HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/meshop": "mesh operation",
+    HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/walk/batch": "improved", "/api/meshop": "mesh operation",
                "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit", "/api/node_insert": "edit",
                "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
                "/api/mesh/title": "renamed", "/api/patch": "patch", "/api/channels": "channels"}
@@ -1040,6 +1059,7 @@ class State(LocalEdits):
         return n
 
     def labels(self, bbox, name="quality", limit=4000):
+        bbox = _whole_box(bbox)
         if self._in_view_estimate(bbox) > 3 * limit:        # far too many: answer at once
             return {"ok": False, "count": int(self._in_view_estimate(bbox))}
         x0, y0, x1, y1 = bbox
@@ -1079,7 +1099,7 @@ class State(LocalEdits):
 
     def edge_labels(self, bbox, limit=6000):
         """The edges of the elements in view with their lengths (metres), for drawing along the edges."""
-        x0, y0, x1, y1 = bbox
+        x0, y0, x1, y1 = _whole_box(bbox)
         es = []
         total = 0
         for c, b in enumerate(self.chunk_box):
@@ -2006,7 +2026,7 @@ class State(LocalEdits):
                 name=s.get("name") or f"nest {k + 1}", outline=outline,
                 shorelines=self._lines(s.get("shorelines")), dems=self._rasters(s.get("dems")),
                 h0=num("h0", 1000.0), min_area=None if s.get("min_area") in (None, "") else float(s["min_area"]) * 1e6,
-                window=int(num("window", 0)), source=s.get("source", "vector"), level=num("level", 0.0),
+                window=int(num("window", 0)), narrow=max(0.0, num("narrow", 0.0)), source=s.get("source", "vector"), level=num("level", 0.0),
                 floodplain=num("floodplain"), size=size_options(s.get("size") or {}),
                 features=[(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in s.get("features", [])],
                 channels=self._lines(s.get("channels")), constraints=self._lines(s.get("constraints")),
@@ -2030,7 +2050,7 @@ class State(LocalEdits):
         if not on or not on[0].globe:
             return None
         h0 = float(on[0].h0)
-        c, mem = globe.cost(h0), computer_memory()
+        c, mem = globe.cost(h0), PAR.memory()
         tight = mem is not None and c["bytes"] > 0.6 * mem
         if h0 >= globe.PAUSE_H0 and not tight:
             return None
@@ -4226,7 +4246,7 @@ class State(LocalEdits):
         collar = float(req.get("collar") or 0.5)
         cclean = bool(req.get("clean_constraints", True))
 
-        clean = bool(req.get("clean", True))
+        clean, even = bool(req.get("clean", True)), bool(req.get("even"))
         qual = float(req.get("qual_tol") or 0.85)
         bc = req.get("bc", "none")
 
@@ -4254,7 +4274,7 @@ class State(LocalEdits):
                     clock["used"], clock["nodes"], clock["last"] = it, n, now
                     T = clock["iter"]
                     per = (T[-1] - T[0]) / (len(T) - 1) if len(T) > 1 else now - clock["start"]
-                    after = n * (tail["final"] + (tail["clean"] if clean else 0.0))
+                    after = n * (tail["final"] + (tail["clean"] if clean else 0.0) + (tail["even"] if even else 0.0))
                     job["eta"] = (itmax - it) * per + after
                     job["live"] = {"iteration": it, "of": itmax, "nodes": int(n), "elements": int(elems), "quality": mean,
                                    "reached": lcl, "target": qual}
@@ -4271,6 +4291,20 @@ class State(LocalEdits):
                 t_gen = time.time()
                 halted = "iteration" if CANCEL.finish_requested() else None
                 job["eta"], job["stage"] = (mesh.n_nodes * tail["clean"] if clean and not halted else None), "cleaning" if clean else "finishing"
+                even_s = None
+                if even and not halted:
+                    from .. import regular as RG
+                    job["eta"], job["stage"] = mesh.n_nodes * (tail["even"] + (tail["clean"] if clean else 0.0)), "evening out the connections"
+                    PROGRESS.stage("Evening out the connections: interior nodes with six neighbours", 60)
+                    note("evening out the connections: small trials all over the mesh, each kept only where it is better")
+                    mesh, f = RG.finish(mesh, D, S, 60, say=lambda rd, six, q, n: PROGRESS.set_done(rd))
+                    even_s = time.time() - t_gen
+                    if f:
+                        note(f"interior nodes with six neighbours: {100 * f['six_before']:.0f}% before, {100 * f['six_after']:.0f}% now; mean quality "
+                             f"{f['quality_before']:.3f} before, {f['quality_after']:.3f} now; {f['edge_moved']:,} boundary nodes spaced evenly along the shoreline and outline")
+                    if CANCEL.finish_requested():
+                        halted, even_s = "cleaning", None
+                        note("stopped while evening out, as asked: what it had improved is kept")
                 n_seg = int(len(cset.segs)) + sum(len(w.segments()) for w in D.all_weirs() if w.ok)     # weir faces too
                 n_gen = int(mesh.constraint_edges_present().sum()) if n_seg else 0
                 cleaned = clean and not halted
@@ -4287,7 +4321,7 @@ class State(LocalEdits):
                     note("not cleaned, because generation was stopped early: Automatic improvement in stage 2 does the same")
                 if clock["used"]:
                     SPEED.record(clock["nodes"], clock["used"], clock["last"] - clock["start"], t_gen - clock["last"],
-                                 time.time() - t_gen if cleaned and not halted else None)
+                                 time.time() - t_gen - (even_s or 0.0) if cleaned and not halted else None, even_s)
                 if n_seg:
                     n_end = int(mesh.constraint_edges_present().sum())
                     msg = f"constraint edges: {n_gen:,} of {n_seg:,} after generation"
@@ -4373,12 +4407,28 @@ class State(LocalEdits):
                 return Path(f)
         return Path.home()
 
+    def cores(self, req):
+        """How many cores the work uses.  {cores: n} (0: all) sets it, for later sessions too; {compare: true} times a small job
+        with 1, 2, 4, ... of them."""
+        out = {"ok": True}
+        if req.get("compare"):
+            if self.job and self.job["running"]:
+                return {"ok": False, "message": "A mesh is being generated: compare when it has finished."}
+            with self.lock:
+                out["runs"] = SPEED.compare(progress=lambda t: PROGRESS.stage("Trying " + t))
+        elif "cores" in req:
+            try:
+                PAR.set_cores(req["cores"], keep=True)
+            except ValueError as e:
+                return {"ok": False, "message": str(e)[0].upper() + str(e)[1:] + "."}
+        return {**out, "cores": PAR.cores(), "available": PAR.available(), "all": PAR.kept() is None}
+
     def build_time(self, req):
         """Before generating: the expected nodes and time for the current size function, and the file the mesh will be
         saved to (or why its name cannot be used)."""
         with self.lock:
             S = self.build.get("efx")
-            out = {"ok": True, "nodes": None}
+            out = {"ok": True, "nodes": None, "cores": PAR.cores()}
             try:
                 p = free_path(self.mesh_folder(req.get("folder")), mesh_name(req.get("name")))
                 out.update(path=str(p), folder=str(p.parent), file=p.name)
@@ -4390,7 +4440,7 @@ class State(LocalEdits):
             if c is None or c[0] is not S:
                 c = self._n_est = (S, S.estimate_nodes())
         itmax = max(1, int(req.get("itmax") or 100))
-        out.update(nodes=c[1], iterations=itmax, **SPEED.estimate(c[1], itmax, bool(req.get("clean", True))))
+        out.update(nodes=c[1], iterations=itmax, **SPEED.estimate(c[1], itmax, bool(req.get("clean", True)), bool(req.get("even"))))
         return out
 
     # -- whole-mesh operations (boundaries, remesh, extract, merge, Courant limit)
@@ -5420,25 +5470,6 @@ def size_options(d):
     return o
 
 
-def computer_memory():
-    """Memory of this computer in bytes, or None when it cannot be told."""
-    try:
-        return float(os.sysconf("SC_PAGE_SIZE")) * os.sysconf("SC_PHYS_PAGES")
-    except (AttributeError, ValueError, OSError):
-        pass
-    try:
-        import ctypes
-
-        class Status(ctypes.Structure):
-            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(k, ctypes.c_ulonglong) for k in "abcdefg"]
-        s = Status()
-        s.length = ctypes.sizeof(s)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s))
-        return float(s.a) or None
-    except Exception:
-        return None
-
-
 def clean_path(path):
     """Accept paths pasted with quotes (Windows "Copy as path") or with ~."""
     p = str(path).strip().strip('"').strip("'").strip()
@@ -5479,7 +5510,7 @@ def list_dir(d, kind="data"):
             "drives": drives, "home": str(Path.home()), "sep": os.sep}
 
 
-MESH_PATHS = {"/api/channels", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
+MESH_PATHS = {"/api/channels", "/api/walk/batch", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
               "/api/crs_info", "/api/mesh/title", "/api/inspect", "/api/node_plan", "/api/node_insert"}
@@ -5644,6 +5675,8 @@ def make_handler(state: State):
                     return self._json(state.find_example_data(req))
                 if path == "/api/mesh/patch":
                     return self._json(state.patch(req))
+                if path == "/api/walk/batch":
+                    return self._json(state.walk_batch(req))
                 if path == "/api/issues/cluster_tris":
                     return self._json(state.cluster_triangles(req))
                 if path == "/api/build/constraints":
@@ -5784,6 +5817,8 @@ def make_handler(state: State):
                     return self._json(state.vector_edit(req))
                 if path == "/api/vector/save":
                     return self._json(state.vector_save(req))
+                if path == "/api/cores":
+                    return self._json(state.cores(req))
                 if path == "/api/build/time":
                     return self._json(state.build_time(req))
                 if path == "/api/build/generate":

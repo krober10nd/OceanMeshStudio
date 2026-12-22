@@ -1,7 +1,8 @@
 """Vectorized element and node quality measures.
 
-All functions take a `Mesh`.  Lengths and areas are in metres for geographic meshes (on a conformal
-plane, corrected by the projection's scale factor) and in the mesh's own units otherwise.
+All functions take a `Mesh`.  Elements of a geographic mesh are measured on the sphere itself (the flat triangle between their
+corners), in metres, so an element's numbers do not depend on the rest of the mesh; others in the mesh's own units, or in metres
+with the projection's scale factor.
 
 Author: Keith Roberts.
 """
@@ -11,6 +12,8 @@ import math
 
 import numpy as np
 
+from . import parallel as par
+from .cancel import unbroken as _unbroken
 from .mesh import EARTH_RADIUS, Mesh, haversine
 
 GRAVITY = 9.81
@@ -23,57 +26,114 @@ def planar_scale(mesh: Mesh):
     return (mesh.plane() if mesh.geographic else mesh.projection).scale(mesh.P())
 
 
+def _cross(u, w):
+    return (u[:, 1] * w[:, 2] - u[:, 2] * w[:, 1], u[:, 2] * w[:, 0] - u[:, 0] * w[:, 2], u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0])
+
+
+def _corners(X, t):
+    return X.take(t[:, 0], axis=0), X.take(t[:, 1], axis=0), X.take(t[:, 2], axis=0)
+
+
+def _sphere_area2(a, b, c):
+    """Twice the area of triangles in space, negative where they are seen turned over from outside."""
+    n = _cross(b - a, c - a)
+    up = n[0] * a[:, 0] + n[1] * a[:, 1] + n[2] * a[:, 2]
+    return np.copysign(np.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2), up)
+
+
+@_unbroken
+def signed_area(mesh: Mesh):
+    """Element areas, negative for inverted ones: square metres on the sphere for a geographic mesh, else in the mesh's plane."""
+    if not mesh.geographic:
+        return mesh.signed_area()
+    X = mesh.on_sphere()
+    return par.rows(lambda s: 0.5 * _sphere_area2(*_corners(X, mesh.tri[s])), mesh.n_elems)
+
+
+@_unbroken
 def element_quality(mesh: Mesh, P=None):
     """4 sqrt(3) A / (l1^2 + l2^2 + l3^2): 1 for an equilateral element, <= 0 for an inverted one."""
+    if P is None and mesh.geographic:
+        X = mesh.on_sphere()
+
+        def ball(s):
+            a, b, c = _corners(X, mesh.tri[s])
+            l2 = ((b - a) ** 2).sum(1) + ((c - b) ** 2).sum(1) + ((a - c) ** 2).sum(1)
+            return 2.0 * math.sqrt(3.0) * _sphere_area2(a, b, c) / np.maximum(l2, 1e-300)
+        return par.rows(ball, mesh.n_elems)
     P = mesh.P() if P is None else P
-    t = mesh.tri
-    a, b, c = P[t[:, 0]], P[t[:, 1]], P[t[:, 2]]
-    l2 = ((b - a) ** 2).sum(1) + ((c - b) ** 2).sum(1) + ((a - c) ** 2).sum(1)
-    area2 = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
-    return 2.0 * math.sqrt(3.0) * area2 / np.maximum(l2, 1e-300)
+
+    def one(s):
+        t = mesh.tri[s]
+        a, b, c = P.take(t[:, 0], axis=0), P.take(t[:, 1], axis=0), P.take(t[:, 2], axis=0)
+        l2 = ((b - a) ** 2).sum(1) + ((c - b) ** 2).sum(1) + ((a - c) ** 2).sum(1)
+        area2 = (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+        return 2.0 * math.sqrt(3.0) * area2 / np.maximum(l2, 1e-300)
+    return par.rows(one, mesh.n_elems)
 
 
+@_unbroken
 def element_angles(mesh: Mesh, P=None):
     """(m, 3) interior angles in degrees; column k is the angle at vertex k."""
+    if P is None and mesh.geographic:
+        X = mesh.on_sphere()
+
+        def ball(s):
+            v = _corners(X, mesh.tri[s])
+            n = _cross(v[1] - v[0], v[2] - v[0])
+            area2 = np.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
+            return np.stack([np.degrees(np.arctan2(area2, ((v[(k + 1) % 3] - v[k]) * (v[(k + 2) % 3] - v[k])).sum(1))) for k in range(3)], axis=1)
+        return par.rows(ball, mesh.n_elems)
     P = mesh.P() if P is None else P
-    t = mesh.tri
-    v = [P[t[:, k]] for k in range(3)]
-    out = np.empty((len(t), 3))
-    for k in range(3):
-        u = v[(k + 1) % 3] - v[k]
-        w = v[(k + 2) % 3] - v[k]
-        out[:, k] = np.degrees(np.arctan2(np.abs(u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]), (u * w).sum(1)))
-    return out
+
+    def one(s):
+        t = mesh.tri[s]
+        v = [P.take(t[:, k], axis=0) for k in range(3)]
+        out = np.empty((len(t), 3))
+        for k in range(3):
+            u = v[(k + 1) % 3] - v[k]
+            w = v[(k + 2) % 3] - v[k]
+            out[:, k] = np.degrees(np.arctan2(np.abs(u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0]), (u * w).sum(1)))
+        return out
+    return par.rows(one, mesh.n_elems)
 
 
+@_unbroken
 def element_area(mesh: Mesh):
     """Unsigned element area (square metres for geographic meshes)."""
+    if mesh.geographic:
+        return np.abs(signed_area(mesh))
     A = np.abs(mesh.signed_area())
     k = planar_scale(mesh)
     if not np.all(k == 1):
-        A = A / k[mesh.tri].mean(axis=1) ** 2
+        A = par.rows(lambda s: A[s] / k.take(mesh.tri[s]).mean(axis=1) ** 2, mesh.n_elems) if len(A) else A
     return A
 
 
+@_unbroken
 def pair_area_change(mesh: Mesh, A=None):
     """(m, 3) area change with each edge neighbour, (larger - smaller) / larger (SMS 'element area change')."""
-    A = np.abs(mesh.signed_area()) if A is None else A
+    A = np.abs(signed_area(mesh)) if A is None else A
     nbr = mesh.neighbors
-    Af = np.where(nbr >= 0, A[np.maximum(nbr, 0)], np.nan)
-    C = np.abs(A[:, None] - Af) / np.maximum(A[:, None], Af)
-    return np.nan_to_num(C, nan=0.0)
+
+    def one(s):
+        k, a = nbr[s], A[s, None]
+        Af = np.where(k >= 0, A.take(np.maximum(k, 0)), np.nan)
+        return np.nan_to_num(np.abs(a - Af) / np.maximum(a, Af), nan=0.0)
+    return par.rows(one, mesh.n_elems)
 
 
 def element_area_change(mesh: Mesh):
     return pair_area_change(mesh).max(axis=1)
 
 
+@_unbroken
 def edge_lengths(mesh: Mesh):
     """Length of every unique edge (metres for geographic meshes, great-circle)."""
     e = mesh.edges
     if mesh.geographic:
         x, y = mesh.xy[:, 0], mesh.xy[:, 1]
-        return haversine(x[e[:, 0]], y[e[:, 0]], x[e[:, 1]], y[e[:, 1]])
+        return par.rows(lambda s: haversine(x[e[s, 0]], y[e[s, 0]], x[e[s, 1]], y[e[s, 1]]), len(e))
     P = mesh.P()
     L = np.hypot(*(P[e[:, 0]] - P[e[:, 1]]).T)
     if mesh.projection is not None:
@@ -107,24 +167,29 @@ def courant_number(mesh: Mesh, dt: float, velocity: float | str = "om2d", min_de
     return dt * U / node_min_edge(mesh)
 
 
+@_unbroken
 def depth_slope(mesh: Mesh):
     """Magnitude of the depth gradient on each element (dimensionless, metres per metre)."""
     if mesh.depth is None:
         return np.zeros(mesh.n_elems)
-    P = mesh.P()
-    t, h = mesh.tri, mesh.depth
-    a, b, c = P[t[:, 0]], P[t[:, 1]], P[t[:, 2]]
-    d1, d2 = b - a, c - a
-    det = d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]
-    dh1, dh2 = h[t[:, 1]] - h[t[:, 0]], h[t[:, 2]] - h[t[:, 0]]
-    gx = (dh1 * d2[:, 1] - dh2 * d1[:, 1]) / np.where(det == 0, np.nan, det)
-    gy = (dh2 * d1[:, 0] - dh1 * d2[:, 0]) / np.where(det == 0, np.nan, det)
-    s = np.hypot(gx, gy) * planar_scale(mesh)[t].mean(axis=1)
-    return np.nan_to_num(s, nan=0.0)
+    P, h, scale = mesh.P(), mesh.depth, planar_scale(mesh)
+
+    def one(s):
+        t = mesh.tri[s]
+        a, b, c = P[t[:, 0]], P[t[:, 1]], P[t[:, 2]]
+        d1, d2 = b - a, c - a
+        det = d1[:, 0] * d2[:, 1] - d1[:, 1] * d2[:, 0]
+        dh1, dh2 = h[t[:, 1]] - h[t[:, 0]], h[t[:, 2]] - h[t[:, 0]]
+        gx = (dh1 * d2[:, 1] - dh2 * d1[:, 1]) / np.where(det == 0, np.nan, det)
+        gy = (dh2 * d1[:, 0] - dh1 * d2[:, 0]) / np.where(det == 0, np.nan, det)
+        return np.nan_to_num(np.hypot(gx, gy) * scale[t].mean(axis=1), nan=0.0)
+    return par.rows(one, mesh.n_elems)
 
 
+@_unbroken
 def element_valence_max(mesh: Mesh):
-    return mesh.valence[mesh.tri].max(axis=1)
+    v = mesh.valence
+    return par.rows(lambda s: v.take(mesh.tri[s]).max(axis=1), mesh.n_elems)
 
 
 # Fields the viewer can colour elements by: name -> (label, function(mesh, params) -> (m,) values)

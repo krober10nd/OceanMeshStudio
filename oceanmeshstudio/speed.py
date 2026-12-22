@@ -13,15 +13,16 @@ import time
 
 import numpy as np
 
+from . import parallel as par
 from .debuglog import cache_dir
 
 # seconds per node on the reference computer (2 cores): one iteration, the last steps, cleaning; and its trial
-REF = {"iteration": 4.2e-6, "final": 2.0e-5, "clean": 7.0e-5}
+REF = {"iteration": 4.2e-6, "final": 2.0e-5, "clean": 7.0e-5, "even": 2.4e-4}
 REF_TRIAL_S = 1.0
 KEEP = 12
 MIN_NODES = 2000                    # smaller runs say little about large ones
 
-_trial = None
+_trial = {}                         # by number of cores
 
 
 def _file():
@@ -36,14 +37,14 @@ def _runs():
         return []
 
 
-def record(nodes, iterations, iter_s, final_s, clean_s=None):
+def record(nodes, iterations, iter_s, final_s, clean_s=None, even_s=None):
     """Remember a run: its nodes, its iterations and the seconds spent iterating, finishing and cleaning (None: not
     cleaned).  Never fails."""
     if nodes < MIN_NODES or iterations < 3:
         return
     try:
         runs = _runs() + [{"nodes": int(nodes), "iteration": iter_s / nodes / iterations, "final": final_s / nodes,
-                           "clean": None if clean_s is None else clean_s / nodes, "when": time.strftime("%Y-%m-%d %H:%M")}]
+                           "clean": None if clean_s is None else clean_s / nodes, "even": None if even_s is None else even_s / nodes, "cores": par.cores(), "when": time.strftime("%Y-%m-%d %H:%M")}]
         f = _file()
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(runs[-KEEP:]))
@@ -52,9 +53,9 @@ def record(nodes, iterations, iter_s, final_s, clean_s=None):
 
 
 def trial():
-    """Seconds this computer takes for a fixed piece of the work (once per session)."""
-    global _trial
-    if _trial is None:
+    """Seconds this computer takes for a fixed piece of the work with the cores set (once per session for each number)."""
+    c = par.cores()
+    if c not in _trial:
         from .delaunay import KeptDelaunay
         rng = np.random.default_rng(0)
         p = rng.random((40_000, 2))
@@ -63,29 +64,67 @@ def trial():
         for _ in range(3):
             p = p + 2e-4 * rng.standard_normal(p.shape)
             T.update(p)
-        _trial = time.perf_counter() - t
-    return _trial
+        _trial[c] = time.perf_counter() - t
+    return _trial[c]
 
 
 def rates(nodes=None):
     """({iteration, final, clean} in seconds per node, whether they come from earlier runs here).  Runs of a similar
-    size count most: the three nearest in size are used."""
-    runs = _runs()
+    size count most: the three nearest in size are used.  Only runs with the number of cores set now say how long one takes."""
+    runs = [r for r in _runs() if r.get("cores", par.available()) == par.cores()]
     if runs:
         if nodes:
             runs = sorted(runs, key=lambda r: abs(np.log(r["nodes"] / nodes)))[:3]
-        k = min(2.0, trial() / REF_TRIAL_S) if not any(r.get("clean") for r in runs) else 1.0
+        k = min(2.0, trial() / REF_TRIAL_S) if not all(any(r.get(n) for r in runs) for n in ("clean", "even")) else 1.0
+        even = [r["even"] for r in runs if r.get("even")]
         clean = [r["clean"] for r in runs if r.get("clean")]
         return {"iteration": float(np.median([r["iteration"] for r in runs])), "final": float(np.median([r["final"] for r in runs])),
-                "clean": float(np.median(clean)) if clean else REF["clean"] * k}, True
+                "clean": float(np.median(clean)) if clean else REF["clean"] * k,
+                "even": float(np.median(even)) if even else REF["even"] * k}, True
     k = trial() / REF_TRIAL_S
     return {n: v * k for n, v in REF.items()}, False
 
 
-def estimate(nodes, iterations, clean=True):
+def estimate(nodes, iterations, clean=True, even=False):
     """{low, high, seconds, known}: how long generating about `nodes` nodes takes if every iteration is used.  The
     range is wider when nothing has been generated on this computer yet."""
     r, known = rates(nodes)
-    s = nodes * (iterations * r["iteration"] + r["final"] + (r["clean"] if clean else 0.0)) + 0.5
+    s = nodes * (iterations * r["iteration"] + r["final"] + (r["clean"] if clean else 0.0) + (r["even"] if even else 0.0)) + 0.5
     lo, hi = (0.8, 1.25) if known else (0.6, 1.7)
     return {"low": lo * s, "high": hi * s, "seconds": s, "known": known}
+
+
+def compare(counts=None, nodes=300_000, iterations=10, progress=None):
+    """The same small job (a domain with a rough coast, its sizes and its mesh) with 1, 2, 4, ... cores: a list of {cores, seconds,
+    same}, where same says whether the mesh is the first one bit for bit.  Shows what more cores bring on this computer."""
+    from . import geodata as G
+    from .cancel import check
+    from .crs import CRS
+    from .domain import Domain, Nest
+    from .edgefx import SizeOptions, build_size
+    from .meshgen import generate
+    top = par.available()
+    counts = sorted({max(1, int(c)) for c in counts}) if counts else sorted({2 ** i for i in range(9) if 2 ** i < top} | {top})
+    t = np.linspace(0, 2 * np.pi, 40_000, endpoint=False)
+    k = np.arange(2, 400)
+    rng = np.random.default_rng(3)
+    r = 1.2 * (1 + ((0.5 / k)[:, None] * np.cos(k[:, None] * t + rng.uniform(0, 6.28, len(k))[:, None])).sum(0) * 0.35)
+    land = G.LineLayer("land", "", CRS.geographic(), [np.c_[-70 + r * np.cos(t), 38 + 0.8 * r * np.sin(t)]], [True])
+    h0 = 1000.0 * (60_000 / nodes) ** 0.5
+    box = np.array([[-74, 34.5], [-66, 34.5], [-66, 41.5], [-74, 41.5]])
+    out, first = [], None
+    for c in [counts[0]] + counts:                             # the first time is for warming up
+        check()
+        if progress:
+            progress(f"{c} core{'s' if c != 1 else ''}")
+        with par.using(c):
+            t0 = time.perf_counter()
+            n = Nest("trial", outline=[box], shorelines=[land], h0=h0, size=SizeOptions(dis=0.06, max_el=6 * h0, g=0.15))
+            D = Domain([n])
+            m = generate(D, build_size(D), itmax=iterations, init="lattice", qual_tol=1.0)
+            s = time.perf_counter() - t0
+        if first is None:
+            first = m
+            continue
+        out.append({"cores": c, "seconds": s, "nodes": m.n_nodes, "same": bool(np.array_equal(m.xy, first.xy) and np.array_equal(m.tri, first.tri))})
+    return out

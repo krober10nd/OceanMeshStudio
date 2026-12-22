@@ -9,6 +9,8 @@
   python -m oceanmeshstudio merge   parent.14 nest1.14 [nest2.14 ...] out.14 [--zone 3 | --zone-m 2000] [--lock 2 | --lock-m 5000] [--grade 0.15] [--smooth 6]
   python -m oceanmeshstudio patch   mesh.14 out.14 --polygon poly.csv [--mode fill|remesh|both] [--size 200] [--allow-large]
   python -m oceanmeshstudio list
+  python -m oceanmeshstudio cores
+  python -m oceanmeshstudio --cores 8 improve mesh.14 out.14      (any command)
 
 Polygons are CSV or whitespace files of x y (or lon lat) rows in the mesh's own coordinates.
 
@@ -58,10 +60,16 @@ def main(argv=None):
         raise
 
 
+def _thresholds(a):
+    from .issues import Thresholds
+    return Thresholds(min_quality=a.min_quality, max_valence=a.max_valence, max_area_change=a.max_area_change,
+                    dt=a.dt, max_slope=a.max_slope)
+
+
 def _main(argv=None):
     from . import operators as O
     from .io import read_mesh, write_mesh
-    from .issues import Thresholds, find_issues
+    from .issues import find_issues
     from .pipeline import DEFAULT_SEQUENCE, apply_on_region, improve
 
     import sys
@@ -71,7 +79,10 @@ def _main(argv=None):
     ap = argparse.ArgumentParser(prog="oceanmeshstudio", description="Build, check and improve coastal ocean meshes (with no command: open the viewer)")
     from . import version_text
     ap.add_argument("--version", action="version", version=f"OceanMeshStudio {version_text()}")
+    ap.add_argument("--cores", type=int, metavar="N", help="processor cores to use, before the command (default: the number kept in the viewer, else all). "
+                    "The answers are the same for any number")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("cores", help="time a small meshing job with 1, 2, 4, ... cores on this computer, and show how many are used")
 
     def common(p):
         p.add_argument("--dt", type=float, help="time step (s) for the Courant check")
@@ -95,6 +106,10 @@ def _main(argv=None):
     p.add_argument("--ops", help="comma separated operator names (default: the standard sequence)")
     p.add_argument("--rounds", type=int, default=4); p.add_argument("--strategy", default="first", choices=["first", "best"])
     p.add_argument("--max-patch-elems", type=int, default=50000); common(p); region(p)
+    p = sub.add_parser("fix", help="Fix the obvious ones: improve every problem area, keep the changes that likely need no review, list the others")
+    p.add_argument("mesh"); p.add_argument("out"); common(p)
+    p.add_argument("--keep", type=float, default=12.0, metavar="PERCENT", help="keep a change when it is at most so likely to need review (default 12; 30: also routine ones)")
+    p.add_argument("--rounds", type=int, default=4); p.add_argument("--rings", type=int, default=2); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("gui", help="open the viewer (with no mesh: start in the Build stage)"); p.add_argument("mesh", nargs="?"); common(p)
     p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--utm", "--crs", dest="utm", help="coordinate system of a planar mesh, for basemaps: utm 18N, EPSG:5070, cpp -75 38 or a .prj file"); p.add_argument("--no-browser", action="store_true")
@@ -162,6 +177,19 @@ def _main(argv=None):
     p.add_argument("--note", default="", help="what you were doing when it went wrong")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)
+    from . import parallel
+    if a.cores is not None:
+        if a.cores < 0:
+            ap.error("--cores must be 1 or more (0: all)")
+        parallel.set_cores(a.cores)
+    if a.cmd == "cores":
+        from .speed import compare
+        print(f"{parallel.cores()} of {parallel.available()} cores are used (--cores N, the viewer's File menu or OCEANMESHSTUDIO_CORES change it)")
+        runs = compare()
+        print("cores   seconds   times as fast   same mesh")
+        for r in runs:
+            print(f"{r['cores']:5d}{r['seconds']:10.2f}{runs[0]['seconds'] / r['seconds']:16.2f}   {'yes' if r['same'] else 'NO'}")
+        return 0 if all(r["same"] for r in runs) else 1
 
     if a.cmd == "report":
         from . import debuglog
@@ -227,6 +255,26 @@ def _main(argv=None):
         out = reproject(mesh, src, dst).oriented()
         write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
         print(f"{mesh.n_nodes:,} nodes from {src.label} to {dst.label}; wrote {a.out} ({time.time() - t0:.1f} s)")
+        return 0
+
+    if a.cmd == "fix":
+        from .gui.server import State
+        t0 = time.time()
+        s = State(read_mesh(a.mesh), a.mesh, thresholds=_thresholds(a))
+        print(s.report)
+        kept, none, aside, start = 0, 0, [], True
+        while True:
+            r = s.walk_batch({"start": start, "keep": max(a.keep, 0.1) / 100, "skip": True, "max_rounds": a.rounds, "rings": a.rings})
+            start, kept, none, aside = False, kept + r["kept"], none + r["none"], aside + r["aside"]
+            if r["done"]:
+                break
+            print(f"{kept:,} kept, {none:,} with nothing to gain, {len(aside):,} set aside, {r['left']:,} to go")
+        for q in aside:
+            x, y = s.view.from_merc(np.array([[(q["box"][0] + q["box"][2]) / 2, (q["box"][1] + q["box"][3]) / 2]]))[0]
+            print(f"  to review ({100 * q['p']:.0f}%) near {x:.5f}, {y:.5f}: {q['why']}")
+        print(s.report)
+        write_mesh(a.out, s.mesh, overwrite=a.overwrite, constraints=True)
+        print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
     if a.cmd == "channels":
@@ -344,8 +392,7 @@ def _main(argv=None):
         print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
-    th = Thresholds(min_quality=a.min_quality, max_valence=a.max_valence, max_area_change=a.max_area_change,
-                    dt=a.dt, max_slope=a.max_slope)
+    th = _thresholds(a)
     if a.cmd == "gui":
         from .gui.server import serve
         serve(a.mesh, a.port, a.host, a.utm, a.dt, not a.no_browser, th, layers=a.layer or ())

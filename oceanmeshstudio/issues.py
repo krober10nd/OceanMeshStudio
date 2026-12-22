@@ -37,7 +37,9 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse import csgraph
 
+from . import parallel as par
 from . import quality as Q
+from .cancel import unbroken as _unbroken
 from .mesh import Mesh
 
 
@@ -191,10 +193,12 @@ def _add(rep, cat, kind, index, value, members=None, aux=None):
 def boundary_loops(mesh: Mesh):
     """Label every boundary edge with its loop and return (loop label per boundary half-edge, half-edges,
     loop node counts, loop signed areas).  A negative area is an interior loop (island or hole)."""
-    t = mesh.tri
-    he = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
-    eidx = np.concatenate([mesh.elem_edge[:, 2], mesh.elem_edge[:, 0], mesh.elem_edge[:, 1]])
-    bh = he[mesh.edge_count[eidx] == 1]
+    t, side, count = mesh.tri, mesh.elem_edge, mesh.edge_count
+
+    def edge(k):                                                 # the half-edges opposite vertex k that have no other element
+        i = par.pick(lambda s: s.start + np.flatnonzero(count.take(side[s, k]) == 1), len(t))
+        return t[i][:, [(k + 1) % 3, (k + 2) % 3]]
+    bh = np.concatenate([edge(2), edge(0), edge(1)])
     if len(bh) == 0:
         return np.zeros(0, int), bh, np.zeros(0), np.zeros(0)
     n = mesh.n_nodes
@@ -209,6 +213,7 @@ def boundary_loops(mesh: Mesh):
     return hl, bh, nodes, area
 
 
+@_unbroken
 def find_issues(mesh: Mesh, thresholds: Thresholds | None = None, **overrides) -> IssueReport:
     th = Thresholds(**{**asdict(thresholds or Thresholds()), **overrides})
     rep = IssueReport(thresholds=th)
@@ -216,10 +221,17 @@ def find_issues(mesh: Mesh, thresholds: Thresholds | None = None, **overrides) -
     m, n = mesh.n_elems, mesh.n_nodes
     if m == 0:
         return rep
-    A = mesh.signed_area()
+    A = Q.signed_area(mesh)
     nbr = mesh.neighbors
     bnode = mesh.boundary_nodes
     val = mesh.valence
+    kept = {}
+
+    def joined():
+        """How many neighbours each element has."""
+        if not kept:
+            kept[0] = par.rows(lambda s: (nbr[s] >= 0).sum(axis=1), m)
+        return kept[0]
 
     if want("inverted"):
         idx = np.flatnonzero(A <= 0)
@@ -232,13 +244,13 @@ def find_issues(mesh: Mesh, thresholds: Thresholds | None = None, **overrides) -
         idx = np.flatnonzero(cnt > 2)
         _add(rep, "pinched_boundary", "node", idx, cnt[idx])
     if want("dangling"):
-        nn = (nbr >= 0).sum(axis=1)
+        nn = joined()
         idx = np.flatnonzero(nn <= 1)
         _add(rep, "dangling", "element", idx, nn[idx])
     if want("bridge"):
-        nb = (nbr < 0).sum(axis=1)
-        idx = np.flatnonzero(bnode[mesh.tri].all(axis=1) & (nb <= 1) & ((nbr >= 0).sum(axis=1) >= 2))
-        _add(rep, "bridge", "element", idx, nb[idx])
+        idx = par.pick(lambda s: s.start + np.flatnonzero(joined()[s] >= 2), m)
+        idx = idx[par.rows(lambda s: bnode.take(mesh.tri[idx[s]]).all(axis=1), len(idx))] if len(idx) else idx
+        _add(rep, "bridge", "element", idx, 3 - joined()[idx])
 
     if want("one_element_hole") or want("tiny_island"):
         hl, bh, nodes, area = boundary_loops(mesh)
@@ -255,10 +267,12 @@ def find_issues(mesh: Mesh, thresholds: Thresholds | None = None, **overrides) -
             _add(rep, "tiny_island", "node", first[small], nodes[small])
 
     if want("disconnected"):
-        rows = np.repeat(np.arange(m), 3)
         cols = nbr.ravel()
         ok = cols >= 0
-        g = sparse.coo_matrix((np.ones(ok.sum()), (rows[ok], cols[ok])), shape=(m, m))
+        ends = np.zeros(m + 1, np.int64)
+        np.cumsum(joined(), out=ends[1:])
+        cols = cols[ok]
+        g = sparse.csr_matrix((np.ones(len(cols)), cols, ends), shape=(m, m))
         ncomp, lab = csgraph.connected_components(g, directed=False)
         if ncomp > 1:
             size = np.bincount(lab)
@@ -273,25 +287,26 @@ def find_issues(mesh: Mesh, thresholds: Thresholds | None = None, **overrides) -
 
     if want("low_quality") or want("small_angle") or want("large_angle"):
         q = Q.element_quality(mesh)
-        ang = Q.element_angles(mesh)
         good = A > 0
+        if want("small_angle") or want("large_angle"):
+            ang = Q.element_angles(mesh)
+            least, most = par.rows(lambda s: (ang[s].min(axis=1), ang[s].max(axis=1)), m)
         if want("low_quality"):
             idx = np.flatnonzero(good & (q < th.min_quality))
             _add(rep, "low_quality", "element", idx, q[idx])
         if want("small_angle"):
-            a = ang.min(axis=1)
+            a = least
             idx = np.flatnonzero(good & (a < th.min_angle))
             _add(rep, "small_angle", "element", idx, a[idx])
         if want("large_angle"):
-            a = ang.max(axis=1)
+            a = most
             idx = np.flatnonzero(good & (a > th.max_angle))
             _add(rep, "large_angle", "element", idx, a[idx], aux=ang[idx].argmax(axis=1))
     if want("area_change"):
         Cp = Q.pair_area_change(mesh, np.abs(A))
-        k = Cp.argmax(axis=1)
-        C = Cp[np.arange(m), k]
-        idx = np.flatnonzero(C > th.max_area_change)
-        _add(rep, "area_change", "element", idx, C[idx], aux=nbr[idx, k[idx]])
+        idx = par.pick(lambda s: s.start + np.flatnonzero((Cp[s] > th.max_area_change).any(axis=1)), m)
+        k = Cp[idx].argmax(axis=1)
+        _add(rep, "area_change", "element", idx, Cp[idx, k], aux=nbr[idx, k])
     if want("high_valence"):
         idx = np.flatnonzero(~bnode & (val > th.max_valence))
         _add(rep, "high_valence", "node", idx, val[idx])
@@ -308,20 +323,29 @@ def find_issues(mesh: Mesh, thresholds: Thresholds | None = None, **overrides) -
         _add(rep, "steep_slope", "element", idx, s[idx])
     if want("duplicate_node") and n > 1:
         from scipy.spatial import cKDTree
-        P = mesh.P()
-        pairs = cKDTree(P).query_pairs(th.duplicate_tol, output_type="ndarray")
-        idx = np.unique(pairs[:, 1]) if len(pairs) else np.zeros(0, np.int64)
+        P, tol = mesh.P(), th.duplicate_tol
+        x = P[:, 0]
+        o = np.argsort(x)                                         # two such nodes lie next to one that is as near in x
+        close = np.diff(x[o]) <= tol * (1 + 1e-9) + 1e-9 * abs(tol)
+        near = np.zeros(n, bool)
+        near[o[1:][close]] = near[o[:-1][close]] = True
+        near = np.flatnonzero(near)
+        pairs = cKDTree(P[near]).query_pairs(tol, output_type="ndarray") if len(near) else np.zeros((0, 2), np.int64)
+        idx = near[np.unique(pairs[:, 1])] if len(pairs) else np.zeros(0, np.int64)
         _add(rep, "duplicate_node", "node", idx, np.zeros(len(idx)))
     if want("duplicate_elem"):
-        st = np.sort(mesh.tri, axis=1)
-        key = (st[:, 0] * n + st[:, 1]) * n + st[:, 2] if n < 2_000_000 else None
-        if key is None:
-            _, inv, cnt = np.unique(st, axis=0, return_inverse=True, return_counts=True)
-        else:
-            _, inv, cnt = np.unique(key, return_inverse=True, return_counts=True)
-        inv = np.asarray(inv).ravel()
-        idx = np.flatnonzero(cnt[inv] > 1)
-        _add(rep, "duplicate_elem", "element", idx, cnt[inv][idx])
+        # two such elements share their edges: look only at those beside an edge of more than two, or whose neighbour has the same nodes
+        both, count = mesh.edge_elems, mesh.edge_count
+        t = mesh.tri
+        twin = par.pick(lambda s: s.start + np.flatnonzero((count[s] == 2) & (t[both[s, 0]].sum(axis=1) == t[both[s, 1]].sum(axis=1))), len(count))
+        cand = np.zeros(m, bool)
+        cand[both[twin].ravel()] = True
+        if (count > 2).any():
+            cand[mesh.edge_count[mesh.elem_edge].max(axis=1) > 2] = True
+        cand = np.flatnonzero(cand)
+        _, inv, cnt = np.unique(np.sort(t[cand], axis=1), axis=0, return_inverse=True, return_counts=True)
+        cnt = cnt[np.asarray(inv).ravel()]
+        _add(rep, "duplicate_elem", "element", cand[cnt > 1], cnt[cnt > 1])
     if want("unused_node"):
         idx = np.flatnonzero(~mesh.used_nodes)
         _add(rep, "unused_node", "node", idx, np.zeros(len(idx)))

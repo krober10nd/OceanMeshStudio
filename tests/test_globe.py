@@ -419,13 +419,13 @@ def test_the_viewer_builds_a_globe_with_a_nest_across_180(tmp_path):
 def test_a_fine_globe_asks_first_and_never_refuses(monkeypatch):
     from oceanmeshstudio.gui import server as SV
     n = lambda h: [nest(h0=h)]
-    monkeypatch.setattr(SV, "computer_memory", lambda: 64e9)
+    monkeypatch.setattr(SV.PAR, "memory", lambda: 64e9)
     assert SV.State._globe_question(n(4000.0)) is None
     ask = SV.State._globe_question(n(2000.0))
     assert "2 km" in ask and "64 GB" in ask and "Continue anyway?" in ask and "more than there is" not in ask
-    monkeypatch.setattr(SV, "computer_memory", lambda: 8e9)
+    monkeypatch.setattr(SV.PAR, "memory", lambda: 8e9)
     assert "more than there is" in SV.State._globe_question(n(1000.0))
-    monkeypatch.setattr(SV, "computer_memory", lambda: None)
+    monkeypatch.setattr(SV.PAR, "memory", lambda: None)
     assert "Continue anyway?" in SV.State._globe_question(n(1000.0))
     assert SV.State._globe_question([Nest("n", h0=10.0)]) is None
     s = SV.State(None, None)                                               # through the route: a question, then a go-ahead
@@ -435,3 +435,36 @@ def test_a_fine_globe_asks_first_and_never_refuses(monkeypatch):
     r = s.build_domain(req)
     assert not r["ok"] and r["confirm"] and s.build.get("domain") is None
     assert s.build_domain({**req, "go_ahead": True})["ok"] and s.build["domain"].whole_globe
+
+
+def test_labels_of_a_view_without_ends():
+    """A sphere seen from far out has no box: the page sends nulls."""
+    from oceanmeshstudio.gui.server import State
+    from test_boundary_delete import plate
+    s = State(plate(8), "a.14")
+    all_ = [None, None, None, None]
+    assert s.edge_labels(all_)["ok"] and s.labels(all_)["ok"]
+
+
+def test_an_element_is_measured_the_same_alone_and_in_the_whole_mesh(ocean):
+    """Quality, angles and steps in area on the sphere: a flat map of the globe had them off by up to 0.08, 9 degrees and 0.25."""
+    m = ocean[2]
+    q, up = on_sphere(m)
+    assert np.allclose(Q.element_quality(m), q, atol=1e-12)
+    ang, step, area = Q.element_angles(m), Q.pair_area_change(m).max(axis=1), Q.element_area(m)
+    assert np.allclose(ang.sum(axis=1), 180) and area.sum() == pytest.approx(0.71 * 5.1e14, rel=0.35)
+    for e in range(0, m.n_elems, 97):
+        sub, es, _ = m.local_submesh(np.array([e]))
+        k = int(np.flatnonzero(es == e)[0])
+        assert abs(Q.element_quality(sub)[k] - q[e]) < 1e-12 and np.allclose(Q.element_angles(sub)[k], ang[e], atol=1e-9)
+        assert abs(Q.pair_area_change(sub).max(axis=1)[k] - step[e]) < 1e-9
+
+
+def test_turned_over_elements_on_the_sphere():
+    from test_boundary_delete import plate
+    m = plate(8)
+    t = m.tri.copy()
+    t[3] = t[3][::-1]
+    b = Mesh(m.xy, t, geographic=True)
+    assert np.flatnonzero(Q.signed_area(b) <= 0).tolist() == [3] == np.flatnonzero(Q.element_quality(b) <= 0).tolist()
+    assert find_issues(b).issues["inverted"].index.tolist() == [3]

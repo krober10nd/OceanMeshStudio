@@ -113,14 +113,13 @@ def test_stop_while_cleaning(state, monkeypatch):
     assert "cleaning stopped early" in state.mesh_history[0]["label"]
 
 
-def test_size_and_distance_stop_inside_a_large_evaluation(monkeypatch):
-    from oceanmeshstudio import domain as DM
+def test_size_and_distance_stop_inside_a_large_evaluation():
+    from oceanmeshstudio import parallel as par
     D = Domain([Nest("bay", [BOX], [], h0=2000, size=SizeOptions(max_el=3000))])
     P = D.data[0].grid.points()
-    P = np.tile(P, (20, 1))
-    whole = D.sdf(P)
-    monkeypatch.setattr(DM, "SDF_BLOCK", 1000)
-    assert np.array_equal(D.sdf(P), whole)                          # blocks change nothing
+    P = np.tile(P, (1 + 3 * par.GRAIN // len(P), 1))
+    parts = np.concatenate([D.sdf(P[i:i + 5000]) for i in range(0, len(P), 5000)])
+    assert np.array_equal(D.sdf(P), parts)                          # done in pieces, which change nothing
     cancel.request()
     with pytest.raises(cancel.Cancelled):
         D.sdf(P)
