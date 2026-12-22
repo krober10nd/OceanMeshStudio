@@ -6,7 +6,7 @@ import pytest
 from oceanmeshstudio import boundary as BC
 from oceanmeshstudio import operators as O
 from oceanmeshstudio import workarea as W
-from oceanmeshstudio.mesh import Mesh
+from oceanmeshstudio.mesh import WORK_ATTR, Mesh
 from oceanmeshstudio.pipeline import apply_on_region
 from test_boundary_delete import plate
 
@@ -166,3 +166,21 @@ def test_locked_rings_are_guarded():
     assert "locked elements" in A.lock(a.with_positions(xy))
     assert O.move_nodes(a, [int(a.tri[e, 0])], a.xy[[a.tri[e, 0]]] + 1e-4, allow_boundary=True)[1]["moved"] == 0
     assert W.take(m, [], touching(m)) is None
+
+
+def test_an_element_that_gets_the_numbers_of_an_old_one_goes_the_right_way_round():
+    """New nodes take the numbers of removed ones: a new element may then have the three numbers of an old one in the other order."""
+    m = W.own_copy(full())
+    near = touching(m)
+    area = W.take(m, around(m, *m.xy.mean(axis=0)), near)
+    a = area.mesh
+    e = a.edges[~a.fixed[a.edges].any(axis=1) & ~a.boundary_nodes[a.edges].any(axis=1)][0]     # two neighbours, both free
+    swap = np.arange(a.n_nodes)
+    swap[e] = e[::-1]
+    attrs = {k: v[swap].copy() for k, v in a.node_attrs.items()}
+    attrs[WORK_ATTR][e] = 0                                          # both made anew, in the other order
+    now = Mesh(a.xy[swap], swap[a.tri], attrs, a.elem_attrs, a.boundaries, a.fixed, a.frozen, a.geographic, a.projection, a.title)
+    assert area.lock(now) is None and (now.signed_area() > 0).all()
+    new, _ = W.apply(m, W.put_back(m, area, now, near))
+    assert (new.signed_area() > 0).all()
+    assert triangles(new) == triangles(full())
