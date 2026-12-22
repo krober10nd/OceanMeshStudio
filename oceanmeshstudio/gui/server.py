@@ -122,7 +122,7 @@ def _build():
 
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
-               "/api/debug/client", "/api/debug/report",
+               "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note",
                "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
@@ -314,7 +314,7 @@ class State:
         return out
 
     HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/meshop": "mesh operation",
-               "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit",
+               "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit", "/api/node_insert": "edit",
                "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
                "/api/mesh/title": "renamed", "/api/patch": "patch"}
 
@@ -338,7 +338,8 @@ class State:
             ids = req.get("layers") if req.get("layers") is not None else ([req.get("layer")] if req.get("layer") not in (None, "stack") else
                                                                           [i for i, L in self.layers.items() if L.kind == "raster" and not L.info.get("generated")])
             inputs = [int(i) for i in ids or [] if str(i).lstrip("-").isdigit() and int(i) in self.layers]
-            label = "bathymetry from " + (", ".join(self.layers[i].name for i in inputs) or "the elevation models")
+            label = "bathymetry from " + (", ".join(self.layers[i].name for i in inputs) or "the elevation models") + \
+                (", cell averaging" if req.get("method") == "ca" else ", bilinear")
         elif step == "boundaries":
             label = "boundaries made"
         else:
@@ -1320,6 +1321,26 @@ class State:
             self.log.append(msg)
             return {"ok": True, "removed": True, "uses": uses, "message": msg}
 
+    def interp_note(self, req):
+        """Whether the mesh is much coarser than the elevation model chosen: bilinear then skips what lies between nodes."""
+        with self.lock:
+            try:
+                Ls = self._dem_stack(req.get("layers")) if req.get("layers") is not None or req.get("layer") in ("stack", None, "") \
+                    else [self.layers[int(req["layer"])]]
+            except (KeyError, ValueError):
+                Ls = []
+            if self.mesh is None or not Ls or not self.mesh.n_elems:
+                return {"ok": True, "coarse": False}
+            cell = min(G.cell_size_m(L) for L in Ls)
+            if getattr(self, "_median_size", (None,))[0] != self.version:
+                t = self.mesh.tri
+                e = np.linspace(0, len(t) - 1, min(len(t), 50_000)).astype(np.int64)      # a sample is enough
+                a, b, c = (self.edge_lengths_of(t[e, i], t[e, (i + 1) % 3]) for i in range(3))
+                s = 0.5 * (a + b + c)
+                self._median_size = (self.version, float(np.median(np.sqrt(4 / np.sqrt(3) * np.sqrt(np.maximum(s * (s - a) * (s - b) * (s - c), 0))))))
+            size = self._median_size[1]
+            return {"ok": True, "coarse": bool(size > 4 * cell), "element_m": size, "cell_m": cell}
+
     def interp(self, req):
         with self.lock:
             t0 = time.time()
@@ -1341,7 +1362,8 @@ class State:
                 mask = self.region_mask(region, int(req.get("rings", 0)))
                 nodes = np.unique(self.mesh.tri[mask].ravel())
             num = lambda k, d: d if req.get(k) in (None, "") else float(req.get(k))
-            new, info = G.interp_depth(self.mesh, layer, mc, nodes, req.get("method", "ca"), num("N", 1.0),
+            self.depth_method = (req.get("method") or "linear", num("N", 1.0))       # nodes added by a patch take the same
+            new, info = G.interp_depth(self.mesh, layer, mc, nodes, self.depth_method[0], num("N", 1.0),
                                        bool(req.get("elevation", True)), num("offset", 0.0), num("min_depth", -np.inf),
                                        num("max_depth", np.inf), bool(req.get("ignore_overland", False)),
                                        "inside" if req.get("fill") else "ignore")
@@ -1431,6 +1453,49 @@ class State:
             self.log.append(msg)
             return {"ok": True, "changed": 1, "message": msg, "node": self.node_info(v), "dirty": [],
                     "changed_categories": ["unused_node"]}
+
+    def _plan_node(self, req):
+        x, y = float(req["x"]), float(req["y"])
+        xy = self.view.from_merc(np.array([[x, y]]))[0]
+        snap = None
+        if req.get("r"):                                # a distance on the map, in metres here
+            snap = float(req["r"]) * 40075016.686 / math.cosh(math.pi * (1 - 2 * y))
+        return xy, self.element_at(x, y), snap
+
+    def node_plan(self, req):
+        """Preview of the Add node tool: the elements there would be, their quality, or why not."""
+        with self.lock:
+            xy, e, snap = self._plan_node(req)
+            p = O.plan_insert(self.mesh, xy, e, bool(req.get("flip", True)), snap)
+            if not p["ok"]:
+                return {"ok": False, "reason": p["reason"]}
+            at = self.view.to_merc(p["xy"][None])[0]
+            P = np.array([[at if v == self.mesh.n_nodes else self.merc[v] for v in r] for r in p["rows"]])
+            return {"ok": True, "kind": p["kind"], "at": at.tolist(), "tris": P.reshape(-1, 6).tolist(), "q": p["quality"].tolist(),
+                    "flips": p["flips"], "q_before": float(p["quality_before"].min())}
+
+    def node_insert(self, req):
+        """Add a node where the map was clicked and join it to the mesh (one undo step)."""
+        with self.lock:
+            t0 = time.time()
+            xy, e, snap = self._plan_node(req)
+            old = self.mesh
+            new, p = O.insert_node(old, xy, e, bool(req.get("flip", True)), snap)
+            if not p["ok"]:
+                return {"ok": True, "changed": 0, "message": f"No node added: {p['reason']}."}
+            before = self.report.counts()
+            self._push_undo()
+            em = np.arange(old.n_elems)
+            em[p["index"][p["index"] >= 0]] = -1
+            dirty = self._after_patch(new, np.arange(old.n_nodes), em, boundary_changed=p["kind"] == "mesh edge")
+            after = self.report.counts()
+            where = {"inside": "inside an element", "edge": "on an edge", "mesh edge": "on the mesh's edge"}[p["kind"]]
+            msg = (f"added node {new.n_nodes:,} {where}" + (f", {p['flips']} edge{'s' if p['flips'] > 1 else ''} flipped" if p["flips"] else "")
+                   + f": worst quality there {p['quality_before'].min():.3f} -> {p['quality'].min():.3f}")
+            self.log.append(msg)
+            return {"ok": True, "changed": 1, "message": f"{msg} ({1000 * (time.time() - t0):.0f} ms)", "node": new.n_nodes - 1, "dirty": dirty,
+                    "issue_changes": {k: [before.get(k, 0), after.get(k, 0)] for k in after if before.get(k, 0) != after.get(k, 0)},
+                    "changed_categories": self._touched_categories(before, self._last_E)}
 
     def add_element(self, req):
         with self.lock:
@@ -4486,7 +4551,7 @@ class State:
                     if len(nodes):
                         layer = G.RasterStack("the elevation model stack", members) if len(members) > 1 else members[0]
                         try:
-                            new2, info = G.interp_depth(new, layer, mc, nodes, "ca", 1.0, True, 0.0, -np.inf, np.inf, False, "ignore")
+                            new2, info = G.interp_depth(new, layer, mc, nodes, *getattr(self, "depth_method", ("linear", 1.0)), True, 0.0, -np.inf, np.inf, False, "ignore")
                             if info.get("set"):
                                 new = new2
                                 note += f"; depths of {info['set']:,} new nodes from the elevation models"
@@ -5098,7 +5163,7 @@ def list_dir(d, kind="data"):
 MESH_PATHS = {"/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
-              "/api/crs_info", "/api/mesh/title", "/api/inspect"}
+              "/api/crs_info", "/api/mesh/title", "/api/inspect", "/api/node_plan", "/api/node_insert"}
 
 
 def make_handler(state: State):
@@ -5419,6 +5484,12 @@ def make_handler(state: State):
                 if path == "/api/edge_at":
                     with state.lock:
                         return self._json(state.edge_at(req["x"], req["y"]))
+                if path == "/api/node_plan":
+                    return self._json(state.node_plan(req))
+                if path == "/api/node_insert":
+                    return self._json(state.node_insert(req))
+                if path == "/api/interp/note":
+                    return self._json(state.interp_note(req))
                 if path == "/api/flip":
                     return self._json(state.flip(req))
                 if path == "/api/crs":

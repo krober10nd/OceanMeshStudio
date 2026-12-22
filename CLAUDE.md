@@ -14,7 +14,7 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
   viewer work, a headless-browser check with no page errors.
 
 ## Working on it
-- Tests: `python -m pytest -q` (339 tests, about 7 minutes on 2 cores). `tests/test_gui_browser.py` runs one
+- Tests: `python -m pytest -q` (353 tests, about 8 minutes on 2 cores). `tests/test_gui_browser.py` runs one
   headless-browser script per feature from `tests/browser/` (skipped without node, Playwright and Chrome).
 - Run: `python -m oceanmeshstudio gui [mesh] --port 8765 --no-browser`, then open http://127.0.0.1:8765/.
 - Browser checks: Playwright with Chrome (`--use-gl=angle --use-angle=swiftshader`); wait for

@@ -169,6 +169,8 @@
   #efxerrs .flag { margin:3px 0; font-size:11px; }
   [data-k].bad { border-color:#b3261e !important; background:#fdf0ef; } [data-k].warn { border-color:#c98a12 !important; }
   .grid2 label.off { color:#aaa; }
+  .needdem { color:#8a5a00; margin:0 0 3px; } .nodem { grid-column:1 / -1; margin:0; }
+  .sptab { margin-top:3px; border-collapse:collapse; } .sptab td, .sptab th { padding:0 10px 0 0; text-align:left; font-weight:normal; }
   .bar > div { height:100%; background:var(--accent); width:0; transition:width .3s; }
   #genlog { font:11px/1.3 Consolas, monospace; color:#333; white-space:pre-wrap; }
   /* map overlays */
@@ -438,7 +440,7 @@
     <details class="acc" id="b-nests"><summary><span class="step" id="st2">2</span>Nests and domain<span class="state" id="st2s"></span></summary><div class="body">
       <div class="hint">Nest 1 is the outer domain; later nests are finer regions inside it. Inside a nest only its own settings and shorelines apply.</div>
       <div id="nestlist"></div>
-      <div class="row"><button id="nestbox" title="Drag a box on the map">+ Nest: draw box</button><button id="nestpoly" title="Click corners; double-click to finish">+ Nest: draw polygon</button><button id="nestlayer" title="Use a line layer with role outline">+ Nest from an outline layer</button></div>
+      <div class="row"><button id="nestbox" title="Drag a box on the map (B)">+ Nest: draw box</button><button id="nestpoly" title="Click corners; double-click to finish (P)">+ Nest: draw polygon</button><button id="nestlayer" title="Use a line layer with role outline">+ Nest from an outline layer</button></div>
         <div class="row"><button id="nestsave" title="Write the nests' outlines (and, once built, the meshing boundary) to a shapefile or GeoJSON file, to use again or in other software">Save domains&hellip;</button></div>
       <div class="opts">
         <div class="row">Between nests <select id="nblend"><option value="gradation">grade sizes (OceanMesh2D)</option><option value="blend">blend over a width (oceanmesh)</option></select></div>
@@ -450,7 +452,7 @@
       <div id="bestinfo" class="small"></div>
       <div id="weirbox"></div>
       <div id="bdominfo" class="small"></div>
-      <div class="small" style="margin-top:4px" title="Spacing of the boundary points, shown once you zoom in: blue closer than 0.75 x h0/2, green about h0/2, red farther than 1.5 x h0/2">Boundary spacing: <span style="color:#3366f2">&#9679;</span> tight <span style="color:#1a9e4b">&#9679;</span> h0/2 <span style="color:#d62a2a">&#9679;</span> wide</div>
+      <div class="small" id="spacinginfo" style="margin-top:6px"></div>
     </div></details>
     <details class="acc" id="b-efx"><summary><span class="step" id="st3">3</span>Mesh size<span class="state" id="st3s"></span></summary><div class="body">
       <div class="row">Sizes for <select id="efxnest"></select></div>
@@ -529,11 +531,11 @@
     </div></details>
     <details class="acc" id="i-select" open><summary>Select an area<span class="state" id="selstate"></span></summary><div class="body">
       <div class="hint">A drawn area can be improved automatically, deleted, summarised or given new depths. <b>Draw polygon</b>: click the corners, then double-click, press Enter or right-click to close (Backspace removes a corner). <b>Draw box</b>: drag. Esc cancels.</div>
-      <div class="row"><button id="drawpoly">Draw polygon</button><button id="drawbox">Draw box</button><button id="clearsel">Clear</button></div>
+      <div class="row"><button id="drawpoly" title="P">Draw polygon</button><button id="drawbox" title="B">Draw box</button><button id="clearsel">Clear</button></div>
       <div id="seldesc" class="small">No selection.</div>
     </div></details>
     <details class="acc" id="i-hand"><summary>Edit by hand</summary><div class="body">
-      <div class="modes"><button id="movemode">Move nodes</button><button id="flipmode">Flip edges</button><button id="createmode">Create elements</button><button id="delmode">Delete by clicking</button><button id="patchmode" title="Fill empty space or remesh a small area: draw it, preview, accept">Patch</button></div>
+      <div class="modes"><button id="movemode">Move nodes</button><button id="flipmode">Flip edges</button><button id="addnodemode" title="Add nodes inside elements, on edges or on the mesh's edge; they are joined at once">Add node</button><button id="createmode">Create elements</button><button id="delmode">Delete by clicking</button><button id="patchmode" title="Fill empty space or remesh a small area: draw it, preview, accept">Patch</button></div>
       <div class="hint" id="nomode" style="margin-top:6px">Choose a tool; its options appear here. Esc or clicking the tool again turns it off.</div>
       <div class="opts" id="opt-move">
         <div class="hint">Drag a node, or click it and nudge with the arrow keys (Shift: 10 px). A move stops before any element around the node becomes invalid.</div>
@@ -547,6 +549,11 @@
         <div class="hint">Hover an edge to see both element qualities now and after a flip; click to flip.</div>
         <label class="row"><input type="checkbox" id="fliponlybetter" checked> accept only flips that raise quality</label>
         <div id="flipinfo" class="small"></div>
+      </div>
+      <div class="opts" id="opt-addnode">
+        <div class="hint">Point at the mesh to see the new elements coloured by quality; click to add the node. Close to an edge it goes on the edge; on the mesh's edge a labelled boundary there gains the node. Depths and nodal attributes are interpolated.</div>
+        <label class="row"><input type="checkbox" id="addflip" checked> flip edges nearby where that raises quality</label>
+        <div id="addinfo" class="small"></div>
       </div>
       <div class="opts" id="opt-create">
         <label class="row"><input type="checkbox" id="insertnode" checked> clicking empty space inserts a node</label>
@@ -587,9 +594,10 @@
       <div class="row" style="margin-top:6px"><button id="renumber" title="Reverse Cuthill-McKee ordering to minimise the bandwidth">Renumber nodes (reverse Cuthill&ndash;McKee)</button></div>
     </div></details>
     <details class="acc" id="i-bathy"><summary>Bathymetry from an elevation model</summary><div class="body">
-      <div class="hint">Interpolate topobathymetry from an elevation model layer (add one with <b>Add data&hellip;</b>). Cell averaging follows OceanMesh2D's GridData: each node gets the mean of the grid cells in a box sized by its elements (times N).</div>
+      <div class="hint">Interpolate topobathymetry from an elevation model layer (add one with <b>Add data&hellip;</b>). <b>Bilinear</b> takes the value at each node. <b>Cell averaging</b> follows OceanMesh2D's GridData: each node gets the mean of the grid cells in a box sized by its elements (times N).</div>
       <div class="row"><label style="flex:1">Elevation model <select id="idem"></select></label><button id="idemwin" title="Order the elevation models of the stack">Order&hellip;</button></div>
-      <label>Method <select id="im"><option value="ca">cell averaging (OceanMesh2D GridData)</option><option value="linear">bilinear</option></select></label>
+      <label>Method <select id="im"><option value="linear">bilinear</option><option value="ca">cell averaging (OceanMesh2D GridData)</option></select></label>
+      <div id="inote" class="small sev-warning" style="display:none;margin:3px 0"></div>
       <div class="grid2">
         <label>stencil factor N</label><input type="text" id="iN" value="1">
         <label>add to grid values (m)</label><input type="text" id="ioff" value="0">
@@ -2087,6 +2095,7 @@ function drawOverlay() {
     ov.beginPath(); ov.arc(sx, sy, 5, 0, 2 * Math.PI); ov.fillStyle = nd.locked && !$("allowbnd").checked ? "#888" : "#b3261e"; ov.fill();
     ov.lineWidth = 1.5; ov.strokeStyle = "#fff"; ov.stroke();
   }
+  if (S.addMode) drawAddPlan();
   if (S.flipPreview && S.flipMode) drawFlipPreview(path);
   if (S.createNodes.length) {
     path(S.createNodes.map(n => n.merc), S.createNodes.length === 3); ov.lineWidth = 2; ov.setLineDash([5, 3]); ov.strokeStyle = "#1a7f37"; ov.stroke(); ov.setLineDash([]);
@@ -2727,6 +2736,7 @@ window.addEventListener("mouseup", (e) => {
     else if (S.bcDel) bcDelClick(m);
     else if (S.bcPick) bcClick(m, e);
     else if (S.flipMode) doFlip();
+    else if (S.addMode) addNodeClick(m);
     else if (S.createMode) createClick(m);
     else if (S.deleteMode) deleteAt(m);
     else if (S.inspect && !S.drawing && !S.moveMode && S.meta.has_mesh) pinInspect(m);
@@ -2739,7 +2749,7 @@ mapEl.addEventListener("dblclick", (e) => {
   if (S.vedit && S.vedit.tool === "add") { e.preventDefault(); return; }
   if (S.vedit && !S.drawing) { const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     const h = vSegHit(sx, sy); if (h && !vHit(sx, sy, 4)) { e.preventDefault(); const m = toMerc(sx, sy); vectorEdit({ op: "insert", part: h.part, index: h.index, x: m[0], y: m[1] }); return; } }
-  if (!S.drawing && !S.measure && !S.bcPick && !S.bcDel && !S.createMode && !S.deleteMode && !S.flipMode && !S.moveMode) {   // zoom in (Alt/Option: out)
+  if (!S.drawing && !S.measure && !S.bcPick && !S.bcDel && !S.createMode && !S.addMode && !S.deleteMode && !S.flipMode && !S.moveMode) {   // zoom in (Alt/Option: out)
     const r = mapEl.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.altKey ? -1 : 1); return;
   }
   if (S.drawing && S.drawing.kind === "poly") { e.preventDefault(); finishPoly(); }
@@ -2819,6 +2829,7 @@ window.addEventListener("keydown", (e) => {
     if (key === "+" || key === "=") { zoomAt(S.W / 2, S.H / 2, e.shiftKey && key === "=" ? 0.5 : 0.5); return; }
     if (key === "-" || key === "_") { zoomAt(S.W / 2, S.H / 2, -0.5); return; }
     if (key === "1" || key === "2") { setStage(+key); return; }
+    if ((key === "p" || (key === "b" && !e.shiftKey)) && !typingIn(e.target)) { e.preventDefault(); if (!e.repeat) drawKey(key === "b" ? "box" : "poly"); return; }
     const toggle = { w: "wire", e: "edgelen", i: "showmarks", h: "hoveron", b: "showbase" }[key];
     if (toggle && !S.drawing) { const c = $(toggle); c.checked = !c.checked; c.dispatchEvent(new Event("change")); if (toggle !== "hoveron") redraw(); toast(`${KEY_NAMES[key]}: ${c.checked ? "on" : "off"}`, ""); return; }
     if (key === "q") { $("islandmin").click(); return; }
@@ -2919,6 +2930,18 @@ function setDrawButtons() {
 }
 $("drawpoly").onclick = () => { S.drawing = S.drawing && S.drawing.kind === "poly" ? null : { kind: "poly", pts: [] }; setDrawButtons(); };
 $("drawbox").onclick = () => { S.drawing = S.drawing && S.drawing.kind === "box" ? null : { kind: "box", pts: [] }; setDrawButtons(); };
+function drawKey(kind) {           // P and B: the drawing tool of whatever is being worked on
+  const D = S.drawing;
+  if (D && D.kind === kind) { if (String(D.purpose || "").startsWith("vedit")) setVTool(null); else { S.drawing = null; setDrawButtons(); } redraw(); return; }
+  if (S.build.running || S.shape || $("busy").style.display === "block") return;
+  if (S.vedit) { setVTool(kind === "box" ? "box" : "area"); return; }
+  if (S.cedit) { toast("Finish editing the constraint set first (Esc).", ""); return; }
+  if (S.stage === 1) { if (!$("b-nests").open) openSection("b-nests"); if (S.measure) setMeasure(false); $(kind === "box" ? "nestbox" : "nestpoly").click(); return; }
+  if (!S.meta.has_mesh) { toast("Open or build a mesh first.", "err"); return; }
+  if (S.measure) setMeasure(false); stopBcPick(); stopBcDelete();
+  if (S.patchMode) { $(kind === "box" ? "pbox" : "pdraw").click(); return; }
+  setMode(null); $(kind === "box" ? "drawbox" : "drawpoly").click();
+}
 $("clearsel").onclick = () => { setSelection(null); redraw(); };
 
 // ---------------------------------------------------------------- hover read-out and flip preview
@@ -2930,6 +2953,11 @@ async function hoverAt(m, sx, sy) {
   while (hoverNext) {
     const h = hoverNext; hoverNext = null;
     try {
+      if (S.addMode && !S.adding) {
+        const v = S.meta.version, p = await post("/api/node_plan", nodeReq(h.m));
+        if (S.addMode && !S.adding && v === S.meta.version) { S.addPlan = p;
+          $("addinfo").innerHTML = p.ok ? `${{ inside: "Inside an element", edge: "On an edge", "mesh edge": "On the mesh's edge" }[p.kind]}: worst quality now ${p.q_before.toFixed(3)}, after <b>${Math.min(...p.q).toFixed(3)}</b>${p.flips ? ` with ${p.flips} edge${p.flips > 1 ? "s" : ""} flipped` : ""}. Click to add.` : `<span class="sev-error">Cannot add here: ${escHtml(p.reason)}</span>`; }
+      }
       if (S.flipMode) {
         S.flipPreview = await post("/api/edge_at", { x: h.m[0], y: h.m[1] });
         const f = S.flipPreview;
@@ -3027,17 +3055,35 @@ async function doFlip() {
 }
 function setMode(mode) {
   if (mode) { if (S.measure) setMeasure(false); stopBcPick(); stopBcDelete(); }
-  S.moveMode = mode === "move"; S.flipMode = mode === "flip"; S.createMode = mode === "create"; S.deleteMode = mode === "delete";
+  S.moveMode = mode === "move"; S.flipMode = mode === "flip"; S.createMode = mode === "create"; S.addMode = mode === "addnode"; S.deleteMode = mode === "delete";
   $("movemode").classList.toggle("on", S.moveMode); $("flipmode").classList.toggle("on", S.flipMode);
   $("createmode").classList.toggle("on", S.createMode); $("delmode").classList.toggle("on", S.deleteMode);
   if (!S.createMode) S.createNodes = [];
+  $("addnodemode").classList.toggle("on", S.addMode); if (!S.addMode) { S.addPlan = null; $("addinfo").textContent = ""; }
   if (!S.moveMode) { S.selNode = null; $("nodeinfo").textContent = ""; }
   if (!S.flipMode) { S.flipPreview = null; $("flipinfo").textContent = ""; }
   S.patchMode = mode === "patch"; $("patchmode").classList.toggle("on", S.patchMode);
   if (!S.patchMode) { if (S.patchPrev) patchDiscard(true); if (S.drawing && S.drawing.purpose === "patch") { S.drawing = null; setDrawButtons(); } }
-  for (const k of ["move", "flip", "create", "delete", "patch"]) $("opt-" + k).style.display = mode === k || (!mode && k === "delete") ? "block" : "none";
+  for (const k of ["move", "flip", "addnode", "create", "delete", "patch"]) $("opt-" + k).style.display = mode === k || (!mode && k === "delete") ? "block" : "none";
   $("nomode").style.display = mode ? "none" : "block";
-  mapEl.style.cursor = S.moveMode || S.flipMode || S.createMode || S.deleteMode ? "pointer" : "default"; redraw();
+  mapEl.style.cursor = S.moveMode || S.flipMode || S.createMode || S.deleteMode ? "pointer" : S.addMode ? "crosshair" : "default"; redraw();
+}
+$("addnodemode").onclick = () => setMode(S.addMode ? null : "addnode");
+const nodeReq = (m) => ({ x: m[0], y: m[1], r: 6 / scale(), flip: $("addflip").checked });
+async function addNodeClick(m) {
+  if (S.adding) return; S.adding = true;
+  try {
+    const r = await post("/api/node_insert", nodeReq(m)); S.addPlan = null;
+    logLine(r.message); $("addinfo").innerHTML = r.changed ? escHtml(r.message) : `<span class="sev-error">${escHtml(r.message)}</span>`;
+    if (!r.changed) toast(r.message, "err"); else await refresh(r.dirty, r.changed_categories, true);
+    scheduleLabels(); redraw();
+  } finally { S.adding = false; }
+}
+function drawAddPlan() {
+  const P = S.addPlan; if (!P || !P.ok) return;
+  P.tris.forEach((t, k) => { const c = qualityColour(P.q[k]); ov.beginPath(); for (let i = 0; i < 6; i += 2) { const [x, y] = toScreen(t[i], t[i + 1]); i ? ov.lineTo(x, y) : ov.moveTo(x, y); } ov.closePath();
+    ov.fillStyle = `rgba(${c[0]},${c[1]},${c[2]},0.8)`; ov.fill(); ov.lineWidth = 1.2; ov.strokeStyle = "#1d1d1b"; ov.stroke(); });
+  const [x, y] = toScreen(P.at[0], P.at[1]); ov.beginPath(); ov.arc(x, y, 5, 0, 2 * Math.PI); ov.fillStyle = "#1f5fbf"; ov.fill(); ov.lineWidth = 2; ov.strokeStyle = "#fff"; ov.stroke();
 }
 $("createmode").onclick = () => setMode(S.createMode ? null : "create");
 // ---- Patch: fill empty space and/or remesh a drawn area, previewed before it is accepted
@@ -3384,7 +3430,7 @@ async function refresh(dirty, cats, keepNode) {
   // only the chunks the edit touched change (geometry and colours); other chunks are unchanged
   await Promise.all([loadAllChunks(dirty || null, true), loadIssues(cats || null), updateIsland()]);
   scheduleLabels(); loadBcList();
-  updateReady();
+  updateReady(); interpNote();
   if (S.walkPreview && S.walkPreview.after && S.meta.version !== S.walkPreview.after.version) { S.walkPreview = null; S.walkHold = false; renderWalk(); }
   if (S.walk && !S.walkHold) { S.walkTris = null; await loadClusters(false); }
 }
@@ -3980,7 +4026,7 @@ function renderRoles() {
   renderNests();
 }
 function renderNests() {
-  const box = $("nestlist"); box.innerHTML = "";
+  const box = $("nestlist"); box.innerHTML = ""; renderSpacing();
   const outlines = inputLines().filter(L => L.role === "domain");
   const dems = demLayers();
   S.nests.forEach((n, k) => {
@@ -4836,7 +4882,19 @@ function drawWeirs() {
   if (S.weirFix) { for (const g of S.weirFix.gone) line(g, "#d32f2f", 5, [7, 5]); for (const g of S.weirFix.keep) line(g, "#1a7f37", 5); }
   for (const p of S.weirs.weir_issues) { const [x, y] = toScreen(...p.merc); ov.beginPath(); ov.arc(x, y, 10, 0, 2 * Math.PI); ov.lineWidth = 3; ov.strokeStyle = p.severity === "error" ? "#d32f2f" : "#e67e00"; ov.stroke(); }
 }
-function staleDomain() { if (typeof scheduleSizeCheck === "function") scheduleSizeCheck(); syncBuild(); if (typeof renderRecipe === "function") renderRecipe(); }
+function renderSpacing() {      // what the colours of the meshing boundary's points mean, in metres
+  const box = $("spacinginfo"), dot = (c) => `<span style="color:${c}">&#9679;</span>`;
+  const m = (v) => v >= 100 ? Math.round(v).toLocaleString() : v >= 10 ? String(Math.round(v)) : String(+v.toPrecision(2));
+  const by = new Map(); S.nests.forEach((n, k) => { if (n.enabled && +n.h0 > 0) by.set(+n.h0, [...(by.get(+n.h0) || []), k + 1]); });
+  if (!by.size) { box.innerHTML = ""; return; }
+  const one = by.size === 1, [h] = by.keys(), col = ["#3366f2", "#1a9e4b", "#d62a2a"];
+  box.innerHTML = `<b>Points along the meshing boundary</b> (shown once you zoom in). The target distance between them is half the nest's smallest element, h0${one ? `: <b>${m(h / 2)} m</b>` : ""}.
+    <div>${dot(col[0])} <b>closer than the target</b>${one ? ` (under ${m(0.375 * h)} m)` : ""}: more points than needed, which can force small elements on the coast</div>
+    <div>${dot(col[1])} <b>on target</b></div>
+    <div>${dot(col[2])} <b>farther than the target</b>${one ? ` (over ${m(0.75 * h)} m)` : ""}: the coast is simplified and may cut corners</div>` +
+    (one ? "" : `<table class="sptab"><tr><th></th><th>target</th><th>${dot(col[0])} under</th><th>${dot(col[2])} over</th></tr>${[...by].map(([v, ks]) => `<tr><td>nest ${ks.join(", ")}</td><td>${m(v / 2)} m</td><td>${m(0.375 * v)} m</td><td>${m(0.75 * v)} m</td></tr>`).join("")}</table>`);
+}
+function staleDomain() { renderSpacing(); if (typeof scheduleSizeCheck === "function") scheduleSizeCheck(); syncBuild(); if (typeof renderRecipe === "function") renderRecipe(); }
 const NEST_TINTS = [[40, 120, 220], [230, 140, 30], [40, 170, 90], [200, 60, 160], [120, 90, 220], [30, 170, 190]];
 
 // sizing form for the chosen nest
@@ -4865,24 +4923,29 @@ function renderEfxForm() {
   const box = $("efxform"), n = S.nests[S.curNest];
   if (!n) { box.innerHTML = "<div class='small'>Add a nest first.</div>"; return; }
   normaliseShore(n);
-  const sz = n.size, shore = shoreChoice(sz), off = new Set(SHORE_OFF[shore]);
+  const sz = n.size, shore = shoreChoice(sz), off = new Set(SHORE_OFF[shore]), dem = nestHasDem(n);
+  if (!dem) for (const k of ["wl", "period", "slp", "fl", "flarg", "ch", "angle", "min_el_ch", "bounds", "dt", "cr_max", "cr_min"]) off.add(k);
+  const need = `<div class="needdem small">needs an elevation model in this nest &middot; <a href="#" class="adddem">${demLayers().length ? "choose one" : "add one"}</a></div>`;
   box.innerHTML = `<div id="efxrange" class="efxrange" title="The nest's smallest element size (h0, set in its card) and the largest the settings allow; every size below is checked against them"></div>` +
-    EFX_FIELDS.map(([title, use, fields]) => `<div class="opts"><label class="row" style="margin:0 0 3px"><b>${use ? `<input type="checkbox" data-k="${use}" ${sz[use] ? "checked" : ""}> ` : ""}${title}</b></label><div class="grid2">` +
+    EFX_FIELDS.map(([title, use, fields]) => `<div class="opts"><label class="row" style="margin:0 0 3px"><b>${use ? `<input type="checkbox" data-k="${use}" ${sz[use] ? "checked" : ""} ${dem ? "" : "disabled"}> ` : ""}${title}</b></label>${!dem && (use || title.startsWith("Courant")) ? need : ""}<div class="grid2">` +
     fields.map(([lab, key, kind]) => {
       const dis = off.has(key) ? "disabled" : "";
-      const flag = `<div class="flag" data-flag="${key}"></div>`;
+      const flag = (key === "bounds" && !dem ? `<div style="grid-column:1/-1">${need}</div>` : (key === "max_el" || key === "g") && !dem ? `<div class="nodem needdem small" data-nodem="${key}"></div>` : "") + `<div class="flag" data-flag="${key}"></div>`;
       if (kind === "shore") return `<label>${lab}</label><select data-k="shore" title="Distance and feature size both set sizes from the shoreline, and the smaller would hide the other: choose one"><option value="dis" ${shore === "dis" ? "selected" : ""}>distance (dis)</option><option value="fs" ${shore === "fs" ? "selected" : ""}>feature size (fs)</option><option value="none" ${shore === "none" ? "selected" : ""}>neither</option></select>` + flag;
       if (kind === "check") return `<label class="${dis ? "off" : ""}">${lab}</label><input type="checkbox" data-k="${key}" ${sz[key] ? "checked" : ""} ${dis}>` + flag;
-      if (kind === "filter") return `<label>${lab}</label><select data-k="${key}">${[["none", "none"], ["rossby", "Rossby radius / value"], ["baroclinic", "baroclinic Rossby / value"], ["lowpass", "low-pass (m)"], ["bandpass", "band-pass (m,m)"], ["highpass", "high-pass (m)"]].map(([v, l]) => `<option value="${v}" ${sz[key] === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
+      if (kind === "filter") return `<label class="${dis ? "off" : ""}">${lab}</label><select data-k="${key}" ${dis}>${[["none", "none"], ["rossby", "Rossby radius / value"], ["baroclinic", "baroclinic Rossby / value"], ["lowpass", "low-pass (m)"], ["bandpass", "band-pass (m,m)"], ["highpass", "high-pass (m)"]].map(([v, l]) => `<option value="${v}" ${sz[key] === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
       return `<label class="${dis ? "off" : ""}">${lab}</label><input type="${kind === "text" ? "text" : "number"}" data-k="${key}" value="${sz[key] ?? ""}" ${kind === "text" ? "" : `step="${kind}"`} ${dis}>` + flag;
     }).join("") + `</div></div>`).join("") +
-    `<div class="small" title="Feature lines and channels come from the layer roles">Wavelength, slope, channels, Courant and elevation ranges need an elevation model.</div>`;
+    "";
+  const ranges = () => { for (const f of box.querySelectorAll("[data-nodem]")) { const on = ranged(sz[f.dataset.nodem]); f.innerHTML = on ? `Sizes by elevation range are not used: ${need.replace(/<\/?div[^>]*>/g, "")}` : ""; } hook(); };
+  const hook = () => { for (const a of box.querySelectorAll(".adddem")) a.onclick = (e) => { e.preventDefault(); if (demLayers().length) openSection("b-nests"); else $("adddata").click(); }; };
+  ranges();
   for (const el of box.querySelectorAll("[data-k]")) {
     const k = el.dataset.k;
     const apply = () => {
       if (k === "shore") { sz.use_dis = el.value === "dis"; sz.use_fs = el.value === "fs"; }
       else sz[k] = el.type === "checkbox" ? el.checked : (el.type === "number" ? (el.value === "" ? "" : +el.value) : el.value);
-      syncBuild();
+      ranges(); syncBuild();
     };
     el.onchange = () => { apply(); if (k === "shore") renderEfxForm(); else scheduleSizeCheck(); };
     if (el.tagName === "INPUT" && el.type !== "checkbox") el.oninput = () => { apply(); scheduleSizeCheck(); };
@@ -4925,8 +4988,13 @@ function renderSizeChecks(c) {
     (elsewhere.length ? `<div class="flag error">&#10006; ${elsewhere.map(e => `nest ${e.nest + 1}: ${escHtml(e.message)}`).join("<br>&#10006; ")}</div>` : "") +
     (errs.length ? `<div class="small">Fix the settings marked &#10006; to build the size function.</div>` : "");
 }
-function sizePayload(sz) {
+function nestHasDem(n) { return (n.dems || []).some(i => S.layerGL.has(+i)); }
+function sizePayload(sz, dem = true) {
   const o = { ...sz };
+  if (!dem) {                      // no elevation model in the nest: what needs one is kept in the form but not used
+    o.use_wl = o.use_slp = o.use_ch = false; o.dt = ""; o.bounds = "";
+    for (const k of ["max_el", "g"]) if (ranged(o[k])) o[k] = "";
+  }
   o.fl = sz.fl === "none" ? "none" : `${sz.fl}:${sz.flarg || (sz.fl.includes("rossby") ? 1 : "")}`;
   return o;
 }
@@ -4937,7 +5005,7 @@ function buildRequest() {
   return {
     nests: S.nests.map(n => ({ name: n.name, outline: n.outline, h0: n.h0, source: n.source, level: n.level, floodplain: n.source === "dem" ? "" : n.floodplain,
       window: n.window, min_area: n.min_area, dems: stackOrder(n.dems.filter(i => S.layerGL.has(i))), shorelines: n.source === "dem" ? [] : nestShorelines(n), constraints: nestConstraints(n),
-      enabled: n.enabled, size: sizePayload(n.size) })),
+      enabled: n.enabled, size: sizePayload(n.size, nestHasDem(n)) })),
     features: lines.filter(L => L.role === "feature" || (L.role === "constraint" && L.both)).map(L => ({ id: L.info.id, h: L.fh || null, rate: L.fr ?? 0.15, max: L.fmax || null })),
     channels: ids("channel"), constraints: lines.filter(L => L.role === "constraint" || (L.role === "feature" && L.both)).map(L => L.info.id),
     weirs: lines.filter(L => L.role === "weir").map(L => ({ id: L.info.id, crest: L.crest ?? 1, width: L.weirWidth || null, spacing: L.weirSpacing || null })),
@@ -5446,8 +5514,20 @@ function renderDemList() {
   for (const L of demLayers()) sel.add(new Option(L.info.name, L.info.id));
   if (!sel.options.length) sel.add(new Option("(add an elevation model with Add data\u2026)", ""));
   if ([...sel.options].some(o => o.value === keep)) sel.value = keep;
+  interpNote();
 }
 $("idemwin").onclick = () => toggleDemWin(true);
+async function interpNote() {
+  const ca = $("im").value === "ca", box = $("inote"); $("iN").disabled = !ca;
+  if (ca || !$("i-bathy").open || !S.meta || !S.meta.has_mesh || !$("idem").value) { box.style.display = "none"; return; }
+  const stack = $("idem").value === "stack"; let r;
+  try { r = await post("/api/interp/note", { layer: $("idem").value, layers: stack ? stackLayers().map(L => +L.info.id) : undefined }); } catch (e) { return; }
+  if (!r.ok || !r.coarse || $("im").value === "ca") { box.style.display = "none"; return; }
+  box.innerHTML = `The mesh is much coarser than the elevation model (elements about ${fmtLen(r.element_m)}, cells ${fmtLen(r.cell_m)}): bilinear skips what lies between the nodes. <button id="iuseca">Use cell averaging</button>`;
+  box.style.display = ""; $("iuseca").onclick = () => { $("im").value = "ca"; interpNote(); };
+}
+for (const id of ["im", "idem"]) $(id).addEventListener("change", interpNote);
+$("i-bathy").addEventListener("toggle", interpNote);
 $("demwinclose").onclick = () => toggleDemWin(false);
 $("demsort").onclick = sortDemsCoarseToFine;
 for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("demwin").addEventListener(ev, (e) => e.stopPropagation());
@@ -5964,6 +6044,7 @@ const SHORTCUTS = [        // [what, Windows/Linux, Mac]; [x] is a key
   ["Tools"],
   ["Measure", "[M]; [Alt] click: no snapping", "[M]; [&#8997;] click: no snapping"],
   ["Build / improve stage", "[1] / [2]", "[1] / [2]"],
+  ["Draw a polygon / a box, for the open panel (area to improve, patch, nest, points to delete); again: cancel", "[P] / [B]", "[P] / [B]"],
   ["Cancel, stop a tool", "[Esc]", "[Esc]"],
   ["Finish a polygon or measurement", "[Enter] or double-click", "[Return] or double-click"],
   ["Remove the last point", "[Backspace]", "[Delete]"],
@@ -5984,7 +6065,7 @@ const SHORTCUTS = [        // [what, Windows/Linux, Mac]; [x] is a key
   ["Issue markers", "[I]", "[I]"], ["Hover read-out", "[H]", "[H]"],
   ["Values inside elements (quality)", "[L]", "[L]"],
   ["Inspect the colouring's values under the cursor (click pins)", "[X]", "[X]"],
-  ["Basemap", "[B]", "[B]"], ["Quality panel", "[Q]", "[Q]"], ["Latitude / longitude lines", "[G]", "[G]"],
+  ["Basemap", "[Shift+B]", "[&#8679;B]"], ["Quality panel", "[Q]", "[Q]"], ["Latitude / longitude lines", "[G]", "[G]"],
   ["This list", "[?]", "[?]"],
 ];
 function renderKeys() {
@@ -6016,7 +6097,7 @@ if (IS_MAC) for (const el of document.querySelectorAll(".kbd")) el.textContent =
 // ---------------------------------------------------------------- projects
 S.project = null;          // path of the project file
 const FORM_IDS = { build: ["ninvert", "nblend", "nbw", "nbp", "gitmax", "gqual", "gclean", "gbc", "gname"],
-                   improve: ["bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
+                   improve: ["im", "iN", "bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
                              "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp", "f20step"],
                    display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
 function formValues(ids) { const o = {}; for (const id of ids) { const el = $(id); if (el) o[id] = el.type === "checkbox" ? el.checked : el.value; } return o; }

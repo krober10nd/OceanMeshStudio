@@ -1422,6 +1422,181 @@ def add_node(mesh: Mesh, xy, depth=None):
     return mesh.with_added(xy_new=xy, node_attrs_new=attrs), mesh.n_nodes
 
 
+def plan_insert(mesh: Mesh, xy, elem=None, flip=True, snap_m=None):
+    """What adding a joined node at xy would do, worked out on the elements around it only.
+
+    Inside an element: it becomes three.  On an edge between two elements: they become four.  On the mesh's edge: the
+    element becomes two.  A point within snap_m metres of an edge (never more than a quarter of the element's height;
+    default a tenth of it) goes on that edge.  With flip, edges nearby are then flipped where that raises quality; no
+    node moves.  elem: the element at xy, or a near one when xy is just outside the mesh (found if not given).
+    Returns a dict: ok, reason; kind ('inside', 'edge' or 'mesh edge'), xy, parents and weights (what the node's values
+    are interpolated from), split (the edge), rows (index, or -1 for an added element; new nodes; the new node is
+    mesh.n_nodes), source (the element each row takes its attributes from), quality and flips."""
+    from dataclasses import replace
+    p = np.asarray(xy, float).reshape(2)
+    k = np.array([math.cos(math.radians(p[1])), 1.0]) * 111194.93 if mesh.geographic else np.ones(2)     # metres near p
+    if elem is None:
+        elem = int(_locate(replace(mesh, xy=mesh.xy * k, geographic=False), (p * k)[None])[0][0])
+    no = lambda why: {"ok": False, "reason": why}
+
+    def weights(e):
+        A, B, C = mesh.xy[mesh.tri[e]] * k
+        M = np.array([B - A, C - A]).T
+        w = np.linalg.solve(M, p * k - A) if abs(np.linalg.det(M)) > 1e-300 else np.array([-1.0, -1.0])
+        return np.array([1 - w.sum(), *w])
+    if weights(elem).min() < -1e-9:                 # outside: the nearest place on the edge of the mesh around here
+        near = mesh.ring_elements(mesh.tri[elem], 1)
+        sides = mesh.tri[near][:, [[1, 2], [2, 0], [0, 1]]].reshape(-1, 2)
+        A, B = mesh.xy[sides[:, 0]] * k, mesh.xy[sides[:, 1]] * k
+        s = np.clip(((p * k - A) * (B - A)).sum(1) / np.maximum(((B - A) ** 2).sum(1), 1e-300), 0, 1)
+        d = np.hypot(*(A + s[:, None] * (B - A) - p * k).T)
+        j = int(np.argmin(d))
+        elem = int(near[j // 3])
+        if weights(elem).min() < -1e-9 and d[j] > (snap_m if snap_m is not None else 0.1 * np.hypot(*(B - A)[j])):
+            return no("outside the mesh: click on an element or on the mesh's edge")
+    t, w = mesh.tri[elem], weights(elem)
+    Q = mesh.xy[t] * k
+    L = np.hypot(*(Q[[2, 0, 1]] - Q[[1, 2, 0]]).T)                  # the side opposite each corner
+    area2 = abs((Q[1, 0] - Q[0, 0]) * (Q[2, 1] - Q[0, 1]) - (Q[1, 1] - Q[0, 1]) * (Q[2, 0] - Q[0, 0]))
+    height = area2 / np.maximum(L, 1e-300)
+    tol = min(0.1 * height.min() if snap_m is None else float(snap_m), 0.25 * height.min())
+    i = int(np.argmin(w * height))
+    on_edge = w[i] * height[i] <= tol
+    if on_edge:
+        a, b = int(t[(i + 1) % 3]), int(t[(i + 2) % 3])
+        A, B = mesh.xy[a] * k, mesh.xy[b] * k
+        s = float(np.dot(p * k - A, B - A) / np.dot(B - A, B - A))
+        if min(s, 1 - s) * L[i] <= max(tol, 0.02 * L[i]):
+            return no("a node is already there")
+        parents, w = np.array([a, b]), np.array([1 - s, s])
+        E0 = np.intersect1d(mesh.ring_elements([a], 1), mesh.ring_elements([b], 1))
+        for q in mesh.boundaries:
+            if q.back is not None and any(_side_index(f, a, b) is not None for f in (q.nodes, q.back)):
+                return no("a weir's face: its nodes are in pairs (edit the weir's line and build again)")
+        if len(E0) > 2:
+            return no("more than two elements share this edge")
+    else:
+        parents, E0 = t.copy(), np.array([elem])
+    if mesh.frozen[E0].any():
+        return no("the element is locked")
+    v, pos = mesh.n_nodes, w @ mesh.xy[parents]
+    rows, src = [], []
+    for e in E0:
+        r = mesh.tri[e]
+        if on_edge:
+            c = int([q for q in range(3) if r[q] not in (a, b)][0])
+            c, u1, u2 = int(r[c]), int(r[(c + 1) % 3]), int(r[(c + 2) % 3])
+            new = [[c, u1, v], [c, v, u2]]
+        else:
+            new = [[int(r[0]), int(r[1]), v], [int(r[1]), int(r[2]), v], [int(r[2]), int(r[0]), v]]
+        rows += [(int(e), new[0])] + [(-1, q) for q in new[1:]]
+        src += [int(e)] * len(new)
+    # the elements around, with the split made: checks and flips are done there
+    E1 = mesh.ring_elements(np.unique(mesh.tri[E0].ravel()), 1)
+    sub, es, nidx = mesh.local_submesh(E1)
+    ren = {int(q): j for j, q in enumerate(nidx)}
+    ren[v] = len(nidx)
+    tri = sub.tri.copy()
+    at = {int(e): j for j, e in enumerate(es)}
+    ids, sources = es.tolist(), es.tolist()
+    for (e, r), s0 in zip(rows, src):
+        r = [ren[q] for q in r]
+        if e >= 0:
+            tri[at[e]] = r
+        else:
+            tri = np.vstack([tri, r])
+            ids.append(-1)
+            sources.append(s0)
+    cs = sub.constraints
+    if on_edge and len(cs):
+        cs = _split_segments(cs, ren[a], ren[b], ren[v])
+    xy_loc = np.vstack([sub.xy, pos]) * k
+    work = Mesh(xy_loc, tri, {}, {}, [], None, None, False, constraints=cs if len(cs) else None)
+    ids = np.array(ids)
+    if (_area2(work.xy, work.tri[np.isin(np.arange(len(tri)), [at[int(e)] for e in E0]) | (ids < 0)]) <= 0).any():
+        return no("an element would be turned over")
+    n_flips = 0
+    if flip:
+        work.frozen = ~(np.isin(ids, E1) | (ids < 0)) | np.r_[mesh.frozen[es], np.zeros(len(tri) - len(es), bool)]
+        r = flip_edges(work, criterion="quality")
+        n_flips, work = int(r.changed), r.mesh
+    back = np.r_[nidx, v]
+    full = back[work.tri]
+    same = np.zeros(len(tri), bool)
+    same[:len(es)] = (full[:len(es)] == mesh.tri[es]).all(axis=1)
+    ch = np.flatnonzero(~same)
+    return {"ok": True, "kind": ("edge" if len(E0) == 2 else "mesh edge") if on_edge else "inside", "xy": pos,
+            "parents": parents, "weights": w, "split": (a, b) if on_edge else None, "index": ids[ch], "rows": full[ch],
+            "source": np.array(sources)[ch], "quality": _quality(work.xy, work.tri[ch]), "flips": n_flips,
+            "quality_before": _quality(np.vstack([sub.xy, pos]) * k, sub.tri[ch[ch < len(es)]])}
+
+
+def _side_index(nodes, a, b):
+    """Where a-b (either way) is a step of an ordered node list: i for nodes[i], nodes[i + 1]; None if it is not."""
+    n = np.asarray(nodes)
+    hit = np.flatnonzero(((n[:-1] == a) & (n[1:] == b)) | ((n[:-1] == b) & (n[1:] == a)))
+    return int(hit[0]) if len(hit) else None
+
+
+def _split_segments(cs, a, b, v):
+    hit = ((cs[:, 0] == a) & (cs[:, 1] == b)) | ((cs[:, 0] == b) & (cs[:, 1] == a))
+    return np.vstack([cs[~hit], [[a, v], [v, b]]]) if hit.any() else cs
+
+
+def _mid_text(x, y, s):
+    """Trailing columns of a boundary node (barrier height, coefficients) between two nodes' columns."""
+    try:
+        q = [(1 - s) * float(i) + s * float(j) for i, j in zip(str(x).split(), str(y).split())]
+    except ValueError:
+        return x
+    return " ".join(f"{i:.6g}" for i in q)
+
+
+def insert_node(mesh: Mesh, xy, elem=None, flip=True, snap_m=None):
+    """Add a node at xy and join it to the mesh (see plan_insert).  Depths and nodal attributes are interpolated; a
+    boundary or constraint line running along a split edge gains the node.  Returns (new mesh, plan); the mesh is
+    unchanged when the node is refused (plan['reason'])."""
+    p = plan_insert(mesh, xy, elem, flip, snap_m)
+    if not p["ok"]:
+        return mesh, p
+    v, par, w = mesh.n_nodes, p["parents"], p["weights"]
+    attrs = {}
+    for name, A in mesh.node_attrs.items():
+        if name == ORIGIN_ATTR:
+            new = np.full((1,) + A.shape[1:], -1, A.dtype)
+        elif A.dtype.kind == "f":
+            new = np.tensordot(w, A[par], axes=1)[None]
+        else:
+            new = A[[par[int(np.argmax(w))]]]
+        attrs[name] = np.concatenate([A, np.asarray(new, A.dtype).reshape((1,) + A.shape[1:])])
+    old, add = p["index"] >= 0, p["index"] < 0
+    tri = np.vstack([mesh.tri, p["rows"][add]])
+    tri[p["index"][old]] = p["rows"][old]
+    eattrs = {name: np.concatenate([A, A[p["source"][add]]]) for name, A in mesh.elem_attrs.items()}
+    bnds, cs = mesh.boundaries, mesh.constraints
+    if p["split"] is not None:
+        a, b = p["split"]
+        cs = _split_segments(cs, a, b, v) if len(cs) else cs
+        bnds = []
+        for q in mesh.boundaries:
+            i = _side_index(q.nodes, a, b)
+            if i is None and p["kind"] == "mesh edge" and q.kind == "land" and q.ibtype in (1, 11, 21) and len(q.nodes) > 2 \
+                    and {int(q.nodes[0]), int(q.nodes[-1])} == {a, b}:
+                i = len(q.nodes) - 1                     # an island whose closing side is not written out
+            if i is not None:
+                q = q.copy()
+                j = (i + 1) % len(q.nodes)
+                s = w[1] if q.nodes[i] == a else w[0]
+                if q.extra is not None:
+                    q.extra.insert(i + 1, _mid_text(q.extra[i], q.extra[j], s))
+                q.nodes = np.insert(q.nodes, i + 1, v)
+            bnds.append(q)
+    out = Mesh(np.vstack([mesh.xy, p["xy"]]), tri, attrs, eattrs, bnds, np.r_[mesh.fixed, False],
+               np.r_[mesh.frozen, np.zeros(int(add.sum()), bool)], mesh.geographic, mesh.projection, mesh.title,
+               cs if len(cs) else None)
+    return out, p
+
+
 def _tri_overlap(A, B, eps):
     """True if two triangles (3, 2) overlap with positive area (touching edges or vertices do not count)."""
     for T in (A, B):

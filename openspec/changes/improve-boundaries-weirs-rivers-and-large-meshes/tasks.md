@@ -52,11 +52,12 @@ commit per part.
 - [x] F3 Tests for each step and for hand-edited constraint sets; page reload while out of date
 
 ## G. Small fixes
-- [ ] G1 Add node tool (element, inner edge, mesh edge); boundaries and constraints updated
-- [ ] G2 Bilinear default in viewer, `grid_data` and command line; note for coarse meshes
-- [ ] G3 P and B in both stages; Shift+B for the basemap (decision 2); shortcuts panel
-- [ ] G4 Elevation options disabled per nest, with the reason
-- [ ] G5 Boundary spacing text, and the rest of 5.3 once known
+- [x] G1 Add node tool (element, inner edge, mesh edge); boundaries and constraints updated
+- [x] G2 Bilinear default in viewer, `grid_data` and command line; note for coarse meshes
+- [x] G3 P and B in both stages; Shift+B for the basemap (decision 2); shortcuts panel
+- [x] G4 Elevation options disabled per nest, with the reason
+- [x] G5 Boundary spacing text
+- [ ] G6 The rest of 5.3, once known (the list breaks off at "Consider replaci")
 
 ## H. Boxes and polygons
 - [ ] H1 Insert and delete vertices; box to polygon; resize that keeps the rectangle; lock; undo; projects

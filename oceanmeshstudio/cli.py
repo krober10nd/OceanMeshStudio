@@ -100,7 +100,7 @@ def _main(argv=None):
     p.add_argument("--utm", "--crs", dest="utm", help="coordinate system of a planar mesh, for basemaps: utm 18N, EPSG:5070, cpp -75 38 or a .prj file"); p.add_argument("--no-browser", action="store_true")
     p.add_argument("--layer", action="append", help="line or grid file to show (append @CRS if the file has none)")
     p = sub.add_parser("interp", help="depth from an elevation model"); p.add_argument("mesh"); p.add_argument("dem"); p.add_argument("out")
-    p.add_argument("--method", default="ca", choices=["ca", "linear"]); p.add_argument("--N", type=float, default=1.0)
+    p.add_argument("--method", default="linear", choices=["linear", "ca"], help="linear: bilinear (default); ca: cell averaging (OceanMesh2D GridData)"); p.add_argument("--N", type=float, default=1.0)
     p.add_argument("--offset", type=float, default=0.0, help="added to the grid values (m), e.g. a vertical datum shift")
     p.add_argument("--depths", action="store_true", help="the grid holds depths (positive down) instead of elevations")
     p.add_argument("--min-depth", type=float, default=-np.inf); p.add_argument("--max-depth", type=float, default=np.inf)

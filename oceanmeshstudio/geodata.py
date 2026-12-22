@@ -949,10 +949,10 @@ def _bilinear_bands(raster, c, r, max_pixels):
     return out
 
 
-def grid_data(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca", N=1.0, max_pixels=40_000_000):
+def grid_data(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="linear", N=1.0, max_pixels=40_000_000):
     """Elevations of the grid at mesh nodes (NaN where the grid has none).
 
-    method='linear': bilinear interpolation (missing cells are left out of the weights).
+    method='linear': bilinear interpolation, the default (missing cells are left out of the weights).
     method='ca':     OceanMesh2D GridData cell averaging: for each node, the box that symmetrically encloses the
                      centres of its elements (scaled by N about the node) is averaged over every grid cell whose
                      centre falls inside it; a box smaller than a cell uses the cell under the node.
@@ -1056,7 +1056,7 @@ def _stack_values(mesh, stack, mesh_crs, nodes, getter):
     return K, z
 
 
-def interp_depth(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca", N=1.0, elevation=True,
+def interp_depth(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="linear", N=1.0, elevation=True,
                  offset=0.0, min_depth=-np.inf, max_depth=np.inf, ignore_overland=False, fill="ignore"):
     """New mesh with depth (positive down) from the grid at the given nodes (all by default).
 

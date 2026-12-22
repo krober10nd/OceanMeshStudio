@@ -378,3 +378,19 @@ def test_generation_run(tmp_path):
     st._register_layer(layer("coast", [ISLAND], True), role="shoreline")
     run_part("generation_run", st, {"OUT": str(tmp_path)})
     assert [p.name for p in tmp_path.glob("*.14")] == ["Delaware Bay v3.14"]
+
+
+def test_add_node_and_drawing_keys(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_add_node import _dem
+    from test_boundary_delete import plate
+    st = State(plate(), tmp_path / "a.14")
+    st._register_layer(_dem(400))
+    run_part("add_node", st)
+
+
+def test_nest_options_without_an_elevation_model():
+    from test_layer_remove import _dem
+    st = _constraint_state()
+    st._register_layer(_dem())
+    run_part("nest_options", st)
