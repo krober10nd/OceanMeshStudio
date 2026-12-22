@@ -29,7 +29,7 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
   `globe.py` (whole-globe domain and sizes; `make_domain`; the plane of large domains: `own_plane`, `as_drawn`), `cones.py` (joining the sizes of nests), `transitions.py` (their preview), `channels.py` (channels one element wide: refine or delete), `weirs.py` (weir geometry, checks, repair), `rivers.py` (discharge, fort.20), `parallel.py` (work on several cores, the same result for any number: `rows`, `pick`, `over`, `cores`), `speed.py` (time estimates, `compare` of core counts), `progress.py` (progress box), `cancel.py` (Stop), `debuglog.py` (session log, debug reports).
 
 ## Git
-- Branches: `dev-v1.6` (from `main` at v1.5.0; pull request #2, draft) and `dev-v1.7` on top of it (several processor cores). `main` needs a pull request approved by
+- Branch: `dev-v1.7` (from `main` after pull request #2, which brought in `dev-v1.6`): several processor cores. `main` needs a pull request approved by
   @krober10nd (ruleset; he bypasses as admin).
 - Commit as `Keith Roberts <krober10nd@users.noreply.github.com>`; push with `git -c push.negotiate=true push`.
 - Releases are published by Keith on GitHub (sessions cannot create releases or tags).
