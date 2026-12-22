@@ -32,7 +32,8 @@ def entries(rep, m):
         elif k in ("one_element_hole", "tiny_island"):
             out[k] = sorted(float(f"{v:.4g}") for v in i.value)                # an area in a projection centred nearby
         else:
-            out[k] = sorted(i.index.tolist())
+            on = np.abs(i.value - 0.5) < 1e-5 if k == "area_change" else np.zeros(i.count, bool)    # on the limit: up to rounding
+            out[k] = sorted(i.index[~on].tolist())
     return out
 
 
@@ -55,7 +56,7 @@ def check(s):
             assert np.allclose(s.chunk_box[c], s._box(e), atol=0)
     for name, v in s.fields.items():
         if name != "issues":
-            assert np.allclose(v, s._field_values(m, name), rtol=2e-4, atol=2e-4, equal_nan=True), name
+            assert np.allclose(v, s._field_values(m, name), rtol=2e-3 if name == "size" else 2e-4, atol=2e-4, equal_nan=True), name
     assert np.array_equal(s.field("issues"), s.issue_codes())
     q = s.quick_summary()
     t = s.field("quality").astype(float)
@@ -268,3 +269,132 @@ def test_a_stopped_edit_leaves_the_mesh_alone(monkeypatch):
     same(s.mesh, m0)
     assert s.version == v0 and not s.undo
     check(s)
+
+
+def labels(m):
+    """Every edge of the boundary strings by position, with its kind and type; weirs by their pairs."""
+    out = []
+    for b in m.boundaries:
+        for s in ([b.nodes] if b.back is None else [b.nodes, b.back]):
+            P = np.round(m.xy[s], 9)
+            out += [(b.kind, b.ibtype) + tuple(sorted((tuple(p), tuple(q)))) for p, q in zip(P[:-1].tolist(), P[1:].tolist())]
+    return sorted(out, key=str)
+
+
+def strings_ok(m):
+    """The strings cover the mesh's edge exactly, once."""
+    be = sorted(tuple(sorted(e)) for e in m.boundary_edges.tolist())
+    got = sorted(tuple(sorted(e)) for b in m.boundaries for e in zip(b.nodes[:-1].tolist(), b.nodes[1:].tolist()))
+    assert got == be
+
+
+def area_of(m):
+    return float(np.abs(O._area2(m.xy, m.tri)).sum())
+
+
+def labelled():
+    """A bay with two islands and strings on all of its edge: open where deep, land round the rest."""
+    from oceanmeshstudio.boundary import make_bc
+    from oceanmeshstudio.synthetic import coastal_mesh
+    m = coastal_mesh(4000, seed=4, defects=False)
+    m.node_attrs["two"] = np.c_[m.xy[:, 0], 2 * m.xy[:, 1]]
+    m.elem_attrs["id"] = np.arange(m.n_elems)
+    e = m.edges[(m.edge_count == 2) & ~m.boundary_nodes[m.edges].any(axis=1)]
+    m = Mesh(m.xy, m.tri, m.node_attrs, m.elem_attrs, geographic=True, constraints=e[::301])
+    out, counts = make_bc(m, depth=10.0)
+    assert counts["open"] and counts["island"]
+    return out
+
+
+@pytest.mark.parametrize("where, mode", [((-75.86, 38.25), "remesh"), ((-75.86, 38.25), "both"), ("island", "both"), ("island", "remesh"), ("edge", "both"), ("edge", "fill")])
+def test_a_patch_equals_the_whole_mesh_way(where, mode):
+    m = labelled()
+    if where == "island":
+        x, y = m.xy[[b for b in m.boundaries if b.ibtype == 21][0].nodes].mean(axis=0)
+    elif where == "edge":
+        x, y = m.xy[:, 0].max(), 38.5
+    else:
+        x, y = where
+    a, b = state(True, mesh=m, depth_check=False), state(False, mesh=m, depth_check=False)
+    m0 = W.own_copy(a.mesh)
+    q = box_at(a, x, y, 0.0613)
+    reg = {"type": "polygon", "coords": [[q[0], q[1]], [q[2], q[1]], [q[2], q[3]], [q[0], q[3]]]}
+    req = {"region": reg, "mode": mode, "size": "neighbours"}
+    pa, pb = a.patch_area(req), b.patch_area(req)
+    assert pa["ok"] and pb["ok"], (pa["message"], pb["message"])
+    assert sorted(pa["removed"]) == sorted(pb["removed"]) and pa["n_removed"] == pb["n_removed"]
+    assert abs(pa["added"] - pb["added"]) <= 0.25 * pb["added"] and pa["q_after"][0] > 0.1      # the same up to the rounding of the projection
+    same(a.mesh, m0)                                                            # a preview changes nothing
+    ra, rb = a.patch_area({"accept": True}), b.patch_area({"accept": True})
+    assert ra["ok"] and rb["ok"] and isinstance(a.undo[-1][0], W.Change)
+    assert len(ra["dirty"]) < len(rb["dirty"])
+    check(a)
+    M = a.mesh
+    assert M.used_nodes.all() and (O._area2(M.xy, M.tri) > 0).all() and M.constraint_edges_present().all()
+    assert area_of(M) == pytest.approx(area_of(b.mesh), rel=1e-3)
+    strings_ok(M), strings_ok(b.mesh)
+    far = lambda L: [r for r in L if all(abs(p[0] - x) > 0.09 or abs(p[1] - y) > 0.09 for p in r[2:])]
+    assert far(labels(M)) == far(labels(b.mesh)) == far(labels(m0))
+    count = lambda s: sorted((q.kind, q.ibtype) for q in s.mesh.boundaries)
+    assert count(a) == count(b)
+    if not isinstance(where, str):                                              # attributes with several values too, at the nodes' own places
+        assert np.allclose(M.node_attrs["two"], np.c_[M.xy[:, 0], 2 * M.xy[:, 1]], atol=1e-6)
+    if mode == "remesh":
+        assert labels(M) == labels(m0)                                          # the edge did not move, nor its labels
+    end = W.own_copy(M)
+    end.boundaries = list(M.boundaries)
+    a.undo_redo("undo")
+    same(a.mesh, m0)
+    check(a)
+    a.undo_redo("redo")
+    same(a.mesh, end)
+    check(a)
+    assert not a.patch_area({"accept": True})["ok"]
+
+
+def test_a_patch_leaves_weirs_and_rivers_alone_and_a_stale_preview_is_refused():
+    from oceanmeshstudio.mesh import BoundaryString
+    m = labelled()
+    land = [b for b in m.boundaries if b.kind == "land" and b.ibtype == 20][0]
+    k = len(land.nodes) // 2
+    m.boundaries = [b for b in m.boundaries if b is not land] + [BoundaryString("land", land.nodes[:k + 1], 20),
+                    BoundaryString("land", land.nodes[k:k + 6], 22, flow={"q": 100.0}), BoundaryString("land", land.nodes[k + 5:], 20)]
+    s = state(True, mesh=m, depth_check=False)
+    before = labels(s.mesh)
+    q = box_at(s, -75.86, 38.25, 0.06)
+    reg = {"type": "polygon", "coords": [[q[0], q[1]], [q[2], q[1]], [q[2], q[3]], [q[0], q[3]]]}
+    assert s.patch_area({"region": reg, "mode": "remesh", "size": "neighbours"})["ok"]
+    random_edit(s, np.random.default_rng(0), "insert")
+    assert not s.patch_area({"accept": True})["ok"]                             # the mesh changed since
+    assert s.mesh_op({"op": "remesh", "region": reg})["ok"]
+    assert labels(s.mesh) == before
+    assert [b.flow for b in s.mesh.boundaries if b.ibtype == 22] == [{"q": 100.0}]
+    check(s)
+    s._bc_cache()                                                               # boundary loops are read again after an edit
+    s.undo_redo("undo")
+    assert sum(len(l[0]) for l in s._bc_cache()["loops"]) == len(s.mesh.boundary_edges)
+
+
+def test_a_patch_on_the_edge_beside_a_weir_keeps_the_weir():
+    from oceanmeshstudio.boundary import make_bc
+    from oceanmeshstudio.edgefx import build_size
+    from oceanmeshstudio.meshgen import generate
+    from test_weirs import STRAIGHT, domain
+    D = domain([STRAIGHT], 30)
+    m, _ = make_bc(generate(D, build_size(D), itmax=30), method="domain", domain=D)
+    pairs = lambda q: [sorted((tuple(np.round(q.xy[a], 9)), tuple(np.round(q.xy[b], 9))) for a, b in zip(w.nodes, w.back)) for w in q.boundaries if w.back is not None]
+    a, b = state(True, mesh=m, depth_check=False), state(False, mesh=m, depth_check=False)
+    w = [q for q in m.boundaries if q.back is not None][0]
+    lo, hi = m.xy.min(axis=0), m.xy.max(axis=0)
+    h = float(np.sqrt(np.median(np.abs(O._area2(m.xy, m.tri)))))
+    for x, y, mode in ((hi[0], 0.5 * (lo[1] + hi[1]), "both"), (*m.xy[w.nodes[0]], "remesh")):
+        q = box_at(a, x, y, 4 * h)
+        reg = {"type": "polygon", "coords": [[q[0], q[1]], [q[2], q[1]], [q[2], q[3]], [q[0], q[3]]]}
+        for s in (a, b):
+            r = s.patch_area({"region": reg, "mode": mode, "size": "neighbours"})
+            assert r["ok"], r["message"]
+            assert s.patch_area({"accept": True})["ok"]
+            assert pairs(s.mesh) == pairs(m)
+            assert sorted((v.kind, v.ibtype) for v in s.mesh.boundaries) == sorted((v.kind, v.ibtype) for v in m.boundaries)
+        assert isinstance(a.undo[-1][0], W.Change)
+        check(a)

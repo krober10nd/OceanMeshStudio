@@ -4674,6 +4674,8 @@ class State(LocalEdits):
                 if pend is None or pend["version"] != self.version:
                     return {"ok": False, "message": "Preview the patch again: the mesh changed since."}
                 self._patch_pending = None
+                if pend["area"] is not None:
+                    return self._patch_put(pend["area"], pend["mesh"], pend["message"])
                 res = self._replace_mesh(pend["mesh"], pend["message"])
                 res["message"] = pend["message"]
                 return res
@@ -4705,9 +4707,16 @@ class State(LocalEdits):
                     note += " (the mesh's coordinate system is not known: the meshing boundary and size function are not used)"
                     size_fn = None
             t0 = time.time()
+            run = lambda mesh, labels: MO.patch(mesh, poly, mode=mode, size=size, size_fn=size_fn, domain=D, allow_large=bool(req.get("allow_large")),
+                                                mesh_to_ll=None if m.geographic or ll_to_mesh is None else to_ll, ll_to_mesh=ll_to_mesh, labels=labels)
+            area = None
             try:
-                r = MO.patch(m, poly, mode=mode, size=size, size_fn=size_fn, domain=D, allow_large=bool(req.get("allow_large")),
-                             mesh_to_ll=None if m.geographic or ll_to_mesh is None else to_ll, ll_to_mesh=ll_to_mesh)
+                got = self._patch_nearby(reg["coords"], lambda mesh: run(mesh, False)) if self._is_large() else None
+                if got is not None:
+                    area, r = got
+                    m = area.mesh                                # from here on the piece of mesh round the patch
+                else:
+                    r = run(m, True)
             except ValueError as e:
                 return {"ok": False, "message": str(e)}
             if r.info.get("large"):
@@ -4735,7 +4744,7 @@ class State(LocalEdits):
                         except Exception:
                             pass
             msg = (r.info.get("message") or "patch") + note + f" ({time.time() - t0:.1f} s)"
-            self._patch_pending = {"version": self.version, "mesh": new, "message": msg}
+            self._patch_pending = {"version": self.version, "mesh": new, "message": msg, "area": area}
             n_kept = m.n_elems - int(r.info.get("removed", 0))
             tri = new.tri[n_kept:]
             mm = self.view.to_merc(new.xy)
@@ -4746,8 +4755,10 @@ class State(LocalEdits):
             if r.info.get("removed"):
                 removed = np.flatnonzero(points_in_polygon(cen, poly)).tolist()
             qa = _quality(MO._frame(m)[1], m.tri[removed]) if removed else np.zeros(0)
+            if area is not None:
+                removed_full = area.elems[removed].tolist()
             return {"ok": True, "changed": 0, "preview": True, "message": msg, "mode": r.info.get("mode", mode),
-                    "tris": mm[tri].round(10).reshape(-1, 6).tolist(), "q": q.round(3).tolist(), "removed": removed,
+                    "tris": mm[tri].round(10).reshape(-1, 6).tolist(), "q": q.round(3).tolist(), "removed": removed if area is None else removed_full,
                     "added": int(len(tri)), "n_removed": int(r.info.get("removed", 0)),
                     "q_before": [float(qa.min()), float(qa.mean())] if len(qa) else None,
                     "q_after": [float(q.min()), float(q.mean())] if len(q) else None}
@@ -4765,7 +4776,11 @@ class State(LocalEdits):
                 return {"ok": False, "message": "Draw a polygon or box first (Select an area)."}
             if op == "remesh":                   # the same code as the Patch tool's Remesh
                 h = req.get("h")
-                r = MO.patch(m, poly, mode="remesh", size=None if h in (None, "") else float(h), max_elems=None)
+                run = lambda mesh, labels: MO.patch(mesh, poly, mode="remesh", size=None if h in (None, "") else float(h), max_elems=None, labels=labels)
+                got = self._patch_nearby(req["region"]["coords"], lambda mesh: run(mesh, False)) if self._is_large() else None
+                if got is not None and got[1].changed:
+                    return self._patch_put(got[0], got[1].mesh, f"{got[1].info['message']} ({time.time() - t0:.1f} s)")
+                r = run(m, True)
             elif op == "extract":
                 r = MO.extract(m, poly, keep=req.get("keep", "inside"))
             elif op == "merge":

@@ -5926,7 +5926,7 @@ $("f15go").onclick = () => {
 // ---------------------------------------------------------------- boundaries and whole-mesh operations
 async function afterWholeMeshEdit(r) {
   logLine(r.message || JSON.stringify(r)); toast(r.message || "done", r.ok === false ? "err" : "ok");
-  if (r.ok && r.changed) { S.base = S.base; await refresh(null); await loadBcLayers(r.layers); }
+  if (r.ok && r.changed) { S.base = S.base; await refresh(r.dirty || null, r.changed_categories || null); await loadBcLayers(r.layers); }
 }
 async function runBc(extra) {
   if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }

@@ -75,7 +75,7 @@ commit per part.
 - [x] J2 `workarea.py` and `gui/localedit.py`: take, put back, local checks and tiles; exact round trip
 - [x] J3 Undo by changed parts; memory measured over 50 edits
 - [x] J4 The walkthrough and hand edits use it by themselves (in place of Work here, Next area and a visited map)
-- [ ] J6 The Patch tool the same way
+- [x] J6 The Patch tool and "Remesh the drawn area" the same way; strings made again from the mesh's edge only
 - [ ] J5 Timings on Keith's mesh and computer
 
 ## K. Global meshes

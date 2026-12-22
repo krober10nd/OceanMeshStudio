@@ -128,8 +128,16 @@ Seconds on the synthetic mesh (4.6 million nodes, 9.2 million elements, 2 cores,
 
 In Chrome with software drawing on the same mesh: improve and show the review 0.9 to 1.4 s, Keep 0.3 to 0.5 s, Undo 0.9 s.
 50 steps: about 1.0 s each, 1.3 s the slowest, memory unchanged at 2.46 GB, 0.1 MB kept for undo.
-Not faster yet: opening (about 40 s after 13 s of reading), the Patch tool (preview 23 s, accept 39 s; task J6), boundary labels, and
-operations on the whole mesh.
+Patches (J6), in Chrome: preview 0.5 s and accept 0.6 s for 300 elements (server before: 23 and 39 s); 2.0 and 0.8 s for 3,500;
+0.9 and 1.2 s at an island, where the labels are made again. Undo 0.7 s.
+Not faster yet: opening (about 40 s after 13 s of reading), hand labelling of boundaries, and operations on the whole mesh.
+
+- A patch is made on the elements within about 1.3 widths of the drawn area (sizes are read from the neighbours) by the same
+  `meshops.patch`. If the mesh's edge did not move, every boundary string is kept as it was, at any mesh size (before, they
+  were all made again from their labels). If it moved, they are made again from the elements that touch the edge.
+- Counts can differ a little from a patch made on the whole mesh: the projection is centred on the piece.
+- Mended on the way, at any mesh size: flat elements along a free edge of a patch; attributes with several values per node
+  stopped a patch; depths of new nodes were read before the nodes were smoothed into place.
 
 ## K. Global meshes
 - As Example 7: extent -180 to 180 and -89 to 90, 4 to 20 km, stereographic for meshing, Robinson for drawing.

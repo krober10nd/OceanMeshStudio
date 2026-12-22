@@ -305,7 +305,8 @@ def test_shoreline_edit(tmp_path):
     assert (tmp_path / "coast_edited.geojson").exists()
 
 
-def test_patch_tool():
+@pytest.mark.parametrize("large", [False, True])
+def test_patch_tool(large):
     import json
     from oceanmeshstudio.crs import lonlat_to_merc
     from oceanmeshstudio.gui.server import State
@@ -318,7 +319,11 @@ def test_patch_tool():
     cut = extract(m, box, keep="outside").mesh                   # a hole to fill
     outer = box + np.array([3 * w[0], 0])                        # an area of elements to remesh
     merc = lambda b: lonlat_to_merc(b[:, 0], b[:, 1]).tolist()
-    run_part("patch", State(cut, None), {"BOX": json.dumps(merc(box)), "OUTER": json.dumps(merc(outer))})
+    st = State(cut, None, leaf=400)
+    if large:                                                    # as on a mesh of millions: only what is round the patch
+        st.local_from = 0
+        st._hook()
+    run_part("patch", st, {"BOX": json.dumps(merc(box)), "OUTER": json.dumps(merc(outer))})
 
 
 def test_file_text_is_escaped(tmp_path):

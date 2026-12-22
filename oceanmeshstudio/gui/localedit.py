@@ -16,7 +16,8 @@ import time
 
 import numpy as np
 
-from .. import operators as O
+from .. import boundary as BC
+from .. import meshops as MO
 from .. import workarea as A
 from ..issues import find_issues, replace_local
 from ..mesh import WORK_ATTR
@@ -123,7 +124,7 @@ class LocalEdits:
         return r
 
     def _groups(self, area, now, change, parts):
-        """The parts not joined to the main mesh, after an edit that left the area's edge joined as it was."""
+        """The parts not joined to the main mesh, after an edit that left the area's edge joined as it was (None: not known)."""
         old = self.report.issues.get("disconnected")
         old = old.members if old is not None and old.members else []
         a, b = change.elem_moves
@@ -147,6 +148,8 @@ class LocalEdits:
             out.append(np.sort(rest))
         for k in np.setdiff1d(np.unique(parts), held):
             out.append(np.sort(change.elem_of[parts == k]))
+        if any(2 * len(g) >= change.n_elems for g in out):
+            return None                                                    # one of them may be the main part: look at the whole mesh
         return out
 
     # -- writing rows into the full mesh
@@ -230,6 +233,7 @@ class LocalEdits:
         self._touch(dirty)
         self.version += 1
         self._summary_key = None
+        self._bcc = None                                                      # boundary loops, known by the table's address
         return back, dirty, E
 
     def _marked_apart(self, old):
@@ -247,6 +251,49 @@ class LocalEdits:
                 out.append(self._near(np.setxor1d(i[0].index, i[1].index)))
         e = np.unique(np.concatenate(out))
         return e[e < self.mesh.n_elems]
+
+    # -- patches
+    def _patch_nearby(self, corners, run):
+        """run(mesh) -> OpResult (meshops.patch, labels=False) on the elements in and round a drawn area (its corners on the
+        map).  Returns (the area taken, the result), or None when it has to be done on the whole mesh."""
+        p = np.asarray(corners, float)
+        lo, hi = p.min(axis=0), p.max(axis=0)
+        E = np.zeros(0, np.int64)
+        for more in (1.3, 0.3):                                            # sizes are read up to one width away
+            a, b = lo - more * (hi - lo), hi + more * (hi - lo)
+            E = []
+            for e, q in zip(self.chunk_elems, self.chunk_box):
+                if len(e) and q[0] <= b[0] and q[2] >= a[0] and q[1] <= b[1] and q[3] >= a[1]:
+                    t = self.merc[self.mesh.tri[e]]
+                    E.append(e[((t.max(axis=1) >= a) & (t.min(axis=1) <= b)).all(axis=1)])
+            E = np.concatenate(E) if E else np.zeros(0, np.int64)
+            if len(E) <= A.MOST // 2:
+                break
+        if not len(E):
+            return None
+        for grow in (5, 20):
+            wide = np.union1d(E, self.mesh.ring_elements(np.unique(self.mesh.tri[E]), grow))
+            if len(wide) > A.MOST:
+                return None
+            area = A.take(self.mesh, wide, self._near)
+            r = run(area.mesh)
+            if not r.changed or (area.lock(r.mesh) is None and not area.new_edge(r.mesh) and not self._loose_rim(area, r.mesh)):
+                return area, r
+        return None
+
+    def _patch_put(self, area, now, msg):
+        """Accept a patch made by _patch_nearby, as one undo step."""
+        m = self.mesh
+        label = bool(m.boundaries) and not MO.same_edge(area.mesh, now)
+        if label:                                                          # before the tables are written over
+            old = BC.labelled_nodes(m)
+        r = self._put(area, now, {"ok": True, "changed": 1, "message": msg})
+        if label:
+            m = self.mesh
+            deep = m.depth is not None and float(np.nanmax(m.depth)) > 10.0
+            m.boundaries = BC.transfer_from_strip(m, self._near(np.flatnonzero(m.boundary_nodes)), old, deep)
+            m._cache.pop("locked", None)
+        return self._finish(r, time.time())
 
     # -- undo
     def _remember(self, entry):

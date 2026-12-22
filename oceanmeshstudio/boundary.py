@@ -27,8 +27,10 @@ def ordered_loops(mesh: Mesh):
     following the element orientation) with their signed areas, largest area first."""
     hl, bh, _, area = boundary_loops(mesh)
     loops = []
+    order = np.argsort(hl, kind="stable")
+    at = np.r_[0, np.cumsum(np.bincount(hl, minlength=len(area)))]
     for k in range(len(area)):
-        e = bh[hl == k]
+        e = bh[order[at[k]:at[k + 1]]]
         nxt = dict(zip(e[:, 0].tolist(), e[:, 1].tolist()))
         start = int(e[0, 0])
         seq = [start]
@@ -132,6 +134,7 @@ def make_bc(mesh: Mesh, method="depth", depth=10.0, domain=None, min_open=2, kee
             bounds = [b for b in bounds if b is not None]
     out = Mesh(mesh.xy, mesh.tri, dict(mesh.node_attrs), dict(mesh.elem_attrs), bounds, mesh.fixed, mesh.frozen,
                mesh.geographic, mesh.projection, mesh.title, mesh.constraints)
+    _same_edges(out, mesh)
     if node_ibtype is not None and np.isin(node_ibtype, RIVER_TYPES).any():
         # a run of land takes one type above; the rivers in it are cut out again, edge by edge
         lp = ordered_loops(out)
@@ -181,7 +184,7 @@ def boundary_labels(mesh: Mesh):
     return kind, ib, weirs
 
 
-def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None):
+def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None, use_depth=None):
     """Boundary strings for `new` that follow those of the meshes it was made from (`olds`): each boundary
     node takes the label (open, land and its type) of the old boundary node at the same place, or of the
     nearest labelled node along its loop; weir pairs whose nodes all survive are kept.  Nodes with no old
@@ -218,7 +221,8 @@ def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None):
     # unlabelled boundary nodes (new boundary, such as a cut through water): the depth rule where the mesh
     # has real depths, otherwise the nearest labelled node along the same loop
     dep = new.depth
-    use_depth = dep is not None and np.nanmax(dep) > depth
+    if use_depth is None:
+        use_depth = dep is not None and np.nanmax(dep) > depth
     if use_depth:
         miss = bn[~exact]
         node_k[miss] = (dep[miss] >= depth).astype(np.int8)
@@ -252,9 +256,39 @@ def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None):
                 weirs.append(BoundaryString("land", jf[ok], ibt, ex, jb[ok]))
     tmp = Mesh(new.xy, new.tri, dict(new.node_attrs), dict(new.elem_attrs), weirs, new.fixed, new.frozen,
                new.geographic, new.projection, new.title, new.constraints)
+    _same_edges(tmp, new)
     out, counts = make_bc(tmp, node_open=node_k == 1, node_ibtype=node_ib)
     from .rivers import adopt_flows
     return adopt_flows(out, olds), counts
+
+
+def _same_edges(to, of):
+    """Two meshes with the same elements share what is known of their edges."""
+    for k in ("edges", "bedges", "bnodes"):
+        if k in of._cache:
+            to._cache[k] = of._cache[k]
+
+
+def labelled_nodes(mesh: Mesh):
+    """A mesh of nothing but the nodes on boundary strings and the strings: what transfer_boundaries needs of an old mesh."""
+    n = np.unique(np.concatenate([b.all_nodes() for b in mesh.boundaries]))
+    ren = lambda v: None if v is None else np.searchsorted(n, v)
+    return Mesh(mesh.xy[n], np.zeros((0, 3), np.int64), {}, {},
+                [BoundaryString(b.kind, ren(b.nodes), b.ibtype, b.extra, ren(b.back), b.flow) for b in mesh.boundaries],
+                geographic=mesh.geographic)
+
+
+def transfer_from_strip(mesh: Mesh, strip, old, use_depth):
+    """The strings transfer_boundaries would give `mesh`, from the elements that touch its edge only (strip: all of them;
+    mesh.boundary_nodes must be known).  old: labelled_nodes of the mesh before."""
+    n = np.unique(mesh.tri[strip])
+    s = Mesh(mesh.xy[n], np.searchsorted(n, mesh.tri[strip]), {k: mesh.node_attrs[k][n] for k in ("depth",) if k in mesh.node_attrs},
+             {}, [], geographic=mesh.geographic)
+    d = s._edge_data()
+    inner = ~mesh.boundary_nodes[n][d["edges"]].any(axis=1)
+    d["edge_count"][inner] = 2                                  # the strip's own inner side is not an edge of the mesh
+    out, _ = transfer_boundaries(s, [old], use_depth=use_depth)
+    return [BoundaryString(b.kind, n[b.nodes], b.ibtype, b.extra, None if b.back is None else n[b.back], b.flow) for b in out.boundaries]
 
 
 def _without(b, nodes):
