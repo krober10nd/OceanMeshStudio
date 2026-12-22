@@ -26,13 +26,28 @@ from ..mesh import WORK_ATTR
 KEPT = ("valence", "bnodes", "used")                  # node flags carried along (mesh._cache)
 
 
+class Turned:
+    """The map transform for a piece of mesh across 180 degrees, whose longitudes run on past 180."""
+
+    def __init__(self, view):
+        self.view, self.geographic, self.georef, self.crs, self.utm = view, view.geographic, view.georef, view.crs, view.utm
+        self.to_merc, self.lonlat = view.to_merc, view.lonlat
+
+    def from_merc(self, m):
+        ll = self.view.from_merc(m)
+        ll[:, 0] += 360.0 * (ll[:, 0] < 0)
+        return ll
+
+
 class LocalEdits:
     """Mixed into server.State."""
     local_from = 150_000                              # elements; below this a whole-mesh pass takes no time
     undo_changes = 50                                 # edits kept for undo, besides `undo_depth` whole meshes
 
     def _is_large(self):
-        return self.mesh is not None and self.mesh.n_elems > self.local_from
+        """Whether edits are made on their surroundings only: a large mesh, or one across 180 degrees, where the surroundings
+        can be laid out in longitudes that do not jump."""
+        return self.mesh is not None and (self.mesh.n_elems > self.local_from or self.local_from != np.inf and self.mesh.crosses)
 
     # -- finding elements
     def _near(self, nodes):
@@ -102,6 +117,8 @@ class LocalEdits:
         c.local_from = np.inf
         c.undo, c.redo, c.undo_depth, c.version, c.log, c.fields = [], [], 1, 0, [], {}
         c.mesh, c.job = area.mesh, None
+        if area.turned is not None:
+            c.view = Turned(self.view)
         c.report = find_issues(c.mesh, c.thresholds)
         c.chunk_version = []
         c._full_prepare(first=True)
@@ -200,7 +217,7 @@ class LocalEdits:
         was = np.unique(self.chunk_of[back.elems])
         self.chunk_of = A.sized(self.chunk_of, m1)
         if len(change.elems):
-            self.chunk_of[change.elems] = self.tree.assign(self.merc[change.tri].mean(axis=1))
+            self.chunk_of[change.elems] = self.tree.assign(self._tri_merc(change.tri).mean(axis=1))
         now = self.chunk_of[change.elems]
         lists = np.union1d(was, np.unique(now))
         for c in lists:
@@ -268,7 +285,7 @@ class LocalEdits:
             E = []
             for e, q in zip(self.chunk_elems, self.chunk_box):
                 if len(e) and q[0] <= b[0] and q[2] >= a[0] and q[1] <= b[1] and q[3] >= a[1]:
-                    t = self.merc[self.mesh.tri[e]]
+                    t = self._tri_merc(self.mesh.tri[e])
                     E.append(e[((t.max(axis=1) >= a) & (t.min(axis=1) <= b)).all(axis=1)])
             E = np.concatenate(E) if E else np.zeros(0, np.int64)
             if len(E) <= A.MOST // 2:
@@ -383,7 +400,7 @@ class LocalEdits:
             E = np.sort(iss.index) if iss is not None else np.zeros(0, np.int64)
             if req.get("box") and len(E):
                 x0, y0, x1, y1 = (float(v) for v in req["box"])
-                c = self.merc[m.tri[E]].mean(axis=1)
+                c = self._tri_merc(m.tri[E]).mean(axis=1)
                 E = E[(c[:, 0] >= x0) & (c[:, 0] <= x1) & (c[:, 1] >= y0) & (c[:, 1] <= y1)]
             if not len(E):
                 return {"ok": True, "changed": 0, "count": 0, "message": "There are no channels one element wide here."}

@@ -134,6 +134,8 @@ def check_weirs(domain):
     """Problems with the weirs of a Domain, as a list of dictionaries: severity ('error' stops generation), kind,
     weir (index into domain.all_weirs()), other, at (projected point), message, and repair (True where cut_back can
     offer one)."""
+    if getattr(domain, "whole_globe", False):
+        return domain.check_weirs()
     W = domain.all_weirs()
     out = []
 
@@ -191,6 +193,8 @@ def cut_back(domain, issue):
     """The suggested repair of a problem: the weir's own line cut back so that it is clear by one spacing of what it
     meets.  Returns (kept pieces, removed pieces) as lists of longitude/latitude lines; pieces shorter than three
     spacings are left out of the kept ones."""
+    if getattr(domain, "whole_globe", False):
+        return domain.cut_back(issue)
     W = domain.all_weirs()
     w = W[issue["weir"]]
     q = domain.from_lonlat(np.asarray(w.layer.parts[w.part], float)[:, :2]) if w.layer is not None else w.crest

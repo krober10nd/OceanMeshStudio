@@ -73,7 +73,11 @@ class Grid:
         return self.proj.inverse(P[:, 0], P[:, 1])
 
     def scale_factor(self, P=None):
-        """Point scale factor of the transverse Mercator projection (1 on the central meridian)."""
+        """Lengths on the plane over true ones (transverse Mercator: 1 on the central meridian)."""
+        if not isinstance(self.proj, TransverseMercator):
+            if P is not None:
+                return self.proj.scale(P)
+            return (1.0 + (self.xs[None, :] ** 2 + self.ys[:, None] ** 2) / (4 * 6378137.0 ** 2)).astype(np.float32)
         x = self.xs[None, :] if P is None else P[:, 0]
         k = 1.0 + x ** 2 / (2 * EARTH_RADIUS ** 2)
         return np.broadcast_to(k, self.shape) if P is None else k

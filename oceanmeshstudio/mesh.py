@@ -53,6 +53,94 @@ class TransverseMercator:
         return np.c_[lon, lat]
 
 
+    def scale(self, P):
+        """How much the plane stretches lengths at points of it."""
+        return np.cosh(np.asarray(P)[..., 0] / EARTH_RADIUS)
+
+
+@dataclass(frozen=True)
+class PolarStereographic:
+    """The sphere on a plane that touches it at a pole (conformal, true there).  The other pole is the one place it cannot show,
+    so a mesh of the whole ocean fits on the North Pole's plane: the South Pole is on land."""
+    south: bool = False
+    lon0: float = 0.0
+
+    def forward(self, lon, lat):
+        s = -1.0 if self.south else 1.0
+        la = np.radians(np.clip(s * np.asarray(lat, float), -89.9999, 90.0))
+        r = 2 * EARTH_RADIUS * np.tan(np.pi / 4 - la / 2)
+        lo = np.radians(np.asarray(lon, float))
+        return np.c_[r * np.sin(lo), -s * r * np.cos(lo)]
+
+    def inverse(self, x, y, lon_ref=None):
+        s = -1.0 if self.south else 1.0
+        x, y = np.asarray(x, float), np.asarray(y, float)
+        lat = s * (90.0 - np.degrees(2 * np.arctan(np.hypot(x, y) / (2 * EARTH_RADIUS))))
+        lon = np.degrees(np.arctan2(x, -s * y))
+        if lon_ref is not None:
+            lon = lon_ref + (lon - lon_ref + 180.0) % 360.0 - 180.0
+        return np.c_[lon, lat]
+
+    def scale(self, P):
+        P = np.asarray(P)
+        return 1.0 + (P[..., 0] ** 2 + P[..., 1] ** 2) / (4 * EARTH_RADIUS ** 2)
+
+
+@dataclass(frozen=True)
+class Stereographic:
+    """The sphere on a plane that touches it at any place (conformal, true there), y to the north."""
+    lon0: float
+    lat0: float
+
+    def forward(self, lon, lat):
+        dl, la, l0 = np.radians(np.asarray(lon, float) - self.lon0), np.radians(np.asarray(lat, float)), math.radians(self.lat0)
+        c = np.maximum(1 + math.sin(l0) * np.sin(la) + math.cos(l0) * np.cos(la) * np.cos(dl), 1e-12)
+        out = np.c_[2 * EARTH_RADIUS * np.cos(la) * np.sin(dl) / c,
+                    2 * EARTH_RADIUS * (math.cos(l0) * np.sin(la) - math.sin(l0) * np.cos(la) * np.cos(dl)) / c]
+        out[np.atleast_1d(c) < 1e-9] = (1e13, 0.0)                # the one place it cannot show: far away
+        return out
+
+    def inverse(self, x, y, lon_ref=None):
+        x, y, l0 = np.asarray(x, float), np.asarray(y, float), math.radians(self.lat0)
+        r = np.hypot(x, y)
+        c = 2 * np.arctan(r / (2 * EARTH_RADIUS))
+        s = np.where(r > 0, np.sin(c) / np.maximum(r, 1e-300), 1 / EARTH_RADIUS)
+        lat = np.degrees(np.arcsin(np.clip(np.cos(c) * math.sin(l0) + y * s * math.cos(l0), -1, 1)))
+        lon = self.lon0 + np.degrees(np.arctan2(x * s, math.cos(l0) * np.cos(c) - y * s * math.sin(l0)))
+        ref = 0.0 if lon_ref is None else lon_ref
+        return np.c_[ref + (lon - ref + 180.0) % 360.0 - 180.0, lat]
+
+    def scale(self, P):
+        P = np.asarray(P)
+        return 1.0 + (P[..., 0] ** 2 + P[..., 1] ** 2) / (4 * EARTH_RADIUS ** 2)
+
+
+def plane_for(xy):
+    """The plane to work on for longitude/latitude points: transverse Mercator about their middle, or, for points that go more than
+    a third of the way round the globe, the plane of the pole they are nearer to."""
+    xy = np.asarray(xy, float)
+    if len(xy) and np.ptp(xy[:, 0]) > 120:
+        full = np.bincount(np.floor(xy[:, 0] % 360.0).astype(int) % 360, minlength=360) > 0
+        at = np.flatnonzero(full)
+        gap = np.diff(np.r_[at, at[0] + 360]).max()
+        if 360 - gap > 120:
+            return PolarStereographic(bool(xy[:, 1].max() < -xy[:, 1].min()))
+    return TransverseMercator.centred_on(xy[:, 0] if len(xy) else np.zeros(1))
+
+
+def across(lon):
+    """Longitudes of elements (m, 3) with those on the far side of the 180 degree meridian moved round, so that the corners of
+    each lie together."""
+    lon = np.asarray(lon, float)
+    far = lon.max(axis=1) - lon.min(axis=1) > 180.0
+    if not far.any():
+        return lon
+    lon = lon.copy()
+    w = lon[far]
+    lon[far] = np.where(w < 0, w + 360.0, w) if w.min() < 0 else np.where(w < 180, w + 360.0, w)
+    return lon
+
+
 def haversine(lon1, lat1, lon2, lat2):
     p1, p2 = np.radians(lat1), np.radians(lat2)
     dp, dl = p2 - p1, np.radians(lon2 - lon1)
@@ -320,7 +408,28 @@ class Mesh:
         """Planar coordinates: the mesh's own for planar meshes, a transverse Mercator copy for geographic ones."""
         if not self.geographic:
             return self.xy
-        return self._cached("P", lambda: TransverseMercator.centred_on(self.xy[:, 0]).forward(self.xy[:, 0], self.xy[:, 1]))
+        return self._cached("P", lambda: self.plane().forward(self.xy[:, 0], self.xy[:, 1]))
+
+    def plane(self):
+        """The projection P() uses for a geographic mesh."""
+        return self._cached("plane", lambda: plane_for(self.xy))
+
+    @property
+    def crosses(self):
+        """Whether some elements have corners on both sides of the 180 degree meridian."""
+        def look():
+            if not self.geographic or not len(self.tri) or np.ptp(self.xy[:, 0]) <= 180:
+                return False
+            x = self.xy[:, 0]
+            return any(bool((np.ptp(x[self.tri[i:i + 1_000_000]], axis=1) > 180).any()) for i in range(0, len(self.tri), 1_000_000))
+        return self._cached("crosses", look)
+
+    def corners(self, elems=None):
+        """(m, 3, 2) corner coordinates; those of an element across 180 degrees lie together."""
+        X = self.xy[self.tri if elems is None else self.tri[elems]]
+        if self.geographic and len(X) and np.ptp(self.xy[:, 0]) > 180:
+            X[:, :, 0] = across(X[:, :, 0])
+        return X
 
     def signed_area(self, P=None):
         P = self.P() if P is None else P
@@ -328,7 +437,7 @@ class Mesh:
         return 0.5 * ((b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0]))
 
     def centroids(self):
-        return self.xy[self.tri].mean(axis=1)
+        return self.corners().mean(axis=1)
 
     # -- topology
     def _edge_data(self):
@@ -595,7 +704,7 @@ class Mesh:
         attrs = dict(self.node_attrs)
         attrs[ORIGIN_ATTR] = np.arange(self.n_nodes)
         if self.geographic:
-            proj = TransverseMercator.centred_on(self.xy[:, 0])
+            proj = plane_for(self.xy)
             P = proj.forward(self.xy[:, 0], self.xy[:, 1])
         else:
             proj, P = None, self.xy.copy()
@@ -608,9 +717,11 @@ class Mesh:
         attrs = {k: v for k, v in self.node_attrs.items() if k not in (ORIGIN_ATTR, INTERFACE_ATTR)}
         xy = self.xy.copy()
         if original.geographic:
-            proj = self.projection or TransverseMercator.centred_on(original.xy[:, 0])
+            proj = self.projection or plane_for(original.xy)
             ref = original.xy[np.maximum(origin, 0), 0] if len(origin) else None
             xy = proj.inverse(self.xy[:, 0], self.xy[:, 1], lon_ref=np.where(origin >= 0, ref, proj.lon0))
+            if len(original.xy) and np.abs(original.xy[:, 0]).max() <= 180.0:          # new nodes: in the range of the others
+                xy[:, 0] = np.where(np.abs(xy[:, 0]) > 180.0, (xy[:, 0] + 180.0) % 360.0 - 180.0, xy[:, 0])
             # nodes that did not move get their exact original coordinates back
             has = origin >= 0
             if has.any():

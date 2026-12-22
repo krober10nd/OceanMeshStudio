@@ -117,6 +117,7 @@ class WorkArea:
     held: np.ndarray = field(default=None)  # keys of its locked elements
     held_nodes: np.ndarray = field(default=None)
     held_xy: np.ndarray = field(default=None)
+    turned: np.ndarray = field(default=None)    # nodes whose longitude was moved a turn, for an area across 180 degrees
 
     def lock(self, mesh: Mesh):
         """Mark the locked rings on a mesh made from the area.  Returns None, or why the mesh cannot be put back: a locked
@@ -182,12 +183,17 @@ def take(mesh: Mesh, core, touching, loose=()):
     attrs[WORK_ATTR] = nodes + 1
     held = np.unique(tri[frozen])
     fixed = mesh.fixed[nodes].copy()
-    sub = Mesh(mesh.xy[nodes], tri, attrs, {k: v[elems] for k, v in mesh.elem_attrs.items()}, strings, fixed, frozen,
+    xy, turned = mesh.xy[nodes], None
+    if mesh.geographic and len(tri) and np.ptp(xy[:, 0]) > 180 and (np.ptp(xy[tri][:, :, 0], axis=1) > 180).any():
+        turned = xy[:, 0] < (0.0 if xy[:, 0].min() < 0 else 180.0)       # laid out without a jump, put back as they were
+        xy[turned, 0] += 360.0
+    sub = Mesh(xy, tri, attrs, {k: v[elems] for k, v in mesh.elem_attrs.items()}, strings, fixed, frozen,
                mesh.geographic, mesh.projection, mesh.title, ren(cs) if len(cs) else None)
     sub.fixed = sub.fixed.copy()
     sub.fixed[held] = True
     A = WorkArea(sub, elems, nodes, pieces, rim, mesh.n_nodes)
-    A.held, A.held_nodes, A.held_xy = np.unique(_keys(mesh.tri[elems[frozen]], mesh.n_nodes)), nodes[held], mesh.xy[nodes[held]]
+    A.held, A.held_nodes, A.held_xy = np.unique(_keys(mesh.tri[elems[frozen]], mesh.n_nodes)), nodes[held], xy[held]
+    A.turned = turned
     return A
 
 
@@ -195,6 +201,17 @@ def put_back(mesh: Mesh, area: WorkArea, now: Mesh, touching=None) -> Change:
     """The change of the full mesh that puts the edited area `now` back.  touching: as for take (else the whole mesh is
     looked through when nodes have to move into gaps)."""
     n0, m0 = mesh.n_nodes, mesh.n_elems
+    if area.turned is not None:                                          # longitudes as the full mesh has them
+        w = now.node_attrs[WORK_ATTR].astype(np.int64) - 1
+        xy = now.xy.copy()
+        had = np.flatnonzero(w >= 0)
+        at = np.searchsorted(area.nodes, w[had])
+        still = (xy[had] == area.mesh.xy[at]).all(axis=1)
+        top = 180.0 if mesh.xy[:, 0].min() < 0 else 360.0
+        xy[:, 0] = np.where(xy[:, 0] >= top, xy[:, 0] - 360.0, xy[:, 0])
+        xy[had[still]] = mesh.xy[w[had[still]]]
+        now = Mesh(xy, now.tri, now.node_attrs, now.elem_attrs, now.boundaries, now.fixed, now.frozen, now.geographic, now.projection,
+                   now.title, now.constraints)
     g = now.node_attrs[WORK_ATTR].astype(np.int64) - 1
     # a number may be on one node only: the one that has not moved, else the first
     ok = np.flatnonzero(g >= 0)

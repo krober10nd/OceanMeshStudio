@@ -22,18 +22,30 @@ class TransitionPreview:
     """Sizes of a set of nests on coarse grids, for looking at how they join."""
 
     def __init__(self, nests, invert=False, cells=500_000):
+        from . import globe
         nests = [n for n in nests if n.enabled]
-        self.domain = ED.Domain(nests, invert=invert, max_cells=cells, need_dem=any(n.size and n.size.needs_dem() for n in nests))
+        kw = dict(invert=invert, max_cells=cells, need_dem=any(n.size and n.size.needs_dem() for n in nests))
+        if nests and nests[0].globe:                       # each group of finer nests with a cut of the globe about it
+            self.parts = [([0] + g["nests"], ED.Domain(globe.region_nests(nests, g), proj=globe.Stereographic(*g["at"]), **kw))
+                          for g in globe.plan_regions(nests)]
+        else:
+            self.parts = [(list(range(len(nests))), ED.Domain(nests, **kw))]
         self.base = []
-        for k in range(len(nests)):
-            _stop_check()
-            self.base.append(EF.build_nest_size(self.domain, k))
+        for numbers, D in self.parts:
+            self.base.append([])
+            for k in range(len(numbers)):
+                _stop_check()
+                self.base[-1].append(EF.build_nest_size(D, k))
 
     def pair(self, k, transitions=None):
         """The surroundings of nest k (0 is the outer nest).  transitions: settings per nest, in place of the nests'."""
-        if not 1 <= k < len(self.base):
+        i = next((i for i, (numbers, _) in enumerate(self.parts) if k in numbers[1:]), None)
+        if i is None:
             raise ValueError("choose a nest that lies in another one")
-        return PairView(EF.join(self.domain, self.base, transitions), k)
+        numbers, D = self.parts[i]
+        V = PairView(EF.join(D, self.base[i], None if transitions is None else [transitions[j] for j in numbers]), numbers.index(k))
+        V.parent = numbers[V.parent]
+        return V
 
 
 class PairView:

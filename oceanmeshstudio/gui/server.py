@@ -37,6 +37,7 @@ from .. import geodata as G
 from .. import meshgen as MG
 from .. import domain as ED
 from .. import edgefx as EF
+from .. import globe
 from .. import boundary as BC
 from .. import meshops as MO
 import os
@@ -255,7 +256,7 @@ class State(LocalEdits):
         t0 = time.time()
         m = self.mesh
         self.merc = self.view.to_merc(m.xy)
-        cen = self.merc[m.tri].mean(axis=1)
+        cen = self._tri_merc(m.tri).mean(axis=1)
         if first:
             self.tree = ChunkTree(cen, self.leaf)
             self.chunk_version = [self.version + 1] * self.tree.n_leaves
@@ -271,6 +272,18 @@ class State(LocalEdits):
         self._hook()
         self.prepare_seconds = time.time() - t0
 
+    def _tri_merc(self, rows):
+        """Map coordinates (m, 3, 2) of the corners of elements (rows of node numbers); those of an element across 180 degrees
+        lie together, past the right edge of the map."""
+        T = self.merc[rows]
+        if self.mesh is not None and self.mesh.crosses and T.ndim == 3 and len(T):
+            far = np.ptp(T[:, :, 0], axis=1) > 0.5
+            if far.any():
+                w = T[far]
+                w[:, :, 0] += w[:, :, 0] < 0.5
+                T[far] = w
+        return T
+
     def _rebuild_chunk_lists(self):
         order = np.argsort(self.chunk_of, kind="stable")
         counts = np.bincount(self.chunk_of, minlength=self.tree.n_leaves)
@@ -280,7 +293,7 @@ class State(LocalEdits):
     def _box(self, e):
         if len(e) == 0:
             return [0.0, 0.0, 0.0, 0.0]
-        p = self.merc[self.mesh.tri[e]].reshape(-1, 2)
+        p = self._tri_merc(self.mesh.tri[e]).reshape(-1, 2)
         return [float(p[:, 0].min()), float(p[:, 1].min()), float(p[:, 0].max()), float(p[:, 1].max())]
 
     def _touch(self, chunks):
@@ -694,7 +707,7 @@ class State(LocalEdits):
     def chunk_geom(self, cid):
         e = self.chunk_elems[cid]
         o = np.array(self.chunk_box[cid][:2])
-        return (self.merc[self.mesh.tri[e]].reshape(-1, 2) - o).astype(np.float32).tobytes()
+        return (self._tri_merc(self.mesh.tri[e]).reshape(-1, 2) - o).astype(np.float32).tobytes()
 
     def chunk_values(self, cid, name):
         return self.field(name)[self.chunk_elems[cid]].astype(np.float32).tobytes()
@@ -720,7 +733,18 @@ class State(LocalEdits):
     def _chunks_at(self, x, y, r=0.0):
         return [i for i, b in enumerate(self.chunk_box) if b[0] - r <= x <= b[2] + r and b[1] - r <= y <= b[3] + r]
 
+    def _same_place(self, x, y):
+        """x, or x a whole turn on, whichever has an element drawn there (elements across 180 degrees are drawn past the edge)."""
+        if self.mesh is not None and self.mesh.geographic and (self.mesh.crosses or self.merc[:, 0].max(initial=0) > 1):
+            for t in (x, x + 1.0, x - 1.0):
+                if self._elements_at(t, y):
+                    return t
+        return x
+
     def elements_at(self, x, y):
+        return self._elements_at(self._same_place(x, y), y)
+
+    def _elements_at(self, x, y):
         """Every element containing the point (more than one only where elements overlap)."""
         hits = []
         P = self.merc
@@ -728,7 +752,7 @@ class State(LocalEdits):
             e = self.chunk_elems[c]
             if len(e) == 0:
                 continue
-            a, b, cc = P[self.mesh.tri[e, 0]], P[self.mesh.tri[e, 1]], P[self.mesh.tri[e, 2]]
+            a, b, cc = np.moveaxis(self._tri_merc(self.mesh.tri[e]), 1, 0)
             d1 = (b[:, 0] - a[:, 0]) * (y - a[:, 1]) - (b[:, 1] - a[:, 1]) * (x - a[:, 0])
             d2 = (cc[:, 0] - b[:, 0]) * (y - b[:, 1]) - (cc[:, 1] - b[:, 1]) * (x - b[:, 0])
             d3 = (a[:, 0] - cc[:, 0]) * (y - cc[:, 1]) - (a[:, 1] - cc[:, 1]) * (x - cc[:, 0])
@@ -737,13 +761,14 @@ class State(LocalEdits):
         return sorted(set(int(h) for h in hits))
 
     def element_at(self, x, y):
+        x = self._same_place(x, y)
         best, bestd = None, np.inf
         P = self.merc
         for c in self._chunks_at(x, y):
             e = self.chunk_elems[c]
             if len(e) == 0:
                 continue
-            a, b, cc = P[self.mesh.tri[e, 0]], P[self.mesh.tri[e, 1]], P[self.mesh.tri[e, 2]]
+            a, b, cc = np.moveaxis(self._tri_merc(self.mesh.tri[e]), 1, 0)
             d1 = (b[:, 0] - a[:, 0]) * (y - a[:, 1]) - (b[:, 1] - a[:, 1]) * (x - a[:, 0])
             d2 = (cc[:, 0] - b[:, 0]) * (y - b[:, 1]) - (cc[:, 1] - b[:, 1]) * (x - b[:, 0])
             d3 = (a[:, 0] - cc[:, 0]) * (y - cc[:, 1]) - (a[:, 1] - cc[:, 1]) * (x - cc[:, 0])
@@ -758,7 +783,7 @@ class State(LocalEdits):
         if best is None:   # outside every chunk box: nearest chunk
             c = int(np.argmin([max(b[0] - x, 0, x - b[2]) + max(b[1] - y, 0, y - b[3]) for b in self.chunk_box]))
             e = self.chunk_elems[c]
-            cen = P[self.mesh.tri[e]].mean(axis=1)
+            cen = self._tri_merc(self.mesh.tri[e]).mean(axis=1)
             best = int(e[np.argmin(np.hypot(cen[:, 0] - x, cen[:, 1] - y))])
         return best
 
@@ -960,9 +985,9 @@ class State(LocalEdits):
         nodes = np.unique(self.mesh.tri[E].ravel()) if len(E) else np.zeros(0, np.int64)
         out = {"ok": True, "elements": int(len(E)), "nodes": int(len(nodes))}
         if 0 < len(E) <= limit:
-            o = self.merc[self.mesh.tri[E]].reshape(-1, 2).min(axis=0)
+            o = self._tri_merc(self.mesh.tri[E]).reshape(-1, 2).min(axis=0)
             out["origin"] = [float(o[0]), float(o[1])]
-            out["tris"] = (self.merc[self.mesh.tri[E]] - o).astype(np.float32).ravel().tolist()
+            out["tris"] = (self._tri_merc(self.mesh.tri[E]) - o).astype(np.float32).ravel().tolist()
         return out
 
     def stats(self, region=None):
@@ -1021,7 +1046,7 @@ class State(LocalEdits):
             if b[2] < x0 or b[0] > x1 or b[3] < y0 or b[1] > y1:
                 continue
             e = self.chunk_elems[c]
-            P = self.merc[self.mesh.tri[e]]
+            P = self._tri_merc(self.mesh.tri[e])
             cen = P.mean(axis=1)
             sel = (cen[:, 0] >= x0) & (cen[:, 0] <= x1) & (cen[:, 1] >= y0) & (cen[:, 1] <= y1)
             total += int(sel.sum())
@@ -1057,7 +1082,7 @@ class State(LocalEdits):
             if b[2] < x0 or b[0] > x1 or b[3] < y0 or b[1] > y1:
                 continue
             e = self.chunk_elems[c]
-            P = self.merc[self.mesh.tri[e]]
+            P = self._tri_merc(self.mesh.tri[e])
             lo, hi = P.min(axis=1), P.max(axis=1)
             sel = (hi[:, 0] >= x0) & (lo[:, 0] <= x1) & (hi[:, 1] >= y0) & (lo[:, 1] <= y1)
             total += int(sel.sum())
@@ -1601,7 +1626,7 @@ class State(LocalEdits):
                 v = np.array([int(k) for k in req["nodes"]], np.int64)
                 p = self.merc[v]
                 lo, hi = p.min(axis=0), p.max(axis=0)
-                over = [e[((self.merc[self.mesh.tri[e]].max(axis=1) >= lo) & (self.merc[self.mesh.tri[e]].min(axis=1) <= hi)).all(axis=1)]
+                over = [e[((self._tri_merc(self.mesh.tri[e]).max(axis=1) >= lo) & (self._tri_merc(self.mesh.tri[e]).min(axis=1) <= hi)).all(axis=1)]
                         for e, b in zip(self.chunk_elems, self.chunk_box) if len(e) and b[0] <= hi[0] and b[2] >= lo[0] and b[1] <= hi[1] and b[3] >= lo[1]]
                 r = self._finish(self._locally(np.unique(np.concatenate([self._near(v)] + over)),
                                                lambda c, area: c.add_element({**req, "nodes": self._local_ids(area, v)}),
@@ -1616,7 +1641,7 @@ class State(LocalEdits):
             self._push_undo()
             self.mesh = new
             e = new.n_elems - 1
-            c = int(self.tree.assign(self.merc[new.tri[[e]]].mean(axis=1))[0])
+            c = int(self.tree.assign(self._tri_merc(new.tri[[e]]).mean(axis=1))[0])
             self.chunk_of = np.r_[self.chunk_of, c]
             self.chunk_elems[c] = np.r_[self.chunk_elems[c], e]
             for k, v in list(self.fields.items()):
@@ -1870,9 +1895,10 @@ class State(LocalEdits):
                     L = self.layers[int(oid)]
                     rings = [q for q, c in zip(L.parts, L.closed) if c and len(q) >= 3] or [q for q in L.parts if len(q) >= 3]
                 elif D is not None and k < len(D.data):     # 'extent of the data': the nest's grid box
-                    b = D.data[k].grid.box
-                    rings = [D.to_lonlat(np.array([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]))]
-                    props["outline"] = "extent of the data"
+                    whole = k == 0 and getattr(D, "whole_globe", False)
+                    b = (-180.0, D.limit, 180.0, 90.0) if whole else D.data[k].grid.box
+                    rings = [np.array([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]) if whole else D.to_lonlat(np.array([[b[0], b[1]], [b[2], b[1]], [b[2], b[3]], [b[0], b[3]]]))]
+                    props["outline"] = "the whole globe" if whole else "extent of the data"
                 else:
                     continue
                 feats.append((rings, props))
@@ -1959,7 +1985,10 @@ class State(LocalEdits):
                 features=[(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in s.get("features", [])],
                 channels=self._lines(s.get("channels")), constraints=self._lines(s.get("constraints")),
                 weirs=[(self.layers[int(w["id"])], w.get("crest", 1.0), w.get("width"), w.get("spacing")) for w in s.get("weirs", [])],
-                enabled=bool(s.get("enabled", True)), transition=s.get("transition") or None))
+                enabled=bool(s.get("enabled", True)), transition=s.get("transition") or None,
+                globe=k == 0 and bool(s.get("globe")), south=num("south")))
+            if nests[-1].globe:
+                nests[-1].outline = None
         if not nests:
             raise ValueError("add at least one nest")
         return nests
@@ -1968,15 +1997,37 @@ class State(LocalEdits):
         for k in [k for k, L in self.layers.items() if getattr(L, "generated", None) in kinds]:
             self.layers.pop(k)
 
+    @staticmethod
+    def _globe_question(nests):
+        """What to ask before a very large whole-globe domain is built, or None.  It is a question: the answer may be yes."""
+        on = [n for n in nests if n.enabled]
+        if not on or not on[0].globe:
+            return None
+        h0 = float(on[0].h0)
+        c, mem = globe.cost(h0), computer_memory()
+        tight = mem is not None and c["bytes"] > 0.6 * mem
+        if h0 >= globe.PAUSE_H0 and not tight:
+            return None
+        gb = lambda v: f"{v / 1e9:.0f} GB" if v >= 1e10 else f"{v / 1e9:.1f} GB"
+        text = (f"The whole-globe nest has a smallest size of {h0 / 1000:g} km" + (" (4 km is the usual limit)" if h0 < globe.PAUSE_H0 else "")
+                + f". Its domain and size function take about {gb(c['bytes'])} of memory" + (f"; this computer has {gb(mem)}" if mem else "")
+                + f", and roughly {RV.duration(c['seconds'])}. ")
+        if mem is not None and c["bytes"] > mem:
+            text += "That is more than there is: the computer may become very slow or the build may fail. "
+        return text + "Finer nests on top of a 4 km globe cost much less. Continue anyway?"
+
     def build_domain(self, req):
         with self.lock:
             t0 = time.time()
             tm = {}
             nests = self._nests_from(req.get("nests") or [], req)
+            ask = None if req.get("go_ahead") else self._globe_question(nests)
+            if ask:
+                return {"ok": False, "confirm": True, "message": ask}
             tm["inputs"] = time.time() - t0
             need_dem = any(n.size.needs_dem() for n in nests if n.size)
             t1 = time.time()
-            D = ED.Domain(nests, invert=bool(req.get("invert", False)), need_dem=need_dem)
+            D = globe.make_domain(nests, invert=bool(req.get("invert", False)), need_dem=need_dem)
             tm["domain"] = time.time() - t1
             CANCEL.check()
             self.build["weir_edit_mark"] = {i: (L.__dict__.get("_edits") or [None])[-1] for i, L in self.layers.items()
@@ -2011,9 +2062,10 @@ class State(LocalEdits):
             ll = D.to_lonlat(np.atleast_2d(np.asarray(P, float)))
             return lonlat_to_merc(ll[:, 0], ll[:, 1]).round(12).tolist()
         ids = {id(L): i for i, L in self.layers.items()}
-        ws = [{"name": w.name, "layer": ids.get(id(w.layer)), "part": w.part, "nest": k + 1, "width": w.width, "crest": w.height,
-               "spacing": w.spacing, "pairs": len(w.front), "ring": merc(w.ring) if w.ok else [], "line": merc(w.crest)}
-              for w, k in zip(D.all_weirs(), D.weir_nest)]
+        stretch = getattr(D, "weir_stretch", None) or [1.0] * len(D.all_weirs())
+        ws = [{"name": w.name, "layer": ids.get(id(w.layer)), "part": w.part, "nest": k + 1, "width": w.width / s, "crest": w.height,
+               "spacing": w.spacing / s, "pairs": len(w.front), "ring": merc(w.ring) if w.ok else [], "line": merc(w.crest)}
+              for w, k, s in zip(D.all_weirs(), D.weir_nest, stretch)]
         iss = [{**{k: p[k] for k in ("severity", "kind", "weir", "other", "message", "repair")}, "merc": merc(p["at"])[0]}
                for p in self.build.get("weir_issues") or []]
         return {"weirs": ws, "weir_issues": iss}
@@ -2090,6 +2142,8 @@ class State(LocalEdits):
         A, B = D.A, D.B
         mid = 0.5 * (A + B)
         seg = np.hypot(*(B - A).T)
+        if getattr(D, "whole_globe", False):
+            seg = seg / D.proj.scale(mid)
         h0_at = np.full(len(A), D.h0)
         k_of = D.nest_of(mid)
         for k, d in enumerate(D.data):
@@ -2104,10 +2158,13 @@ class State(LocalEdits):
         return info
 
     def _merc_raster(self, D, max_px):
-        boxes = [d.grid.box for d in D.data]
-        x0 = min(b[0] for b in boxes); y0 = min(b[1] for b in boxes); x1 = max(b[2] for b in boxes); y1 = max(b[3] for b in boxes)
-        corners = D.to_lonlat(np.array([[x0, y0], [x1, y1], [x0, y1], [x1, y0]]))
-        lo, hi = corners.min(axis=0), corners.max(axis=0)
+        if getattr(D, "whole_globe", False):
+            lo, hi = D.lonlat_box()
+        else:
+            boxes = [d.grid.box for d in D.data]
+            x0 = min(b[0] for b in boxes); y0 = min(b[1] for b in boxes); x1 = max(b[2] for b in boxes); y1 = max(b[3] for b in boxes)
+            corners = D.to_lonlat(np.array([[x0, y0], [x1, y1], [x0, y1], [x1, y0]]))
+            lo, hi = corners.min(axis=0), corners.max(axis=0)
         m0 = lonlat_to_merc(np.array([lo[0]]), np.array([hi[1]]))[0]
         m1 = lonlat_to_merc(np.array([hi[0]]), np.array([lo[1]]))[0]
         span = m1 - m0
@@ -3196,7 +3253,7 @@ class State(LocalEdits):
             if D is None:
                 return {"ok": False, "message": "Build the domain first."}
             nests = [d.nest for d in D.data]
-            D2 = ED.Domain(nests, invert=not D.invert, need_dem=any(n.size and n.size.needs_dem() for n in nests))
+            D2 = globe.make_domain(nests, invert=not D.invert, need_dem=any(n.size and n.size.needs_dem() for n in nests))
             self.build.update(domain=D2, efx=None, invert=D2.invert)
             self._drop_generated(("region", "edgefx", "prepared"))
             return {"ok": True, "invert": D2.invert, "area_km2": float(D2.area() / 1e6),
@@ -3257,6 +3314,8 @@ class State(LocalEdits):
                 if len(P) > most:
                     P = P[np.unique(np.linspace(0, len(P) - 1, most).astype(int))]
                 ll = D.to_lonlat(P)
+                if isinstance(D.proj, globe.Stereographic):       # together, also across 180 degrees
+                    ll[:, 0] = D.proj.lon0 + (ll[:, 0] - D.proj.lon0 + 180) % 360 - 180
                 return lonlat_to_merc(ll[:, 0], ll[:, 1]).round(12).tolist()
             G = V.G
             shade = None
@@ -3314,6 +3373,8 @@ class State(LocalEdits):
             o.lines = [(None, f.get("h"), f.get("rate"), f.get("max")) for f, hm in zip(feats, homes) if k in hm]
             issues = EF.check_options(h0, o, getattr(o, "both_shore", False))
             lo, hi = EF.size_range(h0, o)
+            if k == 0 and s.get("globe") and not math.isfinite(hi):
+                hi = 5 * h0                          # what globe.largest_size uses
             out.append({"h0": h0, "range": [lo, None if not math.isfinite(hi) else hi], "issues": issues})
         return {"ok": True, "nests": out}
 
@@ -3450,7 +3511,7 @@ class State(LocalEdits):
             g = sp.coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(idx), len(idx)))
             nc, lab = csgraph.connected_components(g, directed=False)
             fl = flag[idx]
-            C = self.merc[m.tri[idx]]
+            C = self._tri_merc(m.tri[idx])
             lo, hi = C.min(axis=1), C.max(axis=1)
             q = self.field("quality").astype(float)[idx]
             # per-cluster numbers (only the flagged elements count; the grown ring is for joining)
@@ -3484,7 +3545,7 @@ class State(LocalEdits):
             if k >= len(c["order"]):
                 return {"ok": False}
             sel = np.flatnonzero(c["lab"] == c["order"][k])[:6000]
-            T = self.merc[self.mesh.tri[c["idx"][sel]]]
+            T = self._tri_merc(self.mesh.tri[c["idx"][sel]])
             return {"ok": True, "tris": T.round(10).tolist(), "flag": c["flag"][sel].astype(int).tolist()}
 
     def find_example_data(self, req):
@@ -3539,7 +3600,7 @@ class State(LocalEdits):
             cats = req.get("categories")
             flag = self.report.element_mask(m, cats)[idx] if self.report is not None else np.zeros(len(idx), bool)
             ring, fix, bedges = self._patch_context(m, idx)
-            return {"ok": True, "tris": self.merc[m.tri[idx]].round(10).tolist(), "q": np.round(q, 4).tolist(),
+            return {"ok": True, "tris": self._tri_merc(m.tri[idx]).round(10).tolist(), "q": np.round(q, 4).tolist(),
                     "min_angle": np.round(ang.min(axis=1), 2).tolist(), "flag": flag.astype(int).tolist(),
                     "ring": ring.tolist(), "fix": fix.astype(int).tolist(), "bedges": bedges,
                     "version": self.version}
@@ -3997,7 +4058,7 @@ class State(LocalEdits):
                 g = sp.coo_matrix((np.ones(ok.sum()), (rows[ok], cols[ok])), shape=(len(idx), len(idx)))
                 nc, lab = csgraph.connected_components(g, directed=False)
                 cnt = np.bincount(lab, minlength=nc)
-                c = self.merc[m.tri[idx]].mean(axis=1)
+                c = self._tri_merc(m.tri[idx]).mean(axis=1)
                 cx = np.bincount(lab, c[:, 0], nc) / cnt
                 cy = np.bincount(lab, c[:, 1], nc) / cnt
                 lr = np.log(r[idx])
@@ -4078,7 +4139,7 @@ class State(LocalEdits):
                 out[r0:r1] = self.intended_size_lonlat(ll, inside_only=inside_only).reshape(r1 - r0, nx)
             nod = -9999.0
             out = np.where(np.isfinite(out), out, nod).astype(np.float32)
-            write_tiff(p, out, ulx, uly, dx, -dy, epsg=epsg, geographic=(epsg == 4326), nodata=nod,
+            write_tiff(p, out, ulx, uly, dx, dy, epsg=epsg, geographic=(epsg == 4326), nodata=nod,
                        bigtiff=out.nbytes > 3_500_000_000)
             ok = out[out != nod]
             msg = (f"Saved the size function to {p}: {nx:,} x {ny:,} cells, {crs_label}, metres"
@@ -4751,7 +4812,7 @@ class State(LocalEdits):
             mm = self.view.to_merc(new.xy)
             from ..operators import _quality
             q = _quality(MO._frame(new)[1], tri)
-            cen = m.xy[m.tri].mean(axis=1)
+            cen = m.centroids()
             removed = []
             if r.info.get("removed"):
                 removed = np.flatnonzero(points_in_polygon(cen, poly)).tolist()
@@ -5090,7 +5151,7 @@ class State(LocalEdits):
             mask = self.report.element_mask(m, cats)
             if region.get("bbox"):
                 x0, y0, x1, y1 = region["bbox"]
-                c = self.merc[m.tri].mean(axis=1)
+                c = self._tri_merc(m.tri).mean(axis=1)
                 mask &= (c[:, 0] >= x0) & (c[:, 0] <= x1) & (c[:, 1] >= y0) & (c[:, 1] <= y1)
             return select_elements(m, elements=mask, rings=rings)
         if kind == "elements":
@@ -5174,7 +5235,7 @@ class State(LocalEdits):
         okE = em >= 0
         chunk_of[em[okE]] = self.chunk_of[okE]
         if len(changed):
-            chunk_of[changed] = self.tree.assign(self.merc[new.tri[changed]].mean(axis=1))
+            chunk_of[changed] = self.tree.assign(self._tri_merc(new.tri[changed]).mean(axis=1))
         dirty = set(self.chunk_of[removed].tolist()) | set(chunk_of[E].tolist())
         self.chunk_of = chunk_of
         self.chunk_elems = [np.zeros(0, np.int64)] * self.tree.n_leaves
@@ -5325,6 +5386,25 @@ def size_options(d):
     o.dt = -1.0 if dt in ("", "off", "none") else (0.0 if dt == "auto" else float(dt))
     o.cr = (num("cr_min", 0.0), num("cr_max", 0.5))
     return o
+
+
+def computer_memory():
+    """Memory of this computer in bytes, or None when it cannot be told."""
+    try:
+        return float(os.sysconf("SC_PAGE_SIZE")) * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        pass
+    try:
+        import ctypes
+
+        class Status(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(k, ctypes.c_ulonglong) for k in "abcdefg"]
+        s = Status()
+        s.length = ctypes.sizeof(s)
+        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s))
+        return float(s.a) or None
+    except Exception:
+        return None
 
 
 def clean_path(path):

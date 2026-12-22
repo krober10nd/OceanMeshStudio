@@ -190,11 +190,11 @@ def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None, use_depth=None):
     nearest labelled node along its loop; weir pairs whose nodes all survive are kept.  Nodes with no old
     label anywhere on their loop fall back to the depth rule.  Returns (mesh, counts)."""
     from scipy.spatial import cKDTree
-    from .mesh import TransverseMercator
+    from .mesh import plane_for
     olds = [m for m in olds if m is not None and m.boundaries]
     if not olds:
         return new, {}
-    proj = TransverseMercator.centred_on(new.xy[:, 0]) if new.geographic else None
+    proj = plane_for(new.xy) if new.geographic else None
     fwd = (lambda xy: proj.forward(xy[:, 0], xy[:, 1])) if proj else (lambda xy: np.asarray(xy, float))
     Pn = fwd(new.xy)
     e = new.edges

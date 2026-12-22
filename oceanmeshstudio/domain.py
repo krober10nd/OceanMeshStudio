@@ -221,7 +221,7 @@ def inpoly(pts, edges, bands=None):
             p = pi[c:c + step]
             px, py = pts[p, 0][:, None], pts[p, 1][:, None]
             cross = (y1[ei] > py) != (y2[ei] > py)
-            with np.errstate(divide="ignore", invalid="ignore"):
+            with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
                 xint = x1[ei] + (py - y1[ei]) * (x2[ei] - x1[ei]) / np.where(y2[ei] == y1[ei], 1e-300, y2[ei] - y1[ei])
             inside[p] = (np.count_nonzero(cross & (px < xint), axis=1) % 2) == 1
     return inside
@@ -266,6 +266,8 @@ class Nest:
     constraints: list = field(default_factory=list)    # LineLayers kept as mesh edges (fixed points)
     weirs: list = field(default_factory=list)          # (LineLayer, crest elevation, width m[, spacing m])
     enabled: bool = True
+    globe: bool = False                    # the whole globe (first nest only; oceanmeshstudio.globe)
+    south: float | None = None             # with globe: nothing is meshed south of this latitude (default -89)
     transition: dict | None = None         # into the coarser nests: mode, width, power, rate (edgefx.transition_of)
 
 
@@ -290,7 +292,7 @@ SDF_BLOCK = 250_000                      # points per block of a signed distance
 class Domain:
     """The combined meshing domain of one or more nests, in a local transverse Mercator projection."""
 
-    def __init__(self, nests, invert=False, progress=None, max_cells=12_000_000, need_dem=False):
+    def __init__(self, nests, invert=False, progress=None, max_cells=12_000_000, need_dem=False, proj=None):
         t0 = time.time()
         say_cb = progress or (lambda msg: None)
         self._weir_tree = None                            # made at the first use of sdf
@@ -308,10 +310,11 @@ class Domain:
         self.invert = bool(invert)
         self.notes = []
         # projection centred on the outermost nest
-        first = nests[0]
-        ll = self._extent_points(first)
-        lo, hi = ll.min(axis=0), ll.max(axis=0)
-        self.proj = TransverseMercator(float((lo[0] + hi[0]) / 2))
+        self.proj = proj
+        if proj is None:
+            ll = self._extent_points(nests[0])
+            lo, hi = ll.min(axis=0), ll.max(axis=0)
+            self.proj = TransverseMercator(float((lo[0] + hi[0]) / 2))
         self.h0 = min(n.h0 for n in nests)
         self.data = []
         for k, n in enumerate(nests):
@@ -343,6 +346,8 @@ class Domain:
     # -- preparation
     @staticmethod
     def _extent_points(n: Nest):
+        if n.globe:
+            return np.array([[-180.0, -89.0], [180.0, 89.0]])
         if n.outline:
             return np.vstack(n.outline)
         pts = [p for L in n.shorelines for p in L.parts if len(p)]
@@ -380,6 +385,8 @@ class Domain:
         ey = np.r_[np.full(65, box[1]), box[1] + t * (box[3] - box[1]), np.full(65, box[3]), box[3] - t * (box[3] - box[1])]
         llb = self.proj.inverse(ex, ey)
         lbox = (llb[:, 0].min() - 0.25, llb[:, 1].min() - 0.25, llb[:, 0].max() + 0.25, llb[:, 1].max() + 0.25)
+        if not isinstance(self.proj, TransverseMercator):     # part of a whole-globe domain: its shorelines are cut to it already
+            lbox = (-1e4, -91.0, 1e4, 91.0)
         t_shore = time.time()
         n_clipped = 0
         if n.source != "dem":

@@ -9,11 +9,12 @@ import re
 
 import numpy as np
 
-MAX_LAT = 85.05112878
+MAX_LAT = 85.05112878          # where web map tiles end
+POLE_LAT = 89.9               # the farthest place drawn on the map's plane, which cannot reach a pole
 
 
 def lonlat_to_merc(lon, lat):
-    lat = np.clip(lat, -MAX_LAT, MAX_LAT)
+    lat = np.clip(lat, -POLE_LAT, POLE_LAT)
     x = (np.asarray(lon) + 180.0) / 360.0
     s = np.sin(np.radians(lat))
     y = 0.5 - np.log((1 + s) / (1 - s)) / (4 * math.pi)

@@ -51,19 +51,27 @@ def select_elements(mesh: Mesh, polygon=None, bbox=None, elements=None, nodes=No
         x, y = mesh.xy[:, 0], mesh.xy[:, 1]
         nodes = np.flatnonzero((x >= x0) & (x <= x1) & (y >= y0) & (y <= y1))
         return mesh.ring_elements(nodes, 1) if len(nodes) else np.zeros(0, np.int64)
-    if polygon is not None:
+    if polygon is not None and mesh.geographic and mesh.crosses:         # the same place has two longitudes
+        poly = np.asarray(polygon, float)
+        lo, hi = poly.min(0), poly.max(0)
+        c = mesh.centroids()
+        for turn in (-360.0, 0.0, 360.0):
+            s = np.flatnonzero((c[:, 0] + turn >= lo[0]) & (c[:, 0] + turn <= hi[0]) & (c[:, 1] >= lo[1]) & (c[:, 1] <= hi[1]))
+            if len(s):
+                mask[s[points_in_polygon(c[s] + [turn, 0.0], poly)]] = True
+    elif polygon is not None:
         poly = np.asarray(polygon, float)
         lo, hi = poly.min(0), poly.max(0)
         cand = candidates(lo[0], lo[1], hi[0], hi[1])
         if len(cand):
-            mask[cand[points_in_polygon(mesh.xy[mesh.tri[cand]].mean(axis=1), poly)]] = True
+            mask[cand[points_in_polygon(mesh.corners(cand).mean(axis=1), poly)]] = True
         if not mask.any():                  # polygon smaller than the elements around it: full test
             mask |= points_in_polygon(mesh.centroids(), poly)
     if bbox is not None:
         x0, y0, x1, y1 = bbox
         cand = candidates(x0, y0, x1, y1)
         if len(cand):
-            c = mesh.xy[mesh.tri[cand]].mean(axis=1)
+            c = mesh.corners(cand).mean(axis=1)
             mask[cand[(c[:, 0] >= x0) & (c[:, 0] <= x1) & (c[:, 1] >= y0) & (c[:, 1] <= y1)]] = True
     if elements is not None:
         e = np.asarray(elements)

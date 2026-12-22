@@ -15,7 +15,7 @@ import numpy as np
 from scipy.spatial import Delaunay, cKDTree
 
 from .domain import inpoly, ring_edges
-from .mesh import Mesh, TransverseMercator
+from .mesh import Mesh, TransverseMercator, plane_for
 from .operators import _quality, delete_elements, OpResult
 from .patch import points_in_polygon
 
@@ -78,7 +78,7 @@ def boundary_graded_size(base_size, pfix, bedges, g=0.2):
 
 def _frame(mesh: Mesh):
     if mesh.geographic:
-        proj = TransverseMercator.centred_on(mesh.xy[:, 0])
+        proj = plane_for(mesh.xy)
         return proj, proj.forward(mesh.xy[:, 0], mesh.xy[:, 1])
     return None, mesh.xy.copy()
 
@@ -286,7 +286,7 @@ def remesh_patch(mesh: Mesh, polygon_lonlat=None, elements=None, h=None, itmax=6
     weir are left alone; constraint segments inside the area stay element edges."""
     proj, P = _frame(mesh)
     if elements is None:
-        cen = mesh.xy[mesh.tri].mean(axis=1)
+        cen = mesh.centroids()
         elements = np.flatnonzero(points_in_polygon(cen, np.asarray(polygon_lonlat, float)))
     elements = np.asarray(elements)
     wn = _weir_nodes(mesh)
@@ -690,7 +690,7 @@ def _stitch_fill(mesh: Mesh, proj, keep_elems, fixed_g, p, t):
 
 def extract(mesh: Mesh, polygon_lonlat, keep="inside") -> OpResult:
     """Keep only the elements whose centres are inside (or outside) the polygon."""
-    cen = mesh.xy[mesh.tri].mean(axis=1)
+    cen = mesh.centroids()
     ins = points_in_polygon(cen, np.asarray(polygon_lonlat, float))
     drop = np.flatnonzero(~ins if keep == "inside" else ins)
     if len(drop) == 0:
@@ -704,7 +704,7 @@ MERGE_DEFAULTS = {"gap": 3.0, "width_m": None, "lock": 2.0, "lock_m": None, "gra
 
 
 def _merge_frame(base, insert):
-    proj = TransverseMercator.centred_on(np.r_[base.xy[:, 0], insert.xy[:, 0]]) if base.geographic else None
+    proj = plane_for(np.vstack([base.xy, insert.xy])) if base.geographic else None
     fwd = (lambda xy: proj.forward(xy[:, 0], xy[:, 1])) if proj else (lambda xy: np.asarray(xy, float).copy())
     return proj, fwd
 

@@ -160,6 +160,34 @@ def weir_report(mesh, domain, weirs=None):
     return out
 
 
+def first_points(domain, size, rng, init="random", max_nodes=8_000_000):
+    """Points to start from: Poisson numbers per grid cell of each nest's own region, or a lattice fitted to the sizes."""
+    pts = []
+    for k, (Dk, N) in enumerate(zip(domain.data, size.nests)):
+        G = Dk.grid
+        own = Dk.region & Dk.mask
+        if k + 1 < len(domain.data):
+            P = G.points()
+            own &= ~(domain.nest_of(P).reshape(G.shape) > k)
+        Hp = N.H * G.scale_factor()
+        if init == "lattice":
+            q = _lattice_points(G, Hp.astype(float), own, rng)
+            if len(q) + sum(len(x) for x in pts) > max_nodes:
+                raise ValueError(f"more than {max_nodes:,} nodes would be generated; raise h0 or max_el")
+            pts.append(q)
+            continue
+        lam = G.dx ** 2 / (Hp.astype(float) ** 2 * math.sqrt(3) / 2)
+        lam = np.where(own, lam, 0)
+        counts = rng.poisson(lam.ravel())
+        total = int(counts.sum())
+        if total + sum(len(q) for q in pts) > max_nodes:
+            raise ValueError(f"more than {max_nodes:,} nodes would be generated; raise h0 or max_el")
+        cell = np.repeat(np.arange(counts.size), counts)
+        ii, jj = np.divmod(cell, G.nx)
+        pts.append(np.c_[G.x0 + (jj + rng.random(total) - 0.5) * G.dx, G.y0 + (ii + rng.random(total) - 0.5) * G.dx])
+    return np.vstack(pts)
+
+
 def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qual_tol=0.85, progress=None,
              clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="random", step=0.2,
              on_iteration=None):
@@ -223,30 +251,8 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
             cseg = remap[cseg[ok]]
         pf, ptag, pord = pf[keep], ptag[keep], pord[keep]
     nfix = len(pf)
-    # ---- initial points: Poisson numbers per grid cell of each nest's own region
-    pts = []
-    for k, (Dk, N) in enumerate(zip(domain.data, size.nests)):
-        G = Dk.grid
-        own = Dk.region & Dk.mask
-        if k + 1 < len(domain.data):
-            P = G.points()
-            own &= ~(domain.nest_of(P).reshape(G.shape) > k)
-        Hp = N.H * G.scale_factor()
-        if init == "lattice":
-            q = _lattice_points(G, Hp.astype(float), own, rng)
-            if len(q) + sum(len(x) for x in pts) > max_nodes:
-                raise ValueError(f"more than {max_nodes:,} nodes would be generated; raise h0 or max_el")
-            pts.append(q)
-            continue
-        lam = G.dx ** 2 / (Hp.astype(float) ** 2 * math.sqrt(3) / 2)
-        lam = np.where(own, lam, 0)
-        counts = rng.poisson(lam.ravel())
-        total = int(counts.sum())
-        if total + sum(len(q) for q in pts) > max_nodes:
-            raise ValueError(f"more than {max_nodes:,} nodes would be generated; raise h0 or max_el")
-        cell = np.repeat(np.arange(counts.size), counts)
-        ii, jj = np.divmod(cell, G.nx)
-        pts.append(np.c_[G.x0 + (jj + rng.random(total) - 0.5) * G.dx, G.y0 + (ii + rng.random(total) - 0.5) * G.dx])
+    # ---- initial points
+    pts = [domain.first_points(size, rng, init, max_nodes) if hasattr(domain, "first_points") else first_points(domain, size, rng, init, max_nodes)]
     p = np.vstack([pf] + pts)
     geps = 1e-3 * h0
     d0 = domain.sdf(p[nfix:])
