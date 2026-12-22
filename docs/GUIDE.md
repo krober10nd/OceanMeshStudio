@@ -950,8 +950,8 @@ A mesh of 4.6 million nodes and 9.2 million elements on the same computer, secon
 | Step | Before | Now, 1 core | Now, 2 cores |
 |---|---|---|---|
 | Read `fort.14` (524 MB) | 13.7 | 5.3 | 3.0 |
-| Check it and make it ready to draw | 32.7 | 10.2 | 7.2 |
-| Check again, with a time step | 19.3 | 4.8 | 3.6 |
+| Check it and make it ready to draw | 32.7 | 12.5 | 8.6 |
+| Check again, with a time step | 19.3 | 6.6 | 4.1 |
 | Bilinear depths at all nodes | 3.5 | 2.0 | 1.4 |
 | Depths by cell averages at all nodes | 11.6 | 5.4 | 4.3 |
 | Save `fort.14` | 17.3 | 3.7 | 2.5 |
