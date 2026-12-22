@@ -101,13 +101,12 @@ No GDAL, CGAL, MATLAB or compiler is needed. netCDF-4 grids such as SRTM15+ and 
 
 ## Install and run
 
-Download the wheel (`.whl`) from the [latest release](https://github.com/krober10nd/OceanMeshStudio/releases/latest) and install it with
-`pip install <the file>`, or install from a copy of this repository:
-
 ```
-pip install .
+pip install https://github.com/krober10nd/OceanMeshStudio/archive/refs/heads/main.zip
 oceanmeshstudio
 ```
+
+Or, in a copy of this repository, `pip install .` in place of the first line.
 
 Your browser opens the viewer. Open a mesh from **File**, or start one with **Add data** or
 **File ▾ Example region: ECGC**. Press **?** for the keyboard shortcuts. To start with a mesh:
