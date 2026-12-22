@@ -4,7 +4,13 @@
 triangular meshes with the OceanMesh2D sizing functions, then walks you through every problem area and
 fixes the obvious ones for you. It runs on your own computer and needs only Python, numpy and scipy.
 
-## New: meshes on the sphere, the whole globe, and nests that join smoothly
+## New in version 1.7
+
+- **The whole globe in one mesh**, shown on a sphere you can turn, with nests that join as smoothly as you choose
+- **Better elements by themselves**: six neighbours at about nine in ten interior nodes
+- **Problem areas fixed together**: 247 areas in about 12 seconds instead of 3 minutes, on 2 processor cores
+- **Made for large meshes**: 4.6 million nodes read, checked and ready to draw in about 12 seconds
+- **Weirs and rivers**: weirs as real internal boundaries, and river discharge written to fort.20
 
 ![One mesh, four views: the world ocean on the sphere, the north-west Atlantic, Long Island and New Jersey, and New York Harbor](docs/sphere_view.png)
 
@@ -43,14 +49,20 @@ an element can be left out, with the shoreline exact everywhere else.
 - **Build a mesh**: shorelines, a domain you draw (boxes you can rotate, edges you can bow into arcs) and
   nested finer regions; distance, feature size, wavelength, slope and channel sizing; gradation and a
   Courant number limit; lines kept as mesh edges; boundary conditions made for you.
+- **Put in weirs**: two faces of paired nodes with no element between them, however narrow the weir; crossings and sharp
+  bends are found, with suggested repairs.
 - **Even out the connections**: six neighbours at about nine in ten interior nodes, by itself after generation or on any mesh you open.
 - **Fix it with the automated walkthrough**: problem areas are visited worst first, each change is shown
   before and after, and changes that are clearly safe can be kept automatically (see below).
+- **Mend narrow channels**: where a channel is one element wide, refine it so that it can carry flow, or delete it; or leave out
+  water too narrow for an element from the start.
+- **Work on large meshes**: an edit touches only its surroundings, so a mesh of millions of nodes stays quick to work on.
+  All your processor cores are used, or as many as you choose, and the mesh is the same whatever the number.
 - **Estimate it first**: how many nodes a design will have, in seconds, before building it.
 - **Check your data**: shorelines and outlines checked for meshing (crossings, gaps, spikes, specks), fixed
-  copies, point editing, and saving as shapefile or GeoJSON.
+  copies, editing points one by one or as a group, and saving as shapefile or GeoJSON.
 - **Finish it**: interpolate topography and bathymetry from a stack of elevation models (coarsest to
-  finest, the finest winning, nothing mosaicked), set boundaries by clicking, remesh or extract regions,
+  finest, the finest winning, nothing mosaicked), set or delete boundaries by clicking, remesh or extract regions,
   nest finished meshes into a parent with blend zones you see and drag on the map, project to any
   coordinate system, and save as ADCIRC (Advanced Circulation model) `fort.14`, SCHISM `hgrid.gr3`,
   WAVEWATCH III `.msh` or SMS (Surface-water Modeling System) `.2dm`.
@@ -58,7 +70,8 @@ an element can be left out, with the shoreline exact everywhere else.
 - **Set up the run**: ADCIRC nodal attributes (fort.13) from defaults, polygons, rasters or land cover
   (Manning's n, canopy, directional wind roughness; NLCD, C-CAP, ESA WorldCover or your own table, shown
   and editable), and run control (fort.15) with tides from TPXO and hurricane winds (a parametric vortex
-  from a best track, or Oceanweather wind files).
+  from a best track, or Oceanweather wind files). River discharge, constant or as a time series, is shared over each river's
+  nodes and written to fort.20.
 
 ## The automated walkthrough
 
@@ -87,6 +100,9 @@ of a 113,000-node mesh in about 12 seconds on 2 cores.
 No GDAL, CGAL, MATLAB or compiler is needed. netCDF-4 grids such as SRTM15+ and GEBCO are read with numpy alone.
 
 ## Install and run
+
+Download the wheel (`.whl`) from the [latest release](https://github.com/krober10nd/OceanMeshStudio/releases/latest) and install it with
+`pip install <the file>`, or install from a copy of this repository:
 
 ```
 pip install .
