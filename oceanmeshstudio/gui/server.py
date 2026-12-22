@@ -547,7 +547,11 @@ class State(LocalEdits):
             return {**base, "title": "no mesh yet", "path": "", "nodes": 0, "elements": 0, "chunks": [], "counts": {},
                     "bbox": None, "has_depth": False, "geographic": True, "utm": self.utm, "summary": None}
         lo, hi = self.merc.min(0), self.merc.max(0)
+        crs = self.view.crs
+        plane = crs is not None and crs.kind not in ("geographic", "webmercator")
         return {**base,
+            "map_key": f"mesh:{self.view.utm}" if plane else None, "map_label": crs.label if plane else None,
+            "whole_globe": bool(m.geographic and m.crosses and hi[0] - lo[0] > 0.95),
             "title": m.title, "path": str(self.path), "nodes": m.n_nodes, "elements": m.n_elems, "version": self.version,
             "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries),
             "geographic": bool(m.geographic), "georeferenced": bool(self.view.georef), "utm": self.view.utm,
@@ -1169,6 +1173,28 @@ class State(LocalEdits):
             self.version += 1
             return {"ok": True, "message": f"The mesh's coordinates are in {view.crs.label}" if view.crs else
                     "Coordinate system cleared"}
+
+    def map_plane(self):
+        """The plane of the mesh's own coordinate system, for a map laid out in it: a table of it round the mesh."""
+        from ..crs import plane_table
+        v = self.view
+        if self.mesh is None or v.geographic or v.crs is None:
+            return {"ok": False}
+        lo, hi = self.merc.min(axis=0), self.merc.max(axis=0)
+        t = plane_table(v.crs, (float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])))
+        if t is None:
+            return {"ok": False}
+        return {"ok": True, "key": f"mesh:{v.utm}", "label": v.crs.label, "n": t[1].shape[0], "box": list(t[0]),
+                "xy": base64.b64encode(np.ascontiguousarray(t[1], "<f8").tobytes()).decode()}
+
+    def _round_the_globe(self, req):
+        """A click on a map that goes round the pole may name a place by its other longitude: put it on the mesh's side."""
+        x = req.get("x")
+        if self.mesh is not None and self.mesh.geographic and isinstance(x, (int, float)) and len(self.merc):
+            lo, hi = float(self.merc[:, 0].min()), float(self.merc[:, 0].max())
+            for t in (1.0, -1.0):
+                if not lo - 1e-6 <= x <= hi + 1e-6 and lo <= x + t <= hi:
+                    req["x"] = x + t
 
     def crs_info(self):
         from ..crs import BUILTIN_EXAMPLES, _pyproj
@@ -5491,6 +5517,9 @@ def make_handler(state: State):
                 if parts[:2] == ["api", "meta"]:
                     with state.lock:
                         return self._json(state.meta())
+                if parts[:2] == ["api", "map_plane"]:
+                    with state.lock:
+                        return self._json(state.map_plane())
                 if parts[:2] == ["api", "issues"]:
                     cats = q["cats"].split(",") if q.get("cats") else None
                     with state.lock:
@@ -5564,6 +5593,8 @@ def make_handler(state: State):
                 req = json.loads(self.rfile.read(n) or b"{}")
                 path = urlparse(self.path).path
                 self._post_path, self._post_req = path, req
+                if "x" in req:
+                    state._round_the_globe(req)
                 if path == "/api/cancel":                   # answered at once: the action itself is on another thread
                     running = bool(state.job and state.job.get("running"))
                     if req.get("after_iteration"):

@@ -461,7 +461,7 @@ class GlobalDomain:
 
     def lonlat_box(self):
         """What a picture of the domain shows (Mercator cannot reach the poles)."""
-        return np.array([-180.0, max(self.limit, -84.0)]), np.array([180.0, 84.5])
+        return np.array([-180.0, max(self.limit, -89.0)]), np.array([180.0, 89.0])
 
     def _segments(self):
         if self._A is None:

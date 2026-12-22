@@ -436,3 +436,36 @@ def test_part_j_walkthrough_on_a_large_mesh():
 def test_narrow_channels():
     from test_channels import bay, served
     run_part("channels", served(bay()))
+
+
+def test_part_k_whole_globe_and_projections(monkeypatch, tmp_path):
+    import numpy as np
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio import globe
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.gui.server import State
+    from test_globe import world
+    monkeypatch.setattr(globe, "PAUSE_H0", 300e3)              # a coarse mesh stands in for one below 4 km
+    monkeypatch.setenv("OUT_DIR", str(tmp_path))
+    s = State(None, None)
+    s._register_layer(world(), role="shoreline")
+    s._register_layer(G.LineLayer("box", "", CRS.geographic(), [np.array([[165, -5], [200, -5], [200, 20], [165, 20], [165, -5.0]])], [True]), role="domain")
+    run_part("globe", s)
+
+
+def test_part_k_map_in_the_coordinate_system_of_the_mesh():
+    import json
+    import numpy as np
+    from oceanmeshstudio.crs import CRS, lonlat_to_merc
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.mesh import Mesh
+    from oceanmeshstudio.synthetic import coastal_mesh
+    m = coastal_mesh(3000, seed=4, defects=False)
+    xy = m.xy - m.xy.mean(axis=0)
+    if m.geographic:
+        xy = xy * 1e5
+    crs = CRS.parse("utm 18N")                                    # well off its middle, where its north is turned on the web map
+    s = State(Mesh(xy + [250e3, 4.5e6], m.tri, dict(m.node_attrs), dict(m.elem_attrs), m.boundaries, geographic=False), None, utm="utm 18N")
+    X, Y = np.meshgrid([200e3, 250e3, 300e3], [4.45e6, 4.5e6, 4.55e6])
+    ll = crs.to_lonlat(X.ravel(), Y.ravel())
+    run_part("own_projection", s, {"PTS": json.dumps(lonlat_to_merc(ll[:, 0], ll[:, 1]).tolist())})
