@@ -41,7 +41,7 @@ Guiding principle: everything is done in the visual viewer; the command line and
   `post()`, `busy()`, `toast()`, `logLine()`, `openBrowser()` (file dialog, `FILE_KINDS` on the server).
 
 ### Testing Strategy
-- `python -m pytest -q` (532 tests, about 12 minutes). Each feature gets library tests and a `State` (server) test.
+- `python -m pytest -q` (534 tests, about 12 minutes). Each feature gets library tests and a `State` (server) test.
 - Numerics are checked against references: Snyder's worked examples (projections), an exact copy of
   ADCIRCModules' loop (directional wind roughness), TideFac's published values (tidal factors).
 - Viewer checks: headless Chrome through Playwright (`/opt/npm-tools/node_modules/playwright`,
@@ -49,11 +49,12 @@ Guiding principle: everything is done in the visual viewer; the command line and
   `tests/test_gui_browser.py` serves a `State` on a free port and runs `tests/browser/<part>.js` through
   `tests/browser/harness.js` (page errors fail the test; FAIL_SHOT=path saves a screenshot on failure).
   `docs/tools/ecgc_screenshots.js` retakes the guide's pictures on the ECGC example.
-- CI: `.github/workflows/tests.yml` (Ubuntu 3.9 and 3.13, macOS, Windows).
+- CI: `.github/workflows/tests.yml` (Ubuntu 3.9 and 3.13, macOS, Windows; without browser checks). Look at its result after a push:
+  `gh api repos/krober10nd/OceanMeshStudio/commits/<sha>/check-runs`. A run here is one platform only.
 
 ### Git Workflow
 - `main` is protected (ruleset: pull request with code-owner approval; Keith bypasses as admin;
-  `.github/CODEOWNERS` = @krober10nd). Work on a feature branch (`dev-v1.6` now) and merge by pull request.
+  `.github/CODEOWNERS` = @krober10nd). Work on a feature branch (`dev-v1.7` now) and merge by pull request.
 - Commits authored "Keith Roberts <krober10nd@users.noreply.github.com>". One commit per feature with tests
   and guide text. Releases are made by Keith on the GitHub release page (not possible from Claude sessions).
 - Spec-driven: changes are proposed in `openspec/changes/<id>/` before building (see `openspec/AGENTS.md`); a batch of
@@ -63,7 +64,7 @@ Guiding principle: everything is done in the visual viewer; the command line and
 - OceanMesh2D concepts: h0 (minimum element size), nests (multiscale), size functions (distance, feature
   size, wavelength, slope, channels), gradation, Courant limit, high-fidelity constraints, fort.14/13/15.
 - Reference example: OceanMesh2D Example 3, US East Coast and Gulf of Mexico (ECGC): 1 km to 50 km outer,
-  30 m New York inset; 81,657 nodes in about 42 s on 2 cores. Used for every picture in the docs.
+  30 m New York inset; about 113,000 nodes in about 80 s on 2 cores (gradation 0.2). Used for the viewer's pictures.
 
 ## Important Constraints
 - Dependencies: numpy and scipy only (everything else optional and detected at run time).

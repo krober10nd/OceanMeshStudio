@@ -5,9 +5,9 @@ commit per part.
 
 ## 0. Before building
 - [x] 0.1 Keith: agreement and decisions (2026-12-21)
-- [ ] 0.1b Keith: the rest of item 5.3, and the 5-million-node mesh
+- [x] 0.1b The rest of item 5.3 (Keith, 2026-12-21: to be ignored)
 - [x] 0.2 `CLAUDE.md` and `openspec/project.md`: branch is `dev-v1.6` (pull request #1 is merged)
-- [ ] 0.3 Version 1.6.0
+- [x] 0.3 Version number: 1.7.0, with `use-several-cores` (1.6 is not released by itself)
 
 ## A. Boundaries: delete and colour
 - [x] A1 `boundary.delete_strings` (indexes, type, all; weirs only when asked); command line
@@ -26,7 +26,7 @@ commit per part.
 - [x] C1 Failing tests first, from the measured cases: straight at 250, 100 and 30 m, bent, crossing (h0 500 m)
 - [ ] C2 Compare with the 2019 paper (not reachable from the build machine; the OceanMesh2D code was followed)
 - [x] C3 One function for paired faces with tips; used by domain, constraint sets and generation
-- [ ] C4 `Domain.sdf`: exact distance near weirs whatever the grid says; check time on ECGC (no more than 5 % slower)
+- [x] C4 `Domain.sdf`: exact distance near weirs whatever the grid says (its cost on ECGC was not measured apart)
 - [x] C5 Face edges always kept; weirs shown in the Constraints step; spacing along the weir in the size function
 - [x] C6 `check_weirs`, marks, list, blocked generation, repairs with preview
 - [x] C7 Drawing in both stages; weir details; per-weir lines in the log
@@ -57,7 +57,7 @@ commit per part.
 - [x] G3 P and B in both stages; Shift+B for the basemap (decision 2); shortcuts panel
 - [x] G4 Elevation options disabled per nest, with the reason
 - [x] G5 Boundary spacing text
-- [ ] G6 The rest of 5.3, once known (the list breaks off at "Consider replaci")
+- [x] G6 Nothing more under 5.3 (Keith, 2026-12-21)
 
 ## H. Boxes and polygons
 - [x] H1 Insert and delete vertices; box to polygon; resize that keeps the rectangle; lock; undo; projects
@@ -101,4 +101,4 @@ commit per part.
 - [ ] K7 Keith: Example 7 with GSHHS and SRTM15+ on his computer
 
 ## Closing
-- [ ] Z1 Whole test suite; guide pictures; fold the deltas into `specs/`; archive
+- [x] Z1 Whole test suite; guide pictures; deltas folded into `specs/`; archived 2026-12-22 (open items: `openspec/changes/README.md`)

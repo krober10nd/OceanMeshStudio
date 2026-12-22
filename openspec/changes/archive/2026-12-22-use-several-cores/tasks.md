@@ -28,4 +28,10 @@
 - [x] D5 Global domains with every GSHHS polygon: 66 s to 7 s
 - [x] D6 Fixed: an area put back into a large mesh could turn elements over, when new nodes got the numbers of an old element
 - [x] D7 Pictures of the front page from real data, made by scripts
+- [x] D9 Longitude/latitude elements measured on the sphere: checks of a part and of the whole agree on whole-globe meshes
+- [x] D10 Patches start with more points, so their elements have the size asked for
 - [x] D8 Version number 1.7.0 (1.6 is not released by itself)
+
+## Closing
+- [x] Z1 Tests on Windows, macOS and Linux (they had failed on GitHub since 1.5 for the reasons in D9 and D10 and two test-only ones)
+- [x] Z2 Deltas folded into `specs/`; archived 2026-12-22 (open items: `openspec/changes/README.md`)

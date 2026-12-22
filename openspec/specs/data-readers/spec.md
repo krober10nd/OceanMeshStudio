@@ -78,3 +78,17 @@ uncompressed files over 1 GB when imagecodecs is not installed. The command line
 - **WHEN** a fast copy of an LZW GeoTIFF is made and a 2,000 x 2,000 window is read at full resolution
 - **THEN** the values equal those of the original, and the read is at least twice as fast as from the original with
   the built-in decoder (3.7 times on the 2-core test machine)
+
+### Requirement: Bilinear by default
+Putting elevation on mesh nodes SHALL use bilinear interpolation unless cell averaging is chosen, in the viewer, the
+command line and Python. When the median element is more than 4 elevation cells wide, the panel SHALL say that bilinear
+skips what lies between nodes and offer cell averaging. The method used SHALL be recorded in the mesh's history. A
+project SHALL keep the method it was saved with.
+
+#### Scenario: Default
+- **WHEN** Interpolate bathymetry is opened in a new session, or `grid_data` is called with no method
+- **THEN** the method is bilinear
+
+#### Scenario: Coarse mesh on a fine model
+- **WHEN** a mesh with 1 km elements is given a 30 m elevation model
+- **THEN** the panel shows the note and the offer, and still uses bilinear unless it is changed

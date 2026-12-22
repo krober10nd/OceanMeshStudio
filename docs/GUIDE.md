@@ -914,6 +914,9 @@ does not follow the mesh size function.
 | Courant number, time step &times; (&radic;(g&middot;h) + &radic;(g/h)) / shortest edge (as OceanMesh2D `CalcCFL`) | warning | above 0.7, when a time step is given |
 | Depth slope; node not used by any element | warning | slope when a limit is given |
 
+Elements of a mesh in longitude and latitude are measured on the sphere itself, not on a flat map. So an element of a whole-globe mesh has the
+same quality, angles and area wherever it lies, and a check of a part gives the same as a check of the whole.
+
 ## 7. Speed and memory (measured)
 
 ### Using several processor cores
@@ -1017,7 +1020,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/index.html
-tests/      python -m pytest -q   (532 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (534 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```
