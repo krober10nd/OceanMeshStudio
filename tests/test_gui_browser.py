@@ -410,3 +410,19 @@ def test_transitions_between_nests(tmp_path):
         st._register_layer(LineLayer(name, "", CRS.geographic(), [ring], [True]), role="domain")
     st._register_layer(COAST, role="shoreline")
     run_part("transitions", st, {"PROJ": str(tmp_path / "p.om2c")})
+
+
+def test_part_j_walkthrough_on_a_large_mesh():
+    import numpy as np
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.synthetic import coastal_mesh
+    m = coastal_mesh(9000, seed=4, defects=False)
+    rng = np.random.default_rng(1)
+    v = rng.choice(np.flatnonzero(~m.locked_nodes()), 40, replace=False)
+    size = np.sqrt(np.abs(m.signed_area()).mean()) / (111000 if m.geographic else 1)
+    m.xy[v] += rng.uniform(-0.5, 0.5, (40, 2)) * size
+    s = State(m, None, leaf=600)
+    s.local_from = 0                                   # every edit takes the way of a large mesh
+    s._hook()
+    run_part("large_walk", s)
+    assert s.undo and all(hasattr(u[0], "elem_moves") for u in s.undo)

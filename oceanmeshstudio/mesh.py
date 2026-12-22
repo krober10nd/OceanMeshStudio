@@ -22,6 +22,7 @@ import numpy as np
 from scipy import sparse
 
 EARTH_RADIUS = 6378137.0
+WORK_ATTR = "_work"       # node attribute of a work area: 1 + the node's number in the full mesh, 0 for new nodes
 ORIGIN_ATTR = "_origin"   # node attribute: index of the node in the mesh the planar copy was made from
 INTERFACE_ATTR = "_interface"   # node attribute of patches: node also belongs to elements outside the patch
 
@@ -80,10 +81,11 @@ class BoundaryString:
     extra: list | None = None       # per-node trailing columns kept as text (weir pairs, barrier heights)
     back: np.ndarray | None = None  # weir back-face nodes paired with `nodes` (ADCIRC types 4, 24, 5, 25)
     flow: dict | None = None        # a river's discharge (rivers.make_flow); never changed in place
+    tag: int | None = None          # in a work area: which piece of the full mesh's strings this is
 
     def copy(self):
         return BoundaryString(self.kind, self.nodes.copy(), self.ibtype, None if self.extra is None else list(self.extra),
-                              flow=self.flow, back=None if self.back is None else self.back.copy())
+                              flow=self.flow, tag=self.tag, back=None if self.back is None else self.back.copy())
 
     def all_nodes(self):
         return self.nodes if self.back is None else np.r_[self.nodes, self.back]
@@ -267,6 +269,17 @@ class Mesh:
 
     def ring_elements(self, nodes, rings=1):
         """Elements within `rings` node rings of the given nodes (local, no whole-mesh work)."""
+        near = getattr(self, "near", None)                   # a quicker way to them, set by the viewer on large meshes
+        if near is not None and "vtoe" not in self._cache:
+            nodes, es = np.asarray(nodes, np.int64), np.zeros(0, np.int64)
+            for _ in range(rings):
+                es = near(nodes)
+                nodes = self.tri[es]
+            return es
+        return self.ring_elements_all(nodes, rings)
+
+    def ring_elements_all(self, nodes, rings=1):
+        """ring_elements through the index of the whole mesh."""
         ptr, el = self.node_elems
         nodes = np.unique(np.asarray(nodes, np.int64))
         es = np.zeros(0, np.int64)
@@ -441,6 +454,12 @@ class Mesh:
         return m
 
     def elems_of_nodes(self, node_mask):
+        if getattr(self, "near", None) is not None:
+            v = np.flatnonzero(node_mask)
+            if len(v) < self.n_nodes // 8:
+                out = np.zeros(self.n_elems, bool)
+                out[self.near(v)] = True
+                return out
         return node_mask[self.tri].any(axis=1)
 
     # -- derivation (all operators build new meshes through this)
@@ -473,6 +492,8 @@ class Mesh:
         if ORIGIN_ATTR in node_attrs:
             single = (valid.sum(axis=1) == 1)
             node_attrs[ORIGIN_ATTR] = np.where(single, self.node_attrs[ORIGIN_ATTR][np.maximum(src0, 0)], -1)
+        if WORK_ATTR in node_attrs:
+            node_attrs[WORK_ATTR] = np.where(valid.sum(axis=1) == 1, self.node_attrs[WORK_ATTR][np.maximum(src0, 0)], 0)
         elem_src = np.asarray(elem_src, np.int64)
         elem_attrs = {k: v[np.maximum(elem_src, 0)] for k, v in self.elem_attrs.items()}
         single = valid.sum(axis=1) == 1

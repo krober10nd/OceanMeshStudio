@@ -278,6 +278,15 @@ elements, software rendering) a frame while panning, zooming or hovering takes a
 only the redraw after stopping takes the full time. Values and edge lengths inside elements are asked for only
 when few enough elements are in view.
 
+**Editing large meshes.** Above 150,000 elements, every hand edit, every operator on a selected area and every step of the
+walkthrough is worked out on a small piece of mesh around it, and only what changed goes back into the full mesh. There
+is nothing to switch on. Undo keeps the last 50 edits. On a mesh of 4.6 million nodes (9.2 million elements, 2 cores), *Improve
+here* shows its result for review in about 1 s, *Keep* takes about 0.4 s and *Undo* about 0.9 s; adding, moving or deleting a
+node or element takes about 1 s with the page brought up to date. The problems listed are always those a check of the
+whole mesh would find. Some things still take the whole mesh, and tens of seconds at this size: opening it, the
+**Patch** tool, a change of thresholds, operations on the whole mesh, and a deletion that may have cut the mesh in two. On a large mesh,
+deleting removes elements left hanging by one edge only near the deletion.
+
 **Contours.** An elevation model's details (&#8943;) draw isocontours at the levels you give (one, a list such as
 *0, -20, -50, -200*, or *from:to:step*), in a colour and width you choose, labelled with their levels along the
 lines; the result is a line layer, which can also be given the role *constraint*. Any line layer's colour and

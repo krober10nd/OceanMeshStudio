@@ -71,10 +71,11 @@ commit per part.
 ## J. Large meshes
 - [x] J0 `tests/tools/large_mesh.py`: a synthetic coast with 190 islands, 4.6 million nodes and 9.2 million elements in
       under 2 minutes, standing in for Keith's mesh
-- [ ] J1 Profile opening, one edit, one patch and panning at 5 million nodes (synthetic, then Keith's); record in design
-- [ ] J2 `workarea.py`: take, put back, local checks and tiles; exact round trip
-- [ ] J3 Undo by changed parts; memory measured over 50 edits
-- [ ] J4 Work here, Next area, visited map; walkthrough inside an area
+- [x] J1 Profile opening, one edit, one patch and a walkthrough step on the synthetic mesh; recorded in design
+- [x] J2 `workarea.py` and `gui/localedit.py`: take, put back, local checks and tiles; exact round trip
+- [x] J3 Undo by changed parts; memory measured over 50 edits
+- [x] J4 The walkthrough and hand edits use it by themselves (in place of Work here, Next area and a visited map)
+- [ ] J6 The Patch tool the same way
 - [ ] J5 Timings on Keith's mesh and computer
 
 ## K. Global meshes

@@ -17,26 +17,28 @@ where an element would be inverted, SHALL be refused with the reason. One node i
 - **WHEN** a node is added on an edge of an island boundary
 - **THEN** the island boundary has 1 more node, in order, and keeps its type
 
-### Requirement: Work on part of a large mesh
-For large meshes the system SHALL let the user work on the part in view: **Work here** takes the elements in view (up to
-200,000) as the work area, in which every editing, patch and improvement tool and the walkthrough act. **Next area**, or
-panning or zooming and pressing Work here again, puts the changes back into the full mesh and opens the new view. The rim
-of the area SHALL be held fixed, so the full mesh stays joined. Putting an area back SHALL keep boundaries, constraints,
-weirs, depths and attributes, and recheck and redraw only what changed. Undo SHALL reach across areas. A map SHALL shade
-the areas already visited. Saving SHALL always include the open area.
+### Requirement: Fast edits of large meshes
+On a mesh of more than 150,000 elements, every hand edit (move, flip, add, create, delete), every operator or hill climb on
+a selection of up to 200,000 elements, and every step of the walkthrough SHALL be worked out on a small mesh of its
+surroundings, with nothing to press or choose. The edge of that small mesh SHALL be held fixed. Only the rows that change
+SHALL be written into the full mesh; boundaries, constraints, weirs, depths and attributes SHALL be kept, and only what is
+near SHALL be checked, coloured and sent to the page again. The problems listed SHALL be those a check of the whole mesh
+finds. When an edit cannot be kept within its surroundings, the whole mesh SHALL be used. Undo SHALL keep the changed rows,
+for the last 50 edits, and give back the same mesh, number for number.
 
-#### Scenario: Speed at 5 million nodes
-- **WHEN** a mesh of about 5 million nodes is open on the reference computer (named in the guide)
-- **THEN** Work here on 100,000 elements takes under 2 s, one edit under 0.3 s, and moving to the next area under 3 s
+#### Scenario: Walkthrough at 5 million nodes
+- **WHEN** Improve here is pressed in the walkthrough on a mesh of 4.6 million nodes, on 2 cores
+- **THEN** the change is shown for review in under 2 s, and Keep or Undo takes under 1 s
 
-#### Scenario: Put back exactly
-- **WHEN** an area is opened and put back with no edits
-- **THEN** the full mesh is identical, node for node
+#### Scenario: Same as the whole mesh
+- **WHEN** 25 random edits are made one after another
+- **THEN** after each, the problems, colours and node counts equal those of a check of the whole mesh, and undoing them all
+  gives the starting mesh exactly
 
-#### Scenario: Still one mesh
-- **WHEN** three neighbouring areas are improved one after another
-- **THEN** the full mesh has no gap, overlap, repeated node or inverted element, and equals the mesh saved and reopened
+#### Scenario: Cut in two
+- **WHEN** the last elements joining two parts are deleted
+- **THEN** the smaller part is listed as not connected
 
-#### Scenario: View too large
-- **WHEN** Work here is pressed with 900,000 elements in view
-- **THEN** nothing is taken and the message says how far to zoom in
+#### Scenario: Memory
+- **WHEN** 50 edits are made on a mesh of 4.6 million nodes
+- **THEN** memory use does not grow by more than 100 MB

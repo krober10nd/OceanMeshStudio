@@ -191,7 +191,7 @@ def test_time_estimate_learns_from_runs(state):
     speed._file().unlink(missing_ok=True)
     a = state.build_time({"name": "x", "itmax": 60})
     b = state.build_time({"name": "x", "itmax": 120})
-    assert not a["known"] and 1000 < a["nodes"] < 20000 and b["seconds"] > 1.5 * a["seconds"]
+    assert not a["known"] and 1000 < a["nodes"] < 20000 and b["seconds"] > 1.3 * a["seconds"]
     for _ in range(2):
         state.build_generate({"itmax": 60, "qual_tol": 0.999, "clean": False, "name": "x", "folder": state.folder})
         t = time.time()

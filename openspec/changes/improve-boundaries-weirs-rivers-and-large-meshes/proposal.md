@@ -57,7 +57,7 @@ Lettered parts, one commit each, in this order (most useful and least risky firs
   boundary spacing explained.
 - **H. Boxes and polygons.** Insert vertices, resize by corners, lock.
 - **I. Nest transitions.** See and adjust the blending region before meshing.
-- **J. Large meshes.** Work on the part in view, move to the next, with only the changed part put back.
+- **J. Large meshes.** Every edit and walkthrough step works on its surroundings only, with only the changed part put back.
 - **K. Global meshes.** Stereographic meshing, joined across 180 degrees and the pole, drawn on a Robinson map.
 
 ### Where each request went

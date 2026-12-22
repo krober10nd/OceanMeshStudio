@@ -4615,7 +4615,7 @@ async function walkUndoChange() {
   busy(true, "Undoing the change...");
   try {
     const r = await post("/api/undo", {}); logLine(r.message);
-    if (r.ok) { await refresh(null); if ([...S.layerGL.values()].some(L => L.role === "bc")) await loadBcLayers(); toast("Change undone: the area is as it was.", "ok"); }
+    if (r.ok) { await refresh(r.dirty || null, r.changed_categories || null); if ([...S.layerGL.values()].some(L => L.role === "bc")) await loadBcLayers(); toast("Change undone: the area is as it was.", "ok"); }
     else toast(r.message, "err");
   } finally { busy(false); }
 }
@@ -6566,8 +6566,8 @@ function buildControls() {
     runEdit({ mode: "climb", ops, max_rounds: +$("rounds").value, strategy: $("strategy").value }, "Hill climb");
   };
   const hasBcLayers = () => [...S.layerGL.values()].some(L => L.role === "bc");
-  $("undo").onclick = async () => { if (S.walkPreview) { await walkUndoChange(); return; } busy(true, "Undo..."); const r = await post("/api/undo", {}); logLine(r.message); if (r.ok) { await refresh(null); if (hasBcLayers() || S.bcEdited) await loadBcLayers(); } busy(false); };
-  $("redo").onclick = async () => { busy(true, "Redo..."); const r = await post("/api/redo", {}); logLine(r.message); if (r.ok) { await refresh(null); if (hasBcLayers() || S.bcEdited) await loadBcLayers(); } busy(false); };
+  $("undo").onclick = async () => { if (S.walkPreview) { await walkUndoChange(); return; } busy(true, "Undo..."); const r = await post("/api/undo", {}); logLine(r.message); if (r.ok) { await refresh(r.dirty || null, r.changed_categories || null); if (hasBcLayers() || S.bcEdited) await loadBcLayers(); } busy(false); };
+  $("redo").onclick = async () => { busy(true, "Redo..."); const r = await post("/api/redo", {}); logLine(r.message); if (r.ok) { await refresh(r.dirty || null, r.changed_categories || null); if (hasBcLayers() || S.bcEdited) await loadBcLayers(); } busy(false); };
   const showStats = async (region) => {
     if (!S.meta.has_mesh) return;
     busy(true, "Computing statistics...");

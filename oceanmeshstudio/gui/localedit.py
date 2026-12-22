@@ -1,0 +1,295 @@
+"""Edits of a large mesh that cost what the edit costs, not what the mesh costs.
+
+On a mesh of more than `local_from` elements every edit (one node, one element, an operator or a hill climb on a selection,
+each step of the walkthrough) is made on a small mesh of its surroundings (workarea.take) by the same code that edits a
+small mesh.  Only the rows that differ are written into the full mesh, and the checks, colours, drawing tiles and node flags
+are brought up to date from the elements round them.  Undo keeps those rows, not a copy of the mesh.  When an edit cannot be
+kept inside its surroundings, a larger piece is tried once and then the whole mesh, so the result never depends on the size.
+The one difference: deleting also removes elements left hanging by one edge near the deletion, not ones that hung elsewhere before.
+
+Author: Keith Roberts.
+"""
+from __future__ import annotations
+
+import threading
+import time
+
+import numpy as np
+
+from .. import operators as O
+from .. import workarea as A
+from ..issues import find_issues, replace_local
+from ..mesh import WORK_ATTR
+
+KEPT = ("valence", "bnodes", "used")                  # node flags carried along (mesh._cache)
+
+
+class LocalEdits:
+    """Mixed into server.State."""
+    local_from = 150_000                              # elements; below this a whole-mesh pass takes no time
+    undo_changes = 50                                 # edits kept for undo, besides `undo_depth` whole meshes
+
+    def _is_large(self):
+        return self.mesh is not None and self.mesh.n_elems > self.local_from
+
+    # -- finding elements
+    def _near(self, nodes):
+        """Every element that has one of these nodes, through the drawing tiles (no index of the whole mesh)."""
+        nodes = np.asarray(nodes, np.int64).ravel()
+        nodes = nodes[nodes < self.mesh.n_nodes]
+        if not len(nodes):
+            return np.zeros(0, np.int64)
+        mask = np.zeros(self.mesh.n_nodes, bool)
+        mask[nodes] = True
+        p = self.merc[nodes]
+        lo, hi = p.min(axis=0), p.max(axis=0)
+        out, tri = [], self.mesh.tri
+        for c, b in enumerate(self.chunk_box):
+            e = self.chunk_elems[c]
+            if not len(e) or b[0] > hi[0] or b[2] < lo[0] or b[1] > hi[1] or b[3] < lo[1]:
+                continue
+            if len(p) < 200_000 and not ((p[:, 0] >= b[0]) & (p[:, 0] <= b[2]) & (p[:, 1] >= b[1]) & (p[:, 1] <= b[3])).any():
+                continue
+            t = tri[e]
+            hit = mask[t[:, 0]] | mask[t[:, 1]] | mask[t[:, 2]]
+            if hit.any():
+                out.append(e[hit])
+        return np.sort(np.concatenate(out)) if out else np.zeros(0, np.int64)
+
+    def _hook(self):
+        """Let the full mesh find elements through the tiles for as long as it is the one in view."""
+        m = self.mesh
+        if self._is_large():
+            m._cache.pop("vtoe", None)
+            m.near = lambda nodes: self._near(nodes) if self.mesh is m else m.ring_elements_all(nodes)
+
+    # -- an edit
+    def _locally(self, core, op, loose=(), rings=5):
+        """op(child, area) on a small mesh round the elements `core`, where child is a State holding only that mesh; what
+        it changed is put into the full mesh as one undo step.  Returns op's result, or None when it has to be done on the
+        whole mesh."""
+        core = np.asarray(core, np.int64)
+        for grow in (rings, 4 * rings):
+            wide = np.union1d(core, self.mesh.ring_elements(np.unique(self.mesh.tri[core]), grow)) if len(core) else core
+            if not len(wide) or len(wide) > A.MOST:
+                return None
+            area = A.take(self.mesh, wide, self._near, loose)
+            child = self._child(area)
+            r = op(child, area)
+            if not r.get("ok") or not r.get("changed"):
+                return r
+            now = child.mesh
+            if area.lock(now) is None and not area.new_edge(now) and not self._loose_rim(area, now):
+                return self._put(area, now, r)
+        return None
+
+    @staticmethod
+    def _loose_rim(area, now):
+        """Whether an element of the inner locked ring was left with fewer than two neighbours: the deletion of dangling
+        elements has to go on beyond the area."""
+        def hanging(m):
+            inner = ~np.isin(m.node_attrs[WORK_ATTR], area.nodes[area.rim] + 1)[m.tri].any(axis=1) & m.frozen
+            return int(((m.neighbors >= 0).sum(axis=1)[inner] <= 1).sum())
+        return hanging(now) > hanging(area.mesh)
+
+    def _child(self, area):
+        c = object.__new__(type(self))
+        c.__dict__.update({k: v for k, v in self.__dict__.items() if k in ("path", "utm", "f13_meta", "f13_default_set", "dem_order", "thresholds",
+                                                                           "leaf", "layers", "build", "view")})
+        c.lock = threading.RLock()
+        c.local_from = np.inf
+        c.undo, c.redo, c.undo_depth, c.version, c.log, c.fields = [], [], 1, 0, [], {}
+        c.mesh, c.job = area.mesh, None
+        c.report = find_issues(c.mesh, c.thresholds)
+        c.chunk_version = []
+        c._full_prepare(first=True)
+        c.node_name = lambda v: (int(c.mesh.node_attrs[WORK_ATTR][v]) or self.mesh.n_nodes + 1) if v < c.mesh.n_nodes else self.mesh.n_nodes + 1
+        c.elem_name = lambda e: self.mesh.n_elems + 1
+        return c
+
+    def _put(self, area, now, r):
+        before = self.report.counts()
+        change = A.put_back(self.mesh, area, now, self._near)
+        same, parts, _ = A.joined_as_before(area, now)
+        groups = self._groups(area, now, change, parts) if same else None
+        old_report = self.report
+        back, dirty, E = self._write(change, groups=groups)
+        self._remember((back, old_report))
+        after = self.report.counts()
+        r.update(dirty=dirty, changed_categories=self._touched_categories(before, E),
+                 issue_changes={k: [before.get(k, 0), after.get(k, 0)] for k in set(before) | set(after) if before.get(k, 0) != after.get(k, 0)})
+        r["_node_of"] = change.node_of
+        self._last_E = E
+        return r
+
+    def _groups(self, area, now, change, parts):
+        """The parts not joined to the main mesh, after an edit that left the area's edge joined as it was."""
+        old = self.report.issues.get("disconnected")
+        old = old.members if old is not None and old.members else []
+        a, b = change.elem_moves
+        o = np.argsort(a)
+        held = np.unique(parts[now.frozen])
+        out = []
+        for g in old:
+            here = np.isin(g, area.elems)
+            rest = g[~here]
+            if len(a) and len(rest):
+                j = np.minimum(np.searchsorted(a[o], rest), len(a) - 1)
+                rest = np.where(a[o][j] == rest, b[o][j], rest)
+            if here.any():
+                if not len(rest) and not area.mesh.frozen[np.searchsorted(area.elems, g[here])].any():
+                    continue                                               # wholly inside: found again below
+                f = np.flatnonzero(now.frozen)
+                keys = A._keys(area.mesh.tri[np.searchsorted(area.elems, g[here])], area.mesh.n_nodes)
+                w = now.node_attrs[WORK_ATTR][now.tri[f]] - 1
+                mine = np.isin(A._keys(np.searchsorted(area.nodes, w), area.mesh.n_nodes), keys)
+                rest = np.r_[rest, change.elem_of[np.isin(parts, np.unique(parts[f[mine]]))]]
+            out.append(np.sort(rest))
+        for k in np.setdiff1d(np.unique(parts), held):
+            out.append(np.sort(change.elem_of[parts == k]))
+        return out
+
+    # -- writing rows into the full mesh
+    def _own(self):
+        """The mesh in view as one whose tables may be written in place (copied the first time)."""
+        if getattr(self, "_owned", None) is not self.mesh:
+            old = self.mesh
+            for name in KEPT:
+                {"valence": lambda: old.valence, "bnodes": lambda: old.boundary_nodes, "used": lambda: old.used_nodes}[name]()
+            new = A.own_copy(old)
+            for name in KEPT:
+                new._cache[name] = A.roomy(old._cache[name])
+            for name in ("crs_text", "_f13_state"):
+                if hasattr(old, name):
+                    setattr(new, name, getattr(old, name))
+            self.mesh = self._owned = new
+            self.merc, self.chunk_of = A.roomy(self.merc), A.roomy(self.chunk_of)
+            self.fields = {k: A.roomy(v) for k, v in self.fields.items()}
+            self._hook()
+        for name in KEPT:                                                     # dropped when kept only for undo
+            if name not in self.mesh._cache:
+                {"valence": lambda: self.mesh.valence, "bnodes": lambda: self.mesh.boundary_nodes, "used": lambda: self.mesh.used_nodes}[name]()
+        return self.mesh
+
+    def _write(self, change, report=None, groups=None):
+        """Write a change and bring everything derived from the mesh up to date.  Returns (the change that takes it back,
+        the drawing tiles to send again, the elements looked at)."""
+        m = self._own()
+        n0, n1, m1 = m.n_nodes, change.n_nodes, change.n_elems
+        k = change.nodes < n0
+        moved = change.nodes[k][(m.xy[change.nodes[k]] != change.xy[k]).any(axis=1)]
+        around = self._near(moved)
+        old_nodes = np.unique(m.tri[change.elems[change.elems < m.n_elems]])
+        cut = np.arange(m1, m.n_elems)
+        old_nodes = np.union1d(old_nodes, np.unique(m.tri[cut]))
+        cache = {q: m._cache[q] for q in KEPT}
+        m0 = m
+        self.mesh, back = A.apply(m, change)
+        m = self._owned = self.mesh
+        for name in ("crs_text", "_f13_state"):
+            if hasattr(m0, name):
+                setattr(m, name, getattr(m0, name))
+        # positions and drawing tiles
+        self.merc = A.sized(self.merc, n1)
+        if len(change.nodes):
+            self.merc[change.nodes] = self.view.to_merc(change.xy)
+        was = np.unique(self.chunk_of[back.elems])
+        self.chunk_of = A.sized(self.chunk_of, m1)
+        if len(change.elems):
+            self.chunk_of[change.elems] = self.tree.assign(self.merc[change.tri].mean(axis=1))
+        now = self.chunk_of[change.elems]
+        lists = np.union1d(was, np.unique(now))
+        for c in lists:
+            e = self.chunk_elems[c]
+            self.chunk_elems[c] = np.union1d(np.setdiff1d(e, back.elems, assume_unique=True), change.elems[now == c])
+        for c in np.union1d(lists, np.unique(self.chunk_of[around[around < m1]])):
+            self.chunk_box[c] = self._box(self.chunk_elems[c])
+        self._hook()
+        # what is near
+        S = np.unique(np.concatenate([change.nodes, m.tri[change.elems].ravel(), old_nodes[old_nodes < n1], m.tri[around[around < m1]].ravel()]))
+        E = self._near(S)
+        sub, es, nidx = local = m.local_submesh(E)
+        inN = np.isin(nidx, np.unique(m.tri[E]))
+        loose = S[~np.isin(S, nidx)]
+        for name, v in (("valence", sub.valence), ("bnodes", sub.boundary_nodes), ("used", sub.used_nodes)):
+            a = A.sized(cache[name], n1)
+            a[nidx[inN]] = v[inN]
+            a[loose] = 0
+            m._cache[name] = a
+        old = self.report
+        self.report = report if report is not None else replace_local(self.report, m, change, back, E, S, local, groups)
+        inE = np.isin(es, E)
+        for name in list(self.fields):
+            v = self.fields[name] = A.sized(self.fields[name], m1)
+            if name == "issues":
+                E = np.union1d(E, self._marked_apart(old))
+                v[E] = self.issue_codes(E)
+            else:
+                v[es[inE]] = self._field_values(sub, name)[inE]
+        dirty = sorted(set(lists.tolist()) | set(self.chunk_of[E].tolist()))
+        self._touch(dirty)
+        self.version += 1
+        self._summary_key = None
+        return back, dirty, E
+
+    def _marked_apart(self, old):
+        """Elements whose colour by issue may have changed though the edit was elsewhere: those of cut-off parts, and those at
+        the node that stands for an island or a hole."""
+        out = [np.zeros(0, np.int64)]
+        def both(k):
+            return [r.issues[k] for r in (old, self.report) if k in r.issues]
+        g = [tuple(sorted(map(int, q)) for q in i.members or []) for i in both("disconnected")]
+        if len(g) == 2 and g[0] != g[1]:
+            out += [np.asarray(q, np.int64) for i in both("disconnected") for q in i.members]
+        for k in ("one_element_hole", "tiny_island"):
+            i = both(k)
+            if len(i) == 2:
+                out.append(self._near(np.setxor1d(i[0].index, i[1].index)))
+        e = np.unique(np.concatenate(out))
+        return e[e < self.mesh.n_elems]
+
+    # -- undo
+    def _remember(self, entry):
+        """Keep an undo step: (mesh, report) or (Change, report)."""
+        self.undo.append(entry)
+        self.redo = []
+        self._trim(self.undo)
+
+    def _trim(self, stack):
+        whole = few = 0
+        for k in range(len(stack) - 1, -1, -1):
+            c = isinstance(stack[k][0], A.Change)
+            whole, few = whole + (not c), few + c
+            if whole > self.undo_depth or few > max(self.undo_changes, self.undo_depth):
+                del stack[:k + 1]
+                return
+
+    def _step(self, src, dst, which):
+        """Undo or redo the last step when it is a change of some rows."""
+        change, report = src.pop()
+        old = self.report
+        back, dirty, E = self._write(change, report=report)
+        dst.append((back, old))
+        self.log.append(which)
+        return {"ok": True, "message": which, "dirty": dirty, "changed_categories": list(set(self.report.issues) | set(old.issues))}
+
+    # -- the edits
+    def _local_ids(self, area, nodes):
+        nodes = np.asarray(nodes, np.int64)
+        k = np.minimum(np.searchsorted(area.nodes, nodes), len(area.nodes) - 1)
+        return k.tolist() if (area.nodes[k] == nodes).all() else None
+
+    def _local_region(self, elems):
+        return lambda area: {"type": "elements", "index": np.searchsorted(area.elems, elems)}
+
+    def _finish(self, r, t0, node=None):
+        """The answer to the page: numbers of the full mesh in place of the area's."""
+        if r is None:
+            return None
+        of = r.pop("_node_of", None)
+        if r.get("changed") and node is not None and of is not None:
+            v = node(r, of)
+            r["node"] = v if isinstance(r.get("node"), int) else self.node_info(v)
+        self.log.append(r["message"]) if r.get("changed") else None
+        r["seconds"] = time.time() - t0
+        return r

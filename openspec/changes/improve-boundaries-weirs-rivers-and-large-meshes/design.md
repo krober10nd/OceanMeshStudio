@@ -99,12 +99,37 @@ the weir set to the spacing along it.
   near it, red over 1.5 times it.
 
 ## J. Large meshes
-- A work area is a mesh of the elements in view (plus two rings held fixed), with maps to the full mesh. Every existing
-  tool runs on it unchanged. Because its rim is fixed, putting it back replaces those elements and renumbers only new
-  or removed nodes: no whole-mesh check, only the changed drawing tiles.
-- Moving on puts the area back and opens the new view. Undo holds the changed parts, not whole meshes.
-- Work areas are limited to 200,000 elements; a larger view asks to zoom in.
-- Measure first (tasks J1): the order of work follows the profile, not this guess.
+- **No separate mode.** The first plan had Work here and Next area buttons. Taking and putting back an area costs so little
+  that every edit does it by itself, so there is nothing to press, and saving never has an open area to include. The
+  walkthrough already moves from one area to the next, worst first.
+- `workarea.py` takes the elements round an edit plus two locked rings as a mesh of their own and puts back only the rows that
+  differ; applying a change returns the change that undoes it. `gui/localedit.py` runs the same code that edits a small
+  mesh on that piece (a small `State`), checks that the locked rings are untouched (else a larger piece, else the whole
+  mesh), then updates positions, tiles, node flags, colours and problems from the elements round the change.
+- Elements at a node are found through the drawing tiles; the index of the whole mesh is no longer built for an edit.
+- Islands and holes are looked for near the change only (they have few nodes). Cut-off parts: if the locked rings are joined
+  to one another through the piece as before, nothing outside it can have changed; otherwise the whole mesh is checked.
+- The quality panel's numbers and charts are added up per tile, so an edit only adds up its own tiles.
+- Known limits: deleting removes hanging elements near the deletion only; with an edge shared by three elements anywhere in
+  the mesh, or when a deletion may have cut the mesh in two, the check still reads the whole mesh. An element of almost no
+  area may be called inverted by one check and low quality by the other.
+
+Seconds on the synthetic mesh (4.6 million nodes, 9.2 million elements, 2 cores, server only):
+
+| | before | after |
+|---|---|---|
+| Walkthrough: improve one area, 1,671 elements | 9.7 | 0.3 (first edit 0.9) |
+| Walkthrough: improve one area, 324 elements | 8.8 | 0.3 |
+| One whole step: before, improve, after, numbers, list | about 25 | 0.8 (1.0 with a time step set) |
+| Undo | 5 | 0.02 |
+| Add a node; delete an element | 2.4; 23 | 0.06; 0.04 |
+| Move a node; flip an edge | not timed; 0.3 | 0.05; 0.04 |
+| Numbers after an edit (`meta`) | 6 to 12 | 0.16 |
+
+In Chrome with software drawing on the same mesh: improve and show the review 0.9 to 1.4 s, Keep 0.3 to 0.5 s, Undo 0.9 s.
+50 steps: about 1.0 s each, 1.3 s the slowest, memory unchanged at 2.46 GB, 0.1 MB kept for undo.
+Not faster yet: opening (about 40 s after 13 s of reading), the Patch tool (preview 23 s, accept 39 s; task J6), boundary labels, and
+operations on the whole mesh.
 
 ## K. Global meshes
 - As Example 7: extent -180 to 180 and -89 to 90, 4 to 20 km, stereographic for meshing, Robinson for drawing.

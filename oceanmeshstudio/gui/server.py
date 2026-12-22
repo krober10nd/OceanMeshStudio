@@ -107,6 +107,8 @@ from .. import debuglog as DEBUG
 from .. import wind as W
 from .. import rivers as RV
 from .. import speed as SPEED
+from .. import workarea as A
+from .localedit import LocalEdits
 
 
 def _stop_check_safe():
@@ -156,7 +158,17 @@ def free_path(folder, name, ext=".14"):
     return p
 
 
-class State:
+def shared_edges(tri, n_nodes):
+    """Pairs (rows of tri) that share an edge."""
+    t = np.asarray(tri, np.int64)
+    he = np.concatenate([t[:, [1, 2]], t[:, [2, 0]], t[:, [0, 1]]])
+    key = np.minimum(he[:, 0], he[:, 1]) * n_nodes + np.maximum(he[:, 0], he[:, 1])
+    o = np.argsort(key, kind="stable")
+    k = np.flatnonzero(key[o][1:] == key[o][:-1])
+    return np.c_[o[k] % len(t), o[k + 1] % len(t)] if len(t) else np.zeros((0, 2), np.int64)
+
+
+class State(LocalEdits):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -254,6 +266,8 @@ class State:
         self.chunk_box = [self._box(e) for e in self.chunk_elems]
         self.fields = {}
         self._summary_key = None
+        self._tile_sums = {}
+        self._hook()
         self.prepare_seconds = time.time() - t0
 
     def _rebuild_chunk_lists(self):
@@ -352,9 +366,7 @@ class State:
     def _push_undo(self):
         self.mesh.drop_caches()                  # memory: rebuilt on demand if the edit is undone
         self.mesh._f13_state = (dict(self.f13_meta), set(self.f13_default_set))   # attribute metadata goes with the mesh
-        self.undo.append((self.mesh, self.report))
-        self.undo = self.undo[-self.undo_depth:]
-        self.redo = []
+        self._remember((self.mesh, self.report))
 
     def set_title(self, req):
         """Rename the mesh: the layer's name and the title line of fort.14, SCHISM and 2dm files (undoable)."""
@@ -372,6 +384,13 @@ class State:
             msg = f"renamed the mesh from {old!r} to {name!r} (the title line written in its files)"
             self.log.append(msg)
             return {"ok": True, "title": name, "changed": True, "message": msg}
+
+    def node_name(self, v):
+        """The number of a node as shown (in a piece of a large mesh: its number in the full mesh)."""
+        return int(v) + 1
+
+    def elem_name(self, e):
+        return int(e) + 1
 
     # -- colour fields
     def issue_codes(self, elems=None):
@@ -543,11 +562,9 @@ class State:
     def summary(self):
         key = ("summary", id(self.mesh))
         if getattr(self, "_summary_key", None) != key:
-            q = self.field("quality")
-            ang_min = self.field("min_angle")
-            self._summary = {"min_quality": float(np.nanmin(q)), "mean_quality": float(np.nanmean(q)),
-                             "min_angle_deg": float(np.nanmin(ang_min)),
-                             "max_angle_deg": float(np.nanmax(self.field("max_angle"))),
+            q = self._sums("quality")
+            self._summary = {"min_quality": q["min"], "mean_quality": q["mean"], "min_angle_deg": self._sums("min_angle")["min"],
+                             "max_angle_deg": self._sums("max_angle")["max"],
                              "max_interior_valence": int(self.mesh.valence[~self.mesh.boundary_nodes].max(initial=0))}
             self._summary_key = key
         return self._summary
@@ -557,13 +574,12 @@ class State:
         m = self.mesh
         if m is None:
             return {"has_mesh": False}
-        q = self.field("quality").astype(float)
-        amin = self.field("min_angle")
+        q = self._sums("quality")
         counts = self.report.counts()
         err = sum(n for k, n in counts.items() if CATEGORY_INFO[k][0] == "error")
         out = {"has_mesh": True, "nodes": m.n_nodes, "elements": m.n_elems, "version": self.version,
-               "q_mean": float(np.nanmean(q)), "q_m3s": float(np.nanmean(q) - 3 * np.nanstd(q)), "q_min": float(np.nanmin(q)),
-               "pct_below_03": float(np.nanmean(q < 0.3) * 100), "min_angle": float(np.nanmin(amin)),
+               "q_mean": q["mean"], "q_m3s": q["mean"] - 3 * q["std"], "q_min": q["min"],
+               "pct_below_03": 100.0 * q["below"] / max(m.n_elems, 1), "min_angle": self._sums("min_angle")["min"],
                "max_valence": int(m.valence[~m.boundary_nodes].max(initial=0)), "errors": int(err),
                "warnings": int(sum(n for k, n in counts.items() if CATEGORY_INFO[k][0] == "warning")),
                "counts": {k: n for k, n in counts.items() if n}}
@@ -572,8 +588,71 @@ class State:
             out["dt"] = self.thresholds.dt
         if m.depth is not None:
             out["depth_min"], out["depth_max"] = float(np.nanmin(m.depth)), float(np.nanmax(m.depth))
-        out["dist"] = self._distributions(q, amin)
+        out["dist"] = self._distributions()
         return out
+
+    # what the headline numbers and the small charts need, added up per drawing tile, so that an edit only adds up the tiles
+    # it touched: name -> (lowest value and width of the fine bins, whether they are of the logarithm)
+    TILE_BINS = {"quality": (0.0, 1 / 2000, False), "min_angle": (0.0, 60 / 2000, False), "size": (0.0, 1 / 800, True), "max_angle": None}
+
+    def _sums(self, name):
+        """Count, mean, standard deviation, smallest, largest, share below 0.3 and fine histogram of a colour field."""
+        v = self.field(name)
+        old = self._tile_sums.get(name) or [None] * len(self.chunk_elems)
+        bins, rows = self.TILE_BINS[name], []
+        for c, e in enumerate(self.chunk_elems):
+            if old[c] is not None and old[c][0] == self.chunk_version[c]:
+                rows.append(old[c])
+                continue
+            x = v[e].astype(float)
+            x = x[np.isfinite(x)]
+            if not len(x):
+                rows.append((self.chunk_version[c], 0, 0.0, 0.0, np.inf, -np.inf, 0, 0, np.zeros(0, np.int64), 0))
+                continue
+            at, h, under = 0, np.zeros(0, np.int64), 0
+            if bins is not None:
+                w = np.log10(np.maximum(x, 1e-12)) if bins[2] else x
+                k = np.floor((w - bins[0]) / bins[1] + 1e-9).astype(np.int64)
+                if not bins[2]:
+                    under = int((k < 0).sum())
+                    k = np.clip(k, 0, 1999)
+                at = int(k.min())
+                h = np.bincount(k - at)
+            rows.append((self.chunk_version[c], len(x), float(x.sum()), float((x * x).sum()), float(x.min()), float(x.max()),
+                         int((x < 0.3).sum()), at, h, under))
+        self._tile_sums[name] = rows
+        n = sum(t[1] for t in rows)
+        if not n:
+            return {"n": 0, "mean": float("nan"), "std": float("nan"), "min": float("nan"), "max": float("nan"), "below": 0, "at": 0, "hist": np.zeros(0, np.int64), "under": 0}
+        full = [t for t in rows if len(t[8])]
+        at = min((t[7] for t in full), default=0)
+        h = np.zeros(max((t[7] + len(t[8]) for t in full), default=at) - at, np.int64)
+        for t in full:
+            h[t[7] - at:t[7] - at + len(t[8])] += t[8]
+        mean = sum(t[2] for t in rows) / n
+        return {"n": n, "mean": mean, "std": math.sqrt(max(sum(t[3] for t in rows) / n - mean * mean, 0.0)), "min": min(t[4] for t in rows),
+                "max": max(t[5] for t in rows), "below": sum(t[6] for t in rows), "at": at, "hist": h, "under": sum(t[9] for t in rows)}
+
+    def _chart(self, name, coarse=40):
+        """As _binned, from the sums per tile."""
+        t = self._sums(name)
+        if not t["n"]:
+            return None
+        lo0, width, log = self.TILE_BINS[name]
+        if log:
+            a, b = math.log10(max(t["min"], 1e-12)), math.log10(max(t["max"], 1e-12))
+            lo, hi = math.floor(a * 4) / 4, math.ceil(b * 4) / 4
+            hi = lo + 0.25 if hi <= lo else hi
+        else:
+            lo, hi = lo0, lo0 + 2000 * width
+        fine = int(round((hi - lo) / width))
+        k = np.clip(np.arange(len(t["hist"])) + t["at"] - int(round((lo - lo0) / width)), 0, fine - 1)
+        cnt = np.bincount(k, weights=t["hist"], minlength=fine).astype(np.int64)
+        cum = np.cumsum(cnt) / t["n"]
+        edges = lo + (np.arange(fine) + 0.5) * width
+        box = [t["min"]] + [float(10 ** x if log else x) for x in (edges[min(int(np.searchsorted(cum, f)), fine - 1)] for f in (0.05, 0.25, 0.5, 0.75, 0.95))] \
+            + [t["max"], t["mean"]]
+        return {"lo": lo, "hi": hi, "log": log, "counts": cnt.reshape(coarse, fine // coarse).sum(axis=1).tolist(), "under": t["under"], "box": box, "n": t["n"]}
 
     @staticmethod
     def _binned(v, lo, hi, fine=2000, coarse=40, log=False):
@@ -598,13 +677,12 @@ class State:
         return {"lo": lo, "hi": hi, "log": log, "counts": cnt.reshape(coarse, fine // coarse).sum(axis=1).tolist(),
                 "under": int((w < lo).sum()), "box": box, "n": int(len(w))}
 
-    def _distributions(self, q, amin):
+    def _distributions(self):
         key = ("dist", self.version, id(self.mesh))
         if getattr(self, "_dist_key", None) == key:
             return self._dist
         m = self.mesh
-        d = {"quality": self._binned(q, 0.0, 1.0), "min_angle": self._binned(amin.astype(float), 0.0, 60.0),
-             "size": self._binned(self.field("size").astype(float), 0, 1, log=True)}
+        d = {"quality": self._chart("quality"), "min_angle": self._chart("min_angle"), "size": self._chart("size")}
         val = m.valence[~m.boundary_nodes & m.used_nodes] if hasattr(m, "used_nodes") else m.valence[~m.boundary_nodes]
         d["valence"] = np.bincount(np.clip(val, 0, 10), minlength=11).tolist()
         if self.thresholds.dt and m.depth is not None:
@@ -1035,6 +1113,11 @@ class State:
     def flip(self, req):
         with self.lock:
             t0 = time.time()
+            if self._is_large():
+                ab = [int(req["a"]), int(req["b"])]
+                r = self._finish(self._locally(self._near(ab), lambda c, area: c.flip({**req, **dict(zip("ab", self._local_ids(area, ab)))})), t0)
+                if r is not None:
+                    return r
             new, info = O.flip_edge(self.mesh, int(req["a"]), int(req["b"]),
                                     require_improvement=bool(req.get("require_improvement", False)))
             if not info["ok"]:
@@ -1043,7 +1126,7 @@ class State:
             self._push_undo()
             q0, q1 = min(info["q_now"]), min(info["q_flip"])
             return self._after_local_topology(new, info["nodes"], before,
-                                              f"flipped edge {info['a'] + 1}-{info['b'] + 1}: worst quality {q0:.3f} -> {q1:.3f}", t0)
+                                              f"flipped edge {self.node_name(info['a'])}-{self.node_name(info['b'])}: worst quality {q0:.3f} -> {q1:.3f}", t0)
 
     def set_crs(self, utm):
         """State the coordinate system a planar mesh is in (a UTM zone, EPSG code, 'cpp lon0 lat0', .prj file...):
@@ -1407,6 +1490,14 @@ class State:
                 return {"ok": False, "message": "Nothing selected to delete."}
             if len(elems) == self.mesh.n_elems:
                 return {"ok": False, "message": "That would delete the whole mesh."}
+            if self._is_large():
+                core = elems
+                if len(self._near(np.unique(self.mesh.tri[elems]))) == len(elems):          # a part on its own: a piece needs something to keep
+                    core = np.r_[elems, np.flatnonzero(~np.isin(np.arange(len(elems) + 1), elems))[:1]]
+                r = self._finish(self._locally(core, lambda c, area: c.delete({"elements": np.searchsorted(area.elems, elems),
+                                                                               "remove_dangling": req.get("remove_dangling", True)})), t0)
+                if r is not None:
+                    return r
             old = self.mesh
             new, nm, em, info = O.delete_elements(old, elems, bool(req.get("remove_dangling", True)))
             facts = self._change_facts(old, new, nm, em) if info.get("deleted_elements") else None
@@ -1480,6 +1571,10 @@ class State:
         with self.lock:
             t0 = time.time()
             xy, e, snap = self._plan_node(req)
+            if self._is_large():
+                r = self._finish(self._locally([e], lambda c, area: c.node_insert(req)), t0, lambda r, of: int(of[r["node"]]))
+                if r is not None:
+                    return r
             old = self.mesh
             new, p = O.insert_node(old, xy, e, bool(req.get("flip", True)), snap)
             if not p["ok"]:
@@ -1491,7 +1586,7 @@ class State:
             dirty = self._after_patch(new, np.arange(old.n_nodes), em, boundary_changed=p["kind"] == "mesh edge")
             after = self.report.counts()
             where = {"inside": "inside an element", "edge": "on an edge", "mesh edge": "on the mesh's edge"}[p["kind"]]
-            msg = (f"added node {new.n_nodes:,} {where}" + (f", {p['flips']} edge{'s' if p['flips'] > 1 else ''} flipped" if p["flips"] else "")
+            msg = (f"added node {self.node_name(new.n_nodes - 1):,} {where}" + (f", {p['flips']} edge{'s' if p['flips'] > 1 else ''} flipped" if p["flips"] else "")
                    + f": worst quality there {p['quality_before'].min():.3f} -> {p['quality'].min():.3f}")
             self.log.append(msg)
             return {"ok": True, "changed": 1, "message": f"{msg} ({1000 * (time.time() - t0):.0f} ms)", "node": new.n_nodes - 1, "dirty": dirty,
@@ -1501,6 +1596,17 @@ class State:
     def add_element(self, req):
         with self.lock:
             t0 = time.time()
+            if self._is_large():
+                v = np.array([int(k) for k in req["nodes"]], np.int64)
+                p = self.merc[v]
+                lo, hi = p.min(axis=0), p.max(axis=0)
+                over = [e[((self.merc[self.mesh.tri[e]].max(axis=1) >= lo) & (self.merc[self.mesh.tri[e]].min(axis=1) <= hi)).all(axis=1)]
+                        for e, b in zip(self.chunk_elems, self.chunk_box) if len(e) and b[0] <= hi[0] and b[2] >= lo[0] and b[1] <= hi[1] and b[3] >= lo[1]]
+                r = self._finish(self._locally(np.unique(np.concatenate([self._near(v)] + over)),
+                                               lambda c, area: c.add_element({**req, "nodes": self._local_ids(area, v)}),
+                                               loose=v[~self.mesh.used_nodes[v]]), t0)
+                if r is not None:
+                    return r
             old = self.mesh
             new, info = O.add_element(old, [int(v) for v in req["nodes"]], float(req.get("min_quality", 0.0)))
             if not info["ok"]:
@@ -1522,7 +1628,7 @@ class State:
             self._touch(dirty)
             self.version += 1
             after = self.report.counts()
-            msg = (f"created element {e + 1:,} on nodes {', '.join(str(v + 1) for v in info['nodes'])} "
+            msg = (f"created element {self.elem_name(e):,} on nodes {', '.join(str(self.node_name(v)) for v in info['nodes'])} "
                    f"(quality {info['quality']:.3f}) in {1000 * (time.time() - t0):.0f} ms")
             self.log.append(msg)
             return {"ok": True, "changed": 1, "message": msg, "dirty": dirty,
@@ -3339,12 +3445,8 @@ class State:
             nm = np.zeros(m.n_nodes, bool); nm[m.tri[flag].ravel()] = True
             grown = m.elems_of_nodes(nm)
             idx = np.flatnonzero(grown)
-            pos = np.full(m.n_elems, -1, np.int64); pos[idx] = np.arange(len(idx))
-            nb = m.neighbors[idx]
-            rows = np.repeat(np.arange(len(idx)), 3)
-            cols = pos[np.where(nb >= 0, nb, 0).ravel()]
-            ok = (nb.ravel() >= 0) & (cols >= 0)
-            g = sp.coo_matrix((np.ones(ok.sum()), (rows[ok], cols[ok])), shape=(len(idx), len(idx)))
+            pairs = shared_edges(m.tri[idx], m.n_nodes)              # among these elements only
+            g = sp.coo_matrix((np.ones(len(pairs)), (pairs[:, 0], pairs[:, 1])), shape=(len(idx), len(idx)))
             nc, lab = csgraph.connected_components(g, directed=False)
             fl = flag[idx]
             C = self.merc[m.tri[idx]]
@@ -3517,10 +3619,10 @@ class State:
         for b in m.boundaries or []:
             special[np.asarray(b.nodes, np.int64)] = True
         fix = special[T].any(axis=1)
-        inpatch = np.zeros(m.n_nodes, bool)
-        inpatch[nodes] = True
-        be = m.boundary_edges
-        be = be[inpatch[be[:, 0]] & inpatch[be[:, 1]]][:20000]
+        t = m.tri[m.ring_elements(nodes[bn], 1)] if bn.any() else np.zeros((0, 3), np.int64)       # edges with one element, here
+        e = np.sort(np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1)
+        be, k = np.unique(e, axis=0, return_counts=True) if len(e) else (e, np.zeros(0, int))
+        be = be[(k == 1) & np.isin(be, nodes[bn]).all(axis=1)][:20000]
         bedges = self.merc[be].round(10).tolist()
         return ring, fix, bedges
 
@@ -4911,6 +5013,11 @@ class State:
             nodes = [int(v) for v in (req.get("nodes") or [req["node"]])]
             tm = np.array(req.get("targets") or [[req["x"], req["y"]]], float)
             targets = self.view.from_merc(tm)
+            if self._is_large():
+                r = self._finish(self._locally(self._near(nodes), lambda c, area: c.move_node({**req, "nodes": self._local_ids(area, nodes), "targets": tm.tolist()})),
+                                 t0, lambda r, of: nodes[0])
+                if r is not None:
+                    return r
             new, info = O.move_nodes(m, nodes, targets, min_quality=float(req.get("min_quality", 0.0)),
                                      allow_boundary=bool(req.get("allow_boundary", False)),
                                      resample=bool(req.get("resample", True)),
@@ -4970,6 +5077,8 @@ class State:
                 c = self.merc[m.tri].mean(axis=1)
                 mask &= (c[:, 0] >= x0) & (c[:, 0] <= x1) & (c[:, 1] >= y0) & (c[:, 1] <= y1)
             return select_elements(m, elements=mask, rings=rings)
+        if kind == "elements":
+            return select_elements(m, elements=np.asarray(region["index"], np.int64), rings=rings)
         return np.ones(m.n_elems, bool)
 
     def run(self, req):
@@ -4980,6 +5089,11 @@ class State:
             mask = self.region_mask(req.get("region", {"type": "all"}), rings)
             if not mask.any():
                 return {"ok": False, "message": "The selection contains no elements."}
+            if self._is_large() and int(mask.sum()) <= A.MOST:
+                E = np.flatnonzero(mask)
+                r = self._finish(self._locally(E, lambda c, area: c.run({**req, "region": {"type": "elements", "index": np.searchsorted(area.elems, E)}, "rings": 0})), t0)
+                if r is not None:
+                    return r
             before = self.report.counts()
             th = Thresholds(**{**asdict(self.thresholds), **req.get("thresholds", {})})
             detail = ""
@@ -5061,6 +5175,8 @@ class State:
             src, dst = (self.undo, self.redo) if which == "undo" else (self.redo, self.undo)
             if not src:
                 return {"ok": False, "message": f"Nothing to {which}."}
+            if isinstance(src[-1][0], A.Change):
+                return self._step(src, dst, which)
             self.mesh._f13_state = (dict(self.f13_meta), set(self.f13_default_set))
             dst.append((self.mesh, self.report))
             self.mesh, self.report = src.pop()

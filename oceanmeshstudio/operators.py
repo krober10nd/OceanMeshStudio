@@ -34,7 +34,7 @@ from scipy import sparse
 from scipy.sparse.linalg import cg, spsolve
 
 from . import quality as Q
-from .mesh import INTERFACE_ATTR, ORIGIN_ATTR, Mesh
+from .mesh import INTERFACE_ATTR, ORIGIN_ATTR, WORK_ATTR, Mesh
 
 SQ3 = math.sqrt(3.0)
 
@@ -228,6 +228,9 @@ class _Edit:
         if n_new and ORIGIN_ATTR in out.node_attrs:          # new nodes are not copies of an original node
             out.node_attrs[ORIGIN_ATTR] = out.node_attrs[ORIGIN_ATTR].copy()
             out.node_attrs[ORIGIN_ATTR][m.n_nodes:] = -1
+        if n_new and WORK_ATTR in out.node_attrs:
+            out.node_attrs[WORK_ATTR] = out.node_attrs[WORK_ATTR].copy()
+            out.node_attrs[WORK_ATTR][m.n_nodes:] = 0
         if resample:
             touched = np.r_[np.array(self.moved, np.int64), np.arange(m.n_nodes, m.n_nodes + n_new)]
             out = _resample_attrs(m, out, np.unique(touched))
@@ -1315,9 +1318,9 @@ def _hangs(mesh: Mesh, c, a, d):
     bn = mesh.boundary_nodes
     if not (bn[c] and bn[a] and bn[d]):
         return False
-    be = mesh.edges[mesh.edge_count == 1]
-    has = lambda u, v: bool(np.any((be[:, 0] == min(u, v)) & (be[:, 1] == max(u, v))))
-    return has(c, a) and has(a, d)
+    t = mesh.tri[mesh.ring_elements([a], 1)]
+    has = lambda v: int((t == v).any(axis=1).sum()) == 1
+    return has(c) and has(d)
 
 
 def flip_improves(info):
@@ -1368,7 +1371,7 @@ def delete_elements(mesh: Mesh, elems, remove_dangling: bool = False):
         sub = mesh.subset_elements(keep)
         while True:
             nn = (sub.neighbors >= 0).sum(axis=1)
-            dang = nn <= 1
+            dang = (nn <= 1) & ~sub.frozen
             if not dang.any():
                 break
             # map the dangling elements of `sub` back to the original numbering
@@ -1564,6 +1567,8 @@ def insert_node(mesh: Mesh, xy, elem=None, flip=True, snap_m=None):
     for name, A in mesh.node_attrs.items():
         if name == ORIGIN_ATTR:
             new = np.full((1,) + A.shape[1:], -1, A.dtype)
+        elif name == WORK_ATTR:
+            new = np.zeros(1, A.dtype)
         elif A.dtype.kind == "f":
             new = np.tensordot(w, A[par], axes=1)[None]
         else:
