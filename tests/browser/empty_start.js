@@ -10,6 +10,10 @@ module.exports = async (page, h) => {
   h.ok(!s.mesh && !s.marks && s.meshDis, 'mesh and issue-marker rows unticked and disabled');
   h.ok(s.marksBox === 'none', 'issue-marker explanation folded');
   h.ok(/^3\s*Mesh size\s*$/.test(s.step3.trim()) && !/edgefx/.test(s.step3), 'step 3 is "Mesh size": ' + s.step3.trim());
+  h.ok(await page.evaluate(() => [...document.querySelectorAll("#empty button")].map(b => b.id).join() === "startdata,startmesh" && !PROJ), 'the start dialog leads to adding data or opening a mesh, nothing else');
+  for (const id of ["startdata", "startmesh"]) { await page.click('#' + id); await page.waitForFunction(() => $("fdlg").style.display === "block"); 
+    h.ok(await page.evaluate((id) => FB.kind === (id === "startmesh" ? "mesh" : FB.kind) && (id === "startmesh" || FB.kind !== "mesh"), id), id + ' opens the file browser'); await page.evaluate(() => { $("fdlg").style.display = "none"; }); }
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/start.png' });
   await page.evaluate((p) => addLayerPath(p, null, "shoreline"), process.env.SHORE);
   await h.idle();
   s = await st();

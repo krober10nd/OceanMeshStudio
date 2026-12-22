@@ -17,7 +17,7 @@ const CHROME = process.env.CHROME || '/usr/bin/google-chrome';
   };
   let code = 0;
   try {
-    await page.goto(url); await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
+    await page.goto(url); await page.waitForFunction(() => window.__ready === true, null, { timeout: +(process.env.READY_MS || 60000) });
     await page.evaluate(() => { $("showbase").checked = false; $("showbase").dispatchEvent(new Event("change")); });
     await require(path.resolve(script))(page, h);
   } catch (e) {

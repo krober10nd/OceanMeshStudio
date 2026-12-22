@@ -27,8 +27,10 @@ def ordered_loops(mesh: Mesh):
     following the element orientation) with their signed areas, largest area first."""
     hl, bh, _, area = boundary_loops(mesh)
     loops = []
+    order = np.argsort(hl, kind="stable")
+    at = np.r_[0, np.cumsum(np.bincount(hl, minlength=len(area)))]
     for k in range(len(area)):
-        e = bh[hl == k]
+        e = bh[order[at[k]:at[k + 1]]]
         nxt = dict(zip(e[:, 0].tolist(), e[:, 1].tolist()))
         start = int(e[0, 0])
         seq = [start]
@@ -132,6 +134,18 @@ def make_bc(mesh: Mesh, method="depth", depth=10.0, domain=None, min_open=2, kee
             bounds = [b for b in bounds if b is not None]
     out = Mesh(mesh.xy, mesh.tri, dict(mesh.node_attrs), dict(mesh.elem_attrs), bounds, mesh.fixed, mesh.frozen,
                mesh.geographic, mesh.projection, mesh.title, mesh.constraints)
+    _same_edges(out, mesh)
+    if node_ibtype is not None and np.isin(node_ibtype, RIVER_TYPES).any():
+        # a run of land takes one type above; the rivers in it are cut out again, edge by edge
+        lp = ordered_loops(out)
+        codes = loop_codes(out, lp)
+        for (nodes, _), code in zip(lp, codes):
+            a, c = node_ibtype[nodes], node_ibtype[np.roll(nodes, -1)]
+            river = np.isin(a, RIVER_TYPES) & np.isin(c, RIVER_TYPES) & (code != _OPEN)
+            code[~river & np.isin(code, RIVER_TYPES)] = 20
+            code[river] = a[river]
+        out = strings_from_codes(out, lp, codes)
+        counts = {k: v for k, v in boundary_counts(out, lp, codes).items() if k in ("open", "mainland", "island", "river", "weir")}
     return out, counts
 
 
@@ -159,23 +173,28 @@ def boundary_labels(mesh: Mesh):
         if b.kind == "open":
             kind[b.nodes] = 1
         elif b.kind == "land":
+            river = b.ibtype in RIVER_TYPES
             land = kind[b.nodes] != 1                  # nodes shared with an open boundary stay open
             kind[b.nodes[land]] = 0
-            ib[b.nodes] = b.ibtype if b.ibtype is not None else 20
+            if river:                                  # the end nodes shared with the land beside it stay the river's
+                ib[b.nodes] = b.ibtype
+            else:
+                free = ~np.isin(ib[b.nodes], RIVER_TYPES)
+                ib[b.nodes[free]] = b.ibtype if b.ibtype is not None else 20
     return kind, ib, weirs
 
 
-def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None):
+def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None, use_depth=None):
     """Boundary strings for `new` that follow those of the meshes it was made from (`olds`): each boundary
     node takes the label (open, land and its type) of the old boundary node at the same place, or of the
     nearest labelled node along its loop; weir pairs whose nodes all survive are kept.  Nodes with no old
     label anywhere on their loop fall back to the depth rule.  Returns (mesh, counts)."""
     from scipy.spatial import cKDTree
-    from .mesh import TransverseMercator
+    from .mesh import plane_for
     olds = [m for m in olds if m is not None and m.boundaries]
     if not olds:
         return new, {}
-    proj = TransverseMercator.centred_on(new.xy[:, 0]) if new.geographic else None
+    proj = plane_for(new.xy) if new.geographic else None
     fwd = (lambda xy: proj.forward(xy[:, 0], xy[:, 1])) if proj else (lambda xy: np.asarray(xy, float))
     Pn = fwd(new.xy)
     e = new.edges
@@ -202,7 +221,8 @@ def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None):
     # unlabelled boundary nodes (new boundary, such as a cut through water): the depth rule where the mesh
     # has real depths, otherwise the nearest labelled node along the same loop
     dep = new.depth
-    use_depth = dep is not None and np.nanmax(dep) > depth
+    if use_depth is None:
+        use_depth = dep is not None and np.nanmax(dep) > depth
     if use_depth:
         miss = bn[~exact]
         node_k[miss] = (dep[miss] >= depth).astype(np.int8)
@@ -215,14 +235,13 @@ def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None):
             dep = new.depth
             node_k[nodes] = (dep[nodes] >= depth).astype(np.int8) if dep is not None else 1
             continue
-        pos = np.arange(len(nodes))
+        miss = np.flatnonzero(lab < 0)
         n = len(nodes)
-        dist = np.abs(pos[:, None] - have[None, :])
-        dist = np.minimum(dist, n - dist)
-        near = have[np.argmin(dist, axis=1)]
-        miss = lab < 0
-        node_k[nodes[miss]] = node_k[nodes[near[miss]]]
-        node_ib[nodes[miss]] = node_ib[nodes[near[miss]]]
+        j = np.searchsorted(have, miss)                          # the labelled nodes before and after it along the loop
+        before, after = have[j - 1], have[j % len(have)]
+        near = np.where((miss - before) % n < (after - miss) % n, before, after)
+        node_k[nodes[miss]] = node_k[nodes[near]]
+        node_ib[nodes[miss]] = node_ib[nodes[near]]
     # weir pairs that survive
     weirs = []
     if weir_specs:
@@ -236,14 +255,46 @@ def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None):
                 weirs.append(BoundaryString("land", jf[ok], ibt, ex, jb[ok]))
     tmp = Mesh(new.xy, new.tri, dict(new.node_attrs), dict(new.elem_attrs), weirs, new.fixed, new.frozen,
                new.geographic, new.projection, new.title, new.constraints)
-    return make_bc(tmp, node_open=node_k == 1, node_ibtype=node_ib)
+    _same_edges(tmp, new)
+    out, counts = make_bc(tmp, node_open=node_k == 1, node_ibtype=node_ib)
+    from .rivers import adopt_flows
+    return adopt_flows(out, olds), counts
+
+
+def _same_edges(to, of):
+    """Two meshes with the same elements share what is known of their edges."""
+    for k in ("edges", "bedges", "bnodes"):
+        if k in of._cache:
+            to._cache[k] = of._cache[k]
+
+
+def labelled_nodes(mesh: Mesh):
+    """A mesh of nothing but the nodes on boundary strings and the strings: what transfer_boundaries needs of an old mesh."""
+    n = np.unique(np.concatenate([b.all_nodes() for b in mesh.boundaries]))
+    ren = lambda v: None if v is None else np.searchsorted(n, v)
+    return Mesh(mesh.xy[n], np.zeros((0, 3), np.int64), {}, {},
+                [BoundaryString(b.kind, ren(b.nodes), b.ibtype, b.extra, ren(b.back), b.flow) for b in mesh.boundaries],
+                geographic=mesh.geographic)
+
+
+def transfer_from_strip(mesh: Mesh, strip, old, use_depth):
+    """The strings transfer_boundaries would give `mesh`, from the elements that touch its edge only (strip: all of them;
+    mesh.boundary_nodes must be known).  old: labelled_nodes of the mesh before."""
+    n = np.unique(mesh.tri[strip])
+    s = Mesh(mesh.xy[n], np.searchsorted(n, mesh.tri[strip]), {k: mesh.node_attrs[k][n] for k in ("depth",) if k in mesh.node_attrs},
+             {}, [], geographic=mesh.geographic)
+    d = s._edge_data()
+    inner = ~mesh.boundary_nodes[n][d["edges"]].any(axis=1)
+    d["edge_count"][inner] = 2                                  # the strip's own inner side is not an edge of the mesh
+    out, _ = transfer_boundaries(s, [old], use_depth=use_depth)
+    return [BoundaryString(b.kind, n[b.nodes], b.ibtype, b.extra, None if b.back is None else n[b.back], b.flow) for b in out.boundaries]
 
 
 def _without(b, nodes):
     keep = ~np.isin(b.nodes, nodes)
     if keep.all():
         return b
-    if keep.sum() < 2:
+    if keep.sum() < 2 or not (keep[1:] & keep[:-1]).any():      # only the tips of a weir are left
         return None
     return BoundaryString(b.kind, b.nodes[keep], b.ibtype, None, None)
 
@@ -279,6 +330,7 @@ def weirs_from_tags(mesh: Mesh, weir_specs):
 # Types offered for clicking: (string kind, ADCIRC type).  Open boundaries are elevation specified (type 0);
 # mainland 20, island 21 (no normal flow, free tangential slip), river 22 (specified normal flux).
 BOUNDARY_TYPES = {"ocean": ("open", 0), "mainland": ("land", 20), "island": ("land", 21), "river": ("land", 22)}
+RIVER_TYPES = (2, 12, 22, 32, 52)          # ADCIRC boundaries with a specified normal flux
 _OPEN = -2          # edge code for an open (ocean) boundary; land edges carry their ADCIRC type, -1 no type
 
 
@@ -289,7 +341,7 @@ def _code_name(code):
         return "none"
     if code in (1, 11, 21):
         return "island"
-    if code in (2, 12, 22, 52):
+    if code in RIVER_TYPES:
         return "river"
     return "mainland"
 
@@ -394,7 +446,13 @@ def strings_from_codes(mesh: Mesh, loops, codes):
     if weirs:
         wn = np.unique(np.concatenate([w.all_nodes() for w in weirs]))
         bounds = [x for x in (_without(b, wn) for b in bounds) if x is not None]
-    out = Mesh(mesh.xy, mesh.tri, dict(mesh.node_attrs), dict(mesh.elem_attrs), bounds + keep, mesh.fixed,
+    from .rivers import adopt_flows
+    return adopt_flows(_with_strings(mesh, bounds + keep), [mesh])
+
+
+def _with_strings(mesh: Mesh, bounds):
+    """The same mesh with other boundary strings (nodes and elements are the same, so their topology is kept)."""
+    out = Mesh(mesh.xy, mesh.tri, dict(mesh.node_attrs), dict(mesh.elem_attrs), bounds, mesh.fixed,
                mesh.frozen, mesh.geographic, mesh.projection, mesh.title, mesh.constraints)
     for k in mesh.TOPOLOGY_KEYS:                       # same nodes and elements: keep the derived topology
         if k in mesh._cache and k != "locked":
@@ -450,3 +508,68 @@ def fill_unlabelled(mesh: Mesh, loops=None):
         c[miss] = 20 if (k == 0 and area > 0) else 21
     new = strings_from_codes(mesh, loops, codes)
     return new, {"ok": True, "edges": filled, "counts": boundary_counts(new, loops, codes)}
+
+
+# ----------------------------------------------------------------------------- listing and deleting labels
+STRING_TYPES = ("open", "mainland", "island", "river", "weir", "node string")
+
+
+def string_type(b: BoundaryString):
+    """'open', 'mainland', 'island', 'river', 'weir' or 'node string' (SMS)."""
+    if b.back is not None:
+        return "weir"
+    if b.kind == "open":
+        return "open"
+    if b.kind == "land":
+        return _code_name(b.ibtype if b.ibtype is not None else 20)
+    return "node string"
+
+
+def weir_details(mesh: Mesh, b: BoundaryString):
+    """A weir's node pairs, median width (metres) and range of crest heights (None if not given)."""
+    crest = []
+    for row in b.extra or []:
+        f = str(row).split()
+        if len(f) > 1:
+            crest.append(float(f[1]))
+    return {"pairs": int(len(b.nodes)), "width": float(np.median(_edge_m(mesh, b.nodes, b.back))),
+            "crest": [min(crest), max(crest)] if crest else None}
+
+
+def list_strings(mesh: Mesh):
+    """The labelled boundaries, in the mesh's order: index, type, ADCIRC number, nodes and length (metres)."""
+    out = []
+    for i, b in enumerate(mesh.boundaries):
+        L = float(_edge_m(mesh, b.nodes[:-1], b.nodes[1:]).sum()) if len(b.nodes) > 1 else 0.0
+        out.append({"index": i, "type": string_type(b), "ibtype": None if b.ibtype is None else int(b.ibtype),
+                    "nodes": int(len(b.all_nodes())), "length": L})
+        if b.back is not None:
+            out[-1].update(weir_details(mesh, b))
+    return out
+
+
+def delete_strings(mesh: Mesh, which, weirs=False):
+    """Delete boundary labels: `which` is 'all', a type (see STRING_TYPES) or a list of indexes into
+    mesh.boundaries.  'all' leaves the weir pairs, which hold crest heights, unless `weirs`.  Nodes and elements
+    are untouched.  Returns (mesh, counts of what was deleted per type)."""
+    types = [string_type(b) for b in mesh.boundaries]
+    if isinstance(which, str):
+        if which == "all":
+            gone = [t != "weir" or weirs for t in types]
+        elif which in STRING_TYPES:
+            gone = [t == which for t in types]
+        else:
+            raise ValueError(f"unknown boundary type {which!r}; use all, {', '.join(STRING_TYPES)} or a list of indexes")
+    else:
+        idx = {int(i) for i in which}
+        bad = [i for i in idx if not 0 <= i < len(types)]
+        if bad:
+            raise ValueError(f"no boundary number {bad[0]}")
+        gone = [i in idx for i in range(len(types))]
+    counts = {}
+    for t, g in zip(types, gone):
+        if g:
+            counts[t] = counts.get(t, 0) + 1
+    if not counts:
+        return mesh, counts
+    return _with_strings(mesh, [b.copy() for b, g in zip(mesh.boundaries, gone) if not g]), counts

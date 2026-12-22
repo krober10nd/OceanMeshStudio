@@ -197,3 +197,52 @@ def test_generation_after_deleting_every_set_keeps_no_constraints(two_nests, tmp
     # building sets again ends it
     st.constraints_build({})
     assert not st._csets()["none"]
+
+
+def test_undoing_an_edit_makes_the_sets_current_again(two_nests):
+    st, req = two_nests
+    c1, dom = req["constraints"][0], req["nests"][0]["outline"]
+    st.constraints_build({"nests": req["nests"]})
+    stale = lambda: [s["stale"] for s in st._cset_payload()["sets"]]
+    geom = lambda i: st.layers[i].info.get("geom", 0)
+    assert stale() == [False, False] and geom(c1) == 0
+    a = st.vector_edit({"id": c1, "op": "delete", "part": 0, "index": 5})
+    assert a["ok"] and a["info"]["geom"] == 1 and all(stale())
+    assert st.vector_edit({"id": c1, "op": "undo"})["info"]["geom"] == 0 and not any(stale())
+    # another edit is another number, even at the same place in the history
+    assert st.vector_edit({"id": c1, "op": "delete", "part": 0, "index": 7})["info"]["geom"] == 2 and all(stale())
+    st.constraints_build({"nests": req["nests"]})
+    assert not any(stale())
+    st.vector_edit({"id": c1, "op": "undo"})                 # back before the state it was built from
+    assert all(stale())
+    assert st.vector_edit({"id": dom, "op": "undo"})["ok"] is False and geom(dom) == 0
+
+
+def test_the_oldest_undo_leads_back_to_its_own_number():
+    from oceanmeshstudio.gui.server import State
+    st = State(None, None)
+    i = st._register_layer(G.LineLayer("l", "", CRS.geographic(), [np.c_[np.linspace(-75, -74, 300), np.full(300, 38.0)]], [False]))["id"]
+    for _ in range(105):
+        assert st.vector_edit({"id": i, "op": "delete", "part": 0, "index": 3})["ok"]
+    for _ in range(100):
+        r = st.vector_edit({"id": i, "op": "undo"})
+    assert r["info"]["geom"] == 5 and len(st.layers[i].parts[0]) == 295
+
+
+def test_constraint_ticks_do_not_need_a_new_domain(two_nests):
+    st, req = two_nests
+    assert [s["points"] > 0 for s in st.constraints_build({"nests": req["nests"]})["sets"]] == [True, True]
+    nests = [{**req["nests"][0], "constraints": []}, req["nests"][1]]
+    r = st.constraints_build({"nests": nests, "page": {"nests": nests, "built": {}}})
+    assert [s["nest"] for s in r["sets"] if s["points"]] == [1] and not any(s["stale"] for s in r["sets"])
+    assert set(r["chain_nest"]) == {1} and len(r["chain_nest"]) == len(r["chains"])
+    assert st.build["page"]["nests"][0]["constraints"] == []
+
+
+def test_a_removed_layer_leaves_the_kept_settings(two_nests):
+    st, req = two_nests
+    c1 = req["constraints"][0]
+    st.build_domain({**req, "page": {"nests": req["nests"], "layers": {str(c1): {"role": "constraint"}}, "built": {}}})
+    r = st.remove_layer(c1)
+    assert r["ok"]
+    assert c1 not in st.build["page"]["nests"][0]["constraints"] and str(c1) not in st.build["page"]["layers"]

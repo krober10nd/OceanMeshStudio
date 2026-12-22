@@ -1,7 +1,7 @@
 """Vectorized element and node quality measures.
 
-All functions take a `Mesh`.  Lengths and areas are in metres for geographic meshes (transverse Mercator,
-corrected by the projection's scale factor) and in the mesh's own units otherwise.
+All functions take a `Mesh`.  Lengths and areas are in metres for geographic meshes (on a conformal
+plane, corrected by the projection's scale factor) and in the mesh's own units otherwise.
 
 Author: Keith Roberts.
 """
@@ -20,8 +20,7 @@ def planar_scale(mesh: Mesh):
     """Per-node map scale factor of the planar coordinates (1 for planar meshes)."""
     if not mesh.geographic and mesh.projection is None:
         return np.ones(mesh.n_nodes)
-    P = mesh.P()
-    return np.cosh(P[:, 0] / EARTH_RADIUS)      # spherical transverse Mercator: k = cosh(x / R)
+    return (mesh.plane() if mesh.geographic else mesh.projection).scale(mesh.P())
 
 
 def element_quality(mesh: Mesh, P=None):

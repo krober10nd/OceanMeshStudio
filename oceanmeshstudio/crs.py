@@ -9,11 +9,12 @@ import re
 
 import numpy as np
 
-MAX_LAT = 85.05112878
+MAX_LAT = 85.05112878          # where web map tiles end
+POLE_LAT = 89.9999               # the farthest place drawn on the map's plane, which cannot reach a pole
 
 
 def lonlat_to_merc(lon, lat):
-    lat = np.clip(lat, -MAX_LAT, MAX_LAT)
+    lat = np.clip(lat, -POLE_LAT, POLE_LAT)
     x = (np.asarray(lon) + 180.0) / 360.0
     s = np.sin(np.radians(lat))
     y = 0.5 - np.log((1 + s) / (1 - s)) / (4 * math.pi)
@@ -121,6 +122,29 @@ class ViewTransform:
         if self.crs is not None:
             return self.crs.to_lonlat(xy[:, 0], xy[:, 1])
         return None
+
+
+def plane_table(crs, box, n=97):
+    """A coordinate system's plane as a table for the viewer: ((x0, y0, x1, y1), (n, n, 2) metres, y downward) over a box in Web
+    Mercator coordinates widened round the given one as far as the system stays orderly there; None when it is not even there."""
+    x0, y0, x1, y1 = box
+    w = max(x1 - x0, y1 - y0, 1e-5)
+    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+    for grow in (2.0, 1.0, 0.5, 0.25, 0.1):
+        half = [(x1 - x0) / 2 + min(grow * w, 0.12), (y1 - y0) / 2 + min(grow * w, 0.12)]
+        X, Y = np.meshgrid(np.linspace(cx - half[0], cx + half[0], n), np.linspace(cy - half[1], cy + half[1], n))
+        ll = merc_to_lonlat(X.ravel(), Y.ravel())
+        with np.errstate(all="ignore"):
+            P = np.asarray(crs.from_lonlat(ll[:, 0], ll[:, 1]), float).reshape(n, n, 2) * float(crs.unit or 1.0)
+        P[:, :, 1] *= -1.0
+        if not np.isfinite(P).all():
+            continue
+        a, b = np.diff(P, axis=1)[:-1], np.diff(P, axis=0)[:, :-1]
+        J = a[..., 0] * b[..., 1] - a[..., 1] * b[..., 0]
+        k = J * np.cosh(math.pi * (1 - 2 * Y[:-1, :-1])) ** 2                  # area of a cell against the ground
+        if (J > 0).all() and k.max() < 12 * k.min():
+            return (cx - half[0], cy - half[1], cx + half[0], cy + half[1]), P - P[n // 2, n // 2]
+    return None
 
 
 # ----------------------------------------------------------------------------- coordinate reference systems of data

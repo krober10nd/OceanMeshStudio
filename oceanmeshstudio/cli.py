@@ -100,7 +100,7 @@ def _main(argv=None):
     p.add_argument("--utm", "--crs", dest="utm", help="coordinate system of a planar mesh, for basemaps: utm 18N, EPSG:5070, cpp -75 38 or a .prj file"); p.add_argument("--no-browser", action="store_true")
     p.add_argument("--layer", action="append", help="line or grid file to show (append @CRS if the file has none)")
     p = sub.add_parser("interp", help="depth from an elevation model"); p.add_argument("mesh"); p.add_argument("dem"); p.add_argument("out")
-    p.add_argument("--method", default="ca", choices=["ca", "linear"]); p.add_argument("--N", type=float, default=1.0)
+    p.add_argument("--method", default="linear", choices=["linear", "ca"], help="linear: bilinear (default); ca: cell averaging (OceanMesh2D GridData)"); p.add_argument("--N", type=float, default=1.0)
     p.add_argument("--offset", type=float, default=0.0, help="added to the grid values (m), e.g. a vertical datum shift")
     p.add_argument("--depths", action="store_true", help="the grid holds depths (positive down) instead of elevations")
     p.add_argument("--min-depth", type=float, default=-np.inf); p.add_argument("--max-depth", type=float, default=np.inf)
@@ -111,6 +111,17 @@ def _main(argv=None):
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("bc", help="make open, mainland and island boundaries (ocean where deeper than --depth)")
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--depth", type=float, default=10.0); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("bc-delete", help="delete boundary labels (--type, --index or --all); with none of them, list the boundaries")
+    p.add_argument("mesh"); p.add_argument("out", nargs="?")
+    p.add_argument("--type", choices=("open", "mainland", "island", "river", "weir", "node string"))
+    p.add_argument("--index", type=int, nargs="+", help="numbers from the list"); p.add_argument("--all", action="store_true")
+    p.add_argument("--weirs", action="store_true", help="with --all: the weir pairs too"); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("rivers", help="list the river boundaries, or write fort.20 from their discharge (--flow with --start and --end)")
+    p.add_argument("mesh"); p.add_argument("out", nargs="?", default="fort.20")
+    p.add_argument("--flow", help="table of discharge in m3/s, positive into the mesh: year,month,day,hour,minute,second,flow... or date,flow... "
+                                  "(columns in the order of the rivers unless --columns); or one number per river, separated by commas")
+    p.add_argument("--columns", help="the column for each river, e.g. 2,1"); p.add_argument("--start"); p.add_argument("--end")
+    p.add_argument("--step", type=float, help="time step in seconds (default: the series' own)"); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("merge", help="merge nest meshes into a parent in order, each on top (OceanMesh2D plus, with blend zones)")
     p.add_argument("mesh", help="the parent mesh"); p.add_argument("files", nargs="+", help="nest meshes, then the output file")
     p.add_argument("--zone", "--gap", dest="zone", type=float, default=3.0, help="blend zone width in parent elements (default 3)")
@@ -126,6 +137,12 @@ def _main(argv=None):
     p.add_argument("--mode", choices=("fill", "remesh", "both"), default="both")
     p.add_argument("--size", type=float, help="element size in metres (default: like the neighbouring elements)")
     p.add_argument("--allow-large", action="store_true", help="allow a patch of more than 20,000 elements")
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("channels", help="mend channels one element wide (elements with all three nodes on the boundary): refine or delete them")
+    p.add_argument("mesh"); p.add_argument("out")
+    p.add_argument("--method", choices=("auto", "refine", "delete"), default="auto",
+                   help="auto: refine those that join a large part of the mesh to the rest, delete the others")
+    p.add_argument("--small", type=int, default=50, help="the largest piece (elements) that may go with a deleted channel")
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("courant", help="remove nodes until the Courant number is at most --cr for time step --dt")
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--dt", type=float, required=True); p.add_argument("--cr", type=float, default=0.5)
@@ -212,6 +229,16 @@ def _main(argv=None):
         print(f"{mesh.n_nodes:,} nodes from {src.label} to {dst.label}; wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
+    if a.cmd == "channels":
+        from .channels import fix_mesh
+        out, info = fix_mesh(read_mesh(a.mesh).oriented(), a.method, a.small)
+        print(info["message"])
+        if not (info["refined"] or info["deleted"]):
+            return 1
+        write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
+        print(f"wrote {a.out}")
+        return 0
+
     if a.cmd == "patch":
         from .meshops import patch
         t0 = time.time()
@@ -223,6 +250,53 @@ def _main(argv=None):
             print(r.info.get("message") or "nothing changed"); return 1
         write_mesh(a.out, r.mesh, overwrite=a.overwrite, constraints=True)
         print(f"{r.info.get('message')}; wrote {a.out} ({time.time() - t0:.1f} s)")
+        return 0
+
+    if a.cmd == "bc-delete":
+        from .boundary import delete_strings, list_strings
+        mesh = read_mesh(a.mesh)
+        if not (a.type or a.index or a.all):
+            for r in list_strings(mesh):
+                print(f"{r['index']:>6}  {r['type']:<12} {r['nodes']:>8,} nodes  {r['length'] / 1000:,.2f} km")
+            return 0
+        if not a.out:
+            print("give the output file"); return 2
+        out, gone = delete_strings(mesh, "all" if a.all else a.type or a.index, weirs=a.weirs)
+        write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
+        print("deleted " + (", ".join(f"{n} {t}" for t, n in gone.items()) or "nothing") + f"; wrote {a.out}")
+        return 0
+
+    if a.cmd == "rivers":
+        from pathlib import Path
+        from . import rivers as RV
+        from .boundary import list_strings
+        mesh = read_mesh(a.mesh)
+        idx = RV.river_boundaries(mesh)
+        if not a.flow:
+            rows = list_strings(mesh)
+            for k, i in enumerate(idx):
+                print(f"river {k + 1}: {rows[i]['nodes']:,} nodes, {rows[i]['length'] / 1000:,.2f} km, type {rows[i]['ibtype']}")
+            print(f"{len(idx)} rivers" if idx else "no river boundaries (types 2, 12, 22, 32, 52)")
+            return 0
+        if not (a.start and a.end):
+            print("give --start and --end of the run"); return 2
+        try:
+            if Path(a.flow).expanduser().exists():
+                r = RV.read_series(Path(a.flow).expanduser())
+                cols = [int(c) - 1 for c in a.columns.split(",")] if a.columns else list(range(r["q"].shape[1]))
+                if len(cols) != len(idx) or min(cols) < 0 or max(cols) >= r["q"].shape[1]:
+                    print(f"the mesh has {len(idx)} rivers and the table {r['q'].shape[1]} columns: match them with --columns"); return 2
+                flows = [RV.make_flow(r["q"][:, c], r["times"], r["names"][c] if not r["names"][c].startswith("column ") else "") for c in cols]
+            else:
+                q = [float(v) for v in a.flow.split(",")]
+                if len(q) != len(idx):
+                    print(f"the mesh has {len(idx)} rivers: give {len(idx)} numbers"); return 2
+                flows = [RV.make_flow(v) for v in q]
+            T = RV.flux_table(RV.set_flow(mesh, dict(zip(idx, flows))), a.start, a.end, a.step)
+            RV.write_fort20(a.out, T, overwrite=a.overwrite)
+        except (ValueError, OSError) as e:
+            print(e); return 2
+        print(f"wrote {a.out}: {len(T['times']):,} times every {RV.duration(T['step'])}; " + "; ".join(T["notes"]) + "; fort.15 needs NFFR 0")
         return 0
 
     if a.cmd in ("bc", "merge", "courant"):

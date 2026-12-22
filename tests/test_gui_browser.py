@@ -245,6 +245,10 @@ def test_constraint_step():
     run_part("constraint_step", _constraint_state())
 
 
+def test_out_of_date_results_leave_the_map():
+    run_part("stale_results", _constraint_state())
+
+
 def test_constraint_edit():
     run_part("constraint_edit", _constraint_state())
 
@@ -301,7 +305,8 @@ def test_shoreline_edit(tmp_path):
     assert (tmp_path / "coast_edited.geojson").exists()
 
 
-def test_patch_tool():
+@pytest.mark.parametrize("large", [False, True])
+def test_patch_tool(large):
     import json
     from oceanmeshstudio.crs import lonlat_to_merc
     from oceanmeshstudio.gui.server import State
@@ -314,7 +319,11 @@ def test_patch_tool():
     cut = extract(m, box, keep="outside").mesh                   # a hole to fill
     outer = box + np.array([3 * w[0], 0])                        # an area of elements to remesh
     merc = lambda b: lonlat_to_merc(b[:, 0], b[:, 1]).tolist()
-    run_part("patch", State(cut, None), {"BOX": json.dumps(merc(box)), "OUTER": json.dumps(merc(outer))})
+    st = State(cut, None, leaf=400)
+    if large:                                                    # as on a mesh of millions: only what is round the patch
+        st.local_from = 0
+        st._hook()
+    run_part("patch", st, {"BOX": json.dumps(merc(box)), "OUTER": json.dumps(merc(outer))})
 
 
 def test_file_text_is_escaped(tmp_path):
@@ -333,3 +342,139 @@ def test_file_text_is_escaped(tmp_path):
                     [np.array([[-75.5, 38.3], [-75.4, 38.35]])], [False])
     st._register_layer(L, role="shoreline")
     run_part("escape_text", st, {"LAYER": str(p)})
+
+
+def test_delete_boundaries(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_boundary_delete import plate
+    run_part("bc_delete", State(plate(), tmp_path / "a.14"))
+
+
+def test_select_and_move_points_together():
+    from test_shoreline_edit import _lines_state
+    x = np.linspace(-75, -74, 21)
+    st, _ = _lines_state([np.c_[x, np.full(21, 38.5)], np.c_[x, np.full(21, 38.6)]], [False, False])
+    run_part("vector_group", st)
+
+
+def test_weirs():
+    from oceanmeshstudio.gui.server import State
+    from test_weirs import BOX, STRAIGHT, UP, layer
+    st = State(None, None)
+    st._register_layer(layer("outline", [BOX], True), role="domain")
+    st._register_layer(layer("one", [STRAIGHT]), role="weir")
+    st._register_layer(layer("two", [UP]), role="weir")
+    run_part("weirs", st)
+
+
+def test_river_discharge(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_rivers import bay
+    (tmp_path / "q.csv").write_text("date,Passaic,Hudson\n2026-01-01,40,300\n2026-01-02,90,800\n2026-01-03,60,500\n2026-01-04,50,400\n")
+    run_part("rivers", State(bay(), tmp_path / "a.14"), {"TABLE": str(tmp_path / "q.csv"), "OUT": str(tmp_path)})
+    assert (tmp_path / "fort.15").exists() and len((tmp_path / "fort.20").read_text().split()) == 1 + 4 * 10
+
+
+def test_generation_run(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_generation_run import BOX, ISLAND, layer
+    st = State(None, None)
+    st._register_layer(layer("outline", [BOX], True), role="domain")
+    st._register_layer(layer("coast", [ISLAND], True), role="shoreline")
+    run_part("generation_run", st, {"OUT": str(tmp_path)})
+    assert [p.name for p in tmp_path.glob("*.14")] == ["Delaware Bay v3.14"]
+
+
+def test_add_node_and_drawing_keys(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_add_node import _dem
+    from test_boundary_delete import plate
+    st = State(plate(), tmp_path / "a.14")
+    st._register_layer(_dem(400))
+    run_part("add_node", st)
+
+
+def test_nest_options_without_an_elevation_model():
+    from test_layer_remove import _dem
+    st = _constraint_state()
+    st._register_layer(_dem())
+    run_part("nest_options", st)
+
+
+def test_shape_editing(tmp_path):
+    run_part("shape_edit", _constraint_state(), {"PROJ": str(tmp_path / "p.om2c")})
+
+
+def test_transitions_between_nests(tmp_path):
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.geodata import LineLayer
+    from oceanmeshstudio.gui.server import State
+    from test_transitions import COAST, INNER, OUTER
+    st = State(None, None)
+    for name, ring in (("outer", OUTER), ("inner", INNER)):
+        st._register_layer(LineLayer(name, "", CRS.geographic(), [ring], [True]), role="domain")
+    st._register_layer(COAST, role="shoreline")
+    run_part("transitions", st, {"PROJ": str(tmp_path / "p.om2c")})
+
+
+def test_part_j_walkthrough_on_a_large_mesh():
+    import numpy as np
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.synthetic import coastal_mesh
+    m = coastal_mesh(9000, seed=4, defects=False)
+    rng = np.random.default_rng(1)
+    v = rng.choice(np.flatnonzero(~m.locked_nodes()), 40, replace=False)
+    size = np.sqrt(np.abs(m.signed_area()).mean()) / (111000 if m.geographic else 1)
+    m.xy[v] += rng.uniform(-0.5, 0.5, (40, 2)) * size
+    s = State(m, None, leaf=600)
+    s.local_from = 0                                   # every edit takes the way of a large mesh
+    s._hook()
+    run_part("large_walk", s)
+    assert s.undo and all(hasattr(u[0], "elem_moves") for u in s.undo)
+
+
+def test_narrow_channels():
+    from test_channels import bay, served
+    run_part("channels", served(bay()))
+
+
+def test_part_k_whole_globe_and_projections(monkeypatch, tmp_path):
+    import numpy as np
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio import globe
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.gui.server import State
+    from test_globe import world
+    monkeypatch.setattr(globe, "PAUSE_H0", 300e3)              # a coarse mesh stands in for one below 4 km
+    monkeypatch.setenv("OUT_DIR", str(tmp_path))
+    s = State(None, None)
+    s._register_layer(world(), role="shoreline")
+    s._register_layer(G.LineLayer("box", "", CRS.geographic(), [np.array([[165, -5], [200, -5], [200, 20], [165, 20], [165, -5.0]])], [True]), role="domain")
+    run_part("globe", s)
+
+
+def test_domains_anywhere(monkeypatch, tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_globe import world
+    monkeypatch.setenv("OUT_DIR", str(tmp_path))
+    s = State(None, None)
+    s._register_layer(world(), role="shoreline")
+    run_part("domains_anywhere", s)
+
+
+def test_part_k_map_in_the_coordinate_system_of_the_mesh():
+    import json
+    import numpy as np
+    from oceanmeshstudio.crs import CRS, lonlat_to_merc
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.mesh import Mesh
+    from oceanmeshstudio.synthetic import coastal_mesh
+    m = coastal_mesh(3000, seed=4, defects=False)
+    xy = m.xy - m.xy.mean(axis=0)
+    if m.geographic:
+        xy = xy * 1e5
+    crs = CRS.parse("utm 18N")                                    # well off its middle, where its north is turned on the web map
+    s = State(Mesh(xy + [250e3, 4.5e6], m.tri, dict(m.node_attrs), dict(m.elem_attrs), m.boundaries, geographic=False), None, utm="utm 18N")
+    X, Y = np.meshgrid([200e3, 250e3, 300e3], [4.45e6, 4.5e6, 4.55e6])
+    ll = crs.to_lonlat(X.ravel(), Y.ravel())
+    run_part("own_projection", s, {"PTS": json.dumps(lonlat_to_merc(ll[:, 0], ll[:, 1]).tolist())})

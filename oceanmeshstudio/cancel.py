@@ -13,6 +13,7 @@ class Cancelled(BaseException):
 
 
 _flag = threading.Event()
+_finish = threading.Event()
 
 
 def request():
@@ -20,9 +21,19 @@ def request():
     _flag.set()
 
 
+def request_finish():
+    """Ask mesh generation to end after the iteration (or cleaning patch) in hand and keep what it has made."""
+    _finish.set()
+
+
+def finish_requested():
+    return _finish.is_set()
+
+
 def clear():
-    """Called when a new action starts."""
+    """Called when a new action starts, and when one ends."""
     _flag.clear()
+    _finish.clear()
 
 
 def requested():

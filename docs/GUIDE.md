@@ -8,6 +8,16 @@ Coastal ocean mesh generation and mesh improvement in one browser viewer, using 
 pictures in this guide follow one example from start to finish: OceanMesh2D's Example 3, the US East Coast
 and Gulf of Mexico (ECGC), with a New York inset (section 2, *Global elevation models and the ECGC example*).
 
+**New in this version:** [any mesh on the sphere](#the-sphere-3d), [meshes of the whole globe](#meshes-of-the-whole-globe) in one
+piece, [domains anywhere](#large-domains-across-180-degrees-or-round-a-pole), [nests that join as smoothly as you
+choose](#stage-1-build-a-mesh) (*Between nests*), and [a map in the coordinate system of the mesh](#the-maps-projection).
+
+![One mesh of the world ocean on the sphere: the Atlantic, the Pacific across 180 degrees, and the North Pole](sphere_view.png)
+
+![One mesh of the world ocean on a Robinson map, and the same mesh over the North Pole](global_mesh.png)
+
+![The same domain and nest meshed with growth rates of 5, 12 and 35 percent away from the nest](nest_smoothness.png)
+
 1. **Build a mesh** as OceanMesh2D and oceanmesh do: shorelines (vector files or an elevation contour),
    floodplains, nested regions with their own resolution (multiscale), every sizing function from both
    packages, gradation and Courant number limits, and force-balance generation with fixed points, constraint
@@ -140,6 +150,27 @@ setting, the view, and the mesh, written next to the project as *name*_mesh.14 w
 strings, and its nodal attributes as *name*_mesh.13 (with each attribute's units and any default you set). *Open project* restores all of it, rebuilds the domain and size function if they had been built, and
 lists any file it cannot find. Ctrl+Alt+S saves the project again.
 
+**Running generation.** Before you press *Generate mesh*, step 5 shows the expected number of nodes and the time it can take
+at most on this computer. The time comes from the last runs here (kept in the cache folder), or from a trial of about a
+second until there has been one; it is usually shorter, because generation ends when the quality target is reached. While it
+runs, a strip above the right-hand panel (and in the file window) shows the iteration, nodes, elements, quality against
+the target and the time left, in both stages and however far the panel is scrolled. It has two buttons:
+- **Stop after this iteration** finishes the iteration in hand and keeps the mesh: the points so far are triangulated,
+  constraint and weir edges put in place and loose elements trimmed. It is not cleaned (*Automatic improvement* does the
+  same later). During cleaning it ends after the change in hand and keeps what has been improved.
+- **Stop now** ends as soon as it can and changes nothing: the earlier mesh stays. Esc asks first. The one step that
+  cannot be interrupted is a triangulation of every point (a few seconds for a million nodes); the strip then says what
+  it is waiting for.
+
+Warnings and errors stay in view under the button and are counted in the closing message; everything else is under
+*Details*.
+
+**Name and saving.** Give the mesh a name in step 5 (the project's name unless you type one). The finished mesh is saved
+by itself as *name*.14 in the project's folder, or the folder last used; *change folder* picks another. A file that is there
+already is never replaced: *name*_2 is used. The name is also the layer's name, the first line of the file, and the start
+of the constraint and project files' names. fort.13, fort.15 and fort.20 keep the names ADCIRC looks for and are offered in the same
+folder. If the disk is full or the folder cannot be written, the mesh stays open and a warning says that it is not saved.
+
 **Clearing.** *File &#9662; Clear the mesh* removes the mesh and its boundary layers but keeps the data layers,
 nests and size function, and the view fits what is left; *Start over* also removes every layer and everything
 built, and the view goes back to the whole world. Both ask first when the mesh has unsaved changes; files on disk
@@ -207,6 +238,23 @@ nest (h0, outline, shorelines, smoothing) or an input puts crosses on Nests and 
 a size setting puts one on Mesh size; Generate mesh gets one when the inputs or nest settings differ from those
 the current mesh was made with (the mesh's own record under the Mesh layer lists what changed).
 
+**Out-of-date results leave the map at once**, and the Layers panel with it, so what you see always belongs to the
+settings in the panel:
+
+| Change | What leaves |
+|---|---|
+| a nest or an input (h0, outline, shoreline, weir) | meshing boundary, meshing region, size function, constraint sets |
+| a mesh size | size function, constraint sets |
+| a constraint line, its nests, the collar | constraint sets |
+
+A message names what left. **Put the setting back (or undo the edit of a line) and it all returns, with nothing built
+again.** Building again replaces it. A **mesh** made with other settings is only *hidden* while you build, never
+deleted: its row says *made with other settings*, ticking the row shows it, and so does the Improve stage. A mesh opened
+from a file is left alone. A constraint set with **hand edits** stays listed in step 4 with their number; to use an
+out-of-date set as it is, tick it under Generate mesh, which also shows it on the map. Changing a nest's name, or which
+nests a constraint line applies in, does not ask for a new domain. Reloading the page brings back the nests and
+settings of the last build with its results; changes made after that build are lost.
+
 **The mesh layer** (its &#8943;) has the mesh's **name**, also reached by double-clicking the name in the layer
 list; it is the title line written in fort.14, SCHISM hgrid and 2dm files and is kept by projects, and a rename
 can be undone. **Show** chooses what is drawn: *colour and edges*, *edges only*, *edge lengths only* (no fill, no
@@ -226,7 +274,10 @@ at the fingers; a mouse wheel zooms (the panel can make scrolling always zoom or
 drag** to pan in any tool, even while drawing a polygon, selecting or moving nodes: nothing is drawn or picked by
 that drag, and the tool carries on when Space is let go (Space typed in a field is just a space). Double-click
 zooms in (Alt/Option: out); arrow keys pan, + and &minus; zoom, F fits the mesh, 1 and 2 switch stage, M measures,
-W, E, I, H, L, B and Q show or hide element edges, edge lengths, issue markers, the hover read-out, the values inside
+**P** draws a polygon and **B** a box for whatever you are working on: a nest in the Build stage; an area to improve, or
+the patch area with Patch on, in the Improve stage; the points to delete while editing the points of a line. The same key
+or Esc cancels.
+W, E, I, H, L, Shift+B and Q show or hide element edges, edge lengths, issue markers, the hover read-out, the values inside
 elements (L remembers whether they were qualities or the colouring field), the basemap and the quality panel; N and Shift+N step through the problem areas, worst first, and R improves the current one; Ctrl/&#8984;+Z, Y, S, Shift+S, Alt/&#8997;+S and O undo, redo, save, save as, save the project and open a
 project. An orange dot on Save means there are unsaved changes, and the browser warns before closing the page.
 
@@ -236,6 +287,15 @@ with you, then drawn sharp again about a sixth of a second after you stop. On a 
 elements, software rendering) a frame while panning, zooming or hovering takes about 12 ms instead of 500 to 850 ms;
 only the redraw after stopping takes the full time. Values and edge lengths inside elements are asked for only
 when few enough elements are in view.
+
+**Editing large meshes.** Above 150,000 elements, every hand edit, every operator on a selected area, every patch and every step of the
+walkthrough is worked out on a small piece of mesh around it, and only what changed goes back into the full mesh. There
+is nothing to switch on. Undo keeps the last 50 edits. On a mesh of 4.6 million nodes (9.2 million elements, 2 cores), *Improve
+here* shows its result for review in about 1 s, *Keep* takes about 0.4 s and *Undo* about 0.9 s; adding, moving or deleting a
+node or element takes about 1 s with the page brought up to date. A **patch** of 300 elements is previewed in 0.5 s and accepted
+in 0.6 s; one of 3,500 takes 2 s and 0.8 s. A patch that leaves the mesh's edge alone leaves the boundary labels alone too. The problems listed are always those a check of the
+whole mesh would find. Some things still take the whole mesh, and tens of seconds at this size: opening it, a change of thresholds and operations on the whole mesh. On a large mesh,
+deleting removes elements left hanging by one edge only near the deletion.
 
 **Contours.** An elevation model's details (&#8943;) draw isocontours at the levels you give (one, a list such as
 *0, -20, -50, -200*, or *from:to:step*), in a colour and width you choose, labelled with their levels along the
@@ -254,8 +314,8 @@ all the numbers, with the change by the last edit and since the start, fold out 
 
 | Step | What it does |
 |---|---|
-| 1 Inputs | Give each line layer a role: **shoreline** (closed land polygons), **outline** (of a nest), **feature** (refinement toward the line: size h and growth rate), **channel** (thalweg for the channel function), **constraint** (kept as mesh edges), **weir** (crest elevation and width) or not used. Elevation models are listed too. |
-| 2 Nests and domain | **Nest 1** is the outer domain; each later nest is a finer region inside it. Add one by drawing a box or polygon on the map, or from an outline layer. A drawn box or polygon opens in the **shape editor** first: drag a corner to move it (a box keeps its shape and resizes from the opposite corner); click the handle in the middle of an edge to bow it outwards as a **circular arc** and drag it (or use the slider) to set the curvature, from straight to a half circle, inwards too, while the other edges stay straight; a box has a **rotation handle** above it, and a **dial** at its centre shows the tilt in degrees (anticlockwise from east) as you turn it (Shift: 15&deg; steps; or type the angle). **Enter** creates the nest, **Esc** cancels; **reshape** on the nest card opens it again later (the shape is kept in the project). Each nest has its own h0, shoreline source (its shoreline layers, or an **elevation contour**), **floodplain** level (also mesh ground below that elevation), shoreline smoothing, minimum polygon area and elevation models. **Each nest uses only the shoreline layers ticked in its card**, as each nest in OceanMesh2D has its own geodata: inside a nest, its outline and its own shorelines alone decide what is meshed (the finest nest containing a point decides it), so the meshing boundary there follows them, and other shoreline layers are not drawn inside it. By default the outer nest uses every shoreline layer; a shoreline layer that lies inside a later nest's outline becomes that nest's shoreline (in place of the one it had from the nest before it), and the Inputs list says which nests use each shoreline. (Before 1.5 every nest took every shoreline layer; where a coarse and a detailed shoreline overlapped, the land between them came out as water.) **Shoreline smoothing** is a moving average over that many points (OceanMesh2D's window): **0 or 1 turns it off**. It is **off by default in every nest**, the outer one included, because a moving average pulls the meshing boundary off the shoreline (most on detailed shorelines); projects keep the value they were saved with. (Before 1.5 the outer nest smoothed over 5 points.) A drawn outline (or any outline) can be **smoothed and resampled** from its nest card: a smooth curve through the clicked corners (periodic cubic spline), or corner cutting for dense jagged outlines (Chaikin), with a point every so many metres; a dashed preview shows the result first and the original layer is kept. Choose how sizes pass between nests: **grade** them (OceanMesh2D smooth_outer) or **blend** over a width (oceanmesh; left empty, the width is set at each place to cover the size difference at the nest's gradation rate, with smooth weights, and the rate is enforced afterwards). **Invert** meshes the land instead. **Build domain** picks the shoreline polygons near each nest by their bounding boxes (kept with the layer, so a
+| 1 Inputs | Give each line layer a role: **shoreline** (closed land polygons), **outline** (of a nest), **feature** (refinement toward the line: size h and growth rate), **channel** (thalweg for the channel function), **constraint** (kept as mesh edges), **weir** (a barrier drawn as its crest line: crest elevation, width between its two faces, and spacing of the nodes along them; see *Weirs* below) or not used. Elevation models are listed too. |
+| 2 Nests and domain | **Nest 1** is the outer domain; each later nest is a finer region inside it. Add one by drawing a box or polygon on the map, or from an outline layer. A drawn box or polygon opens in the **shape editor** first: drag a corner to move it (a box stays a rectangle at its tilt, with the opposite corner still; with **Alt**, that corner alone moves and the box becomes a polygon); drag a side to move the whole outline; click the handle in the middle of an edge to bow it outwards as a **circular arc** and drag it (or use the slider) to set the curvature, from straight to a half circle, inwards too, while the other edges stay straight; a box has a **rotation handle** above it, and a **dial** at its centre shows the tilt in degrees (anticlockwise from east) as you turn it (Shift: 15&deg; steps; or type the angle). **Enter** creates the nest, **Esc** cancels; **reshape** on the nest card opens it again later (the shape is kept in the project). More on this under *Shaping an outline* below. Each nest has its own h0, shoreline source (its shoreline layers, or an **elevation contour**), **floodplain** level (also mesh ground below that elevation), shoreline smoothing, minimum polygon area and elevation models. **Each nest uses only the shoreline layers ticked in its card**, as each nest in OceanMesh2D has its own geodata: inside a nest, its outline and its own shorelines alone decide what is meshed (the finest nest containing a point decides it), so the meshing boundary there follows them, and other shoreline layers are not drawn inside it. By default the outer nest uses every shoreline layer; a shoreline layer that lies inside a later nest's outline becomes that nest's shoreline (in place of the one it had from the nest before it), and the Inputs list says which nests use each shoreline. (Before 1.5 every nest took every shoreline layer; where a coarse and a detailed shoreline overlapped, the land between them came out as water.) **Shoreline smoothing** is a moving average over that many points (OceanMesh2D's window): **0 or 1 turns it off**. It is **off by default in every nest**, the outer one included, because a moving average pulls the meshing boundary off the shoreline (most on detailed shorelines); projects keep the value they were saved with. (Before 1.5 the outer nest smoothed over 5 points.) A drawn outline (or any outline) can be **smoothed and resampled** from its nest card: a smooth curve through the clicked corners (periodic cubic spline), or corner cutting for dense jagged outlines (Chaikin), with a point every so many metres; a dashed preview shows the result first and the original layer is kept. Choose how sizes pass between nests: **grade** them (OceanMesh2D smooth_outer) or **blend** over a width (oceanmesh; left empty, the width is set at each place to cover the size difference at the nest's gradation rate, with smooth weights, and the rate is enforced afterwards). **Invert** meshes the land instead. **Build domain** picks the shoreline polygons near each nest by their bounding boxes (kept with the layer, so a
 global file such as GSHHS full resolution is not scanned point by point), cuts polygons that reach far beyond the
 nest (a continent) to its surroundings in longitude/latitude before projecting them (they stay closed rings; the
 cut runs outside the nest), then clips, filters, smooths and resamples them, combines the nests (the finest containing a point decides) and computes the signed distance. |
@@ -264,20 +324,161 @@ cut runs outside the nest), then clips, filters, smooths and resamples them, com
 | 5 Generate mesh | Force-balance generation (section 4) with progress; optional cleaning (*clean afterwards*, on) and boundaries (*make boundaries*, **off by default**: look at the mesh first, then make them under Next steps or Boundaries; weir pairs set in the nests are always made). **Constraint edges stay edges**: the mesh records its constraint segments, and cleaning and every later operator leave them alone (their nodes are not moved or removed and their edges are not flipped; other edges between fixed nodes may flip). The log says how many are edges after generation and after cleaning. Saving a fort.14 or .2dm offers *also save the constraint edges*, a file `<name>.constraints.txt` beside it (pairs of node numbers) that is read back when the mesh is opened, so the edges stay protected in later sessions; project files keep them too. **Constraint sets to keep as element edges** lists the sets made in step 4, the up-to-date ones ticked; an out-of-date set can be ticked and is used as it is (the log says so). With no sets built, the constraint layers are resampled when the mesh is generated, as before. |
 | 6 Next steps | Interpolate bathymetry, check the boundaries, go to stage 2. |
 
-**Estimating the size of a design before meshing.** *Estimate nodes* (under Nests and domain) says how many
-nodes the current nests and sizes will give, without building them at full resolution: the domain and size
-function are built with every h0 multiplied by f, 2f and 4f (f chosen so the grids stay near 2 million cells),
-and the counts are carried back to the real h0 along a curve through the three. It also says what halving or
-doubling every h0 would give, and splits the total by nest. On the ECGC example it takes 4 s (the full domain
-and size function take 22 s) and gives 87,353 against 85,115 from the full size function and 81,657 in the
-mesh made. Small designs are simply built at their own h0. Once the size function is built, its own estimate
-appears under Mesh size.
+**Shaping an outline.** *Add corner*, then press on a side and drag, or double-click a side, puts a new corner there; the
+others stay where they are, and an arc keeps its curve as two arcs. A box with a new corner becomes a polygon at the same
+tilt. Click a corner and press Delete (or *Delete corner*, or Alt+click a polygon's corner) to take it out, down to three.
+Each change is one step of the editor's Ctrl+Z and Ctrl+Y. An outline that crosses itself is refused. *Reshape* on a nest's
+card changes the outline of an existing nest: the steps built from it leave the map, and the arrow beside *reshape* undoes
+it, which brings them back. An outline whose points were edited by hand (Edit points) can no longer be reshaped.
+
+**Lock** (in the editor, or on the nest's card, for outlines read from files too) keeps an outline from being moved,
+resized, smoothed or edited by accident. A locked outline has a padlock on the map; dragging it pans the map and lights
+the padlock up. Projects keep the lock.
+
+**Between nests.** Sizes grow steadily away from the edge of each finer nest, at a rate you set for each one under *Around
+nest 2*, *Around nest 3* and so on. The slider runs from gradual to quick. The same setting can be typed as
+
+* the **growth**, in percent: how much larger each element may be than the one before it, going away from the nest (a growth
+  of 20% is a rate of 0.2 metres of size per metre). Empty takes the gradation of the nest around it; or
+* the **distance** within which the change is complete, from which the growth is found.
+
+The pictures at the top of this guide show one domain with one nest, meshed three times with growths of 5, 12 and 35 percent: a low
+growth spreads the change over a wide area and takes more nodes (5,358 against 2,826 there), a high one keeps it short.
+
+*Why this is certain to be smooth.* Every place on a nest's edge asks for a size that grows with distance from it at the
+rate set; a size field is the smallest of all these and of the nests' own sizes. Each of them changes by at most its rate per
+metre, and the smallest of such functions does so too, so between any two places the size changes by no more than the rate
+times their distance, across every nest edge and however large the step between the nests. It is also the largest field with that
+property that is nowhere above the sizes asked for, so no element is smaller than smoothness needs. Sizes on both sides of an
+edge are the same: where the outer sizes are the smaller ones, they grow into the finer nest in the same way. Beside a nest the
+sizes are held on cells as fine as its own, and on cells twice as wide each time further out, so the growth is followed from
+the first element. In the tests the field as defined keeps to the rate within 3%, and as held on the cells within 10%, for steps
+from 30 m to 5 km. (A Courant number limit can still raise sizes afterwards in its own nest, and the generated elements follow
+the size function closely but not exactly.)
+
+**Preview** shows this before anything is built: the region in which the nest changes the sizes around it is shaded, with
+contours of size.
+
+![The preview of a 500 m nest in a 2 km one: the shaded region where sizes grow, the blue line across the nest's edge, and the plot of element size along that line](between_nests.png)
+
+The plot, *Element size along the blue line on the map*, is a walk along the blue line, from inside the finer nest (left) out into the
+coarser one (right). Its height is the size of the elements there. The flat part on the left is the nest, the dotted upright line is
+the nest's edge, and the climb over the shaded part is where elements grow: a steeper climb means quicker growth. The dashed grey line
+is the size there would be without the finer nest, and the two meet where the change is complete. In the picture the elements grow
+from 1 km at the edge to 24 km, 196 km further out.
+
+Growth faster than the coarser nest's own gradation is flagged in red, with the distance it would need. Click near
+the nest's edge to move the line. Drag the dashed edge of the region outwards for slower growth, inwards for quicker: twice as
+far is half the growth. The first preview takes a few seconds and later ones about half a second or less. Changing a growth puts
+the size function out of date, not the domain.
+
+This replaces the two ways of versions before 1.6 (OceanMesh2D's `smooth_outer` and oceanmesh's blend over a width), which held
+the sizes outside a nest on the coarser nest's cells and could step at its edge: beside a 30 m nest in a 1 km one, from 65 m to
+200 m at once. The same design therefore gives a slightly different mesh around its nests, usually with some more nodes. A
+project that blended over a width opens with that distance on every nest.
+
+**Points along the meshing boundary** are coloured once you zoom in, and the text under *Build domain* gives the numbers
+in metres for each nest. The target distance between them is half the nest's h0: blue points are closer than 0.75 times
+the target (more points than needed, which can force small elements on the coast), green ones are on target, and red ones
+are over 1.5 times it (the coast is simplified and may cut corners).
+
+**Without an elevation model in a nest**, its wavelength, slope, channel, Courant number and size-by-elevation settings are
+greyed out, with the reason and a link to choose or add a model. What was typed stays in the form, is not used, and comes
+back when the nest has a model. A largest size or gradation typed as elevation ranges is left out in the same way.
+
+**Estimating the number of nodes.** *Estimate nodes*, beside **Build domain**, answers one question: *if I meshed this design now, how
+large would the mesh be?* Use it while you choose h0, the largest sizes and the nests, before you wait for a build. It takes a few
+seconds, builds nothing and changes nothing. All it needs is a nest with its shoreline, and an elevation model if a size function uses one.
+
+![The answer: about 35,900 nodes, how sure that is, the nodes of each nest, and the count with every h0 halved or doubled](estimate_nodes.png)
+
+How to read the answer:
+
+* **About 35,900 nodes (likely 32,300 to 39,500).** The estimate, and the range the finished mesh should fall in. Elements number a
+  little under twice the nodes.
+* **One line for each nest**: where the nodes are. Here the New York nest takes three quarters of them, so that is the nest to change
+  if the mesh is too large.
+* **With every h0 halved, or doubled**: how much the smallest sizes matter. If doubling h0 hardly lowers the count, as here, the nodes come
+  from something else: the largest size, the gradation, the growth around a nest or a wavelength setting. Change those instead.
+
+*How it works.* A mesh with elements of size h has about one node for every 0.87 h&sup2; of water. The size function is worked out over
+the domain with your own settings, but on a coarser grid (about 2 million cells), and these nodes are added up. It is done again on a
+still coarser grid, which shows how much the grid matters and gives the likely range, and with every h0 halved and doubled. A small
+design is worked out on its full grid.
+
+*How close it is.* Three designs were estimated and then meshed: two nests at 1.5 km and 500 m, 137,000 against 142,900 nodes in the mesh (4% low); the
+same at 900 m and 300 m, 316,000 against 357,400 (11% low); and the whole globe at 4 km with a 500 m nest, 1,247,000 against 1,243,400. Each
+took 5 to 10 s. It tends to be low where a coast is full of inlets narrower than the coarser grid can show. Nodes added
+along constraint lines are not counted. Once the size function is built, a closer estimate from its full grid appears under
+*Mesh size*, with the time to expect under *Generate mesh*. (Versions before 1.6 could come out three times too low where largest sizes were set.)
 
 ![Nests and domain: the ECGC outer domain and the New York inset, with the meshing region shaded](build_nests.png)
 ![The size function in whole-metre bands, from 30 m in the New York inset to 50 km offshore](build_edgefx.png)
 ![Step 4: a constraint set being edited by hand, one edge flagged as too long for the local size (blue)](build_constraints.png)
 ![The shape editor: a box over Chesapeake Bay turned 24 degrees, with one edge bowed outwards as an arc](shape_editor.png)
 ![The generated ECGC mesh (81,657 nodes) with its open, mainland and island boundaries](build_generated.png)
+
+### Large domains, across 180 degrees, or round a pole
+
+An outline can be drawn anywhere and at any size up to a little more than a hemisphere, on any of the maps: a whole ocean, a box across 180&deg;, a ring
+round the Arctic. What is meshed is what you drew. A side is straight on the web map; on the sphere and the polar maps it goes the short way
+round. Coasts are cut to the outline, and it does not matter whether a shoreline file splits its land at 180&deg;.
+
+* **Without an outline**, a domain covers everything its shoreline does. For a world shoreline that is the whole globe, so **Build domain** stops,
+  says so, and offers to make nest 1 [the whole globe](#meshes-of-the-whole-globe). The same happens for an outline that reaches more than about 115&deg; from its middle.
+* **How it works.** A domain is meshed on a flat plane. While that stretches lengths by less than 15%, it is the usual one (transverse Mercator
+  about its middle). Otherwise it is a stereographic plane about its middle, which keeps angles true, and the stretch is taken out of
+  every size, distance and area, so sizes are true metres.
+* **Longitudes** run on evenly over a domain across 180&deg; (172 to 188, say), so its elements are not torn there. Check that your model accepts longitudes above 180. Round a pole
+  they go from -180 to 180.
+* On the web map, shorelines and basemaps go on past 180&deg;, so both sides of such a domain can be seen.
+
+### Meshes of the whole globe
+
+Choose **the whole globe** as the outline of nest 1 (or press **+ Nest: whole globe** in step 2, *Nests and domain*; nests you have already become finer nests on top). The result is one mesh of
+the world ocean with no seam: elements lie across 180&deg; and over the North Pole like anywhere else. Later nests are ordinary ones,
+drawn on the map or taken from an outline layer; they may lie across 180&deg; or round the pole too.
+
+* **Shoreline.** It must cover the world and include Antarctica (GSHHS levels 1 and 6, or Natural Earth's land). Nothing is meshed
+  south of the **southern limit** (89&deg;S unless you change it). If there is still water there, the domain notes warn you and the mesh
+  gets an open boundary along that circle. Polygons cut at 180&deg;, as these files have them, are joined.
+* **Sizes.** 4 km is the usual smallest size of this nest; put finer nests on top for detail. **Below 4 km**, or when the mesh would need
+  much of this computer's memory, **Build domain** first says how many nodes, how much memory and how long to expect, and asks whether to
+  continue. It never refuses. Without a largest size (*max_el*), five times h0 is used, because sizes in mid-ocean would otherwise
+  depend on coasts half an ocean away.
+* **How it works.** The mesh is made on the North Pole's stereographic plane, which keeps angles true and shows every place but the
+  South Pole. Lengths are stretched there, by 2 at the equator and by much more in the far south, so shorelines, distances and sizes are
+  worked out on planes where they are nearly true: one for each hemisphere, and one about each group of finer nests. The result is
+  carried over with the stretch taken out, so sizes are true metres everywhere.
+* **Depths, checks and edits** work as on any mesh. An elevation model of the whole globe is read across 180&deg; without a gap.
+  Edits near 180&deg; are made on a small piece laid out in one range of longitudes, and put back in the mesh's own.
+* **Files.** Longitudes are saved from -180 to 180. Check that your model accepts elements that cross 180&deg;: ADCIRC needs one of
+  its rotated or global coordinate settings for a mesh over a pole.
+
+Measured on 2 cores with Natural Earth's 1:10 million shoreline, 4 km at the coast, 24 km offshore and a 500 m nest over Fiji: domain
+16 s, size function 29 s, 1,243,441 nodes in 163 s (20 iterations, not cleaned); at most 4.4 GB of memory. All elements are the right way round and joined.
+
+From Python: `Nest("ocean", globe=True, shorelines=[...], h0=4000, size=SizeOptions(dis=0.2, max_el=20000))` as the first nest, then
+`oceanmeshstudio.globe.make_domain(nests)` in place of `Domain(nests)`; `build_size` and `generate` are the same.
+
+### The map's projection
+
+**Map projection** in *Layers, Imagery* says how the map is laid out. **Automatic** follows what is open: a mesh with a coordinate system
+of its own (a UTM zone, a state plane, any EPSG code, CPP or a `.prj` file) is shown in that system, so its grid is square and its north is
+up; a mesh of the whole globe, or a design for one, is shown on the North Pole's plane it is meshed on; other meshes on the web map.
+You can also choose **Web map**, **Longitude / latitude**, **Robinson** (the whole world), **Sphere (3D)**, **North Pole** or **South Pole**. Meshes, colours,
+shorelines, pictures of sizes and elevation, basemaps, markers and all editing tools work in each of them. Lines that are straight on the
+web map bend as they should, a dragged box is a box on the screen, and longitude and latitude lines carry their values. The scale bar holds for the
+middle of the map. The choice is kept in the project.
+
+#### The sphere (3D)
+
+**Sphere (3D)** shows the mesh on a lit globe, as at the top of this guide. Drag to turn it (north stays up), scroll to zoom in on the place under the pointer; further in it
+becomes a flat map of that place. The far side is hidden. It is for any mesh in longitude and latitude, and shows a whole-globe mesh
+without the distortion of a flat map. Editing works on it too. A mesh of more than 1.5 million elements is redrawn when you let go.
+
+**Large shorelines** (GSHHS at full resolution, say) are drawn in levels: from far out, points that would fall on the same half pixel are left
+out, and close in only the part in view is drawn. Meshing always uses every point.
 
 ### Large elevation models (regional 10 m grids)
 
@@ -337,11 +538,13 @@ window cut around the region and saved as a GeoTIFF; the whole global file gives
 | Section | What it does |
 |---|---|
 | Fix the issues, worst first | The problems of the mesh grouped into areas (issues on the same or neighbouring elements), areas with errors first, then by a weighted count. **N** / **Shift+N** go to the next or previous area (zoomed, its flagged elements outlined), with the counts, the worst quality and a suggested fix; **Improve here** (R) runs the hill climb on it; after each change the view goes to the worst area left. With *show each change before keeping it* (on by default), a change made from the walkthrough (Improve here, Delete flagged) waits for review: a card compares the area before and after (flagged elements, worst and mean quality, smallest angle, element count, elements changed), the map draws the new edges in green and the removed ones dashed red, **V** switches to the mesh as it was, and **Enter** keeps the change (then moves on) while **Backspace** undoes it. Each change also gets an estimate of **how likely it needs your review**, with its reasons, from what the server records about it: the elements it replaced and added, the area they cover (a change means a hole or deleted elements), whether the mesh boundary along them moved, how many node rings the new elements are from the boundary, whether fixed, constraint or weir nodes are involved (and the boundary strings, when the boundary itself changes), whether any measure got worse, and its size. A change in the interior where every measure is as good or better is about 2%; touching the boundary without moving its edges about 20%; moving the boundary or deleting elements 50% or more. **Keep automatically** keeps changes at or under the chosen level without showing them (*obvious*, 12%: interior changes; *routine*, 30%: also those touching the boundary), with a note in Messages; Ctrl/&#8984;+Z undoes them. **Fix the obvious ones** goes through the areas worst first, improving each, keeping those under the level, and stops at the first that needs review, or, with *set aside*, undoes it, lists it and goes on (on the bay test mesh: 130 changes kept, 175 set aside, flagged items 2,728 to 2,216). Stop or **Esc** ends the run. A badge in the task bar shows whether every **checked** kind of issue is clear (with depths a time step is needed so the Courant number is checked too), and Save asks before writing a mesh that is not ready. **One tick per kind of issue**: ticking a kind in the issue-marker list (layer list, Mesh) or under *Checked before simulating* (the same ticks) draws its markers, has the walkthrough visit it and counts it for the badge; unticking it accepts it as it is, so it is neither drawn nor suggested for fixing (all are ticked to start; the choice is remembered). Kinds unticked while they still have issues are listed under the badge, and errors among them are named when saving. A **marker legend** on the map (top right, in this stage) shows each kind's marker shape and colour with its count (click a row to step to the next one); the walkthrough's area card and both lists use the same symbols. |
+| Fix the issues: narrow channels | An element with all three nodes on the boundary spans a channel by itself, and no moving or flipping can mend it. The area's card then offers **Refine channel** (its elements are split so that there is a node between the banks; the banks stay where they are; the shortest side halves, so check the time step) and **Delete channel** (the elements go, with any small piece this cuts off), with a suggestion and its reason: refine where the channel joins a part of more than 50 elements to the rest of the mesh, delete otherwise. **Fix narrow channels** below does all of them in one step, *as suggested*, all refined or all deleted; the number of elements that may be cut off and removed can be set. Deleting never cuts off a larger piece, and never takes a weir's side or a constraint edge: those are left, and the message counts them. The command line has `python -m oceanmeshstudio channels in.14 out.14 --method auto --small 50`. |
 | Select an area | Draw a polygon or box; tools can then work on it. |
 | Edit by hand | **Move nodes** (live quality in every element around the node; moves that lower quality can be refused), **flip edges** (both qualities before and after), **create elements**, **delete** by clicking or the drawn area, and **Patch** for quick fixes in small areas: draw a polygon or box and choose *fill empty space* (mesh the part of the area inside the meshing region that has no elements, such as a gap between the mesh and the shoreline in a creek), *remesh* (replace the elements whose centres are inside) or *both*. Sizes come *from the size function* (when one is built; otherwise from the neighbours, and the message says so), *like the neighbouring elements*, or *this size* in metres. The new elements join the mesh edge to edge, reusing its nodes, and follow the meshing boundary where the area reaches past it. The preview colours the new elements by quality and gives the smallest and mean quality before and after; **Accept** adds them as one undo step, **Discard** (or Esc) drops them. Constraint segments stay edges, elements touching a weir are left alone, and new nodes take their depths from the elevation models when there are any (else from the old mesh). An element that would overlap the mesh where the area meets it at a sharp corner is left out, and the message counts it. Above 20,000 elements the viewer asks first, since generation or a nest suits large areas better. |
 | Automatic improvement | Hill climb or one operator on the drawn area, the issues in view, all issues, the view or the whole mesh; renumber nodes (reverse Cuthill&ndash;McKee). |
-| Bathymetry | Interpolate from an elevation model by OceanMesh2D's GridData cell averaging or bilinear interpolation. |
-| Boundaries | OceanMesh2D make_bc: ocean where deeper than a depth, or on a nest outline for meshes built here; open boundaries (type 0), mainland (20), islands (21) and weir pairs (24). Mark a drawn area ocean or land to override. Or **set them by clicking**: pick a type (ocean, mainland, island, river inflow with type 22, or none), click a boundary node and then another; the boundary between them, the shorter way round, takes the type (Shift for the other way, the same node twice for a whole loop such as an island), with the path and its length shown as you move. The rest keeps its types; **Make the rest land** gives any edge still without a type mainland or island. Boundaries are shown as layers. |
+| Edit by hand: Add node | Point at the mesh to see the elements a new node would make, coloured by quality; click to add it. Inside an element it makes three of it; close to an edge it goes on the edge, which makes four of two; on the mesh's edge it makes two of one, and a labelled boundary or constraint line along that edge gains the node in order. *Flip edges nearby* (on) improves the elements around without moving any node. Depths and nodal attributes are interpolated. A node on a weir's face is refused, because its nodes are in pairs. One node is one undo step. In Python: `operators.insert_node(mesh, xy)`. |
+| Bathymetry | Interpolate from an elevation model, bilinearly (the default) or by OceanMesh2D's GridData cell averaging. Bilinear reads the model at each node only: when the elements are more than four cells wide the panel says that what lies between nodes is skipped, and offers cell averaging. The mesh's history records the method, a project keeps it, and nodes added by Patch use it too. |
+| Boundaries | OceanMesh2D make_bc: ocean where deeper than a depth, or on a nest outline for meshes built here; open boundaries (type 0), mainland (20), islands (21) and weir pairs (24). Mark a drawn area ocean or land to override. Or **set them by clicking**: pick a type (ocean, mainland, island, river inflow with type 22, or none), click a boundary node and then another; the boundary between them, the shorter way round, takes the type (Shift for the other way, the same node twice for a whole loop such as an island), with the path and its length shown as you move. The rest keeps its types; **Make the rest land** gives any edge still without a type mainland or island. Boundaries are shown as layers, rivers in blue. **Labelled boundaries** lists them by type with their nodes and length: click a row to see it on the map, press its cross to delete it, or delete a whole type or all of them (weir pairs are kept unless *weirs too* is ticked). **Delete a boundary** does it by clicking on the map. Deleting removes the label, never nodes or elements, and Ctrl+Z brings it back. Command line: `oceanmeshstudio bc-delete mesh.14 out.14 --type island`; with no option it lists them. |
 | Mesh operations | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge; the same code as the Patch tool's *remesh*), **extract** (keep or remove the drawn area; a cut through water becomes open boundary), **merge** other meshes (see *Nest meshes* below), **Courant number limit** (remove nodes on edges that are too short for the time step, as CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
 | Checks and thresholds, Detailed statistics | Courant check for a time step, issue thresholds, the OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
 
@@ -382,9 +585,9 @@ D = Domain([
     Nest("bay", outline=[bay_ring], shorelines=[shore], dems=[dem], h0=100,
          size=SizeOptions(dis=0, fs=3, wl=30, slp=15, fl=-1, max_el=[[2000, -1e9, -20], [800, -20, 10]],
                           g=0.15, dt=0, cr=(0, 0.7)),
-         weirs=[(weir_layer, 2.5, 50.0)], constraints=[levee_layer]),
+         weirs=[(weir_layer, 2.5, 50.0, 100.0)], constraints=[levee_layer]),
 ], invert=False)
-S = build_size(D, blend="gradation")          # or blend="blend", blend_width=5000
+S = build_size(D)          # around the nests: rate=0.1 or width=5000 for all, or Nest(..., transition={"rate": 0.1}) for one
 mesh = generate(D, S, itmax=100, qual_tol=0.85)
 mesh, counts = make_bc(mesh, method="domain", domain=D)
 write_mesh("fort.14", mesh)
@@ -401,6 +604,22 @@ constraint segment that is not an edge is recovered by edge flips (Sloan's algor
 makes the result a constrained Delaunay-like triangulation with every kept segment as an edge. Improvement never
 flips an edge between two fixed nodes, so the constraints stay through cleaning (the log reports how many
 constraint edges are in the final mesh). Thousands of constraints are fine: 3,000 lines clean in 0.4 s.
+
+**Weirs.** As OceanMesh2D, a weir is an internal boundary, a thin artificial island: nodes in pairs on its two faces, the
+weir's *width* apart (h0/2 unless given), and one node at each tip (a knife edge), *spacing* apart along the crest line
+(h0 unless given). No element lies between the faces at any width: they are cut out of the domain exactly, however much
+thinner than a grid cell (before version 1.6 a weir narrower than h0/2 was filled with elements; meshes made with such
+weirs should be made again). Every edge of the outline is kept as an element edge, through cleaning and later
+improvement, sizes near the weir follow its spacing, and the pairs are written as type 24 boundaries with the crest
+height. The log gives the face edges present and the elements inside (0) for each weir. A constraint line that meets a
+weir is cut back from it. To change a weir, edit its crest line (*Edit points*) and build the domain again.
+
+*Build domain* checks the weirs and lists them under *Nests and domain*, with their problems ringed on the map. Errors
+stop generation: a weir that crosses another or comes within one spacing of it, crosses itself, the shoreline or a
+nest's edge, lies outside the water, is shorter than three spacings, or bends so sharply that its faces fold over. For a
+crossing, **Suggested fix** shows the weir cut back so that it is clear by one spacing (green: kept, red: removed) and
+changes the line only when accepted; Ctrl+Z in *Edit points* undoes it. Water can pass through the gap this leaves, so
+check that it is what the model needs. Weirs that share a node are not supported yet.
 
 **What makes generation fast without CGAL.** OceanMesh2D evaluates the signed distance with k-d tree searches
 and point-in-polygon tests at every point on every iteration. Here each nest keeps the signed distance on a
@@ -428,7 +647,8 @@ instead of 50 to 60; the triangles' inside test is repeated only for triangles c
 boundary, and the signed distance only for points within three sizes of the boundary.
 Tests check that the kept triangulation is locally Delaunay everywhere and matches Qhull away from the hull.
 
-**Interpolation.** `method="linear"` is bilinear interpolation; cells without data are left out of the
+**Interpolation.** `method="linear"`, the default since version 1.6 (it was cell averaging before; pass `method="ca"` or
+`--method ca` to get the earlier results), is bilinear interpolation; cells without data are left out of the
 weights. `method="ca"` is OceanMesh2D's GridData cell averaging, and works as follows:
 
 * For each node, it builds the box that symmetrically encloses the centres of the node's elements.
@@ -499,6 +719,29 @@ with every constituent, or atlas files named with `**` for the constituent, as i
 (stations, output intervals) is edited in the file. Tidal and wind forcing require a geographic mesh; project
 the mesh to longitude/latitude before writing its fort.14 and fort.15.
 
+**River discharge (fort.20).** Mark each river's stretch of the mesh edge as *River* under *Boundaries* (type 22), then
+give it a discharge under *River discharge*, in cubic metres per second, positive into the mesh: a constant, a series
+typed as `date, discharge` lines, or a table read from a file and matched to the rivers by name or by hand. Tables have
+one row per time, either in OceanMesh2D's layout (`year,month,day,hour,minute,second,flow,flow...`, where a year or
+month left empty repeats the row above) or as `2026-01-31 06:00,flow,flow...`; a heading row gives the names. Times are
+Coordinated Universal Time unless a date carries an offset. Missing values are filled between their neighbours, and the
+message says how many.
+
+As OceanMesh2D's Make_f20_volume_flow, the discharge is shared over the river's nodes by flow area (from the depths, by
+the trapezoidal rule), and each share is divided by the node's width, which gives the flux per metre ADCIRC wants.
+*Write fort.15* then writes fort.20 beside it, and NFFR 0 in fort.15 (the line ADCIRC reads when a mesh has boundaries of
+type 2, 12, 22, 32 or 52; before version 1.6 it was missing, so a fort.15 written for a mesh with rivers should be
+written again). The step is the series' own unless you set one, and one time past the end of the run is added,
+because ADCIRC stops if it runs out of values. Nothing is written, and the message names the river, when a river has no
+discharge (give 0 for a closed one), a series does not cover the run, or a river node has a depth of zero or less
+(ringed in red on the map). Type 32 also needs water levels and is refused.
+
+The discharge belongs to the boundary: it follows it through renumbering, merging, remeshing and relabelling, and is kept
+in project files, but fort.14 has no place for it. fort.20 holds values in the order of the rivers in fort.14, so write
+both again after changing the river boundaries or their depths. Command line:
+`oceanmeshstudio rivers mesh.14` lists the rivers, and
+`oceanmeshstudio rivers mesh.14 fort.20 --flow flow.csv --start 2026-01-01 --end 2026-02-01` writes the file.
+
 **Nest meshes** (Improve mesh &rsaquo; *Nest meshes*) puts finished meshes into the open one, as OceanMesh2D's
 `plus` with the inset on top: an alternative to building one multiscale mesh, and the usual way to bring a detailed
 estuary or harbour mesh into a regional one. The open mesh is the parent; *Add a nest mesh&hellip;* adds meshes to an
@@ -556,8 +799,15 @@ on the map (red: errors, orange: warnings, grey: notes) and the first ones are l
 itself; ends are joined; rings closed; spikes, repeats, copies and specks removed), optionally thinned with
 the Douglas-Peucker rule to a tolerance in metres; crossings between different lines are reported, not fixed,
 because they need a decision. *Edit points* edits the layer itself: drag a point, double-click a line to add
-one, Alt-click a point to delete it, Ctrl+Z to undo (up to 100 edits), Esc to stop (zoom in until the view holds
-fewer than 30,000 points). While editing, two more tools delete whole stretches:
+one, Alt-click a point to delete it, Ctrl+Z to undo (up to 100 edits), Esc to stop, Space held down to pan (zoom in
+until the view holds fewer than 30,000 points). The tools:
+- **Select and move** (on at the start): drag a box round points, on one line or several, then drag any of them to
+  move them all by the same shift, as one undo step. Shift with a box or a click adds to the selection, Alt with a
+  box takes away; the arrow keys nudge it by a pixel (Shift: 10), Delete removes the points and joins their neighbours,
+  Esc clears the selection. Rings stay closed. Where the move makes lines cross, each crossing is ringed in red and the
+  move is kept.
+- **Add points**: click on a line to add a point there; click the end point of an open line and then beyond it, as
+  often as needed, to make the line longer (Esc ends it).
 - **Delete a section**: click two points of the same line; the points between them go. An open line is split in
   two (the clicked points become the new ends); a ring is opened into a line, the shorter way round (Shift-click
   the second point for the other way).
@@ -664,8 +914,8 @@ elements:
 
 ## 8. Limits and next steps
 
-* Triangles only. Meshes that cross the antimeridian need longitudes in one continuous range; global
-  (stereographic) meshes are not done yet.
+* Triangles only. Whole-globe meshes are limited by memory (about 2.5 GB for each million nodes while generating), not by the tool.
+* A planar mesh across 180&deg; (UTM zone 1 or 60, say) is still drawn torn there; one in longitude and latitude is not.
 * Each nest's grids are capped at 12 million cells; beyond that its cells are coarser than h0/2 (the domain
   notes say so).
 * The Courant limit never removes fixed nodes, weir nodes or the ends of boundary strings, and along the coast
@@ -678,19 +928,19 @@ elements:
   other filters, and extensible-array or B-tree version 2 indexes (unlimited dimensions), need converting
   (`gdal_translate` to GeoTIFF, or `nccopy -d1`).
 * **Next:** internal tide friction and sponge layers calculated (they can be set by value or polygon now),
-  stations from NOAA databases in fort.15, SCHISM vgrid and bctides, global meshes, and anisotropic elements.
+  stations from NOAA databases in fort.15, SCHISM vgrid and bctides, and anisotropic elements.
 
 ## 9. Files
 
 ```
 oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothing)  edgefx.py (sizing functions, multiscale, bands)
             meshgen.py (generation)  delaunay.py (kept triangulation, edge flips, merges and splits)
-            constraints.py (high-fidelity constraints, edge recovery)  grid.py (grids, gradation, filters)  contour.py (elevation contours)
+            globe.py (whole-globe domain and sizes)  constraints.py (high-fidelity constraints, edge recovery)  grid.py (grids, gradation, filters)  contour.py (elevation contours)
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
-            cancel.py (Stop)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
-tests/      python -m pytest -q   (78 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+            cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
+tests/      python -m pytest -q   (478 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

@@ -19,6 +19,9 @@ from __future__ import annotations
 import numpy as np
 from scipy.spatial import Delaunay
 
+from . import progress as _progress
+from .cancel import check as _stop_check
+
 
 def _orient(p, t):
     a, b, c = p[t[:, 0]], p[t[:, 1]], p[t[:, 2]]
@@ -64,7 +67,11 @@ class KeptDelaunay:
         self._rebuild(p)
 
     def _rebuild(self, p):
+        _stop_check()                              # Qhull itself cannot be interrupted
+        _progress.detail("triangulating every point")
         T = Delaunay(p, qhull_options="Qbb Qc Qz Q12")
+        _progress.detail_done()
+        _stop_check()
         t = T.simplices.astype(np.int64)
         neg = _orient(p, t) < 0
         t[neg] = t[neg][:, [0, 2, 1]]
@@ -86,6 +93,7 @@ class KeptDelaunay:
         for _ in range(self.max_rounds):
             if len(tt) == 0:
                 return
+            _stop_check()
             u = nb[tt, kk]
             ku = _slot(t, nb, u, tt)
             a, b, c = t[tt, kk], t[tt, (kk + 1) % 3], t[tt, (kk + 2) % 3]

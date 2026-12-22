@@ -31,7 +31,8 @@ from .geodata import load_layer, interp_depth
 from .domain import Domain, Nest
 from .edgefx import SizeOptions, build_size
 from .meshgen import generate
-from .boundary import assign_boundary, boundary_path, fill_unlabelled, make_bc
+from .rivers import flux_table, make_flow, node_shares, read_series, river_boundaries, set_flow, write_fort20
+from .boundary import assign_boundary, boundary_path, delete_strings, fill_unlabelled, list_strings, make_bc
 from .meshops import bound_courant, extract, merge, remesh_patch
 
 __version__ = "1.5.0"
@@ -78,5 +79,5 @@ def version_text():
 __all__ = ["Mesh", "BoundaryString", "read_mesh", "write_mesh", "find_issues", "Thresholds", "OPERATORS", "apply",
            "hill_climb", "improve", "apply_on_region", "Objective", "DEFAULT_SEQUENCE", "extract_patch", "reinsert",
            "select_elements", "load_layer", "interp_depth", "Domain", "Nest", "SizeOptions", "build_size", "generate",
-           "make_bc", "assign_boundary", "boundary_path", "fill_unlabelled", "bound_courant", "extract", "merge",
+           "make_bc", "flux_table", "make_flow", "node_shares", "read_series", "river_boundaries", "set_flow", "write_fort20", "assign_boundary", "boundary_path", "fill_unlabelled", "delete_strings", "list_strings", "bound_courant", "extract", "merge",
            "remesh_patch", "build_info"]

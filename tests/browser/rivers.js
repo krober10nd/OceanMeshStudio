@@ -1,0 +1,33 @@
+// River discharge: cards, a constant, a table matched by name, the plot, what is missing, Undo, and writing both files.
+module.exports = async (page, h) => {
+  await page.evaluate(async () => { setStage(2); await loadBcLayers(); $('f15s').value = '2026-01-01T00:00'; $('f15e').value = '2026-01-03T00:00'; openSection('i-river'); });
+  await page.waitForFunction(() => document.querySelectorAll('.rvcard').length === 2, null, { timeout: 10000 });
+  h.ok(await page.evaluate(() => /no discharge/.test($('rvlist').textContent)), 'two rivers, both without a discharge');
+  await page.fill('.rvcard .rvq', '250'); await page.press('.rvcard .rvq', 'Tab');
+  await page.waitForFunction(() => S.rivers && S.rivers.rivers[0].flow && S.rivers.rivers[0].flow.max === 250, null, { timeout: 5000 });
+  await page.fill('.rvcard .rvname', 'Hudson'); await page.press('.rvcard .rvname', 'Tab');
+  await page.waitForFunction(() => S.rivers && S.rivers.rivers[0].name === 'Hudson', null, { timeout: 5000 });
+  h.ok(true, 'a constant and a name');
+  await page.evaluate((p) => readRvTable(p), process.env.TABLE);
+  await page.waitForFunction(() => $('rvapply'), null, { timeout: 5000 });
+  h.ok(await page.evaluate(() => { const s = [...document.querySelectorAll('#rvmatch select')]; return s[0].selectedOptions[0].textContent.startsWith('Hudson'); }), 'the column is matched by name');
+  await page.evaluate(() => { document.querySelectorAll('#rvmatch select')[1].value = '0'; }); await page.click('#rvapply');
+  await page.waitForFunction(() => document.querySelectorAll('.rvcard svg polyline').length === 2, null, { timeout: 5000 });
+  h.ok(await page.evaluate(() => !document.querySelector('.rvcard .sev-error')), 'both series plotted, no problems');
+  await page.evaluate(() => { $('f15e').value = '2026-02-01T00:00'; $('f15e').dispatchEvent(new Event('change')); });
+  await page.waitForFunction(() => /no discharge from 2026-01-04/.test($('rvlist').textContent) && /2 not ready/.test($('f15riv').textContent), null, { timeout: 5000 });
+  h.ok(true, 'a run longer than the series is flagged here and in Run control');
+  await page.evaluate(() => { $('f15e').value = '2026-01-03T00:00'; $('f15e').dispatchEvent(new Event('change')); });
+  await page.click('.rvcard .rvtab'); await page.waitForSelector('.rvtext', { timeout: 5000 });
+  await page.fill('.rvtext', '2026-01-01, 10\n2026-01-04, 30'); await page.click('.rvuse');
+  await page.waitForFunction(() => S.rivers && S.rivers.rivers[0].flow.max === 30 && !document.querySelector('.rvtext'), null, { timeout: 5000 });
+  h.ok(true, 'a typed series');
+  await page.evaluate(() => $('undo').click()); await h.idle();
+  await page.waitForFunction(() => S.rivers && S.rivers.rivers[0].flow && S.rivers.rivers[0].flow.max !== 30, null, { timeout: 5000 });
+  h.ok(true, 'Undo brings the earlier series back');
+  await page.evaluate(() => { openSection('i-f15'); $('f15c').value = ''; $('f15go').click(); });
+  await page.waitForFunction(() => $('fdlg').style.display === 'block' && $('fname').value === 'fort.15', null, { timeout: 5000 });
+  await page.evaluate((d) => fbList(d), process.env.OUT); await page.waitForTimeout(400);
+  await page.evaluate(() => { $('fname').value = 'fort.15'; return fbOk(); }); await h.idle();
+  h.ok(/fort\.20 beside it/.test(await page.evaluate(() => S.lastLog || document.body.textContent)), 'fort.15 and fort.20 written');
+};

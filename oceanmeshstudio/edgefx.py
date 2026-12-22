@@ -41,6 +41,8 @@ from scipy.spatial import cKDTree
 
 from .grid import (Grid, densify, edt, filt2, limit_gradation, mark_points, rossby_filtered_gradient,
                    elevation_on_grid)
+from .cones import Base, Joined
+from .mesh import TransverseMercator
 from .cancel import check as _stop_check
 from . import progress as _progress
 
@@ -111,38 +113,52 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
     shore_src = np.zeros(G.shape, bool)
     lines = list(D.land) + list(D.open_lines)
     if lines:
-        shore_src |= mark_points(G, densify(lines, G.dx * 0.5, [True] * len(D.land) + [False] * len(D.open_lines)))
+        S = densify(lines, G.dx * 0.5, [True] * len(D.land) + [False] * len(D.open_lines))
+        x0, y0, x1, y1 = G.box
+        e = 1e-3 * G.dx                                       # where land was cut at the rim of the grid there is no shore
+        shore_src |= mark_points(G, S[(S[:, 0] > x0 + e) & (S[:, 1] > y0 + e) & (S[:, 0] < x1 - e) & (S[:, 1] < y1 - e)])
     if n.source == "dem" or (n.floodplain is not None and D.z is not None):
         m = D.mask
         shore_src |= (m != np.roll(m, 1, 0)) | (m != np.roll(m, 1, 1))
-    dshore = edt(G, shore_src) if shore_src.any() else np.full(G.shape, np.inf)
+    K = G.scale_factor() if not isinstance(G.proj, TransverseMercator) else 1.0     # lengths on the grid over true ones, where they differ
+    far = lambda src: edt(G, src) / K                                        # true metres to the nearest marked cell
+    dshore = far(shore_src) if shore_src.any() else np.full(G.shape, np.inf)
     if o.dis and o.dis > 0:
         parts["distance"] = h0 + o.dis * dshore
+    if any(w.ok for w in D.weirs):                     # the spacing of a weir's nodes at its faces, growing away from it
+        rate = o.dis if o.dis and o.dis > 0 else 0.15
+        f = np.full(G.shape, np.inf)
+        for w in D.weirs:
+            if w.ok:
+                d = far(mark_points(G, densify([w.crest], G.dx * 0.5)))
+                sp = w.spacing / (1.0 if np.ndim(K) == 0 else float(G.proj.scale(w.crest[0])))
+                f = np.minimum(f, sp + rate * np.maximum(d - sp, 0))
+        parts["weirs"] = f
     if o.fs and o.fs != 0:
-        parts["feature size"], fs_note = _feature_size(G, D.mask, dshore, h0, o.fs)
+        parts["feature size"], fs_note = _feature_size(G, D.mask, dshore, h0, o.fs, K)
         notes.append(fs_note)
     if z is not None:
         if _ranges(o.wl):
             parts["wavelength"] = _wavelength(z, _ranges(o.wl), o.period)
         if _ranges(o.slp):
             lat = G.lonlat()[:, 1].reshape(G.shape)
-            parts["slope"] = _slope(G, z, _ranges(o.slp), o.fl, lat)
+            parts["slope"] = _slope(G, z, _ranges(o.slp), o.fl, lat, K)
         if o.ch > 0 and n.channels:
-            parts["channels"] = _channels(G, z, n.channels, domain, o.ch, o.angle, o.min_el_ch)
+            parts["channels"] = _channels(G, z, n.channels, o.ch, o.angle, o.min_el_ch, K)
     for spec in list(o.lines) + list(n.features):
         L, h, rate, mx = (list(spec) + [None, None, None])[:4]
         h = h or h0
         rate = 0.15 if rate is None else rate
-        lines_p = [domain.proj.forward(p[:, 0], p[:, 1]) for p in getattr(L, "parts", L)]
-        d = edt(G, mark_points(G, densify(lines_p, G.dx * 0.5)))
+        lines_p = [G.proj.forward(p[:, 0], p[:, 1]) for p in getattr(L, "parts", L)]
+        d = far(mark_points(G, densify(lines_p, G.dx * 0.5)))
         f = h + rate * d
         if mx:
             f = np.minimum(f, mx)
         parts["lines"] = np.fmin(parts.get("lines", np.inf), f)
     for spec in o.points:
         pts, h, rate, mx = (list(spec) + [None, None, None])[:4]
-        P = domain.proj.forward(np.asarray(pts)[:, 0], np.asarray(pts)[:, 1])
-        f = (h or h0) + (0.15 if rate is None else rate) * edt(G, mark_points(G, P))
+        P = G.proj.forward(np.asarray(pts)[:, 0], np.asarray(pts)[:, 1])
+        f = (h or h0) + (0.15 if rate is None else rate) * far(mark_points(G, P))
         if mx:
             f = np.minimum(f, mx)
         parts["points"] = np.fmin(parts.get("points", np.inf), f)
@@ -156,6 +172,8 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
         near = dshore < 2.0 / 3.0 * h0
         hh = np.where(near & (np.isnan(hh) | (hh > o.max_el_ns)), o.max_el_ns, hh)
     hh = np.where(hh < h0, h0, hh)
+    if "weirs" in parts:
+        hh = np.fmin(hh, parts["weirs"])                # a weir may be set finer than h0
     max_ranges = [] if (np.ndim(o.max_el) == 0 and math.isinf(float(o.max_el))) else _ranges(o.max_el)
     for mx, zlo, zhi in max_ranges:
         sel = (np.isnan(hh) | (hh > mx))
@@ -182,7 +200,7 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
                 sel = np.isfinite(z) & (z >= zlo) & (z < zhi)
                 gfield[sel] = gv
         gfield = np.where(gfield > 0, gfield, max(v for v, *_ in grr))
-        hh = limit_gradation(hh, G.dx, gfield)
+        hh = limit_gradation(hh, G.dx, gfield / K)
     # Courant number limit
     dt = None
     if o.dt is not None and o.dt >= 0:
@@ -208,12 +226,12 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
     return NestSize(G, hh.astype(np.float32), parts, dt, notes)
 
 
-def _feature_size(G: Grid, mask, dshore, h0, fs):
+def _feature_size(G: Grid, mask, dshore, h0, fs, K=1.0):
     """OceanMesh2D feature size: medial axis where |grad d| < 0.9 and d < -h0/2, plus cells of one-cell
     channels; spurious medial points pruned; W = distance to the medial axis + distance to the shoreline."""
     d = np.where(mask, -dshore, dshore)
     gy, gx = np.gradient(d, G.dx)
-    grad = np.hypot(gx, gy)
+    grad = np.hypot(gx, gy) * K
     med = (grad < 0.9) & (d < -0.5 * h0)
     # one-cell-wide channels
     m = mask
@@ -231,7 +249,7 @@ def _feature_size(G: Grid, mask, dshore, h0, fs):
         note += f", {int(prune.sum()):,} isolated ones pruned"
     if med.sum() <= 12:
         return h0 + 0.2 * dshore, "no medial axis found: distance used instead"
-    dmed = edt(G, med)
+    dmed = edt(G, med) / K
     W = dmed + np.abs(d)
     if fs < 0:
         R = np.minimum(-fs, np.ceil(W / h0))
@@ -248,7 +266,7 @@ def _wavelength(z, ranges, period):
     return out
 
 
-def _slope(G: Grid, z, ranges, fl, lat):
+def _slope(G: Grid, z, ranges, fl, lat, K=1.0):
     zc = np.where(np.isfinite(z), np.minimum(z, 50.0), np.nan)
     if isinstance(fl, (tuple, list)) and len(fl) == 2 and isinstance(fl[0], str):
         bs = rossby_filtered_gradient(G, zc, lat, abs(float(fl[1])), baroclinic=True)
@@ -270,15 +288,15 @@ def _slope(G: Grid, z, ranges, fl, lat):
         bs = np.hypot(gx, gy)
     out = np.full(z.shape, np.nan)
     for slp, zlo, zhi in ranges:
-        h = (2 * math.pi / slp) * np.maximum(1.0, -zc) / (bs + 1e-12)
+        h = (2 * math.pi / slp) * np.maximum(1.0, -zc) / (bs * K + 1e-12)
         sel = np.isfinite(zc) & (zc >= zlo) & (zc < zhi)
         out[sel] = h[sel]
     return out
 
 
-def _channels(G: Grid, z, layers, domain, ch, angle, min_el_ch):
+def _channels(G: Grid, z, layers, ch, angle, min_el_ch, K=1.0):
     """OceanMesh2D channel function: around each thalweg point, within tan(angle) * depth, h = depth / ch."""
-    P = densify([domain.proj.forward(p[:, 0], p[:, 1]) for L in layers for p in L.parts], G.dx * 0.5)
+    P = densify([G.proj.forward(p[:, 0], p[:, 1]) for L in layers for p in L.parts], G.dx * 0.5)
     if len(P) == 0:
         return np.full(G.shape, np.nan)
     src = mark_points(G, P)
@@ -287,7 +305,7 @@ def _channels(G: Grid, z, layers, domain, ch, angle, min_el_ch):
     dist, (ii, jj) = ndimage.distance_transform_edt(~src, sampling=G.dx, return_indices=True)
     depth_src = np.maximum(1.0, -zc[ii, jj])
     radius = math.tan(math.radians(angle)) * depth_src
-    sel = dist <= np.maximum(radius, 0.5 * G.dx)
+    sel = dist / K <= np.maximum(radius, 0.5 * G.dx / K)
     out = np.full(G.shape, np.nan)
     h = np.maximum(np.maximum(1.0, -zc) / ch, min_el_ch)
     out[sel] = h[sel]
@@ -300,23 +318,16 @@ class SizeField:
     """Sizes of all nests of a Domain, combined; evaluates the size (projected metres) at points."""
     domain: object
     nests: list                       # NestSize per nest (coarse to fine)
-    blend: str = "gradation"          # 'gradation' (OceanMesh2D smooth_outer) or 'blend' (oceanmesh)
     notes: list = field(default_factory=list)
+    tiles: list = field(default_factory=list)      # finer cells around the edges of the finer nests (cones.TileSet)
+    rates: list = field(default_factory=list)      # the growth rate around each nest (None for the outer one)
 
     @property
     def h0(self):
         return float(min(np.nanmin(n.H) for n in self.nests))
 
     def __call__(self, P):
-        g = self.domain.grid_of(P)
-        out = np.empty(len(P))
-        for k, N in enumerate(self.nests):
-            sel = np.flatnonzero(g == k)
-            if len(sel):
-                out[sel] = N.grid.interp(N.H, P[sel])
-        miss = g < 0
-        if miss.any():
-            out[miss] = self.nests[0].grid.interp(self.nests[0].H, P[miss])
+        out = Base(self.domain, [N.grid for N in self.nests], [N.H for N in self.nests])(P, self.tiles)
         # sizes are true metres; the projection stretches lengths by its scale factor
         return out * self.nests[0].grid.scale_factor(P)
 
@@ -332,20 +343,24 @@ class SizeField:
                 finer = D.nest_of(Dk.grid.points()).reshape(Dk.grid.shape) > k
                 own &= ~finer
             h = N.H[own].astype(float)
+            if not isinstance(Dk.grid.proj, TransverseMercator):
+                h *= Dk.grid.scale_factor()[own]
             part = float(np.sum(1.0 / (h ** 2 * math.sqrt(3) / 2))) * Dk.grid.dx ** 2
             shares.append(part)
             total += part
         return [int(v) for v in shares] if per_nest else int(total)
 
 
-def build_size(domain, blend="gradation", blend_width=None, blend_power=1.0, progress=None):
-    """Size fields of every nest, then the transitions between nests:
+def build_size(domain, rate=None, width=None, progress=None):
+    """Size fields of every nest, joined so that no size changes faster than the rates set (see cones.py for how, and why
+    that is certain).
 
-    gradation: each coarser grid takes the minimum of its own sizes and the finer nests' sizes inside them,
-               then is graded with its own rate, so sizes grow at most at that rate outward from each nest
-               (OceanMesh2D smooth_outer);
-    blend:     over `blend_width` metres outside each finer nest, the coarser sizes are blended from the
-               finer nest's edge values with weight (distance / width)^power (as oceanmesh's blend)."""
+    Around each finer nest sizes grow from its edge at a rate, in metres of size per metre.  Nest.transition gives a nest its
+    own: {"rate": r}, or {"width": w} for the slowest growth that is complete w metres from the edge.  Without one, `rate` or
+    `width` here holds for every nest; with none of these it is the gradation of the nest around it."""
+    if getattr(domain, "whole_globe", False):
+        from .globe import GlobalSize
+        return GlobalSize(domain, rate=rate, width=width, progress=progress)
     say = progress or (lambda m: None)
     nests = []
     _progress.stage("Building the size function", len(domain.data) + 1)
@@ -355,52 +370,51 @@ def build_size(domain, blend="gradation", blend_width=None, blend_power=1.0, pro
         _stop_check()
         nests.append(build_nest_size(domain, k))
         _progress.advance()
-    _progress.note("Building the size function: transitions between nests, gradation")
-    notes = []
-    # transitions: fine to coarse
-    for k in range(len(nests) - 1, 0, -1):
-        fine = nests[k]
-        Dk = domain.data[k]
-        for p in range(k - 1, -1, -1):
-            coarse = nests[p]
-            Gp = coarse.grid
-            Pp = Gp.points()
-            in_fine = Dk.grid.contains(Pp)
-            if not in_fine.any():
-                continue
-            reg = np.zeros(len(Pp), bool)
-            sub = np.flatnonzero(in_fine)
-            fx, fy = Dk.grid.fractional(Pp[sub])
-            j, i = np.rint(fx).astype(np.int64), np.rint(fy).astype(np.int64)
-            reg[sub] = Dk.region[np.clip(i, 0, Dk.grid.ny - 1), np.clip(j, 0, Dk.grid.nx - 1)]
-            if not reg.any():
-                continue
-            reg = reg.reshape(Gp.shape)
-            hf = np.full(len(Pp), np.nan)
-            hf[sub] = Dk.grid.interp(fine.H, Pp[sub])
-            hf = hf.reshape(Gp.shape)
-            H = coarse.H.astype(float)
-            g = domain.data[p].nest.size.g if domain.data[p].nest.size else 0.2
-            grr = _ranges(g)
-            rate = max(v for v, *_ in grr) if grr else 0.2
-            if blend == "blend":
-                # sizes outside the finer nest move from its edge values to the coarse ones over the blend
-                # width with smooth (C1) weights; with no width given, each place takes the width that the
-                # gradation rate needs to cover its size difference; the rate is enforced afterwards
-                dist, (ii, jj) = ndimage.distance_transform_edt(~reg, sampling=Gp.dx, return_indices=True)
-                edge_val = hf[ii, jj]
-                w = blend_width if blend_width else np.maximum((H - edge_val) / rate, Gp.dx)
-                tt = np.clip(dist / w, 0, 1)
-                wt = (tt * tt * (3 - 2 * tt)) ** blend_power
-                Hb = (1 - wt) * edge_val + wt * H
-                H = np.where(reg, np.fmin(H, hf), np.where(dist < w, np.fmin(H, Hb), H))
-                H = limit_gradation(H, Gp.dx, rate * (1.5 if blend_width else 1.0))
-            else:
-                H = np.where(reg, np.fmin(H, hf), H)
-                H = limit_gradation(H, Gp.dx, rate)
-            coarse.H = H.astype(np.float32)
-        notes.append(f"nest {k + 1} blended into the coarser nests by {blend}")
-    return SizeField(domain, nests, blend, notes)
+    if len(nests) == 1:
+        return SizeField(domain, nests)
+    _progress.note("Building the size function: joining the nests")
+    J = join(domain, nests, rate=rate, width=width)
+    for N, H in zip(nests, J.on_grids()):
+        N.H = H
+    notes = [f"around nest {k + 1} sizes grow by at most {J.rates[k]:.3g} m per metre"
+             + (f", to be complete within {_m(transition_of(domain.data[k].nest, rate, width)['width'])}" if transition_of(domain.data[k].nest, rate, width)["width"] else "")
+             for k in range(1, len(nests))]
+    S = SizeField(domain, nests, notes, J.tiles([N.H for N in nests]), list(J.rates))
+    return S
+
+
+def join(domain, nests, transitions=None, rate=None, width=None):
+    """The nests' sizes (NestSize) joined: a cones.Joined.  transitions: settings per nest in place of the nests' own."""
+    ts = [transition_of(D.nest, rate, width) if transitions is None else check_transition(transitions[k]) for k, D in enumerate(domain.data)]
+    return Joined(domain, [N.grid for N in nests], [N.H for N in nests], [own_rates(D.nest) for D in domain.data],
+                  [{"width": t["width"]} if t["width"] else t["rate"] for t in ts])
+
+
+def own_rates(nest):
+    """(smallest, largest) gradation of a nest; the same unless it is given by elevation range."""
+    r = [v for v, *_ in _ranges(nest.size.g)] if nest.size else []
+    return (min(r), max(r)) if r else (0.2, 0.2)
+
+
+def check_transition(t):
+    """{'rate', 'width'}, one of them or neither set, from a nest's setting."""
+    out = {"rate": None, "width": None}
+    for k, what in (("rate", "growth rate"), ("width", "width")):
+        v = (t or {}).get(k)
+        if v not in (None, ""):
+            v = float(v)
+            if not (math.isfinite(v) and v > 0):
+                raise ValueError(f"between nests: the {what} must be above zero")
+            out[k] = v
+    if out["width"]:
+        out["rate"] = None
+    return out
+
+
+def transition_of(nest, rate=None, width=None):
+    """How sizes grow around a nest: its own setting (Nest.transition), else the rate or width given."""
+    t = check_transition(nest.transition)
+    return t if t["rate"] or t["width"] else check_transition({"rate": rate, "width": width})
 
 
 # ----------------------------------------------------------------------------- display bands
@@ -446,15 +460,20 @@ def size_bands(hmin, hmax, step=None, target=10):
     return list(range(lo, hi + 1, s)), s
 
 
-def quick_estimate(nests, invert=False, blend="gradation", blend_width=None, budget_cells=2_000_000, progress=None):
-    """How many nodes a design will have, before meshing and quickly: the domain and size function are built
-    with every nest's h0 raised by factors f, 2f and 4f so the grids stay within `budget_cells`, and the node
-    count is carried back to the real h0 along a curve through the three (log N quadratic in log h0; N goes as
-    about h0^-1 where the coast sets the sizes and h0^-2 where h0 fills an area).  Small designs are built at
-    their own h0.  Returns a dict: nodes, per-nest nodes, the exponent p (halving every h0 multiplies the
-    nodes by about 2^p), the factors used and the seconds taken."""
+def quick_estimate(nests, invert=False, rate=None, width=None, budget_cells=2_000_000, progress=None):
+    """How many nodes a design will have, in a few seconds, before anything is built at full resolution.
+
+    A mesh of size h has about one node for every sqrt(3)/2 h^2 of area, so the nodes are the sum of 1 / (sqrt(3)/2 h^2) over the
+    domain.  The sizes are worked out exactly as asked, h0 included, but on a grid with cells f times as wide, so that there are
+    about `budget_cells` of them.  Once more at 2.5 f shows how much the grid matters, and once each with every h0 halved and doubled
+    how the count goes with h0.  (Before, h0 itself was raised and the count carried back; that came out up to three times too low
+    where largest sizes were set, and on the globe.)  Small designs are built on their own grid.
+
+    Returns a dict: nodes, per-nest nodes, half and double (the nodes with every h0 halved or doubled), off (the likely error, as a
+    fraction), factors, exact and the seconds taken."""
     import dataclasses
     import time
+    from . import globe
     from .domain import Domain
     t0 = time.time()
     say = progress or (lambda m: None)
@@ -463,46 +482,42 @@ def quick_estimate(nests, invert=False, blend="gradation", blend_width=None, bud
         raise ValueError("no nests to estimate")
     cells = 0.0
     for n in nests:
+        if n.globe:
+            cells += globe.cost(n.h0)["cells"] / 2
+            continue
         ll = Domain._extent_points(n)
         lo, hi = ll.min(axis=0), ll.max(axis=0)
         lat = math.radians(float(np.clip((lo[1] + hi[1]) / 2, -89, 89)))
         w = (hi[0] - lo[0]) * 111_320.0 * math.cos(lat)
         h = (hi[1] - lo[1]) * 110_574.0
-        cells += max(w * h, 1.0) / (n.h0 / 2) ** 2         # uncapped: the factor must bring the real grid within budget
+        cells += max(w * h, 1.0) / (n.h0 / 2) ** 2
     f = max(1.0, math.sqrt(cells / budget_cells))
+    f = 1.0 if f < 1.25 else f
     need_dem = any(n.size is not None and n.size.needs_dem() for n in nests)
 
-    def run(k):
+    def run(k, scale=1.0):
+        """Nodes of each nest on a grid k times as coarse, every h0 times `scale`."""
         _stop_check()
-        say(f"estimating with h0 x {k:.1f}")
-        def coarser(n):                                     # a size-option h0 (preferred when set) scales with the nest's
-            sz = n.size
-            if sz is not None and getattr(sz, "h0", None):
-                sz = dataclasses.replace(sz, h0=sz.h0 * k)
-            return dataclasses.replace(n, h0=n.h0 * k, size=sz)
-        scaled = [coarser(n) for n in nests]
-        D = Domain(scaled, invert=invert, need_dem=need_dem)
-        S = build_size(D, blend=blend, blend_width=blend_width)
-        return np.asarray(S.estimate_nodes(per_nest=True), float)
+        say(f"estimating on a grid {k:.1f} times as coarse")
 
-    if f < 1.25:
-        per = run(1.0)
-        return {"nodes": int(per.sum()), "per_nest": [int(v) for v in per], "p": None, "factors": [1.0],
-                "seconds": time.time() - t0, "exact": True}
-    ks = np.array([f, 2 * f, 4 * f])
-    levels = np.array([run(k) for k in ks])                  # (3, nests)
-
-    def extrapolate(N):
-        if (N <= 0).any():
-            return 0.0, None
-        x, y = np.log(ks), np.log(N)
-        s1, s2 = (y[1] - y[0]) / (x[1] - x[0]), (y[2] - y[1]) / (x[2] - x[1])
-        g = float(np.clip((s2 - s1) / (x[2] - x[0]), -0.5, 0.5))
-        return math.exp(y[0] + s1 * (0 - x[0]) + g * (0 - x[0]) * (0 - x[1])), float(-s1)
-    per = [extrapolate(levels[:, j])[0] for j in range(levels.shape[1])]
-    _, p = extrapolate(levels.sum(axis=1))
-    return {"nodes": int(round(sum(per))), "per_nest": [int(round(v)) for v in per], "p": p,
-            "factors": [float(k) for k in ks], "seconds": time.time() - t0, "exact": False}
+        def coarser(n):
+            z = n.size or SizeOptions()
+            h0 = float(getattr(z, "h0", None) or n.h0) * scale
+            z = dataclasses.replace(z, h0=h0)
+            if n.globe and np.ndim(z.max_el) == 0 and not math.isfinite(float(z.max_el)):
+                z = dataclasses.replace(z, max_el=globe.largest_size(n) * scale)
+            weirs = [tuple(list(w) + [None] * (4 - len(w))) for w in n.weirs]
+            weirs = [(L, c, wd or n.h0 / 2, sp or n.h0) for L, c, wd, sp in weirs]
+            return dataclasses.replace(n, h0=n.h0 * k, size=z, weirs=weirs)
+        D = globe.make_domain([coarser(n) for n in nests], invert=invert, need_dem=need_dem)
+        return np.asarray(build_size(D, rate=rate, width=width).estimate_nodes(per_nest=True), float)
+    per = run(f)
+    side = max(2.5 * f, math.sqrt(6 * cells / budget_cells))                          # the coarser grid for the comparisons
+    ref, half, double = run(side), run(side, 0.5), run(side, 2.0)
+    total, base = per.sum(), max(ref.sum(), 1.0)
+    off = 0.1 if f == 1.0 else min(0.5, max(0.15, abs(base / max(total, 1.0) - 1)))
+    return {"nodes": int(round(total)), "per_nest": [int(round(v)) for v in per], "half": int(round(total * half.sum() / base)),
+            "double": int(round(total * double.sum() / base)), "off": off, "factors": [round(f, 2)], "seconds": time.time() - t0, "exact": f == 1.0}
 
 
 # ----------------------------------------------------------------------------- settings checked against each other
@@ -586,10 +601,10 @@ def check_options(h0, o: SizeOptions, both_shore=False):
     return out
 
 
-def check_nests(domain, sizes=None, blend="gradation", blend_width=None):
+def check_nests(domain, sizes=None):
     """Checks across nests and against the elevation models, made when the size function is built: an outer nest
-    whose largest size is below a finer nest's h0, a blend width too narrow for the size step at the nest's
-    gradation rate, and Courant number limits that cannot keep h0 or the largest size.  Returns messages."""
+    whose largest size is below a finer nest's h0, growth around a nest faster than the gradation of the
+    nest it lies in, and Courant number limits that cannot keep h0 or the largest size.  Returns messages."""
     notes = []
     data = domain.data
     for k in range(1, len(data)):
@@ -601,14 +616,11 @@ def check_nests(domain, sizes=None, blend="gradation", blend_width=None):
             if hi < inner.h0:
                 notes.append(f"nest {p + 1}'s largest size ({_m(hi)}) is below nest {k + 1}'s smallest size "
                              f"(h0 = {_m(inner.h0)}): around nest {k + 1} the sizes cannot match")
-        if blend == "blend" and blend_width:
-            io = inner.size or SizeOptions()
-            g = float(io.g) if np.ndim(io.g) == 0 else min(r[0] for r in _ranges(io.g))
-            step = data[0].nest.h0 - inner.h0
-            if g > 0 and step > 0 and float(blend_width) < step / g:
-                notes.append(f"the blend width {_m(blend_width)} is too narrow to grow from nest {k + 1}'s h0 "
-                             f"({_m(inner.h0)}) to nest 1's ({_m(data[0].nest.h0)}) at gradation {g:g}: it needs "
-                             f"about {_m(step / g)}")
+        r = sizes.rates[k] if sizes is not None and k < len(sizes.rates) else transition_of(inner)["rate"]
+        g = own_rates(data[k - 1].nest)[1]
+        if r and r > 1.01 * g:
+            notes.append(f"around nest {k + 1} sizes grow by {r:.2g} m per metre, faster than nest {k}'s gradation ({g:g}): "
+                         "neighbouring elements there differ more than elsewhere")
     for k, D in enumerate(data):
         o = D.nest.size or SizeOptions()
         z = getattr(D, "z", None)

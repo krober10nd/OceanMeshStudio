@@ -52,6 +52,7 @@ class F15:
     boundary: list = field(default_factory=list)        # tide_fac rows forced on the open boundary
     boundary_values: dict = field(default_factory=dict)  # name -> (amp, phase) arrays over the open boundary nodes
     anginn: float = 90.0
+    nffr: int | None = None                             # periodic river fluxes: 0 when the mesh has rivers (fort.20), else no line
     oute: tuple = (0, 0, 0, 0)
     elev_stations: list = field(default_factory=list)   # (x, y, name)
     outv: tuple = (0, 0, 0, 0)
@@ -111,6 +112,11 @@ def make_f15(mesh, start, end, dt, constituents=(), tidal_database=None, attr_na
     if ramp_days and float(ramp_days) > 0:
         P.nramp, P.dramp = 1, float(ramp_days)
         P.notes.append(f"forcing ramped up over {float(ramp_days):g} days")
+    from .rivers import river_boundaries
+    n_riv = len(river_boundaries(mesh))
+    if n_riv:                                          # ADCIRC reads NFFR when there is a boundary of type 2, 12, 22, 32 or 52
+        P.nffr = 0
+        P.notes.append(f"{n_riv} river{'s' if n_riv != 1 else ''}: NFFR 0, so ADCIRC reads their fluxes from fort.20")
     P.attr_names = list(attr_names)
     if any("primitive" in a for a in P.attr_names):
         P.tau0 = -3
@@ -184,6 +190,8 @@ def write_fort15(path, P: F15, overwrite=False):
         for a, b in zip(amp, ph):
             w(f"{a:16.9e} {b:16.10g} ")
     w(f"{P.anginn:g}   \t \t ! ANGINN ")
+    if P.nffr is not None:
+        w(f"{P.nffr:d}   \t \t ! NFFR ")
     def out(vals, tag):
         w("%d %g %g %d" % tuple(vals) + f"   \t ! {tag} ")
     def stations(lst, tag):

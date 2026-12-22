@@ -416,3 +416,119 @@ def update_report(report: IssueReport, mesh: Mesh, elems, node_map=None, elem_ma
     order = list(CATEGORY_INFO)
     out.issues = dict(sorted(out.issues.items(), key=lambda kv: order.index(kv[0])))
     return out
+
+
+def small_loops(sub: Mesh, inside, near, limit):
+    """Island and hole loops of at most `limit` nodes that lie wholly among the nodes `inside` (mask: every element of these
+    nodes is in sub) and have a node in `near` (mask).  Returns a list of (nodes in order found, area)."""
+    t = sub.tri
+    he = np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])
+    e = np.concatenate([sub.elem_edge[:, 2], sub.elem_edge[:, 0], sub.elem_edge[:, 1]])
+    bh = he[(sub.edge_count[e] == 1) & inside[he].any(axis=1)]                 # an edge with one such node is truly at the edge
+    if not len(bh):
+        return []
+    n = sub.n_nodes
+    lab = csgraph.connected_components(sparse.coo_matrix((np.ones(len(bh)), (bh[:, 0], bh[:, 1])), shape=(n, n)), directed=False)[1]
+    P, out = sub.P(), []
+    k = lab[bh[:, 0]]
+    cnt = np.bincount(k)
+    open_ = np.bincount(k, weights=~inside[bh].all(axis=1), minlength=len(cnt)) > 0
+    here = np.bincount(k, weights=near[bh].any(axis=1), minlength=len(cnt)) > 0
+    for c in np.flatnonzero((cnt >= 3) & (cnt <= limit) & ~open_ & here):
+        b = bh[k == c]
+        area = 0.5 * float((P[b[:, 0], 0] * P[b[:, 1], 1] - P[b[:, 1], 0] * P[b[:, 0], 1]).sum())
+        if area < 0:
+            out.append((b[:, 0], -area))
+    return out
+
+
+def replace_local(report: IssueReport, mesh: Mesh, change, back, E, S, local, groups):
+    """The report after rows of a very large mesh were replaced in place (workarea.apply), from the elements round them only.
+
+    change, back: what was written, and what takes it back.  E: every element whose geometry or neighbours may have changed;
+    S: the nodes this started from.  local: mesh.local_submesh(E).  groups: the list of cut-off parts now, or None to check
+    the whole mesh for them.  Equal to checking the whole mesh, but for the order of the entries."""
+    th = report.thresholds
+    want = (lambda c: True) if th.checks is None else (lambda c: c in th.checks)
+    sub, es, nidx = local
+    n1, m1 = mesh.n_nodes, mesh.n_elems
+    N = np.union1d(np.unique(mesh.tri[E]), S)
+    in_E, in_N = np.isin(es, E), np.isin(nidx, N)
+    r = find_issues(sub, Thresholds(**{**asdict(th), "checks": tuple(c for c in LOCAL_ELEMENT + LOCAL_NODE if want(c))}))
+    out, whole = IssueReport({}, th), []
+    info = lambda k: CATEGORY_INFO[k]
+    for k in LOCAL_ELEMENT + LOCAL_NODE:
+        old, new = report.issues.get(k), r.issues.get(k)
+        if old is None and new is None:
+            continue
+        elem = k in LOCAL_ELEMENT
+        idx, val, aux = (old.index, old.value, old.aux) if old is not None else (np.zeros(0, np.int64), np.zeros(0), None)
+        keep = (idx < (m1 if elem else n1)) & ~np.isin(idx, E if elem else N) & ~np.isin(idx, back.elems if elem else back.nodes)
+        idx, val, aux = idx[keep], val[keep], None if aux is None else aux[keep]
+        if new is not None:
+            s = (in_E if elem else in_N)[new.index]
+            a = None if new.aux is None else new.aux[s]
+            if k == "area_change" and a is not None:
+                a = np.where(a >= 0, es[np.maximum(a, 0)], -1)
+            aux = a if old is None or old.aux is None else (np.r_[aux, a] if a is not None else aux)
+            idx, val = np.r_[idx, (es if elem else nidx)[new.index[s]]], np.r_[val, new.value[s]]
+        if k == "unused_node":
+            u = S[~np.isin(S, nidx)]                                        # nodes no element has
+            idx, val = np.r_[idx, u], np.r_[val, np.zeros(len(u))]
+        out.issues[k] = Issue(k, info(k)[0], "element" if elem else "node", idx, val, info(k)[1], None, aux)
+    # islands and holes: loops of a few nodes are found close by
+    if want("one_element_hole") or want("tiny_island"):
+        reach = max(3, int(th.tiny_island_nodes))
+        X = N
+        for _ in range(reach // 2 + 1):
+            X = np.unique(mesh.tri[mesh.ring_elements(X, 1)])
+        X1 = np.union1d(X, N)
+        for _ in range(reach // 2 + 1):
+            X = np.unique(mesh.tri[mesh.ring_elements(X, 1)])
+        wide = mesh.ring_elements(X, 1)
+        wn = np.unique(mesh.tri[wide])
+        w = Mesh(mesh.xy[wn], np.searchsorted(wn, mesh.tri[wide]), geographic=mesh.geographic)
+        loops = small_loops(w, np.isin(wn, X), np.isin(wn, X1), reach)
+        seen = np.concatenate([wn[l] for l, _ in loops]) if loops else np.zeros(0, np.int64)
+        a, b = change.node_moves
+        o = np.argsort(a)
+        def moved(v):
+            if not len(a):
+                return v
+            j = np.minimum(np.searchsorted(a[o], v), len(a) - 1)
+            return np.where(a[o][j] == v, b[o][j], v)
+        for k, three in (("one_element_hole", True), ("tiny_island", False)):
+            if not want(k):
+                continue
+            old = report.issues.get(k)
+            idx, val = (moved(old.index), old.value) if old is not None else (np.zeros(0, np.int64), np.zeros(0))
+            keep = (idx < n1) & ~np.isin(idx, X1) & ~np.isin(idx, seen)
+            mine = [(wn[l], v) for l, v in loops if (len(l) == 3) == three]
+            iss = Issue(k, info(k)[0], "node", np.r_[idx[keep], [l[0] for l, _ in mine]].astype(np.int64),
+                        np.r_[val[keep], [v if three else len(l) for l, v in mine]].astype(float), info(k)[1])
+            if three:
+                ol = getattr(old, "loops", None) if old is not None else []
+                iss.loops = [moved(l) for l, q in zip(ol, keep) if q] + [l for l, _ in mine] if ol is not None and len(ol) == len(keep) else None
+            out.issues[k] = iss
+    old = report.issues.get("duplicate_node")
+    if old is not None and old.count and len(change.node_moves[0]):         # its partner need not be joined to it
+        whole.append("duplicate_node")
+    if want("nonmanifold_edge"):
+        old = report.issues.get("nonmanifold_edge")
+        if (old is not None and old.count) or (sub.edge_count > 2).any():
+            whole.append("nonmanifold_edge")                               # edges have no lasting number
+        else:
+            out.issues["nonmanifold_edge"] = Issue("nonmanifold_edge", info("nonmanifold_edge")[0], "edge", np.zeros(0, np.int64), np.zeros(0), info("nonmanifold_edge")[1])
+    if want("disconnected"):
+        if groups is None:
+            whole.append("disconnected")
+        else:
+            lim = th.disconnected_max_elems
+            g = [q for q in groups if len(q) and (lim <= 0 or len(q) <= lim)]
+            out.issues["disconnected"] = Issue("disconnected", info("disconnected")[0], "group", np.array([q[0] for q in g], np.int64),
+                                               np.array([len(q) for q in g], float), info("disconnected")[1], g)
+    if whole:
+        out.issues.update(find_issues(mesh, Thresholds(**{**asdict(th), "checks": tuple(whole)})).issues)
+    order = list(CATEGORY_INFO)
+    out.issues = dict(sorted(out.issues.items(), key=lambda kv: order.index(kv[0])))
+    return out

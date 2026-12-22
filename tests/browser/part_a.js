@@ -41,7 +41,7 @@ module.exports = async (page, h) => {
   await page.keyboard.press('l'); const l2 = await page.$eval('#labels', e => e.value);
   h.ok(l0 === 'quality' && l1 === 'off' && l2 === 'quality', `L toggles labels ${l0} > ${l1} > ${l2}`);
   // Space in a text field types a space
-  await page.evaluate(() => { openSection('b-nests'); });
-  await page.focus('#nbw'); await page.keyboard.press('Space');
+  await page.evaluate(() => { openSection('b-gen'); });
+  await page.focus('#gitmax'); await page.keyboard.press('Space');
   h.ok(await page.evaluate(() => !S.spacePan), 'Space in a field does not start panning');
 };

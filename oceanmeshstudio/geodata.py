@@ -40,6 +40,7 @@ from . import progress
 
 from .crs import CRS, lonlat_to_merc, merc_to_lonlat
 from .cancel import check as _stop_check
+from .mesh import across
 
 VERTICAL_DATUMS = {5703: "NAVD88", 5714: "mean sea level", 5702: "NGVD29", 5866: "MLLW", 5869: "MHHW", 5798: "EGM96",
                    3855: "EGM2008", 5773: "EGM96", 6360: "NAVD88 (US survey feet)", 8228: "NAVD88 (feet)",
@@ -350,7 +351,15 @@ class RasterLayer:
         return a * np.float32(self.zscale) if self.zscale != 1 else a
 
     def colrow(self, x, y):
-        return (np.asarray(x) - self.x0) / self.dx, (np.asarray(y) - self.y0) / self.dy
+        c, r = (np.asarray(x, float) - self.x0) / self.dx, (np.asarray(y) - self.y0) / self.dy
+        if self.crs.kind == "geographic":                       # longitude goes round: look one turn away for places off the grid
+            turn, lo, hi = 360.0 / abs(self.dx), -0.5, self.width - 0.5
+            if (c < lo).any() or (c > hi).any():
+                if self.width >= turn - 1.5:                    # a grid of the whole globe: no gap at its sides
+                    c = np.where((c < lo) | (c > hi), np.clip((c - lo) % turn + lo, 0, self.width - 1), c)
+                else:
+                    c = np.where((c < lo) & (c + turn <= hi), c + turn, np.where((c > hi) & (c - turn >= lo), c - turn, c))
+        return c, r
 
     def lonlat_bbox(self):
         c = np.linspace(-0.5, self.width - 0.5, 41)
@@ -949,10 +958,10 @@ def _bilinear_bands(raster, c, r, max_pixels):
     return out
 
 
-def grid_data(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca", N=1.0, max_pixels=40_000_000):
+def grid_data(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="linear", N=1.0, max_pixels=40_000_000):
     """Elevations of the grid at mesh nodes (NaN where the grid has none).
 
-    method='linear': bilinear interpolation (missing cells are left out of the weights).
+    method='linear': bilinear interpolation, the default (missing cells are left out of the weights).
     method='ca':     OceanMesh2D GridData cell averaging: for each node, the box that symmetrically encloses the
                      centres of its elements (scaled by N about the node) is averaged over every grid cell whose
                      centre falls inside it; a box smaller than a cell uses the cell under the node.
@@ -972,7 +981,10 @@ def grid_data(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca",
     loc = np.full(mesh.n_nodes, -1, np.int64)
     loc[nodes_es] = np.arange(len(nodes_es))
     Pn = to_grid(mesh.xy[nodes_es])
-    cen = Pn[loc[mesh.tri[es]]].mean(axis=1)
+    X = Pn[loc[mesh.tri[es]]]
+    if raster.crs.kind == "geographic" and len(X):
+        X[:, :, 0] = across(X[:, :, 0])
+    cen = X.mean(axis=1)
     posK = np.full(mesh.n_nodes, -1, np.int64)
     posK[K] = np.arange(len(K))
     lo = np.full((len(K), 2), np.inf)
@@ -980,14 +992,17 @@ def grid_data(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca",
     for k in range(3):
         v = mesh.tri[es, k]
         ok = posK[v] >= 0
-        np.minimum.at(lo, posK[v[ok]], cen[ok])
-        np.maximum.at(hi, posK[v[ok]], cen[ok])
+        q = cen[ok]
+        if raster.crs.kind == "geographic" and len(q):          # on the node's side of the 180 degree meridian
+            q[:, 0] -= 360.0 * np.round((q[:, 0] - P[posK[v[ok]], 0]) / 360.0)
+        np.minimum.at(lo, posK[v[ok]], q)
+        np.maximum.at(hi, posK[v[ok]], q)
     pmax = np.maximum(hi, 2 * P - lo)
     pmin = np.minimum(lo, 2 * P - hi)
     pmax = N * pmax + (1 - N) * P
     pmin = N * pmin + (1 - N) * P
-    ca, ra = raster.colrow(pmin[:, 0], pmin[:, 1])
-    cb, rb = raster.colrow(pmax[:, 0], pmax[:, 1])
+    ca, cb = c + (pmin[:, 0] - P[:, 0]) / raster.dx, c + (pmax[:, 0] - P[:, 0]) / raster.dx     # from the node's own column: a box
+    ra, rb = r + (pmin[:, 1] - P[:, 1]) / raster.dy, r + (pmax[:, 1] - P[:, 1]) / raster.dy     # may reach over 180 degrees
     cl, ch = np.ceil(np.minimum(ca, cb) - 1e-9).astype(np.int64), np.floor(np.maximum(ca, cb) + 1e-9).astype(np.int64)
     rl, rh = np.ceil(np.minimum(ra, rb) - 1e-9).astype(np.int64), np.floor(np.maximum(ra, rb) + 1e-9).astype(np.int64)
     small_c, small_r = cl > ch, rl > rh                 # box smaller than a cell: the cell under the node
@@ -1000,6 +1015,17 @@ def grid_data(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca",
         W1, H1 = raster.width - 1, raster.height - 1
         out[inside] = _box_mean_bands(raster, np.clip(rl[inside], 0, H1), np.clip(rh[inside], 0, H1),
                                       np.clip(cl[inside], 0, W1), np.clip(ch[inside], 0, W1), max_pixels)
+        if raster.crs.kind == "geographic" and raster.width >= 360.0 / abs(raster.dx) - 1.5:
+            over = np.flatnonzero(inside & ((cl < 0) | (ch > W1)) & (ch - cl < raster.width))        # the rest of it, on the other side
+            if len(over):
+                a, b = cl[over], ch[over]
+                a2, b2 = np.where(a < 0, a + raster.width, 0), np.where(a < 0, W1, b - raster.width)
+                n2 = (b2 - a2 + 1).astype(float)
+                n1 = (b - a + 1) - n2
+                z2 = _box_mean_bands(raster, np.clip(rl[over], 0, H1), np.clip(rh[over], 0, H1), a2, b2, max_pixels)
+                z1 = out[over]
+                both = np.where(np.isfinite(z1) & np.isfinite(z2), (np.nan_to_num(z1) * n1 + np.nan_to_num(z2) * n2) / (n1 + n2), z1)
+                out[over] = np.where(np.isfinite(z1), both, z2)
     return K, out
 
 
@@ -1056,7 +1082,7 @@ def _stack_values(mesh, stack, mesh_crs, nodes, getter):
     return K, z
 
 
-def interp_depth(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="ca", N=1.0, elevation=True,
+def interp_depth(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="linear", N=1.0, elevation=True,
                  offset=0.0, min_depth=-np.inf, max_depth=np.inf, ignore_overland=False, fill="ignore"):
     """New mesh with depth (positive down) from the grid at the given nodes (all by default).
 

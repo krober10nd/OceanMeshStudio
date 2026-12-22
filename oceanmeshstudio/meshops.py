@@ -15,7 +15,7 @@ import numpy as np
 from scipy.spatial import Delaunay, cKDTree
 
 from .domain import inpoly, ring_edges
-from .mesh import Mesh, TransverseMercator
+from .mesh import Mesh, TransverseMercator, plane_for
 from .operators import _quality, delete_elements, OpResult
 from .patch import points_in_polygon
 
@@ -27,6 +27,25 @@ def _keep_bc(new, olds):
         return new
     out, _ = transfer_boundaries(new, olds)
     return out
+
+
+def same_edge(a: Mesh, b: Mesh):
+    """Whether two meshes have the same boundary edges, by the positions of their nodes."""
+    def rows(m):
+        e = m.xy[m.boundary_edges]
+        swap = (e[:, 0, 0] > e[:, 1, 0]) | ((e[:, 0, 0] == e[:, 1, 0]) & (e[:, 0, 1] > e[:, 1, 1]))
+        e = np.where(swap[:, None, None], e[:, ::-1], e).reshape(-1, 4)
+        return e[np.lexsort(e.T)]
+    x, y = rows(a), rows(b)
+    return x.shape == y.shape and bool((x == y).all())
+
+
+def _patch_bc(new, old, labels):
+    """Boundary strings after a patch: as they were when the mesh's edge is, else made again from their labels (left to
+    the caller when labels is False)."""
+    if not labels or not old.boundaries or same_edge(old, new):
+        return new
+    return _keep_bc(new, [old])
 
 
 # ----------------------------------------------------------------------------- planar helpers
@@ -59,7 +78,7 @@ def boundary_graded_size(base_size, pfix, bedges, g=0.2):
 
 def _frame(mesh: Mesh):
     if mesh.geographic:
-        proj = TransverseMercator.centred_on(mesh.xy[:, 0])
+        proj = plane_for(mesh.xy)
         return proj, proj.forward(mesh.xy[:, 0], mesh.xy[:, 1])
     return None, mesh.xy.copy()
 
@@ -230,13 +249,16 @@ def _stitch(mesh: Mesh, P_plan, proj, keep_elems, hole_nodes_global, p, t, nfix,
     if len(xy_new):
         el, bc = _locate(mesh, xy_new)
         for k, v in mesh.node_attrs.items():
-            if k.startswith("_") or v.ndim != 1:
-                attrs[k] = np.full(len(xy_new), np.nan if v.dtype.kind == "f" else 0, dtype=v.dtype)
+            if k.startswith("_"):
+                attrs[k] = np.full((len(xy_new),) + v.shape[1:], np.nan if v.dtype.kind == "f" else 0, dtype=v.dtype)
                 continue
-            val = np.where(el >= 0, (v[mesh.tri[np.maximum(el, 0)]] * bc).sum(1), np.nan)
-            if np.isnan(val).any():
-                _, nn = cKDTree(mesh.xy).query(xy_new[np.isnan(val)])
-                val[np.isnan(val)] = v[nn]
+            w = bc.reshape(bc.shape + (1,) * (v.ndim - 1))               # attributes with several values a node too
+            col = lambda x: x.reshape((-1,) + (1,) * (v.ndim - 1))
+            val = np.where(col(el >= 0), (v[mesh.tri[np.maximum(el, 0)]] * w).sum(1), np.nan)
+            bad = np.isnan(val).reshape(len(val), -1).any(axis=1)
+            if bad.any():
+                _, nn = cKDTree(mesh.xy).query(xy_new[bad])
+                val[bad] = v[nn]
             attrs[k] = val.astype(v.dtype)
     out = base.with_added(xy_new, tri_new, attrs, None)
     from .operators import delete_dangling
@@ -256,14 +278,15 @@ def _weir_nodes(mesh: Mesh):
     return np.unique(np.concatenate(w)) if w else np.zeros(0, np.int64)
 
 
-def remesh_patch(mesh: Mesh, polygon_lonlat=None, elements=None, h=None, itmax=60, size_fn=None, oversample=1.0) -> OpResult:
+def remesh_patch(mesh: Mesh, polygon_lonlat=None, elements=None, h=None, itmax=60, size_fn=None, oversample=1.0,
+                 labels=True) -> OpResult:
     """Replace the elements inside a polygon (or the given elements) by a new mesh with size h (metres;
     None: the sizes of the elements removed, interpolated), joined to the rest edge to edge.  size_fn: element
     size (metres) at longitude/latitude points (the size function), used where it is finite.  Elements touching a
     weir are left alone; constraint segments inside the area stay element edges."""
     proj, P = _frame(mesh)
     if elements is None:
-        cen = mesh.xy[mesh.tri].mean(axis=1)
+        cen = mesh.centroids()
         elements = np.flatnonzero(points_in_polygon(cen, np.asarray(polygon_lonlat, float)))
     elements = np.asarray(elements)
     wn = _weir_nodes(mesh)
@@ -316,7 +339,7 @@ def remesh_patch(mesh: Mesh, polygon_lonlat=None, elements=None, h=None, itmax=6
     keep = np.ones(mesh.n_elems, bool)
     keep[elements] = False
     out = _stitch(mesh, P, proj, keep, hole_nodes, p, t, len(hole_nodes), "remesh")
-    out = _keep_bc(out, [mesh])
+    out = _patch_bc(out, mesh, labels)
     return OpResult(out, "remesh_patch", len(t), {"removed": int(len(elements)), "added": int(len(t)),
                                                   "message": f"remeshed {len(elements):,} elements as {len(t):,}"})
 
@@ -389,7 +412,7 @@ def _subdivide(A, B, step):
 
 
 def patch(mesh: Mesh, polygon_lonlat, mode="both", size=None, size_fn=None, domain=None, max_elems=PATCH_LIMIT,
-          itmax=60, allow_large=False, mesh_to_ll=None, ll_to_mesh=None) -> OpResult:
+          itmax=60, allow_large=False, mesh_to_ll=None, ll_to_mesh=None, labels=True) -> OpResult:
     """A patch of new elements in a drawn polygon (longitude/latitude for a geographic mesh, else mesh
     coordinates), joined to the mesh edge to edge:
       'remesh'  the elements whose centres are inside are replaced (OceanMesh2D remesh_patch);
@@ -399,6 +422,7 @@ def patch(mesh: Mesh, polygon_lonlat, mode="both", size=None, size_fn=None, doma
     else the sizes of the neighbouring elements.  Elements touching a weir are not removed; constraint segments
     stay edges; depths and attributes of new nodes come from the old mesh (barycentric, else nearest node).
     More than max_elems removed or added (estimated first) is refused unless allow_large (info 'large': N).
+    labels=False leaves boundary strings of a changed edge to the caller (gui/localedit.py).
     For a mesh in planar coordinates, mesh_to_ll and ll_to_mesh convert (n, 2) points for size_fn and domain."""
     if mode not in ("remesh", "fill", "both"):
         raise ValueError(f"unknown patch mode {mode!r}")
@@ -446,7 +470,7 @@ def patch(mesh: Mesh, polygon_lonlat, mode="both", size=None, size_fn=None, doma
     if mode == "remesh":
         if max_elems is not None and len(removed) > max_elems and not allow_large:
             return OpResult(mesh, "patch", 0, {"large": int(len(removed)), "message": f"This patch is large ({len(removed):,} elements)"})
-        r = remesh_patch(mesh, None, elements=removed, h=size, itmax=itmax,
+        r = remesh_patch(mesh, None, elements=removed, h=size, itmax=itmax, labels=labels,
                          size_fn=None if size_fn is None else (lambda ll: size_fn(ll)) if proj is not None else
                          (lambda xy: size_fn(to_ll(np.asarray(xy, float)))))
         r.info["mode"] = "remesh"
@@ -575,6 +599,17 @@ def patch(mesh: Mesh, polygon_lonlat, mode="both", size=None, size_fn=None, doma
     if miss:
         return OpResult(mesh, "patch", 0, {"message": f"the new elements did not follow {miss} edge(s) of the mesh; "
                                                       "try a larger area or another size"})
+    # flat elements along a free edge of the patch (three points of the drawn line in a row) are left out
+    held = pairs[:len(iface)]
+    held = np.sort(held, axis=1) @ np.r_[len(p), 1] if len(held) else np.zeros(0, np.int64)
+    for _ in range(20):
+        e = np.sort(np.stack([t[:, [1, 2]], t[:, [2, 0]], t[:, [0, 1]]], axis=1), axis=2) @ np.r_[len(p), 1]
+        u, inv, cnt = np.unique(e, return_inverse=True, return_counts=True)
+        free = ((cnt[inv.reshape(e.shape)] == 1) & ~np.isin(e, held)).any(axis=1)
+        flat = free & (_quality(p, t) < 0.1)
+        if not flat.any() or flat.all():
+            break
+        t = t[~flat]
     # no new element may overlap the mesh kept: an element with a point of its edges inside a kept element is
     # dropped (where the drawn area meets the mesh at a sharp corner), leaving that corner as it was
     tt = np.r_[0.25, 0.5, 0.75]
@@ -597,10 +632,14 @@ def patch(mesh: Mesh, polygon_lonlat, mode="both", size=None, size_fn=None, doma
             region_mask = np.zeros(out.n_nodes, bool)
             region_mask[new_nodes] = True
             out = hill_climb_smooth(out, passes=4, region=region_mask).mesh
+            now = _values_at(mesh, out.xy[new_nodes])             # the nodes have moved: values where they are now
+            for k in out.node_attrs:
+                if not k.startswith("_"):
+                    out.node_attrs[k] = np.r_[out.node_attrs[k][:mesh.n_nodes], now[k]]
         except Exception:                          # an improvement that fails leaves the fill as it is
             pass
     out = out.compact() if hasattr(out, "compact") else out
-    out = _keep_bc(out, [mesh])
+    out = _patch_bc(out, mesh, labels)
     added = int(out.n_elems - (mesh.n_elems - len(removed)))
     q = _quality(*(_frame(out)[1], out.tri[mesh.n_elems - len(removed):]))
     msg = (f"patch: {len(removed):,} elements replaced and " if len(removed) else "patch: ") + \
@@ -613,17 +652,9 @@ def patch(mesh: Mesh, polygon_lonlat, mode="both", size=None, size_fn=None, doma
                                           "q_min": float(q.min()), "estimate": est})
 
 
-def _stitch_fill(mesh: Mesh, proj, keep_elems, fixed_g, p, t):
-    """Join a fill (p, t) whose first len(fixed_g) points are mesh nodes fixed_g to the kept part of the mesh;
-    new nodes get depths and attributes from the old mesh (barycentric, else nearest)."""
-    n_old, nf = mesh.n_nodes, len(fixed_g)
-    new_idx = np.r_[fixed_g, n_old + np.arange(len(p) - nf)].astype(np.int64)
-    tri_new = new_idx[t]
-    xy_new = _back(proj, p[nf:])
+def _values_at(mesh: Mesh, xy_new):
+    """Depths and attributes of a mesh at points: interpolated inside it, the nearest node's outside."""
     from .operators import _locate
-    base = Mesh(mesh.xy, mesh.tri[keep_elems], dict(mesh.node_attrs), {k: v[keep_elems] for k, v in mesh.elem_attrs.items()},
-                mesh.boundaries, mesh.fixed, mesh.frozen[keep_elems], mesh.geographic, mesh.projection, mesh.title,
-                mesh.constraints)
     attrs = {}
     if len(xy_new):
         el, bc = _locate(mesh, xy_new)
@@ -634,17 +665,32 @@ def _stitch_fill(mesh: Mesh, proj, keep_elems, fixed_g, p, t):
             inside = np.hypot(*(back - xy_new).T) < 1e-9 * (1 + np.abs(xy_new).max())
         _, nn = cKDTree(mesh.xy).query(xy_new)
         for k, v in mesh.node_attrs.items():
-            if k.startswith("_") or v.ndim != 1:
-                attrs[k] = np.full(len(xy_new), np.nan if v.dtype.kind == "f" else 0, dtype=v.dtype)
+            if k.startswith("_"):
+                attrs[k] = np.full((len(xy_new),) + v.shape[1:], np.nan if v.dtype.kind == "f" else 0, dtype=v.dtype)
                 continue
-            val = np.where(inside, (v[mesh.tri[np.maximum(el, 0)]] * bc).sum(1), v[nn])
+            w = bc.reshape(bc.shape + (1,) * (v.ndim - 1))               # attributes with several values a node too
+            col = lambda x: x.reshape((-1,) + (1,) * (v.ndim - 1))
+            val = np.where(col(inside), (v[mesh.tri[np.maximum(el, 0)]] * w).sum(1), v[nn])
             attrs[k] = val.astype(v.dtype)
-    return base.with_added(xy_new, tri_new, attrs, None)
+    return attrs
+
+
+def _stitch_fill(mesh: Mesh, proj, keep_elems, fixed_g, p, t):
+    """Join a fill (p, t) whose first len(fixed_g) points are mesh nodes fixed_g to the kept part of the mesh;
+    new nodes get depths and attributes from the old mesh (barycentric, else nearest)."""
+    n_old, nf = mesh.n_nodes, len(fixed_g)
+    new_idx = np.r_[fixed_g, n_old + np.arange(len(p) - nf)].astype(np.int64)
+    tri_new = new_idx[t]
+    xy_new = _back(proj, p[nf:])
+    base = Mesh(mesh.xy, mesh.tri[keep_elems], dict(mesh.node_attrs), {k: v[keep_elems] for k, v in mesh.elem_attrs.items()},
+                mesh.boundaries, mesh.fixed, mesh.frozen[keep_elems], mesh.geographic, mesh.projection, mesh.title,
+                mesh.constraints)
+    return base.with_added(xy_new, tri_new, _values_at(mesh, xy_new), None)
 
 
 def extract(mesh: Mesh, polygon_lonlat, keep="inside") -> OpResult:
     """Keep only the elements whose centres are inside (or outside) the polygon."""
-    cen = mesh.xy[mesh.tri].mean(axis=1)
+    cen = mesh.centroids()
     ins = points_in_polygon(cen, np.asarray(polygon_lonlat, float))
     drop = np.flatnonzero(~ins if keep == "inside" else ins)
     if len(drop) == 0:
@@ -658,7 +704,7 @@ MERGE_DEFAULTS = {"gap": 3.0, "width_m": None, "lock": 2.0, "lock_m": None, "gra
 
 
 def _merge_frame(base, insert):
-    proj = TransverseMercator.centred_on(np.r_[base.xy[:, 0], insert.xy[:, 0]]) if base.geographic else None
+    proj = plane_for(np.vstack([base.xy, insert.xy])) if base.geographic else None
     fwd = (lambda xy: proj.forward(xy[:, 0], xy[:, 1])) if proj else (lambda xy: np.asarray(xy, float).copy())
     return proj, fwd
 

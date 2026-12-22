@@ -489,3 +489,47 @@ def _dp_idx(m, tol):
             keep[a + 1 + k] = True
             stack += [(a, a + 1 + k), (a + 1 + k, b)]
     return np.flatnonzero(keep)
+
+
+def crossings_of_moved(parts, closed, moved, candidates=None):
+    """Where lines cross because some of their points moved together: `moved` is {part: indexes of the moved
+    points}.  Segments with one or both ends moved are tested against the others near them; two segments that
+    both moved as a whole crossed before too and are left out.  Returns the crossing points (lon/lat)."""
+    lon0 = _lon0([np.asarray(parts[k], float)[idx] for k, idx in moved.items()])
+    ks = sorted(set(moved) | set(int(k) for k in (range(len(parts)) if candidates is None else candidates)))
+    A, B, P, I, N, M = [], [], [], [], [], []
+    for k in ks:
+        q = np.asarray(parts[k], float)[:, :2]
+        flag = np.zeros(len(q), bool)
+        if k in moved:
+            flag[moved[k]] = True
+        if closed[k] and len(q) > 2 and not np.array_equal(q[0], q[-1]):
+            q, flag = np.vstack([q, q[:1]]), np.r_[flag, flag[:1]]
+        if len(q) < 2:
+            continue
+        X = _metric([q], lon0)[0]
+        n = len(q) - 1
+        A.append(X[:-1]); B.append(X[1:]); P.append(np.full(n, k)); I.append(np.arange(n))
+        N.append(np.full(n, n if closed[k] else -1)); M.append(flag[:-1].astype(int) + flag[1:])
+    if not A:
+        return np.zeros((0, 2))
+    A, B, P, I, N, M = np.vstack(A), np.vstack(B), *map(np.concatenate, (P, I, N, M))
+    lo, hi = np.minimum(A, B), np.maximum(A, B)
+    mv = np.flatnonzero(M > 0)
+    near = np.flatnonzero((hi >= lo[mv].min(0)).all(1) & (lo <= hi[mv].max(0)).all(1))
+    order = near[np.argsort(lo[near, 0], kind="stable")]
+    left = lo[order, 0]
+    reach = np.maximum.accumulate(hi[order, 0])          # a segment starting left of here may still reach right
+    out = []
+    for i in mv:
+        a, b = np.searchsorted(reach, lo[i, 0], "left"), np.searchsorted(left, hi[i, 0], "right")
+        j = order[a:b]
+        j = j[(hi[j, 0] >= lo[i, 0]) & (lo[j, 1] <= hi[i, 1]) & (hi[j, 1] >= lo[i, 1])]
+        d = np.abs(I[j] - I[i])
+        j = j[~((P[j] == P[i]) & ((d <= 1) | (d == N[i] - 1)))]
+        j = j[~((M[j] == 2) & (M[i] == 2)) & ~((M[j] > 0) & (j < i))]          # each pair once
+        if len(j):
+            hit, X = _cross(np.repeat(A[i][None], len(j), 0), np.repeat(B[i][None], len(j), 0), A[j], B[j])
+            out.append(X[hit])
+    X = np.vstack(out) if out else np.zeros((0, 2))
+    return _unmetric(X, lon0) if len(X) else np.zeros((0, 2))

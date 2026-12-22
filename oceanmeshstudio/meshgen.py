@@ -31,6 +31,8 @@ from .delaunay import KeptDelaunay, _orient
 
 from .mesh import Mesh
 from .cancel import check as _stop_check
+from .cancel import finish_requested as _finish_requested
+from . import progress as _progress
 
 
 def _quality(p, t):
@@ -126,62 +128,40 @@ def resample_by_size(line, size, h_floor):
     return np.c_[np.interp(st, s, line[:, 0]), np.interp(st, s, line[:, 1])]
 
 
-def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qual_tol=0.85, progress=None,
-             clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="random", step=0.2):
-    """Generate a mesh of `domain` (Domain) with sizes `size` (SizeField).  pfix: extra fixed points
-    (lon/lat).  Returns a geographic Mesh with depth 0 and, where the nests define them, weir pairs
-    (mesh.node_attrs['_fixed_tag'] marks fixed points)."""
-    t0 = time.time()
-    rng = np.random.default_rng(seed)
-    say = progress or (lambda *a: None)
-    h0 = size.h0
-    # ---- fixed points: high-fidelity constraints (resampled by the size function and cleaned), weirs, then
-    # the user's points; constraint segments are recovered as edges after the last triangulation
-    from .constraints import build_constraints, recover_edges
-    cs = constraints if constraints is not None else build_constraints(domain, size, collar=collar)
-    fixed, tags, orders = [], [], []
-    weir_count = 0
-    if len(cs.points):
-        fixed.append(cs.points)
-        tags.append(np.full(len(cs.points), -1))
-        orders.append(np.arange(len(cs.points)))
-        st = cs.stats
-        say(0, 0, f"constraints: {st['chains_in']:,} lines and polygons resampled to {st['points_in']:,} points; kept "
-                  f"{st['points']:,} points and {st['segments']:,} segments in {st['chains']:,} chains"
-                  + (f"; dropped {st['near_boundary']:,} near the boundary, {st['conflicts']:,} in conflicts, {st['short']:,} in short pieces"
-                     if st['near_boundary'] or st['conflicts'] or st['short'] else ""))
-    cseg = cs.segs.copy() if len(cs.points) else np.zeros((0, 2), np.int64)
-    for k, Dk in enumerate(domain.data):
-        for c, width, crest in getattr(Dk, "weirs", []):
-            pts = resample_by_size(c, size, Dk.nest.h0)
-            tng = np.gradient(pts, axis=0) if len(pts) > 1 else np.array([[1.0, 0.0]])
-            nrm = np.c_[-tng[:, 1], tng[:, 0]] / np.maximum(np.hypot(*tng.T), 1e-12)[:, None]
-            widx = weir_count
-            weir_count += 1
-            fixed.append(pts + nrm * width / 2)
-            tags.append(np.full(len(pts), 1000 + 2 * widx))
-            orders.append(np.arange(len(pts)))
-            fixed.append(pts - nrm * width / 2)
-            tags.append(np.full(len(pts), 1001 + 2 * widx))
-            orders.append(np.arange(len(pts)))
-    if pfix is not None and len(pfix):
-        P = domain.from_lonlat(np.asarray(pfix, float))
-        fixed.append(P)
-        tags.append(np.full(len(P), -1))
-        orders.append(np.arange(len(P)))
-    pf = np.vstack(fixed) if fixed else np.zeros((0, 2))
-    ptag = np.concatenate(tags) if tags else np.zeros(0, int)
-    pord = np.concatenate(orders) if orders else np.zeros(0, int)
-    if len(pf):
-        keep = domain.sdf(pf) <= 1e-3 * h0
-        keep |= ptag >= 1000
-        if len(cseg):
-            remap = np.cumsum(keep) - 1
-            ok = keep[cseg[:, 0]] & keep[cseg[:, 1]]
-            cseg = remap[cseg[ok]]
-        pf, ptag, pord = pf[keep], ptag[keep], pord[keep]
-    nfix = len(pf)
-    # ---- initial points: Poisson numbers per grid cell of each nest's own region
+def _clear_of_weirs(P, seg, weirs):
+    """Constraint segments that do not cross a weir, and how many did (the nodes stay)."""
+    from .weirs import _seg_cross
+    bad = np.zeros(len(seg), bool)
+    for w in weirs:
+        r = w.ring
+        _, j, _ = _seg_cross(r, np.roll(r, -1, axis=0), P[seg[:, 0]], P[seg[:, 1]])
+        bad[j] = True
+    return seg[~bad], int(bad.sum())
+
+
+def weir_report(mesh, domain, weirs=None):
+    """For each weir: how many of its outline's edges are element edges, of how many, and the elements inside it."""
+    from scipy.spatial import cKDTree
+    from .domain import inpoly, ring_edges
+    weirs = [w for w in domain.all_weirs() if w.ok] if weirs is None else weirs
+    P = domain.from_lonlat(mesh.xy)
+    tree, cen = cKDTree(P), P[mesh.tri].mean(axis=1)
+    n = mesh.n_nodes
+    e = np.sort(mesh.edges, axis=1).astype(np.int64)
+    keys = np.sort(e[:, 0] * n + e[:, 1])
+    out = []
+    for w in weirs:
+        d, i = tree.query(w.ring)
+        s = np.sort(i[w.segments()], axis=1)
+        k = s[:, 0] * n + s[:, 1]
+        at = np.minimum(np.searchsorted(keys, k), len(keys) - 1)
+        ok = (keys[at] == k) & (d[w.segments()] < 1e-3 * w.width + 1e-6).all(1)
+        out.append({"faces": int(ok.sum()), "of": len(s), "inside": int(inpoly(cen, ring_edges([w.ring])).sum())})
+    return out
+
+
+def first_points(domain, size, rng, init="random", max_nodes=8_000_000):
+    """Points to start from: Poisson numbers per grid cell of each nest's own region, or a lattice fitted to the sizes."""
     pts = []
     for k, (Dk, N) in enumerate(zip(domain.data, size.nests)):
         G = Dk.grid
@@ -205,6 +185,74 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         cell = np.repeat(np.arange(counts.size), counts)
         ii, jj = np.divmod(cell, G.nx)
         pts.append(np.c_[G.x0 + (jj + rng.random(total) - 0.5) * G.dx, G.y0 + (ii + rng.random(total) - 0.5) * G.dx])
+    return np.vstack(pts)
+
+
+def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qual_tol=0.85, progress=None,
+             clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="random", step=0.2,
+             on_iteration=None):
+    """Generate a mesh of `domain` (Domain) with sizes `size` (SizeField).  pfix: extra fixed points
+    (lon/lat).  Returns a geographic Mesh with depth 0 and, where the nests define them, weir pairs
+    (mesh.node_attrs['_fixed_tag'] marks fixed points).  on_iteration(iteration, nodes, elements, mean quality,
+    mean minus 3 standard deviations) is called after every iteration.  cancel.request_finish() ends the run
+    after the iteration in hand: the mesh made so far is triangulated, its constraint edges recovered, and returned."""
+    t0 = time.time()
+    rng = np.random.default_rng(seed)
+    say = progress or (lambda *a: None)
+    h0 = size.h0
+    # ---- fixed points: high-fidelity constraints (resampled by the size function and cleaned), weirs, then
+    # the user's points; constraint segments are recovered as edges after the last triangulation
+    from .constraints import build_constraints, recover_edges
+    cs = constraints if constraints is not None else build_constraints(domain, size, collar=collar)
+    fixed, tags, orders = [], [], []
+    weir_count = 0
+    if len(cs.points):
+        fixed.append(cs.points)
+        tags.append(np.full(len(cs.points), -1))
+        orders.append(np.arange(len(cs.points)))
+        st = cs.stats
+        say(0, 0, f"constraints: {st['chains_in']:,} lines and polygons resampled to {st['points_in']:,} points; kept "
+                  f"{st['points']:,} points and {st['segments']:,} segments in {st['chains']:,} chains"
+                  + (f"; dropped {st['near_boundary']:,} near the boundary, {st['conflicts']:,} in conflicts, {st['short']:,} in short pieces"
+                     if st['near_boundary'] or st['conflicts'] or st['short'] else ""))
+    cseg = cs.segs.copy() if len(cs.points) else np.zeros((0, 2), np.int64)
+    weirs = [w for w in domain.all_weirs() if w.ok]
+    weir_count = len(weirs)
+    n_faces = 0
+    if weirs:
+        # both faces and the tips of every weir: fixed points joined by edges the mesh must keep
+        base = sum(len(f) for f in fixed)
+        if len(cseg):
+            cseg, cut = _clear_of_weirs(cs.points, cseg, weirs)
+            if cut:
+                say(0, 0, f"warning: {cut:,} constraint segment{'s' if cut != 1 else ''} crossing a weir left out")
+        for i, w in enumerate(weirs):
+            n = len(w.front)
+            fixed.append(w.ring)
+            tags.append(np.r_[-3, np.full(n, 1000 + 2 * i), -3, np.full(n, 1001 + 2 * i)])
+            orders.append(np.r_[0, np.arange(n), 0, np.arange(n)[::-1]])
+            cseg = np.vstack([cseg, base + w.segments()])
+            base += 2 * n + 2
+            n_faces += 2 * n + 2
+    if pfix is not None and len(pfix):
+        P = domain.from_lonlat(np.asarray(pfix, float))
+        fixed.append(P)
+        tags.append(np.full(len(P), -1))
+        orders.append(np.arange(len(P)))
+    pf = np.vstack(fixed) if fixed else np.zeros((0, 2))
+    ptag = np.concatenate(tags) if tags else np.zeros(0, int)
+    pord = np.concatenate(orders) if orders else np.zeros(0, int)
+    if len(pf):
+        keep = domain.sdf(pf) <= 1e-3 * h0
+        keep |= (ptag >= 1000) | (ptag == -3)
+        if len(cseg):
+            remap = np.cumsum(keep) - 1
+            ok = keep[cseg[:, 0]] & keep[cseg[:, 1]]
+            cseg = remap[cseg[ok]]
+        pf, ptag, pord = pf[keep], ptag[keep], pord[keep]
+    nfix = len(pf)
+    # ---- initial points
+    pts = [domain.first_points(size, rng, init, max_nodes) if hasattr(domain, "first_points") else first_points(domain, size, rng, init, max_nodes)]
     p = np.vstack([pf] + pts)
     geps = 1e-3 * h0
     d0 = domain.sdf(p[nfix:])
@@ -294,6 +342,9 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
                 tri = None
                 say(it, len(p), f"iteration {it}: short bars merged and long bars split in place "
                                 f"({n_before:,} -> {len(p):,} points)")
+                if _finish_requested():
+                    say(it, len(p), f"stopped after iteration {it}, as asked; making the mesh from the points so far")
+                    break
                 continue
         elif density_control and it % 10 == 0 and it < itmax - 5:
             n_before = len(p)
@@ -313,6 +364,9 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
                 T = None
                 say(it, len(p), f"iteration {it}: {int(drop.sum()):,} short bars collapsed, {len(add):,} long bars split "
                                 f"({n_before:,} -> {len(p):,} points)")
+                if _finish_requested():
+                    say(it, len(p), f"stopped after iteration {it}, as asked; making the mesh from the points so far")
+                    break
                 continue
         F = np.maximum(L0 - L, 0)
         Fv = (F / np.maximum(L, 1e-12))[:, None] * v
@@ -365,6 +419,8 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         q = np.abs(q)
         lcl = float(q.mean() - 3 * q.std()) if len(q) else 0.0
         history.append(lcl)
+        if on_iteration is not None:
+            on_iteration(it, len(p), int(keep.sum()), float(q.mean()) if len(q) else 0.0, lcl)
         if it % 5 == 0 or it == 1:
             say(it, len(p), f"iteration {it}/{itmax}: {len(p):,} points, {int(keep.sum()):,} elements, "
                             f"quality mean {q.mean():.3f}, mean - 3 std {lcl:.3f}")
@@ -372,11 +428,26 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
                         (len(history) > 10 and max(history[-6:]) - min(history[-6:]) < 0.002 and it > 40)):
             say(it, len(p), f"stopped at iteration {it}: mean - 3 std {lcl:.3f}, largest move {move:.4f} h")
             break
+        if _finish_requested():
+            say(it, len(p), f"stopped after iteration {it}, as asked: mean - 3 std {lcl:.3f}; making the mesh from the points so far")
+            break
     if T is not None:
         rebuilds += T.rebuilds
         flips += T.flips
+    if weirs:                                    # points pushed onto a weir's face would split its edges
+        near = np.zeros(len(p), bool)
+        from .weirs import distance_to_line
+        for w in weirs:
+            r = np.vstack([w.ring, w.ring[:1]])
+            pad = 0.3 * w.spacing
+            sel = nfix + np.flatnonzero((p[nfix:] > r.min(0) - pad).all(1) & (p[nfix:] < r.max(0) + pad).all(1))
+            near[sel] |= distance_to_line(p[sel], r)[0] < pad
+        p = p[~near]
     # ---- final triangulation, with the constraint segments recovered as edges
+    _stop_check()
+    _progress.stage("Generating the mesh: final triangulation")
     tri = Delaunay(p)
+    _stop_check()
     t = tri.simplices
     neg = _quality(p, t) < 0
     t[neg] = t[neg][:, [0, 2, 1]]
@@ -410,9 +481,11 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         mesh = fill_holes(mesh).mesh
     if weir_count:
         from .boundary import weirs_from_tags
-        specs = [(crest if crest is not None else 1.0, 1.0, 1.0) for Dk in domain.data for (_, _, crest) in Dk.weirs]
-        mesh, made = weirs_from_tags(mesh, specs)
+        mesh, made = weirs_from_tags(mesh, [(w.height, 1.0, 1.0) for w in weirs])
         say(itmax, mesh.n_nodes, f"{made} weir boundary pair string(s) made")
+        for w, r in zip(weirs, weir_report(mesh, domain, weirs)):
+            say(itmax, mesh.n_nodes, ("" if r["faces"] == r["of"] and not r["inside"] else "warning: ")
+                + f"{w.name}: {r['faces']:,} of {r['of']:,} face edges present, {r['inside']:,} elements inside, {len(w.front):,} node pairs")
     say(itmax, mesh.n_nodes, f"done: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements in {time.time() - t0:.0f} s "
                               f"({rebuilds} full triangulations, {flips:,} edge flips, {held:,} point moves held back)")
     return mesh
