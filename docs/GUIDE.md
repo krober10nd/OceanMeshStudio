@@ -574,7 +574,7 @@ window cut around the region and saved as a GeoTIFF; the whole global file gives
 | Checks and thresholds, Detailed statistics | Courant check for a time step, issue thresholds, the OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
 
 On the ECGC mesh as the iterations leave it, **Fix the obvious ones** with *routine* changes kept automatically visited all 247 areas
-in 11 s on 2 cores: 241 changes were kept, 6 areas had nothing to gain and 6 were set aside for review (flagged items 888 to 32).
+in about 12 s on 2 cores: 241 changes were kept, 6 areas had nothing to gain and 6 were set aside for review (flagged items 888 to 32).
 `oceanmeshstudio fix` does the same from the command line and lists where the changes left for review are.
 
 ![The walkthrough's review card: the area before and after, and how likely the change needs a look](walk_review.png)
@@ -961,7 +961,7 @@ core. The tables, checks and depths are the same to the last bit, and the files 
 small mesh of its surroundings, in a helper: a second Python program without a window, started when needed and closed after half a
 minute without work. (Threads are no help here: improving is thousands of short steps in Python, which runs one thread at a time.) If
 helpers cannot be started, the viewer does the work itself. What came out well goes into the mesh together. On the ECGC mesh of 113,000
-nodes the 247 areas take 11 s instead of about 180 s; on the mesh of 4.6 million nodes 612 areas take 40 s. The mesh is the same
+nodes the 247 areas take about 12 s instead of about 180 s; on the mesh of 4.6 million nodes 612 areas take 40 s. The mesh is the same
 on any number of cores. *Improve* on a mesh with many problem areas (more than 50,000 elements of them) shares its parts out the same way.
 
 ### Earlier measurements

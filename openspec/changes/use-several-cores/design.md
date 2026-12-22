@@ -41,4 +41,4 @@
 - **Judged where it is made.** The review rules are in `batch.review_need` and in the page (`reviewNeed`); a test compares them on 288 cases.
 - **Not smaller patches for Improve.** Patches of 1,000 to 10,000 elements left 1,600 to 2,500 warnings where 50,000 leave 268: touching patches wait
   for a later round.
-- **Measured (2 cores).** 247 areas at 113,000 nodes: 180 s before, 11 s. 1,442 areas at 80,000 nodes: 130 s on 1 core, 80 s on 2, the same mesh.
+- **Measured (2 cores).** 247 areas at 113,000 nodes: 180 s before, about 12 s now. 1,442 areas at 80,000 nodes: 130 s on 1 core, 80 s on 2, the same mesh.

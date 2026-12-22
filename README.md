@@ -66,7 +66,7 @@ Press **N** to go to the worst problem area and **R** to improve it. Each change
 with an estimate of how likely it needs your review (lower when it is in the interior and every measure got
 better). **Fix the obvious ones** runs through every area, keeps the changes under the level you choose
 and sets the rest aside for you to look at. It works on many areas at once, on all your processor cores: 247 areas
-of a 113,000-node mesh in 11 seconds on 2 cores.
+of a 113,000-node mesh in about 12 seconds on 2 cores.
 
 ![Reviewing one change: before and after, and how likely it needs a look](docs/walk_review.png)
 
