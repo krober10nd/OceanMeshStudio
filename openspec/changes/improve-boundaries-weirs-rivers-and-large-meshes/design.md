@@ -188,5 +188,5 @@ Not faster yet: opening (about 40 s after 13 s of reading), hand labelling of bo
   works, with or without pyproj.
 - **Measured (2 cores).** Natural Earth 1:10 million, 4 to 24 km and a 500 m nest over Fiji: 1,243,441 nodes; domain 16 s, sizes 29 s,
   generation 163 s; 4.4 GB. Memory: 45 bytes a cell while sizes are built, then about 2.5 kB a node.
-- Found on the way: the size function's GeoTIFF was written with its rows the wrong way up; fixed.
+- Found on the way: the size function's GeoTIFF stored its row spacing with the wrong sign, so this tool read it upside down; fixed.
 
