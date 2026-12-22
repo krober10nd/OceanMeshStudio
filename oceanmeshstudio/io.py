@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import numtext as NT
 from .mesh import BoundaryString, Mesh
 
 
@@ -110,13 +111,28 @@ def write_mesh(path, mesh: Mesh, fmt=None, constraints=False, **kw):
 
 
 # ----------------------------------------------------------------------------- ADCIRC fort.14
-def read_fort14(path, geographic=None) -> Mesh:
-    with open(path, encoding="utf-8", errors="replace") as fh:
+def _fort14_tables(path):
+    """(title, node table, element table, the lines after them) of a fort.14 file."""
+    b = np.fromfile(path, np.uint8)
+    lines = lambda x: x.tobytes().decode("utf-8", errors="replace").splitlines()
+    try:
+        a = NT.line_starts(b, [1, 2])
+        title, (ne, nn) = lines(b[:a[0]])[0].strip(), (int(v) for v in lines(b[a[0]:a[1]])[0].split()[:2])
+        c, d = NT.line_starts(b, [2 + nn, 2 + nn + ne])
+        nodes, elems = NT.table(b[a[1]:c], nn, 4), NT.table(b[c:d], ne, 5)
+        if nodes is not None and elems is not None:
+            return title, nodes, elems.astype(np.int64), lines(b[d:])
+    except (ValueError, IndexError):
+        pass
+    with open(path, encoding="utf-8", errors="replace") as fh:       # lines of another make: one by one
         lines = fh.read().splitlines()
-    title = lines[0].strip()
     ne, nn = (int(v) for v in lines[1].split()[:2])
-    nodes = _numbers(lines[2:2 + nn], 4)
-    elems = _numbers(lines[2 + nn:2 + nn + ne], 5).astype(np.int64)
+    return lines[0].strip(), _numbers(lines[2:2 + nn], 4), _numbers(lines[2 + nn:2 + nn + ne], 5).astype(np.int64), lines[2 + nn + ne:]
+
+
+def read_fort14(path, geographic=None) -> Mesh:
+    title, nodes, elems, lines = _fort14_tables(path)
+    nn = len(nodes)
     if not np.all(elems[:, 1] == 3):
         raise ValueError("only triangular elements are supported")
     ids = nodes[:, 0].astype(np.int64)
@@ -129,7 +145,7 @@ def read_fort14(path, geographic=None) -> Mesh:
     mesh.node_ids, mesh.elem_ids = ids, elems[:, 0]
 
     # boundary section (optional)
-    i = 2 + nn + ne
+    i = 0
     try:
         if i < len(lines) and lines[i].strip():
             nope = int(lines[i].split()[0]); i += 2                       # NOPE, NETA
@@ -156,6 +172,18 @@ def read_fort14(path, geographic=None) -> Mesh:
     return mesh
 
 
+def _rows(fh, columns, fmt):
+    """Lines of numbers to a text file, as np.savetxt writes them ("%d" and "%.10f" several times faster)."""
+    places = [None if f == "%d" else int(f[2:-1]) if f[:2] == "%." and f[-1] == "f" and f[2:-1].isdigit() else -1 for f in fmt]
+    n = len(columns[0])
+    if n > 1000 and all(p is None or 0 <= p <= 11 for p in places) and all(c.min() >= 0 for c, p in zip(columns, places) if p is None):
+        fh.flush()
+        if NT.write_rows(fh.buffer, [(lambda s, c=c: c[s], p) for c, p in zip(columns, places)], n):
+            fh.buffer.flush()
+            return
+    np.savetxt(fh, np.column_stack(columns), fmt=fmt)
+
+
 def write_fort14(path, mesh: Mesh, title=None, overwrite=False, depth_fmt="%.6f", xy_fmt="%.10f"):
     path = Path(path)
     if path.exists() and not overwrite:
@@ -164,8 +192,8 @@ def write_fort14(path, mesh: Mesh, title=None, overwrite=False, depth_fmt="%.6f"
     z = mesh.depth if mesh.depth is not None else np.zeros(n)
     with open(path, "w", encoding="utf-8", newline="\n") as fh:      # same bytes on Windows and macOS
         fh.write(f"{title or mesh.title}\n{m} {n}\n")
-        np.savetxt(fh, np.c_[np.arange(1, n + 1), mesh.xy, z], fmt=["%d", xy_fmt, xy_fmt, depth_fmt])
-        np.savetxt(fh, np.c_[np.arange(1, m + 1), np.full(m, 3), mesh.tri + 1], fmt="%d")
+        _rows(fh, [np.arange(1, n + 1), mesh.xy[:, 0], mesh.xy[:, 1], z], ["%d", xy_fmt, xy_fmt, depth_fmt])
+        _rows(fh, [np.arange(1, m + 1), np.full(m, 3), *(mesh.tri + 1).T], ["%d"] * 5)
         opn = [b for b in mesh.boundaries if b.kind == "open"]
         lnd = [b for b in mesh.boundaries if b.kind == "land"]
         if not opn and not lnd:

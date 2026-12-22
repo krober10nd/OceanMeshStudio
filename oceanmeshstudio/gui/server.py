@@ -66,26 +66,37 @@ class ChunkTree:
     def __init__(self, pts, leaf=150000):
         self.axis, self.value, self.left, self.right, self.leaf_of = [], [], [], [], []
         self.n_leaves = 0
-        self._build(pts, np.arange(len(pts)), leaf, 0)
+        self.of = np.zeros(len(pts), np.int64)                   # the leaf of each point it was made from
+        parts = self._split(pts, np.arange(len(pts)), leaf, 0)
+        self._number(parts)
 
-    def _build(self, pts, idx, leaf, depth):
+    def _split(self, pts, idx, leaf, depth):
+        """(axis, value, both sides), or the points of a leaf; the sides of the first few planes at the same time."""
+        if len(idx) <= leaf or depth > 20:
+            return idx
+        p = PAR.take(pts, idx)
+        wide = [p[:, k].max() - p[:, k].min() for k in (0, 1)]
+        ax = int(wide[1] > wide[0])
+        x = p[:, ax].copy()
+        v = float(np.median(x))
+        lo = x < v
+        if lo.all() or (~lo).all():
+            return idx
+        sides = (idx[lo], idx[~lo])
+        go = lambda i: self._split(pts, sides[i], leaf, depth + 1)
+        return (ax, v, *(PAR.over(go, (0, 1)) if depth < 6 else (go(0), go(1))))
+
+    def _number(self, part):
         node = len(self.axis)
         self.axis.append(-1); self.value.append(0.0); self.left.append(-1); self.right.append(-1); self.leaf_of.append(-1)
-        if len(idx) <= leaf or depth > 20:
+        if not isinstance(part, tuple):
             self.leaf_of[node] = self.n_leaves
+            self.of[part] = self.n_leaves
             self.n_leaves += 1
             return node
-        p = pts[idx]
-        ax = int(np.argmax(p.max(0) - p.min(0)))
-        v = float(np.median(p[:, ax]))
-        lo = p[:, ax] < v
-        if lo.all() or (~lo).all():
-            self.leaf_of[node] = self.n_leaves
-            self.n_leaves += 1
-            return node
-        self.axis[node], self.value[node] = ax, v
-        self.left[node] = self._build(pts, idx[lo], leaf, depth + 1)
-        self.right[node] = self._build(pts, idx[~lo], leaf, depth + 1)
+        self.axis[node], self.value[node] = part[0], part[1]
+        self.left[node] = self._number(part[2])
+        self.right[node] = self._number(part[3])
         return node
 
     def assign(self, pts):
@@ -258,19 +269,21 @@ class State(LocalEdits):
                     "built": {"domain": self.build.get("domain") is not None, "efx": self.build.get("efx") is not None}}
 
     # -- whole-mesh preparation (load, undo, redo)
+    @CANCEL.unbroken
     def _full_prepare(self, first=False):
         t0 = time.time()
         m = self.mesh
         self.merc = self.view.to_merc(m.xy)
-        cen = self._tri_merc(m.tri).mean(axis=1)
+        cen = PAR.rows(lambda s: self._tri_merc(m.tri[s]).mean(axis=1), m.n_elems)
         if first:
             self.tree = ChunkTree(cen, self.leaf)
             self.chunk_version = [self.version + 1] * self.tree.n_leaves
         else:
             self.chunk_version = [v + 1 for v in self.chunk_version]
-        self.chunk_of = self.tree.assign(cen)
+        self.chunk_of = self.tree.of if first else PAR.rows(lambda s: self.tree.assign(cen[s]), m.n_elems)
+        self.tree.of = None
         self._rebuild_chunk_lists()
-        self.chunk_box = [self._box(e) for e in self.chunk_elems]
+        self.chunk_box = PAR.over(self._box, self.chunk_elems)
         self.fields = {}
         self._summary_key = None
         self._tile_sums = {}
@@ -291,9 +304,8 @@ class State(LocalEdits):
         return T
 
     def _rebuild_chunk_lists(self):
-        order = np.argsort(self.chunk_of, kind="stable")
-        counts = np.bincount(self.chunk_of, minlength=self.tree.n_leaves)
-        starts = np.r_[0, np.cumsum(counts)]
+        order, starts = PAR.order(self.chunk_of, self.tree.n_leaves)
+        order = order.astype(np.int64, copy=False)
         self.chunk_elems = [order[starts[i]:starts[i + 1]] for i in range(self.tree.n_leaves)]
 
     def _box(self, e):

@@ -237,6 +237,19 @@ def over(fn, items, most=None):
     return together(*[(lambda x=x: fn(x)) for x in items], most=most) if items else []
 
 
+def order(key, n):
+    """np.argsort(key, kind="stable") for whole numbers 0 .. n-1, by counting instead of comparing; also where each number's
+    entries begin (n + 1 rows)."""
+    N = len(key)
+    if N < 20_000:                                               # (setting up the counting takes longer)
+        i = np.argsort(key, kind="stable")
+        return i, np.r_[0, np.cumsum(np.bincount(key, minlength=max(n, 1)))]
+    from scipy import sparse
+    t = np.int32 if max(N, n) < 2 ** 31 - 1 else np.int64
+    m = sparse.csr_matrix((np.arange(N, dtype=t), np.asarray(key).astype(t, copy=False), np.array([0, N], t)), shape=(1, max(n, 1))).tocsc()
+    return m.data, m.indptr
+
+
 def take(a, i, grain=GRAIN):
     """a[i] along the first axis (numpy's own indexing is several times slower for rows of two or three numbers)."""
     return rows(lambda s: a.take(i[s], axis=0), len(i), grain)
