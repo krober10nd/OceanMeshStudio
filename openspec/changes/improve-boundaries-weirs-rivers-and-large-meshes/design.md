@@ -162,3 +162,19 @@ Not faster yet: opening (about 40 s after 13 s of reading), hand labelling of bo
   At 2 km cells that is about 160 million cells each, so tiles are needed; the trial (K1) sets the limit.
 - Elements that cross 180 degrees keep ordinary longitudes in files. Lengths, areas, quality, the size check and drawing
   take longitude differences the short way round. A node on the pole is handled in the plane.
+- **Trial (K1, 2026-12-21).** A made-up world, 70 % water, coast at every scale down to the cells (GSHHS cannot be fetched
+  here), sizes 4 to 20 km growing 15 % with distance from the coast only, 2 cores. The ordinary generator ran unchanged in
+  the one plane; only the domain stood in.
+
+  | cells on the plane (true size: whole at the pole, half at the equator) | sizes | nodes | grids | whole run | memory, most |
+  |---|---|---|---|---|---|
+  | 16 km | 16 to 80 km | 157,000 | 6 s | 23 s | 0.5 GB |
+  | 4 km | 4 to 20 km | 1,539,000 | 99 s | 8 min (60 iterations) | 4.6 GB |
+  | 2 km | 4 to 20 km | - | does not fit in 7 GB without tiles | | |
+
+  4 km run: mean quality 0.952 on the sphere, no element turned over; 1,471 elements across 180 degrees (mean 0.950) and 4,991
+  north of 85 degrees (0.971); every boundary edge lies within 5 km of the coast, so there is no seam.
+- 0.007 % of the elements are under quality 0.3 before Improve. Depth-based sizes and the real shoreline will add nodes.
+- So: 4 km cells are the default for 4 km sizes (h0/2 at the equator, h0 at the poles), without tiles. Finer coasts belong in
+  ordinary nests on top. Tiles only if Keith needs h0 under 4 km for the whole globe.
+

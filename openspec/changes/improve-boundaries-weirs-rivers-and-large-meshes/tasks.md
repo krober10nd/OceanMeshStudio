@@ -84,7 +84,8 @@ commit per part.
 - [x] L3 Parts of the mesh worked out tile by tile, so cutting off is known at once at 5 million nodes
 
 ## K. Global meshes
-- [ ] K1 Trial: two polar grids in tiles at 4 km; memory and time; go or no-go with Keith
+- [x] K1 Trial (`tests/tools/global_trial.py`): two polar grids at 4 km; 1.5 million nodes in 8 minutes and 4.6 GB on 2 cores.
+      It can be done; waiting for Keith's go
 - [ ] K2 Longitude differences the short way round in lengths, areas, quality, checks, searches and drawing
 - [ ] K3 Stereographic domain, size and generation; joined at 180 degrees and the pole
 - [ ] K4 Robinson view
