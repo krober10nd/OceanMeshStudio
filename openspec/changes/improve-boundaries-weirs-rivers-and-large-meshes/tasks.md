@@ -78,6 +78,11 @@ commit per part.
 - [x] J6 The Patch tool and "Remesh the drawn area" the same way; strings made again from the mesh's edge only
 - [ ] J5 Timings on Keith's mesh and computer
 
+## L. Channels one element wide (Keith, 2026-12-21)
+- [x] L1 `channels.py`: refine or delete elements with all three nodes on the boundary; which one is suggested
+- [x] L2 Walkthrough: suggestion and buttons in the area's card, and one button for all of them; command line `channels`
+- [x] L3 Parts of the mesh worked out tile by tile, so cutting off is known at once at 5 million nodes
+
 ## K. Global meshes
 - [ ] K1 Trial: two polar grids in tiles at 4 km; memory and time; go or no-go with Keith
 - [ ] K2 Longitude differences the short way round in lengths, areas, quality, checks, searches and drawing

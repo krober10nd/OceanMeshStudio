@@ -138,6 +138,12 @@ def _main(argv=None):
     p.add_argument("--size", type=float, help="element size in metres (default: like the neighbouring elements)")
     p.add_argument("--allow-large", action="store_true", help="allow a patch of more than 20,000 elements")
     p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("channels", help="mend channels one element wide (elements with all three nodes on the boundary): refine or delete them")
+    p.add_argument("mesh"); p.add_argument("out")
+    p.add_argument("--method", choices=("auto", "refine", "delete"), default="auto",
+                   help="auto: refine those that join a large part of the mesh to the rest, delete the others")
+    p.add_argument("--small", type=int, default=50, help="the largest piece (elements) that may go with a deleted channel")
+    p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("courant", help="remove nodes until the Courant number is at most --cr for time step --dt")
     p.add_argument("mesh"); p.add_argument("out"); p.add_argument("--dt", type=float, required=True); p.add_argument("--cr", type=float, default=0.5)
     p.add_argument("--overwrite", action="store_true")
@@ -221,6 +227,16 @@ def _main(argv=None):
         out = reproject(mesh, src, dst).oriented()
         write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
         print(f"{mesh.n_nodes:,} nodes from {src.label} to {dst.label}; wrote {a.out} ({time.time() - t0:.1f} s)")
+        return 0
+
+    if a.cmd == "channels":
+        from .channels import fix_mesh
+        out, info = fix_mesh(read_mesh(a.mesh).oriented(), a.method, a.small)
+        print(info["message"])
+        if not (info["refined"] or info["deleted"]):
+            return 1
+        write_mesh(a.out, out, overwrite=a.overwrite, constraints=True)
+        print(f"wrote {a.out}")
         return 0
 
     if a.cmd == "patch":

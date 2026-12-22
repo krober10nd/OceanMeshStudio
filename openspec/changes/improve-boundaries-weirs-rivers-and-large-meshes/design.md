@@ -108,10 +108,10 @@ the weir set to the spacing along it.
   mesh), then updates positions, tiles, node flags, colours and problems from the elements round the change.
 - Elements at a node are found through the drawing tiles; the index of the whole mesh is no longer built for an edit.
 - Islands and holes are looked for near the change only (they have few nodes). Cut-off parts: if the locked rings are joined
-  to one another through the piece as before, nothing outside it can have changed; otherwise the whole mesh is checked.
+  to one another through the piece as before, nothing outside it can have changed; otherwise they are worked out tile by tile (part L).
 - The quality panel's numbers and charts are added up per tile, so an edit only adds up its own tiles.
 - Known limits: deleting removes hanging elements near the deletion only; with an edge shared by three elements anywhere in
-  the mesh, or when a deletion may have cut the mesh in two, the check still reads the whole mesh. An element of almost no
+  the mesh, the check still reads the whole mesh. An element of almost no
   area may be called inverted by one check and low quality by the other.
 
 Seconds on the synthetic mesh (4.6 million nodes, 9.2 million elements, 2 cores, server only):
@@ -138,6 +138,20 @@ Not faster yet: opening (about 40 s after 13 s of reading), hand labelling of bo
 - Counts can differ a little from a patch made on the whole mesh: the projection is centred on the piece.
 - Mended on the way, at any mesh size: flat elements along a free edge of a patch; attributes with several values per node
   stopped a patch; depths of new nodes were read before the nodes were smoothed into place.
+
+## L. Channels one element wide
+- Improve can only move, flip and merge nodes; an element with all three nodes on the boundary needs a node between the banks,
+  or has to go.
+- Refine splits each such element in four of the same shape and the ones beside it to match; the banks do not move. Flips and
+  smoothing over two rings follow, and may not bring such an element back. Sides halve, so the time step may have to.
+- Delete takes the elements and any piece of up to 50 elements (settable) that this cuts off. Where two parts then touch in one
+  node, the smaller side gets its own node, drawn back by at most a third, instead of eating further into the mesh.
+- Suggested: refine what joins a part of more than 50 elements to the rest, or two such parts; delete everything else.
+  Delete is refused where it would cut off more. Weir sides and constraint edges are never deleted.
+- Parts of the mesh are labelled per drawing tile and joined through the tiles' outer sides (1.7 s the first time at 9.2 million
+  elements, then only changed tiles). Deletions that split a mesh no longer need the whole-mesh check.
+- Found on the way: following labels along a long loop needed memory in proportion to its length squared; now to its length.
+- Synthetic mesh, 4.6 million nodes: one channel 1.1 s; 40 places with 367 such elements 2.6 s in one step.
 
 ## K. Global meshes
 - As Example 7: extent -180 to 180 and -89 to 90, 4 to 20 km, stereographic for meshing, Robinson for drawing.

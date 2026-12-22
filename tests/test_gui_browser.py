@@ -431,3 +431,8 @@ def test_part_j_walkthrough_on_a_large_mesh():
     s._hook()
     run_part("large_walk", s)
     assert s.undo and all(hasattr(u[0], "elem_moves") for u in s.undo)
+
+
+def test_narrow_channels():
+    from test_channels import bay, served
+    run_part("channels", served(bay()))

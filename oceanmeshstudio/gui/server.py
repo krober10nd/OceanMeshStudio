@@ -267,6 +267,7 @@ class State(LocalEdits):
         self.fields = {}
         self._summary_key = None
         self._tile_sums = {}
+        self._tparts = {}
         self._hook()
         self.prepare_seconds = time.time() - t0
 
@@ -331,7 +332,7 @@ class State(LocalEdits):
     HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/meshop": "mesh operation",
                "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit", "/api/node_insert": "edit",
                "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
-               "/api/mesh/title": "renamed", "/api/patch": "patch"}
+               "/api/mesh/title": "renamed", "/api/patch": "patch", "/api/channels": "channels"}
 
     def note_history(self, path, req, res):
         """Add a step to the mesh's history after an action that changed it (hand edits are counted together)."""
@@ -5366,7 +5367,7 @@ def list_dir(d, kind="data"):
             "drives": drives, "home": str(Path.home()), "sep": os.sep}
 
 
-MESH_PATHS = {"/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
+MESH_PATHS = {"/api/channels", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
               "/api/crs_info", "/api/mesh/title", "/api/inspect", "/api/node_plan", "/api/node_insert"}
@@ -5609,6 +5610,8 @@ def make_handler(state: State):
                 if path == "/api/bc_layers":
                     with state.lock:
                         return self._json({"ok": True, "layers": state._bc_layers() if state.mesh is not None else []})
+                if path == "/api/channels":
+                    return self._json(state.channels(req))
                 if path == "/api/patch":
                     return self._json(state.patch_area(req))
                 if path == "/api/meshop":

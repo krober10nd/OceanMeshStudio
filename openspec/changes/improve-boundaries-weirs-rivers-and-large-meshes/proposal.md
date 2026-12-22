@@ -58,6 +58,7 @@ Lettered parts, one commit each, in this order (most useful and least risky firs
 - **H. Boxes and polygons.** Insert vertices, resize by corners, lock.
 - **I. Nest transitions.** See and adjust the blending region before meshing.
 - **J. Large meshes.** Every edit and walkthrough step works on its surroundings only, with only the changed part put back.
+- **L. Channels one element wide.** Refine or delete elements with all three nodes on the boundary, with a suggestion.
 - **K. Global meshes.** Stereographic meshing, joined across 180 degrees and the pole, drawn on a Robinson map.
 
 ### Where each request went

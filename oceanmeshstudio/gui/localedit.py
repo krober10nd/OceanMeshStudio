@@ -17,6 +17,7 @@ import time
 import numpy as np
 
 from .. import boundary as BC
+from .. import channels as CH
 from .. import meshops as MO
 from .. import workarea as A
 from ..issues import find_issues, replace_local
@@ -203,6 +204,7 @@ class LocalEdits:
         now = self.chunk_of[change.elems]
         lists = np.union1d(was, np.unique(now))
         for c in lists:
+            self._tparts.pop(int(c), None)
             e = self.chunk_elems[c]
             self.chunk_elems[c] = np.union1d(np.setdiff1d(e, back.elems, assume_unique=True), change.elems[now == c])
         for c in np.union1d(lists, np.unique(self.chunk_of[around[around < m1]])):
@@ -220,6 +222,8 @@ class LocalEdits:
             a[loose] = 0
             m._cache[name] = a
         old = self.report
+        if groups is None and report is None:
+            groups = self._apart()
         self.report = report if report is not None else replace_local(self.report, m, change, back, E, S, local, groups)
         inE = np.isin(es, E)
         for name in list(self.fields):
@@ -281,19 +285,157 @@ class LocalEdits:
                 return area, r
         return None
 
-    def _patch_put(self, area, now, msg):
-        """Accept a patch made by _patch_nearby, as one undo step."""
+    def _patch_put(self, area, now, msg, label=None, deep=None):
+        """Accept a patch made by _patch_nearby, as one undo step.  label: make the boundary strings again (None: when the
+        mesh's edge moved); deep: whether new nodes on the edge go by the depth rule (None: when the mesh is over 10 m deep)."""
         m = self.mesh
-        label = bool(m.boundaries) and not MO.same_edge(area.mesh, now)
+        label = bool(m.boundaries) and (not MO.same_edge(area.mesh, now) if label is None else label)
         if label:                                                          # before the tables are written over
             old = BC.labelled_nodes(m)
         r = self._put(area, now, {"ok": True, "changed": 1, "message": msg})
         if label:
             m = self.mesh
-            deep = m.depth is not None and float(np.nanmax(m.depth)) > 10.0
+            if deep is None:
+                deep = m.depth is not None and float(np.nanmax(m.depth)) > 10.0
             m.boundaries = BC.transfer_from_strip(m, self._near(np.flatnonzero(m.boundary_nodes)), old, deep)
             m._cache.pop("locked", None)
         return self._finish(r, time.time())
+
+    # -- how the mesh hangs together
+    def _tile_parts(self, without=None):
+        """The edge-connected parts of the mesh, worked out tile by tile and kept for the tiles that do not change.  without:
+        elements to leave out (not kept).  Returns (per tile: the part of each of its elements, -1 if left out; elements in
+        each part)."""
+        kept, tri = self._tparts, self.mesh.tri
+        out = {}
+        if without is not None and len(without):
+            c = self.chunk_of[without]
+            out = {int(k): without[c == k] for k in np.unique(c)}
+        rows = []
+        for c, e in enumerate(self.chunk_elems):
+            skip = out.get(c)
+            r = kept.get(c)
+            if skip is None and r is not None and r[0] == self.chunk_version[c]:
+                rows.append(r)
+                continue
+            live = np.ones(len(e), bool) if skip is None else ~np.isin(e, skip)
+            t = tri[e[live]]
+            he = np.concatenate([t[:, [1, 2]], t[:, [2, 0]], t[:, [0, 1]]])
+            key = (np.minimum(he[:, 0], he[:, 1]) << 32) | np.maximum(he[:, 0], he[:, 1])
+            o = np.argsort(key, kind="stable")
+            k = key[o]
+            two = np.r_[k[1:] == k[:-1], False] if len(k) else np.zeros(0, bool)
+            i = np.flatnonzero(two)
+            n, lab = CH.label(len(t), np.c_[o[i] % max(len(t), 1), o[i + 1] % max(len(t), 1)]) if len(t) else (0, np.zeros(0, np.int32))
+            alone = ~two
+            alone[1:] &= ~two[:-1]
+            full = np.full(len(e), -1, np.int32)
+            full[live] = lab
+            r = (self.chunk_version[c], full, n, k[alone], lab[o[alone] % max(len(t), 1)] if len(t) else lab)
+            if skip is None:
+                kept[c] = r
+            rows.append(r)
+        at = np.r_[0, np.cumsum([r[2] for r in rows])]
+        key = np.concatenate([r[3] for r in rows])
+        own = np.concatenate([r[4] + at[c] for c, r in enumerate(rows)])
+        o = np.argsort(key, kind="stable")
+        i = np.flatnonzero(key[o][1:] == key[o][:-1])
+        n, lab = CH.label(int(at[-1]), np.c_[own[o[i]], own[o[i + 1]]])
+        parts = [np.where(r[1] >= 0, lab[np.maximum(r[1], 0) + at[c]], -1) if r[2] else np.full(len(r[1]), -1) for c, r in enumerate(rows)]
+        size = sum((np.bincount(p[p >= 0], minlength=n) for p in parts), np.zeros(n, np.int64))
+        return parts, size
+
+    def _part_of(self, parts, elems):
+        """The part of some elements, from _tile_parts."""
+        out = np.empty(len(elems), np.int64)
+        c = self.chunk_of[elems]
+        for k in np.unique(c):
+            s = c == k
+            out[s] = parts[k][np.searchsorted(self.chunk_elems[k], elems[s])]
+        return out
+
+    def _in_parts(self, parts, which):
+        """Every element of some parts."""
+        got = [e[np.isin(p, which)] for e, p in zip(self.chunk_elems, parts)] if len(which) else []
+        return np.sort(np.concatenate(got)) if got else np.zeros(0, np.int64)
+
+    def _apart(self):
+        """Every part but the largest, as sorted element lists."""
+        parts, size = self._tile_parts()
+        rest = np.setdiff1d(np.arange(len(size)), [int(np.argmax(size))]) if len(size) else np.zeros(0, int)
+        if not len(rest):
+            return []
+        e = self._in_parts(parts, rest)
+        p = self._part_of(parts, e)
+        return [e[p == k] for k in rest]
+
+    # -- channels one element wide
+    def channels(self, req):
+        """Elements with all three nodes on the mesh's edge, in a box on the map (`box`) or everywhere: what is suggested, or, with
+        apply, that they are refined or deleted (method auto, refine or delete), as one undo step.  small: the largest piece
+        that may be cut off and deleted along with a channel."""
+        with self.lock:
+            t0 = time.time()
+            if self.mesh is None:
+                return {"ok": False, "message": "There is no mesh."}
+            m = self.mesh
+            iss = self.report.issues.get("bridge")
+            E = np.sort(iss.index) if iss is not None else np.zeros(0, np.int64)
+            if req.get("box") and len(E):
+                x0, y0, x1, y1 = (float(v) for v in req["box"])
+                c = self.merc[m.tri[E]].mean(axis=1)
+                E = E[(c[:, 0] >= x0) & (c[:, 0] <= x1) & (c[:, 1] >= y0) & (c[:, 1] <= y1)]
+            if not len(E):
+                return {"ok": True, "changed": 0, "count": 0, "message": "There are no channels one element wide here."}
+            small = max(0, int(CH.SMALL if req.get("small") in (None, "") else req["small"]))
+            method = req.get("method") or "auto"
+            if method not in ("auto", "refine", "delete"):
+                return {"ok": False, "message": f"unknown method {method!r}"}
+            more, parts = np.zeros(0, np.int64), None
+            if method == "refine":
+                R, D, left = E, E[:0], 0
+            else:
+                parts, size = self._tile_parts(E)
+                R, D, gone, left = CH.choose(m, E, self._beyond(E, parts), size, method, small)
+                more = self._in_parts(parts, gone)
+            if not req.get("apply"):
+                feats = lambda e: CH.label(len(e), CH.side_pairs(m.tri[e]))[0] if len(e) else 0
+                return {"ok": True, "changed": 0, "count": len(E), "refine": len(R), "delete": len(D), "with_it": len(more), "left": left,
+                        "channels": [feats(R), feats(D)], "small": small,
+                        "message": f"{len(E):,} element{'s' if len(E) != 1 else ''} spanning a channel"}
+            if not len(R) and not len(D):
+                return {"ok": True, "changed": 0, "message": f"Nothing deleted: that would cut off more than {small:,} elements. Refine instead."}
+            go = np.r_[D, more]
+            core = np.r_[R, go]
+            for grow in (6, 20):
+                wide = np.union1d(core, m.ring_elements(np.unique(m.tri[core]), grow))
+                if len(wide) > A.MOST:
+                    break
+                area = A.take(m, wide, self._near)
+                at = lambda e: np.searchsorted(area.elems, e)
+                now, info = CH.mend(area.mesh, at(R), at(go), self.thresholds)
+                if area.lock(now) is None and not area.new_edge(now) and not self._loose_rim(area, now):
+                    return self._patch_put(area, now, f"Narrow channels: {CH.words(info, left, len(more))}", label=bool(len(go)) and bool(m.boundaries), deep=False)
+            now, info = CH.mend(m, R, go, self.thresholds)                       # too many for one piece
+            if len(go) and m.boundaries:
+                now, _ = BC.transfer_boundaries(now, [m], use_depth=False)
+            return self._replace_mesh(now, f"Narrow channels: {CH.words(info, left, len(more))} ({time.time() - t0:.1f} s)")
+
+    def _beyond(self, E, parts):
+        """For each side of the elements E, the part of the mesh beyond it (-1: another of them, or nothing)."""
+        m = self.mesh
+        near = np.setdiff1d(self._near(np.unique(m.tri[E])), E, assume_unique=True)
+        if not len(near):
+            return np.full((len(E), 3), -1, np.int64)
+        n = m.n_nodes
+        key = lambda t: np.minimum(t[..., 0], t[..., 1]) * n + np.maximum(t[..., 0], t[..., 1])
+        S = [[1, 2], [2, 0], [0, 1]]
+        k = key(m.tri[near][:, S]).ravel()
+        o = np.argsort(k)
+        want = key(m.tri[E][:, S])
+        i = np.minimum(np.searchsorted(k[o], want), len(k) - 1)
+        hit = k[o][i] == want
+        return np.where(hit, self._part_of(parts, near)[o[i] // 3], -1)
 
     # -- undo
     def _remember(self, entry):

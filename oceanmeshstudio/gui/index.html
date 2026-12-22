@@ -522,6 +522,12 @@
       <div class="row"><button id="walkbatch" title="Improve the areas one after another, worst first: keep the obvious changes automatically and stop at the first one that needs your review (Stop or Esc ends the run)">&#9654;&#9654; Fix the obvious ones</button>
         <label class="small" style="margin-left:4px"><input type="checkbox" id="walkbatchskip"> set aside changes that need review and go on</label></div>
       <div id="walkbatchinfo" class="small"></div>
+      <div id="chanrow" style="display:none;margin-top:4px">
+        <div class="small"><b>Narrow channels</b>: <span id="chancount"></span> with all three nodes on the boundary. Moving nodes cannot mend these.</div>
+        <div class="row"><select id="chanhow" title="As suggested: a channel that joins a large part of the mesh to the rest is refined, every other one is deleted"><option value="auto">as suggested</option><option value="refine">refine them all</option><option value="delete">delete them all</option></select>
+          <button id="chanfix" title="Mend every one of them in one step (Undo takes it back)">Fix narrow channels</button></div>
+        <div class="row small" id="chansmallrow">deleting may cut off and remove pieces of up to <input type="number" id="chansmall" value="50" min="0" step="10" style="width:58px"> elements</div>
+        <div id="chaninfo" class="small"></div></div>
       <label class="row"><input type="checkbox" id="walkauto" checked> after each change, go to the worst area left</label>
       <details class="sub"><summary>Checked before simulating</summary>
         <div class="small">The same ticks as the issue markers (layer list, Mesh &rsaquo; Issue markers): a ticked kind is drawn, visited by the walkthrough and must be clear before <b>Save</b> treats the mesh as ready (Save asks first otherwise); an unticked kind is accepted as it is. With depths, a time step is needed so the Courant number can be checked.</div>
@@ -4364,7 +4370,7 @@ const FIX_HINT = {
   inverted: "move a node back (Edit by hand) or delete the element", nonmanifold_edge: "delete one of the elements on the edge",
   pinched_boundary: "delete an element at the pinch so the boundary is traversable", dangling: "delete the element",
   one_element_hole: "fill it: create an element on its three nodes, or Improve here", duplicate_node: "merge or delete the nodes (Improve here)",
-  duplicate_elem: "delete the duplicate", bridge: "delete the element or remesh the channel wider", tiny_island: "delete the island (fill it) or remesh",
+  duplicate_elem: "delete the duplicate", bridge: "a channel one element wide: refine it, or delete it (below)", tiny_island: "delete the island (fill it) or remesh",
   disconnected: "delete the group", low_quality: "Improve here (smoothing and flips), or move nodes", small_angle: "Improve here, or flip the long edge",
   large_angle: "flip the edge opposite the large angle, or Improve here", area_change: "Improve here (smoothing evens sizes)",
   high_valence: "Improve here (valence reduction), or collapse an edge", low_valence: "Improve here, or merge nearby nodes",
@@ -4433,6 +4439,7 @@ function readiness() {                 // from the issue counts, without asking 
   return { ok: n === 0 && !pending, n, e, pending, unticked, offErr };
 }
 function updateReady() {
+  renderChanRow();
   const r = readiness(), b = $("tbready");
   if (!r) { b.style.display = "none"; return; }
   b.style.display = ""; b.className = r.ok ? "ok" : "bad";
@@ -4475,7 +4482,8 @@ function renderWalk() {
   const items = Object.entries(c.counts).sort((a, b) => b[1] - a[1]);
   card.innerHTML = `<div class="wc${c.errors ? "" : " warn"}"><b>${c.errors ? "Errors" : "Warnings"}</b> &middot; ${c.elements.toLocaleString()} element${c.elements === 1 ? "" : "s"}${c.worst_quality !== null ? ` &middot; worst quality ${c.worst_quality.toFixed(3)}` : ""}
     <ul class="wl">${items.map(([k, n]) => `<li>${markerSVG(k)} <b>${W.labels[k] || k}</b>: ${n.toLocaleString()} &mdash; <span class="small">${FIX_HINT[k] || ""}</span></li>`).join("")}</ul>
-    <div class="row"><button id="walkfix" class="primary" title="Hill climb on this area and two node rings around it (R)">Improve here</button>${["inverted", "dangling", "bridge", "duplicate_elem", "disconnected", "nonmanifold_edge"].some(k => c.counts[k]) ? `<button id="walkdel" title="Delete the elements here whose deletion is the fix (inverted, dangling, bridge, duplicate, disconnected)">Delete flagged</button>` : ""}<button id="walkzoom" title="Zoom to it again">&#8982;</button></div></div>`;
+    <div class="row"><button id="walkfix" class="primary" title="Hill climb on this area and two node rings around it (R)">Improve here</button>${["inverted", "dangling", "bridge", "duplicate_elem", "disconnected", "nonmanifold_edge"].some(k => c.counts[k]) ? `<button id="walkdel" title="Delete the elements here whose deletion is the fix (inverted, dangling, bridge, duplicate, disconnected)">Delete flagged</button>` : ""}<button id="walkzoom" title="Zoom to it again">&#8982;</button></div>${c.counts.bridge ? `<div class="row" id="walkchan"><span class="small">Narrow channel: looking...</span></div>` : ""}</div>`;
+  if (c.counts.bridge) chanCard(c);
   $("walkfix").onclick = () => walkImprove(); $("walkzoom").onclick = () => goCluster(W.k);
   if ($("walkdel")) $("walkdel").onclick = async () => {
     if (!$("walkpreview").checked && !confirm("Delete this area's inverted, dangling, bridge, duplicate or disconnected elements?")) return;
@@ -4501,6 +4509,38 @@ async function walkStep(d) {
   if (d > 0 && S.walk.clusters[S.walk.k]) S.walk.skipped.add(boxKey(S.walk.clusters[S.walk.k].box));
   await goCluster(S.walk.k + d);
 }
+// ---- channels one element wide: refine or delete, with a suggestion
+const chanSmall = () => Math.max(0, Math.round(+$("chansmall").value || 0));
+async function chanCard(c) {
+  let p; try { p = await post("/api/channels", { box: c.box, small: chanSmall() }); } catch (e) { return; }
+  const row = $("walkchan"); if (!row || !S.walk || S.walk.clusters[S.walk.k] !== c) return;       // moved on meanwhile
+  if (!p.ok || !p.count) { row.innerHTML = ""; return; }
+  const ref = p.refine > 0, n = (v, w) => `${v.toLocaleString()} ${w}${v === 1 ? "" : "s"}`;
+  const why = p.refine && p.delete ? "part of it joins a large part of the mesh to the rest: refine that, delete the others"
+    : ref ? `it joins a part of more than ${n(p.small, "element")} to the rest` : `it joins no large part to the rest${p.with_it ? `; ${n(p.with_it, "element")} beyond it would go too` : ""}`;
+  row.innerHTML = `<button id="chanref" class="${ref ? "primary" : ""}" title="Split these elements so that there is a node between the banks; the banks stay where they are">Refine channel</button>` +
+    `<button id="chandel" class="${ref ? "" : "primary"}" title="Delete these elements, and any small piece that cuts off">Delete channel</button>` +
+    (p.refine && p.delete ? `<button id="chanauto" class="primary">As suggested</button>` : "") + `<div class="small" style="flex-basis:100%">Suggested: <b>${p.refine && p.delete ? "both" : ref ? "refine" : "delete"}</b> &mdash; ${why}.</div>`;
+  const go = (how, label) => async () => { if (S.walkPreview) await walkKeep(true); await walkApply(label, label + "...", (a) => post("/api/channels", { box: a.box, method: how, small: chanSmall(), apply: true }), "Nothing changed here."); };
+  $("chanref").onclick = go("refine", "Refine channel"); $("chandel").onclick = go("delete", "Delete channel");
+  if ($("chanauto")) $("chanauto").onclick = go("auto", "Refine and delete channel");
+}
+function renderChanRow() {
+  const n = (S.meta && S.meta.has_mesh && S.meta.counts && S.meta.counts.bridge) || 0;
+  $("chanrow").style.display = n ? "" : "none";
+  $("chancount").textContent = `${n.toLocaleString()} element${n === 1 ? "" : "s"}`;
+  $("chansmallrow").style.display = $("chanhow").value === "refine" ? "none" : "";
+}
+$("chanhow").onchange = renderChanRow;
+$("chanfix").onclick = async () => {
+  if (S.walkPreview) await walkKeep(true);
+  busy(true, "Mending the narrow channels...");
+  try {
+    const r = await post("/api/channels", { method: $("chanhow").value, small: chanSmall(), apply: true });
+    logLine(r.message); toast(r.message, r.ok && r.changed ? "ok" : "err"); $("chaninfo").textContent = r.message;
+    if (r.changed) { S.walkTris = null; await refresh(r.dirty, r.changed_categories); if ([...S.layerGL.values()].some(L => L.role === "bc")) await loadBcLayers(); }
+  } catch (e) { logLine("Failed: " + e); toast(String(e), "err"); } finally { busy(false); }
+};
 async function walkImprove() {
   if (S.walkPreview) await walkKeep(true);
   const ops = [...document.querySelectorAll("#climbops input:checked")].map(e => e.value);

@@ -235,14 +235,13 @@ def transfer_boundaries(new: Mesh, olds, depth=10.0, tol=None, use_depth=None):
             dep = new.depth
             node_k[nodes] = (dep[nodes] >= depth).astype(np.int8) if dep is not None else 1
             continue
-        pos = np.arange(len(nodes))
+        miss = np.flatnonzero(lab < 0)
         n = len(nodes)
-        dist = np.abs(pos[:, None] - have[None, :])
-        dist = np.minimum(dist, n - dist)
-        near = have[np.argmin(dist, axis=1)]
-        miss = lab < 0
-        node_k[nodes[miss]] = node_k[nodes[near[miss]]]
-        node_ib[nodes[miss]] = node_ib[nodes[near[miss]]]
+        j = np.searchsorted(have, miss)                          # the labelled nodes before and after it along the loop
+        before, after = have[j - 1], have[j % len(have)]
+        near = np.where((miss - before) % n < (after - miss) % n, before, after)
+        node_k[nodes[miss]] = node_k[nodes[near]]
+        node_ib[nodes[miss]] = node_ib[nodes[near]]
     # weir pairs that survive
     weirs = []
     if weir_specs:

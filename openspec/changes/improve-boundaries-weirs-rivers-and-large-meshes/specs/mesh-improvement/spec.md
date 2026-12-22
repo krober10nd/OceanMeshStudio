@@ -50,3 +50,21 @@ for the last 50 edits, and give back the same mesh, number for number.
 #### Scenario: Memory
 - **WHEN** 50 edits are made on a mesh of 4.6 million nodes
 - **THEN** memory use does not grow by more than 100 MB
+
+### Requirement: Channels one element wide
+For elements with all three nodes on the boundary the system SHALL offer two remedies, in the walkthrough for one area and for
+the whole mesh in one undo step, and on the command line:
+- **refine**: put nodes between the banks by splitting the elements; the banks stay where they are;
+- **delete**: remove the elements and any piece of at most N elements (default 50) that this cuts off.
+It SHALL suggest refining where the channel joins a part of more than N elements to the rest, and deleting otherwise, with the
+reason. Deleting SHALL NOT cut off a larger part, nor remove weir sides or constraint edges. The result SHALL have no
+such element, pinched node or part cut off where a remedy was applied, and boundary labels SHALL be kept.
+
+#### Scenario: A bay with a lagoon, a dead end and a pond
+- **WHEN** Fix narrow channels runs "as suggested"
+- **THEN** the channel to the lagoon is refined, the dead end and the pond's link (with the pond) are deleted, and one Undo
+  brings everything back
+
+#### Scenario: Delete refused
+- **WHEN** Delete channel is pressed on the only channel to the lagoon
+- **THEN** nothing is deleted and the message says to refine instead
