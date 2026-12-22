@@ -37,6 +37,10 @@ class TransitionPreview:
                 _stop_check()
                 self.base[-1].append(EF.build_nest_size(D, k))
 
+    @property
+    def domain(self):
+        return self.parts[0][1]
+
     def pair(self, k, transitions=None):
         """The surroundings of nest k (0 is the outer nest).  transitions: settings per nest, in place of the nests'."""
         i = next((i for i, (numbers, _) in enumerate(self.parts) if k in numbers[1:]), None)

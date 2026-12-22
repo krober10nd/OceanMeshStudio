@@ -176,5 +176,17 @@ Not faster yet: opening (about 40 s after 13 s of reading), hand labelling of bo
   north of 85 degrees (0.971); every boundary edge lies within 5 km of the coast, so there is no seam.
 - 0.007 % of the elements are under quality 0.3 before Improve. Depth-based sizes and the real shoreline will add nodes.
 - So: 4 km cells are the default for 4 km sizes (h0/2 at the equator, h0 at the poles), without tiles. Finer coasts belong in
-  ordinary nests on top. Tiles only if Keith needs h0 under 4 km for the whole globe.
+  ordinary nests on top. Below 4 km the viewer asks and goes on if told to (Keith: a warning that pauses, not a guardrail).
+- **As built.** `globe.GlobalDomain` stands in for `Domain`: two hemispheric halves on their own pole's plane, reaching 5 degrees past the
+  equator, and one region for every group of finer nests, on the stereographic plane about its middle. A region's outermost nest is a
+  cut of the global one, wide enough that at the edge of its core the finer nests no longer matter, so pieces agree where they meet. The
+  mesh is generated on the North Pole's plane; distances and sizes are multiplied by the ratio of the stretches.
+- Edits near 180 degrees use the work areas of large meshes, laid out in longitudes that run on past 180 and put back exactly.
+- **The map.** Positions stay in Web Mercator everywhere. A projection is a function to the map's plane and back. The overlay uses it
+  exactly; the graphics card reads it from a grid over the view (257 by 257 points for the globe, 97 by 97 for a region) and is
+  within a fraction of a pixel. A mesh's own system comes from the server as a table round the mesh, so every system the tool can convert
+  works, with or without pyproj.
+- **Measured (2 cores).** Natural Earth 1:10 million, 4 to 24 km and a 500 m nest over Fiji: 1,243,441 nodes; domain 16 s, sizes 29 s,
+  generation 163 s; 4.4 GB. Memory: 45 bytes a cell while sizes are built, then about 2.5 kB a node.
+- Found on the way: the size function's GeoTIFF was written with its rows the wrong way up; fixed.
 

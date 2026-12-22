@@ -85,11 +85,15 @@ commit per part.
 
 ## K. Global meshes
 - [x] K1 Trial (`tests/tools/global_trial.py`): two polar grids at 4 km; 1.5 million nodes in 8 minutes and 4.6 GB on 2 cores.
-      It can be done; waiting for Keith's go
-- [ ] K2 Longitude differences the short way round in lengths, areas, quality, checks, searches and drawing
-- [ ] K3 Stereographic domain, size and generation; joined at 180 degrees and the pole
-- [ ] K4 Robinson view
-- [ ] K5 Coarse global test in the suite; Example 7 on Keith's computer
+      Keith: go, but below 4 km a warning that pauses, not a refusal
+- [x] K2 Longitude differences the short way round in lengths, areas, quality, checks, searches, drawing and edits
+- [x] K3 `globe.py`: stereographic domain, size and generation; joined at 180 degrees and the pole; finer nests on top; the viewer's
+      whole-globe nest; the question below 4 km or when memory is short
+- [x] K4 The map in the mesh's own coordinate system, and Robinson, polar and longitude/latitude maps
+- [x] K5 Coarse global tests in the suite; 4 km with a 500 m nest across 180 degrees on Natural Earth's shoreline (1.24 million nodes,
+      3.5 minutes, 4.4 GB)
+- [x] K6 Whole-globe meshes and nest smoothness up front: README, start page, guide (`docs/tools/feature_pictures.py`)
+- [ ] K7 Keith: Example 7 with GSHHS and SRTM15+ on his computer
 
 ## Closing
 - [ ] Z1 Whole test suite; guide pictures; fold the deltas into `specs/`; archive

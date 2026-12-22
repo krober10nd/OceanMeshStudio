@@ -72,8 +72,18 @@ be available under Details.
 The system SHALL generate a mesh of the whole ocean from a global extent (longitude -180 to 180, latitude -89 to 90), as
 OceanMesh2D Example 7: meshing in a stereographic projection with element sizes true on the sphere. The mesh SHALL be
 joined across 180 degrees longitude and over the North Pole, with no gap, overlap or repeated node. Lengths, areas,
-quality, issue checks, bathymetry and saving SHALL be right for elements that cross 180 degrees. Memory needed SHALL be
-estimated first, and a build that does not fit refused with the smallest h0 that would.
+quality, issue checks, bathymetry, edits and saving SHALL be right for elements that cross 180 degrees. Finer nests SHALL
+go on top as in any domain, also across 180 degrees and round the pole. The usual smallest size is 4 km. Below it, or when the memory
+estimated for the mesh is large for the computer, the viewer SHALL pause, say what the mesh needs (nodes, memory, time) and ask whether to
+continue; it SHALL never refuse.
+
+#### Scenario: Below 4 km
+- **WHEN** the domain is built with a whole-globe nest at h0 = 2 km
+- **THEN** a question gives the nodes, memory and time expected; "no" builds nothing, "yes" builds the domain as asked
+
+#### Scenario: No Antarctica
+- **WHEN** the shoreline leaves water at the southern limit
+- **THEN** the domain is built, with a warning that the mesh gets an open boundary there
 
 #### Scenario: Joined across 180 degrees
 - **WHEN** a global mesh is generated from a coarse shoreline with sizes from 100 to 500 km

@@ -60,11 +60,23 @@ Selecting a weir SHALL show its crest height, width, number of pairs and any pro
 - **WHEN** a 30 m weir is viewed at a scale of 1 km per centimetre
 - **THEN** it is visible as a thick magenta line, and after zooming in both faces are drawn
 
-### Requirement: Global map
-The system SHALL offer a Robinson projection view for meshes that go round the globe, drawing mesh, colouring, shorelines
-and latitude/longitude lines, with elements that cross the map's edge split there and not drawn across it. Panning,
-zooming and inspecting SHALL work in it; editing uses the ordinary map, and the view says so.
+### Requirement: Map projection
+The system SHALL show the map in the coordinate system of the open mesh when it has one of its own (UTM, state plane, EPSG code, CPP,
+.prj), in the North Pole's stereographic plane for a whole-globe mesh or design, and as a web map otherwise. The user SHALL be able to
+choose web map, longitude/latitude, Robinson, North Pole or South Pole instead. Everything drawn and every tool SHALL work in each.
+
+#### Scenario: A mesh in UTM
+- **WHEN** a mesh in a UTM zone is opened
+- **THEN** its kilometre grid is square on the map with north up, to within 0.05 pixel
+
+#### Scenario: There and back
+- **WHEN** any place on the screen is taken to the map and back, in any projection
+- **THEN** it returns to within 0.001 pixel, and the mesh is drawn within 1 pixel of it
 
 #### Scenario: No streaks
-- **WHEN** a global mesh is shown in the Robinson view
+- **WHEN** a whole-globe mesh is shown in the Robinson view
 - **THEN** no element or shoreline is drawn across the map from one edge to the other
+
+### Requirement: New features up front
+The start page, the README and the top of the guide SHALL show whole-globe meshes and the control over how smoothly nests join, the
+latter with one domain and nest meshed at several growth rates side by side.

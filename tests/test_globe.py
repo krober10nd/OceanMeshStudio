@@ -254,7 +254,7 @@ def test_estimate_and_cost():
     S = build_size(GL.make_domain([nest(60e3, 120e3)]))
     assert not e["exact"] and 0.85 < e["nodes"] / S.estimate_nodes() < 1.15
     a, b = GL.cost(4000), GL.cost(2000)
-    assert 3.4 < b["bytes"] / a["bytes"] < 4.1 and 2e9 < a["bytes"] < 9e9
+    assert 2.5 < b["bytes"] / a["bytes"] < 4.1 and 2e9 < a["bytes"] < 9e9
 
 
 def test_a_nest_round_the_pole():

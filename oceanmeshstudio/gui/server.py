@@ -2036,8 +2036,8 @@ class State(LocalEdits):
             return None
         gb = lambda v: f"{v / 1e9:.0f} GB" if v >= 1e10 else f"{v / 1e9:.1f} GB"
         text = (f"The whole-globe nest has a smallest size of {h0 / 1000:g} km" + (" (4 km is the usual limit)" if h0 < globe.PAUSE_H0 else "")
-                + f". Its domain and size function take about {gb(c['bytes'])} of memory" + (f"; this computer has {gb(mem)}" if mem else "")
-                + f", and roughly {RV.duration(c['seconds'])}. ")
+                + f". A mesh of about {c['nodes'] / 1e6:.2g} million nodes, needing about {gb(c['bytes'])} of memory" + (f" (this computer has {gb(mem)})" if mem else "")
+                + f" and roughly {RV.duration(c['seconds'])}. ")
         if mem is not None and c["bytes"] > mem:
             text += "That is more than there is: the computer may become very slow or the build may fail. "
         return text + "Finer nests on top of a 4 km globe cost much less. Continue anyway?"
@@ -4261,7 +4261,7 @@ class State(LocalEdits):
                     note(s, "warning" if "out of date" in s else "progress")
                 tail = SPEED.rates(self._n_est[1] if getattr(self, "_n_est", None) and self._n_est[0] is S else None)[0]
                 clock["start"] = time.time()
-                mesh = MG.generate(D, S, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset, on_iteration=step)
+                mesh = MG.generate(D, S, max_nodes=10 ** 9 if getattr(D, "whole_globe", False) else 8_000_000, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset, on_iteration=step)
                 t_gen = time.time()
                 halted = "iteration" if CANCEL.finish_requested() else None
                 job["eta"], job["stage"] = (mesh.n_nodes * tail["clean"] if clean and not halted else None), "cleaning" if clean else "finishing"

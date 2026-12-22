@@ -10,6 +10,8 @@ module.exports = async (page, h) => {
   h.ok(!s.mesh && !s.marks && s.meshDis, 'mesh and issue-marker rows unticked and disabled');
   h.ok(s.marksBox === 'none', 'issue-marker explanation folded');
   h.ok(/^3\s*Mesh size\s*$/.test(s.step3.trim()) && !/edgefx/.test(s.step3), 'step 3 is "Mesh size": ' + s.step3.trim());
+  h.ok(await page.evaluate(() => !!$("goglobe").offsetParent && !!$("gotrans").offsetParent && !PROJ), 'the start page offers a whole-globe mesh and smooth nests');
+  if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/start.png' });
   await page.evaluate((p) => addLayerPath(p, null, "shoreline"), process.env.SHORE);
   await h.idle();
   s = await st();

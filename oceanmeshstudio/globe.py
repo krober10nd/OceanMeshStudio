@@ -53,10 +53,12 @@ def _limited(nest):
 
 
 def cost(h0):
-    """{'cells', 'bytes', 'seconds'}: what the two halves need for a smallest size h0 (metres), roughly."""
+    """{'cells', 'nodes', 'bytes', 'seconds'}: what a mesh of the globe with smallest size h0 (metres) needs, roughly, from the domain to
+    the mesh.  Measured on made-up worlds at 4, 8 and 16 km: 45 bytes a cell while the sizes are built, 10 kept, 2.5 kB a node."""
     n = 2 * (2 * R * math.tan(math.radians(90 + RIM) / 2)) / float(h0)
     cells = 2 * n * n
-    return {"cells": cells, "bytes": 0.5 * cells * 95 + 0.5 * cells * 14 + 0.6e9, "seconds": cells * 2.6e-6}
+    nodes = 2.0e6 * (4000.0 / float(h0)) ** 1.45
+    return {"cells": cells, "nodes": nodes, "bytes": 0.1e9 + max(45 * cells, 10 * cells + 2500 * nodes), "seconds": 0.6e-6 * cells + 4.5e-4 * nodes}
 
 
 # ----------------------------------------------------------------------------- the halves

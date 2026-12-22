@@ -8,6 +8,13 @@ Coastal ocean mesh generation and mesh improvement in one browser viewer, using 
 pictures in this guide follow one example from start to finish: OceanMesh2D's Example 3, the US East Coast
 and Gulf of Mexico (ECGC), with a New York inset (section 2, *Global elevation models and the ECGC example*).
 
+**New in this version:** [meshes of the whole globe](#meshes-of-the-whole-globe) in one piece, [nests that join as smoothly as you
+choose](#stage-1-build-a-mesh) (*Between nests*), and [a map in the coordinate system of the mesh](#the-maps-projection).
+
+![One mesh of the world ocean on a Robinson map, and the same mesh over the North Pole](global_mesh.png)
+
+![The same domain and nest meshed with growth rates of 5, 12 and 35 percent away from the nest](nest_smoothness.png)
+
 1. **Build a mesh** as OceanMesh2D and oceanmesh do: shorelines (vector files or an elevation contour),
    floodplains, nested regions with their own resolution (multiscale), every sizing function from both
    packages, gradation and Courant number limits, and force-balance generation with fixed points, constraint
@@ -332,6 +339,9 @@ nest 2*, *Around nest 3* and so on. The slider runs from gradual to quick. The s
   of 20% is a rate of 0.2 metres of size per metre). Empty takes the gradation of the nest around it; or
 * the **distance** within which the change is complete, from which the growth is found.
 
+The pictures at the top of this guide show one domain with one nest, meshed three times with growths of 5, 12 and 35 percent: a low
+growth spreads the change over a wide area and takes more nodes (5,358 against 2,826 there), a high one keeps it short.
+
 *Why this is certain to be smooth.* Every place on a nest's edge asks for a size that grows with distance from it at the
 rate set; a size field is the smallest of all these and of the nests' own sizes. Each of them changes by at most its rate per
 metre, and the smallest of such functions does so too, so between any two places the size changes by no more than the rate
@@ -378,6 +388,44 @@ appears under Mesh size.
 ![Step 4: a constraint set being edited by hand, one edge flagged as too long for the local size (blue)](build_constraints.png)
 ![The shape editor: a box over Chesapeake Bay turned 24 degrees, with one edge bowed outwards as an arc](shape_editor.png)
 ![The generated ECGC mesh (81,657 nodes) with its open, mainland and island boundaries](build_generated.png)
+
+### Meshes of the whole globe
+
+Choose **the whole globe** as the outline of nest 1 (or press **Mesh the whole globe** on the start page). The result is one mesh of
+the world ocean with no seam: elements lie across 180&deg; and over the North Pole like anywhere else. Later nests are ordinary ones,
+drawn on the map or taken from an outline layer; they may lie across 180&deg; or round the pole too.
+
+* **Shoreline.** It must cover the world and include Antarctica (GSHHS levels 1 and 6, or Natural Earth's land). Nothing is meshed
+  south of the **southern limit** (89&deg;S unless you change it). If there is still water there, the domain notes warn you and the mesh
+  gets an open boundary along that circle. Polygons cut at 180&deg;, as these files have them, are joined.
+* **Sizes.** 4 km is the usual smallest size of this nest; put finer nests on top for detail. **Below 4 km**, or when the mesh would need
+  much of this computer's memory, **Build domain** first says how many nodes, how much memory and how long to expect, and asks whether to
+  continue. It never refuses. Without a largest size (*max_el*), five times h0 is used, because sizes in mid-ocean would otherwise
+  depend on coasts half an ocean away.
+* **How it works.** The mesh is made on the North Pole's stereographic plane, which keeps angles true and shows every place but the
+  South Pole. Lengths are stretched there, by 2 at the equator and by much more in the far south, so shorelines, distances and sizes are
+  worked out on planes where they are nearly true: one for each hemisphere, and one about each group of finer nests. The result is
+  carried over with the stretch taken out, so sizes are true metres everywhere.
+* **Depths, checks and edits** work as on any mesh. An elevation model of the whole globe is read across 180&deg; without a gap.
+  Edits near 180&deg; are made on a small piece laid out in one range of longitudes, and put back in the mesh's own.
+* **Files.** Longitudes are saved from -180 to 180. Check that your model accepts elements that cross 180&deg;: ADCIRC needs one of
+  its rotated or global coordinate settings for a mesh over a pole.
+
+Measured on 2 cores with Natural Earth's 1:10 million shoreline, 4 km at the coast, 24 km offshore and a 500 m nest over Fiji: domain
+16 s, size function 29 s, 1,243,441 nodes in 163 s (20 iterations, not cleaned); at most 4.4 GB of memory. All elements are the right way round and joined.
+
+From Python: `Nest("ocean", globe=True, shorelines=[...], h0=4000, size=SizeOptions(dis=0.2, max_el=20000))` as the first nest, then
+`oceanmeshstudio.globe.make_domain(nests)` in place of `Domain(nests)`; `build_size` and `generate` are the same.
+
+### The map's projection
+
+**Map projection** in *Layers, Imagery* says how the map is laid out. **Automatic** follows what is open: a mesh with a coordinate system
+of its own (a UTM zone, a state plane, any EPSG code, CPP or a `.prj` file) is shown in that system, so its grid is square and its north is
+up; a mesh of the whole globe, or a design for one, is shown on the North Pole's plane it is meshed on; other meshes on the web map.
+You can also choose **Web map**, **Longitude / latitude**, **Robinson** (the whole world), **North Pole** or **South Pole**. Meshes, colours,
+shorelines, pictures of sizes and elevation, basemaps, markers and all editing tools work in each of them. Lines that are straight on the
+web map bend as they should, a dragged box is a box on the screen, and longitude and latitude lines carry their values. The scale bar holds for the
+middle of the map. The choice is kept in the project.
 
 ### Large elevation models (regional 10 m grids)
 
@@ -813,8 +861,8 @@ elements:
 
 ## 8. Limits and next steps
 
-* Triangles only. Meshes that cross the antimeridian need longitudes in one continuous range; global
-  (stereographic) meshes are not done yet.
+* Triangles only. Whole-globe meshes are limited by memory (about 2.5 GB for each million nodes while generating), not by the tool.
+* A planar mesh across 180&deg; (UTM zone 1 or 60, say) is still drawn torn there; one in longitude and latitude is not.
 * Each nest's grids are capped at 12 million cells; beyond that its cells are coarser than h0/2 (the domain
   notes say so).
 * The Courant limit never removes fixed nodes, weir nodes or the ends of boundary strings, and along the coast
@@ -827,19 +875,19 @@ elements:
   other filters, and extensible-array or B-tree version 2 indexes (unlimited dimensions), need converting
   (`gdal_translate` to GeoTIFF, or `nccopy -d1`).
 * **Next:** internal tide friction and sponge layers calculated (they can be set by value or polygon now),
-  stations from NOAA databases in fort.15, SCHISM vgrid and bctides, global meshes, and anisotropic elements.
+  stations from NOAA databases in fort.15, SCHISM vgrid and bctides, and anisotropic elements.
 
 ## 9. Files
 
 ```
 oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothing)  edgefx.py (sizing functions, multiscale, bands)
             meshgen.py (generation)  delaunay.py (kept triangulation, edge flips, merges and splits)
-            constraints.py (high-fidelity constraints, edge recovery)  grid.py (grids, gradation, filters)  contour.py (elevation contours)
+            globe.py (whole-globe domain and sizes)  constraints.py (high-fidelity constraints, edge recovery)  grid.py (grids, gradation, filters)  contour.py (elevation contours)
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
-tests/      python -m pytest -q   (78 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (464 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

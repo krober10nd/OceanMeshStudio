@@ -6,8 +6,23 @@ fixes the obvious ones for you. It runs on your own computer and needs only Pyth
 
 ![The US East Coast and Gulf of Mexico example: a 1 km to 50 km mesh with a 30 m New York inset, shaded by topography and bathymetry](docs/hero.png)
 
+## New: the whole globe, and nests that join smoothly
+
+**Mesh the world ocean in one piece.** Set the first nest to *the whole globe*: one mesh with no seam, not at 180&deg; and not
+at the North Pole, with ordinary finer nests on top wherever you need detail. The map follows, laid out in the coordinate system
+of the mesh or as a Robinson, North Pole or South Pole map.
+
+![One mesh of the world ocean on a Robinson map, and the same mesh over the North Pole](docs/global_mesh.png)
+
+**You decide how smoothly nests join.** One number for each nest says how fast elements may grow away from it, and the size
+function never grows faster. See the result on the map before you build. Below, the same domain and the same nest; only the
+growth differs.
+
+![The same domain and nest meshed with growth rates of 5, 12 and 35 percent away from the nest](docs/nest_smoothness.png)
+
 ## What it does
 
+- **Mesh the whole globe**: one mesh joined across 180&deg; and the North Pole, 4 km and up as usual, with finer nests on top.
 - **Build a mesh**: shorelines, a domain you draw (boxes you can rotate, edges you can bow into arcs) and
   nested finer regions; distance, feature size, wavelength, slope and channel sizing; gradation and a
   Courant number limit; lines kept as mesh edges; boundary conditions made for you.
