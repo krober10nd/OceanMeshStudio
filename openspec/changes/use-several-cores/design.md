@@ -25,3 +25,20 @@
 - **Elements in a different order.** `workarea.put_back` recognised elements by their three node numbers only. New nodes take the numbers of
   removed ones, so a new element could match an old one that goes round the other way and keep its row, turned over. The direction is now
   compared too.
+
+## Checks and opening (part B)
+- **Counting, not sorting.** Edge tables sorted 27 million numbers twice. Two passes of counting (scipy's sparse transpose) give the same order.
+  Duplicate elements are looked for only beside edges with more than two elements or neighbours with the same three nodes.
+- **Text.** A number of up to 15 digits is a whole number over a power of ten, both exact, so dividing gives the nearest double. Anything else goes
+  to numpy's reader. Writing rounds the exact binary value; what is too close to a half to tell is left to Python.
+- **Stop.** Pieces of work check for Stop, so tables made while a mesh is put in place could have been cut off half way. They are marked unbroken.
+
+## Problem areas at the same time (part C)
+- **Programs, not threads.** Improving an area is some thousand numpy calls on a few hundred elements: Python's lock is held nearly all the time. An
+  area is small, so sending it costs little. Not `multiprocessing`: on Windows and macOS it runs the user's own script again.
+- **Rounds.** Areas are taken worst first as long as their work areas (surroundings, two locked rings, one ring more) share no node, up to 48. This
+  does not depend on the number of cores. Their results are joined into one work area and put back at once, so undo is one step for a round.
+- **Judged where it is made.** The review rules are in `batch.review_need` and in the page (`reviewNeed`); a test compares them on 288 cases.
+- **Not smaller patches for Improve.** Patches of 1,000 to 10,000 elements left 1,600 to 2,500 warnings where 50,000 leave 268: touching patches wait
+  for a later round.
+- **Measured (2 cores).** 247 areas at 113,000 nodes: 180 s before, 11 s. 1,442 areas at 80,000 nodes: 130 s on 1 core, 80 s on 2, the same mesh.

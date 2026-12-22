@@ -1,6 +1,6 @@
 # Change: Use several processor cores
 
-Status: part A built 2026-12-22 on `dev-v1.7`, at Keith's request ("start incrementally and assess performance and accuracy of operations.
+Status: parts A to D built 2026-12-22 on `dev-v1.7`, at Keith's request ("start incrementally and assess performance and accuracy of operations.
 The user should specify how many cores/threads to use").
 
 ## Why

@@ -121,6 +121,7 @@ from .. import rivers as RV
 from .. import parallel as PAR
 from .. import speed as SPEED
 from .. import workarea as A
+from .batch import Batch
 from .localedit import LocalEdits
 
 
@@ -186,7 +187,7 @@ def _whole_box(bbox):
     return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
 
 
-class State(LocalEdits):
+class State(LocalEdits, Batch):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -360,7 +361,7 @@ class State(LocalEdits):
                "progress": PROGRESS.snapshot(), "log": self.log[-40:]}
         return out
 
-    HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/meshop": "mesh operation",
+    HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/walk/batch": "improved", "/api/meshop": "mesh operation",
                "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit", "/api/node_insert": "edit",
                "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
                "/api/mesh/title": "renamed", "/api/patch": "patch", "/api/channels": "channels"}
@@ -5509,7 +5510,7 @@ def list_dir(d, kind="data"):
             "drives": drives, "home": str(Path.home()), "sep": os.sep}
 
 
-MESH_PATHS = {"/api/channels", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
+MESH_PATHS = {"/api/channels", "/api/walk/batch", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
               "/api/crs_info", "/api/mesh/title", "/api/inspect", "/api/node_plan", "/api/node_insert"}
@@ -5674,6 +5675,8 @@ def make_handler(state: State):
                     return self._json(state.find_example_data(req))
                 if path == "/api/mesh/patch":
                     return self._json(state.patch(req))
+                if path == "/api/walk/batch":
+                    return self._json(state.walk_batch(req))
                 if path == "/api/issues/cluster_tris":
                     return self._json(state.cluster_triangles(req))
                 if path == "/api/build/constraints":

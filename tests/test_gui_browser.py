@@ -502,3 +502,21 @@ def test_evening_out_and_narrow_water(monkeypatch, tmp_path):
     s._register_layer(coast(), role="shoreline")
     s._register_layer(G.LineLayer("box", "", CRS.geographic(), [np.vstack([BOX, BOX[:1]])], [True]), role="domain")
     run_part("even", s)
+
+
+def test_fix_the_obvious_ones_together(tmp_path):
+    import itertools
+    import json
+    from oceanmeshstudio import parallel as par
+    from oceanmeshstudio.gui.batch import review_need
+    from oceanmeshstudio.gui.server import State
+    from test_fix_together import spoiled
+    a, cases = {"n": 50, "worst": 0.4, "mean": 0.9, "angle": 25.0, "flagged": 5}, []
+    for bnd, on, ring, fix, area, added, kind in itertools.product((False, True), (False, True), (1, 4, 9), (False, True), (0.0, 0.004, 0.123), (30, 1500), ("improve", "delete")):
+        b = [{**a, "flagged": 0, "worst": 0.7}, {**a, "flagged": 8, "angle": 20.0}, {**a, "mean": 0.8, "worst": 0.38}, {"n": 0, "worst": None, "mean": None, "angle": None, "flagged": 0}][len(cases) % 4]
+        f = {"bnd_changed": bnd, "on_boundary": on, "min_ring": ring, "fix_touched": fix, "area_change": area, "added": added}
+        r = review_need(a, b, f, kind)
+        cases.append([a, b, f, kind, [round(r["p"], 9), r["level"], [list(q) for q in r["reasons"]]]])
+    (tmp_path / "cases.json").write_text(json.dumps(cases))
+    with par.using(2):
+        run_part("fix_together", State(spoiled(), "a.14", leaf=900), {"REVIEWS": str(tmp_path / "cases.json")})

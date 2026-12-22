@@ -10,3 +10,6 @@ their computer. The choice SHALL be kept for later sessions. The command line SH
 ### Requirement: Readable map
 Mesh edges SHALL be light over dark fills. Labels of the latitude and longitude lines SHALL not be drawn over one another, under a panel, or
 over the values of elements.
+
+### Requirement: Stop leaves nothing half done
+Stop SHALL not break into putting a mesh in place or writing a file: these end first.

@@ -8,10 +8,17 @@
 - [ ] A5 Keith: the comparison on a computer with more cores
 
 ## B. Large meshes
-- [ ] B1 Checks, quality fields, opening and elevation at 5 million nodes: measure, then share what takes longest
+- [x] B1 Measured at 4.6 million nodes; edge tables by counting, checks and colour fields in pieces, the same to the last bit
+- [x] B2 `numtext.py`: fort.14 read and written many numbers at a time; the same doubles and the same bytes
+- [x] B3 Depths onto the mesh: element boxes of the nodes and bilinear look-ups in pieces
+- [x] B4 Stop never breaks into putting a mesh in place or writing a file (`cancel.unbroken`)
 
 ## C. Improve
-- [ ] C1 Problem areas that do not touch, at the same time, with the same result whatever the number of cores
+- [x] C1 Node-by-node smoothers try all places of a node at once: the same meshes, twice as fast on one core
+- [x] C2 `crew.py`: helper programs, since threads made this slower (20 s against 11 s)
+- [x] C3 *Fix the obvious ones* as rounds of areas that do not touch (`gui/batch.py`), one Undo step each; `oceanmeshstudio fix`
+- [x] C4 *Improve* shares its patches out when there are several
+- [ ] C5 Keith: a run on a computer with more cores, and on Windows
 
 ## D. Better meshes from the generator (the front page's pictures, at Keith's request)
 - [x] D1 `regular.py`: small trials about irregular nodes, kept where better; the same result for any number of cores; operator `regularize`

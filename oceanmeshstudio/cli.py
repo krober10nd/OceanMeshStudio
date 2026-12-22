@@ -60,10 +60,16 @@ def main(argv=None):
         raise
 
 
+def _thresholds(a):
+    from .issues import Thresholds
+    return Thresholds(min_quality=a.min_quality, max_valence=a.max_valence, max_area_change=a.max_area_change,
+                    dt=a.dt, max_slope=a.max_slope)
+
+
 def _main(argv=None):
     from . import operators as O
     from .io import read_mesh, write_mesh
-    from .issues import Thresholds, find_issues
+    from .issues import find_issues
     from .pipeline import DEFAULT_SEQUENCE, apply_on_region, improve
 
     import sys
@@ -100,6 +106,10 @@ def _main(argv=None):
     p.add_argument("--ops", help="comma separated operator names (default: the standard sequence)")
     p.add_argument("--rounds", type=int, default=4); p.add_argument("--strategy", default="first", choices=["first", "best"])
     p.add_argument("--max-patch-elems", type=int, default=50000); common(p); region(p)
+    p = sub.add_parser("fix", help="Fix the obvious ones: improve every problem area, keep the changes that likely need no review, list the others")
+    p.add_argument("mesh"); p.add_argument("out"); common(p)
+    p.add_argument("--keep", type=float, default=12.0, metavar="PERCENT", help="keep a change when it is at most so likely to need review (default 12; 30: also routine ones)")
+    p.add_argument("--rounds", type=int, default=4); p.add_argument("--rings", type=int, default=2); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("gui", help="open the viewer (with no mesh: start in the Build stage)"); p.add_argument("mesh", nargs="?"); common(p)
     p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--utm", "--crs", dest="utm", help="coordinate system of a planar mesh, for basemaps: utm 18N, EPSG:5070, cpp -75 38 or a .prj file"); p.add_argument("--no-browser", action="store_true")
@@ -247,6 +257,26 @@ def _main(argv=None):
         print(f"{mesh.n_nodes:,} nodes from {src.label} to {dst.label}; wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
+    if a.cmd == "fix":
+        from .gui.server import State
+        t0 = time.time()
+        s = State(read_mesh(a.mesh), a.mesh, thresholds=_thresholds(a))
+        print(s.report)
+        kept, none, aside, start = 0, 0, [], True
+        while True:
+            r = s.walk_batch({"start": start, "keep": max(a.keep, 0.1) / 100, "skip": True, "max_rounds": a.rounds, "rings": a.rings})
+            start, kept, none, aside = False, kept + r["kept"], none + r["none"], aside + r["aside"]
+            if r["done"]:
+                break
+            print(f"{kept:,} kept, {none:,} with nothing to gain, {len(aside):,} set aside, {r['left']:,} to go")
+        for q in aside:
+            x, y = s.view.from_merc(np.array([[(q["box"][0] + q["box"][2]) / 2, (q["box"][1] + q["box"][3]) / 2]]))[0]
+            print(f"  to review ({100 * q['p']:.0f}%) near {x:.5f}, {y:.5f}: {q['why']}")
+        print(s.report)
+        write_mesh(a.out, s.mesh, overwrite=a.overwrite, constraints=True)
+        print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
+        return 0
+
     if a.cmd == "channels":
         from .channels import fix_mesh
         out, info = fix_mesh(read_mesh(a.mesh).oriented(), a.method, a.small)
@@ -362,8 +392,7 @@ def _main(argv=None):
         print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
         return 0
 
-    th = Thresholds(min_quality=a.min_quality, max_valence=a.max_valence, max_area_change=a.max_area_change,
-                    dt=a.dt, max_slope=a.max_slope)
+    th = _thresholds(a)
     if a.cmd == "gui":
         from .gui.server import serve
         serve(a.mesh, a.port, a.host, a.utm, a.dt, not a.no_browser, th, layers=a.layer or ())

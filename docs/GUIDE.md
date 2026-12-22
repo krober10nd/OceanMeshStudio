@@ -562,7 +562,7 @@ window cut around the region and saved as a GeoTIFF; the whole global file gives
 
 | Section | What it does |
 |---|---|
-| Fix the issues, worst first | The problems of the mesh grouped into areas (issues on the same or neighbouring elements), areas with errors first, then by a weighted count. **N** / **Shift+N** go to the next or previous area (zoomed, its flagged elements outlined), with the counts, the worst quality and a suggested fix; **Improve here** (R) runs the hill climb on it; after each change the view goes to the worst area left. With *show each change before keeping it* (on by default), a change made from the walkthrough (Improve here, Delete flagged) waits for review: a card compares the area before and after (flagged elements, worst and mean quality, smallest angle, element count, elements changed), the map draws the new edges in green and the removed ones dashed red, **V** switches to the mesh as it was, and **Enter** keeps the change (then moves on) while **Backspace** undoes it. Each change also gets an estimate of **how likely it needs your review**, with its reasons, from what the server records about it: the elements it replaced and added, the area they cover (a change means a hole or deleted elements), whether the mesh boundary along them moved, how many node rings the new elements are from the boundary, whether fixed, constraint or weir nodes are involved (and the boundary strings, when the boundary itself changes), whether any measure got worse, and its size. A change in the interior where every measure is as good or better is about 2%; touching the boundary without moving its edges about 20%; moving the boundary or deleting elements 50% or more. **Keep automatically** keeps changes at or under the chosen level without showing them (*obvious*, 12%: interior changes; *routine*, 30%: also those touching the boundary), with a note in Messages; Ctrl/&#8984;+Z undoes them. **Fix the obvious ones** goes through the areas worst first, improving each, keeping those under the level, and stops at the first that needs review, or, with *set aside*, undoes it, lists it and goes on (on the bay test mesh: 130 changes kept, 175 set aside, flagged items 2,728 to 2,216). Stop or **Esc** ends the run. A badge in the task bar shows whether every **checked** kind of issue is clear (with depths a time step is needed so the Courant number is checked too), and Save asks before writing a mesh that is not ready. **One tick per kind of issue**: ticking a kind in the issue-marker list (layer list, Mesh) or under *Checked before simulating* (the same ticks) draws its markers, has the walkthrough visit it and counts it for the badge; unticking it accepts it as it is, so it is neither drawn nor suggested for fixing (all are ticked to start; the choice is remembered). Kinds unticked while they still have issues are listed under the badge, and errors among them are named when saving. A **marker legend** on the map (top right, in this stage) shows each kind's marker shape and colour with its count (click a row to step to the next one); the walkthrough's area card and both lists use the same symbols. |
+| Fix the issues, worst first | The problems of the mesh grouped into areas (issues on the same or neighbouring elements), areas with errors first, then by a weighted count. **N** / **Shift+N** go to the next or previous area (zoomed, its flagged elements outlined), with the counts, the worst quality and a suggested fix; **Improve here** (R) runs the hill climb on it; after each change the view goes to the worst area left. With *show each change before keeping it* (on by default), a change made from the walkthrough (Improve here, Delete flagged) waits for review: a card compares the area before and after (flagged elements, worst and mean quality, smallest angle, element count, elements changed), the map draws the new edges in green and the removed ones dashed red, **V** switches to the mesh as it was, and **Enter** keeps the change (then moves on) while **Backspace** undoes it. Each change also gets an estimate of **how likely it needs your review**, with its reasons, from what the server records about it: the elements it replaced and added, the area they cover (a change means a hole or deleted elements), whether the mesh boundary along them moved, how many node rings the new elements are from the boundary, whether fixed, constraint or weir nodes are involved (and the boundary strings, when the boundary itself changes), whether any measure got worse, and its size. A change in the interior where every measure is as good or better is about 2%; touching the boundary without moving its edges about 20%; moving the boundary or deleting elements 50% or more. **Keep automatically** keeps changes at or under the chosen level without showing them (*obvious*, 12%: interior changes; *routine*, 30%: also those touching the boundary), with a note in Messages; Ctrl/&#8984;+Z undoes them. **Fix the obvious ones** goes through all areas, worst first, in rounds of up to 48 that do not touch, on all processor cores (section 7). Changes under the level are kept; the run stops at the first that needs review, or, with *set aside*, leaves it out, lists it and goes on. Each round is one step of Undo. Stop or **Esc** ends the run. A badge in the task bar shows whether every **checked** kind of issue is clear (with depths a time step is needed so the Courant number is checked too), and Save asks before writing a mesh that is not ready. **One tick per kind of issue**: ticking a kind in the issue-marker list (layer list, Mesh) or under *Checked before simulating* (the same ticks) draws its markers, has the walkthrough visit it and counts it for the badge; unticking it accepts it as it is, so it is neither drawn nor suggested for fixing (all are ticked to start; the choice is remembered). Kinds unticked while they still have issues are listed under the badge, and errors among them are named when saving. A **marker legend** on the map (top right, in this stage) shows each kind's marker shape and colour with its count (click a row to step to the next one); the walkthrough's area card and both lists use the same symbols. |
 | Fix the issues: narrow channels | An element with all three nodes on the boundary spans a channel by itself, and no moving or flipping can mend it. The area's card then offers **Refine channel** (its elements are split so that there is a node between the banks; the banks stay where they are; the shortest side halves, so check the time step) and **Delete channel** (the elements go, with any small piece this cuts off), with a suggestion and its reason: refine where the channel joins a part of more than 50 elements to the rest of the mesh, delete otherwise. **Fix narrow channels** below does all of them in one step, *as suggested*, all refined or all deleted; the number of elements that may be cut off and removed can be set. Deleting never cuts off a larger piece, and never takes a weir's side or a constraint edge: those are left, and the message counts them. The command line has `python -m oceanmeshstudio channels in.14 out.14 --method auto --small 50`. |
 | Select an area | Draw a polygon or box; tools can then work on it. |
 | Edit by hand | **Move nodes** (live quality in every element around the node; moves that lower quality can be refused), **flip edges** (both qualities before and after), **create elements**, **delete** by clicking or the drawn area, and **Patch** for quick fixes in small areas: draw a polygon or box and choose *fill empty space* (mesh the part of the area inside the meshing region that has no elements, such as a gap between the mesh and the shoreline in a creek), *remesh* (replace the elements whose centres are inside) or *both*. Sizes come *from the size function* (when one is built; otherwise from the neighbours, and the message says so), *like the neighbouring elements*, or *this size* in metres. The new elements join the mesh edge to edge, reusing its nodes, and follow the meshing boundary where the area reaches past it. The preview colours the new elements by quality and gives the smallest and mean quality before and after; **Accept** adds them as one undo step, **Discard** (or Esc) drops them. Constraint segments stay edges, elements touching a weir are left alone, and new nodes take their depths from the elevation models when there are any (else from the old mesh). An element that would overlap the mesh where the area meets it at a sharp corner is left out, and the message counts it. Above 20,000 elements the viewer asks first, since generation or a nest suits large areas better. |
@@ -573,8 +573,9 @@ window cut around the region and saved as a GeoTIFF; the whole global file gives
 | Mesh operations | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge; the same code as the Patch tool's *remesh*), **extract** (keep or remove the drawn area; a cut through water becomes open boundary), **merge** other meshes (see *Nest meshes* below), **Courant number limit** (remove nodes on edges that are too short for the time step, as CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
 | Checks and thresholds, Detailed statistics | Courant check for a time step, issue thresholds, the OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
 
-On the ECGC mesh, **Fix the obvious ones** with *routine* changes kept automatically visited all 85 areas: 69 changes
-were kept without asking, 40 areas had nothing to gain and 7 were set aside for review (flagged items 418 to 386).
+On the ECGC mesh as the iterations leave it, **Fix the obvious ones** with *routine* changes kept automatically visited all 247 areas
+in 11 s on 2 cores: 241 changes were kept, 6 areas had nothing to gain and 6 were set aside for review (flagged items 888 to 32).
+`oceanmeshstudio fix` does the same from the command line and lists where the changes left for review are.
 
 ![The walkthrough's review card: the area before and after, and how likely the change needs a look](walk_review.png)
 ![After Fix the obvious ones: the run's summary, with the changes set aside for review listed as links](walk_auto.png)
@@ -586,6 +587,7 @@ were kept without asking, 40 areas had nothing to gain and 7 were set aside for 
 oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918 [--crs "utm 18N"]
 oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
 oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
+oceanmeshstudio fix      fort.14 out.14 --keep 30          # Fix the obvious ones: keep changes at most 30% likely to need review
 oceanmeshstudio apply    fort.14 out.14 direct_smooth --issues --rings 2
 oceanmeshstudio interp   fort.14 dem.tif out.14 --method ca --N 1
 oceanmeshstudio bc       fort.14 out.14 --depth 10
@@ -916,8 +918,8 @@ does not follow the mesh size function.
 
 ### Using several processor cores
 
-Building the domain, the size functions and the mesh, joining nests and reading or writing large grids are shared among this computer's
-processor cores. **File, Processor cores…** sets how many; the *Generate mesh* step shows the number and links to the same dialog. It
+Building the domain, the size functions and the mesh, joining nests, opening, checking and saving meshes, elevation onto the mesh,
+*Fix the obvious ones* and reading or writing large grids are shared among this computer's processor cores. **File, Processor cores…** sets how many; the *Generate mesh* step shows the number and links to the same dialog. It
 starts with all of them, and the choice is kept for later sessions. Use fewer to leave room for other programs.
 
 * **The result does not depend on the number.** The work is cut into pieces that are the same however many cores there are, so the mesh is the same to the
@@ -937,8 +939,30 @@ a computer with 2 cores (averages of two or three runs, which differed by up to 
 | 142,000 | 1.8 + 9.5 + 23.6 = 35 | 1.5 + 8.9 + 19.0 = 29 | 1.5 + 6.7 + 14.4 = 23 |
 | 351,000 | 3.2 + 14.9 + 61.9 = 80 | 2.5 + 13.5 + 44.7 = 61 | 2.0 + 8.6 + 32.6 = 43 |
 
-(Before, only searches for nearest points used all cores.) Not measured on more than 2 cores. Improving a mesh, the walkthrough and
-the checks still use one core for most of their work.
+(Before, only searches for nearest points used all cores.) Not measured on more than 2 cores. Measured without evening out the
+connections, which adds about half the time of the iterations.
+
+A mesh of 4.6 million nodes and 9.2 million elements on the same computer, seconds:
+
+| Step | Before | Now, 1 core | Now, 2 cores |
+|---|---|---|---|
+| Read `fort.14` (524 MB) | 13.7 | 5.3 | 3.0 |
+| Check it and make it ready to draw | 32.7 | 10.2 | 7.2 |
+| Check again, with a time step | 19.3 | 4.8 | 3.6 |
+| Bilinear depths at all nodes | 3.5 | 2.0 | 1.4 |
+| Depths by cell averages at all nodes | 11.6 | 5.4 | 4.3 |
+| Save `fort.14` | 17.3 | 3.7 | 2.5 |
+| Memory at most | 4.5 GB | 3.0 GB | 3.1 GB |
+
+Most of this comes from better methods (counting in place of sorting, numbers read and written many at a time), not from the second
+core. The tables, checks and depths are the same to the last bit, and the files the same byte for byte.
+
+**Problem areas at the same time.** *Fix the obvious ones* takes, in each round, the worst areas that do not touch. Each is improved on a
+small mesh of its surroundings, in a helper: a second Python program without a window, started when needed and closed after half a
+minute without work. (Threads are no help here: improving is thousands of short steps in Python, which runs one thread at a time.) If
+helpers cannot be started, the viewer does the work itself. What came out well goes into the mesh together. On the ECGC mesh of 113,000
+nodes the 247 areas take 11 s instead of about 180 s; on the mesh of 4.6 million nodes 612 areas take 40 s. The mesh is the same
+on any number of cores. *Improve* on a mesh with many problem areas (more than 50,000 elements of them) shares its parts out the same way.
 
 ### Earlier measurements
 
@@ -960,9 +984,6 @@ elements:
 
 | Step | Time |
 |---|---|
-| Read / write `fort.14` | 6–8 s / 11 s |
-| Full issue check | 25 s |
-| Open in the viewer | about 31 s; peak memory 4 GB |
 | Node move, including the local recheck | 0.1 s |
 | Click lookup | 0.55 s |
 | Hill climb on a drawn box | 4–6 s |
@@ -993,10 +1014,10 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             meshgen.py (generation)  delaunay.py (kept triangulation, edge flips, merges and splits)
             globe.py (whole-globe domain and sizes)  constraints.py (high-fidelity constraints, edge recovery)  grid.py (grids, gradation, filters)  contour.py (elevation contours)
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
-            mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
+            mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
-            cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
-tests/      python -m pytest -q   (504 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+            cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/index.html
+tests/      python -m pytest -q   (532 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

@@ -25,6 +25,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from . import crew as _crew
 from . import operators as O
 from .issues import CATEGORY_INFO, Thresholds, find_issues
 from .mesh import Mesh
@@ -235,6 +236,11 @@ class ImproveResult:
         return "\n".join(lines)
 
 
+def _climb(task):
+    """hill_climb of one patch, for a helper program."""
+    return hill_climb(*task)
+
+
 def improve(mesh: Mesh, ops=DEFAULT_SEQUENCE, *, polygon=None, bbox=None, elements=None,
             issue_categories=None, rings: int = 2, halo: int = 1, max_patch_elems: int = 50000,
             thresholds: Thresholds | None = None, objective: Objective | None = None,
@@ -268,7 +274,7 @@ def improve(mesh: Mesh, ops=DEFAULT_SEQUENCE, *, polygon=None, bbox=None, elemen
             region = select_elements(mesh, elements=rep.element_mask(mesh, cats), rings=rings)
         batches = clusters(mesh, region, max_patch_elems) if not explicit or region.sum() > max_patch_elems else [region]
         occupied = np.zeros(mesh.n_elems, bool)
-        todo, results = [], []
+        todo, results, patches = [], [], []
         for b in batches:
             if _finish_requested():
                 break
@@ -276,8 +282,16 @@ def improve(mesh: Mesh, ops=DEFAULT_SEQUENCE, *, polygon=None, bbox=None, elemen
             if occupied[p.elem_index].any():
                 continue                                  # touches another patch of this round: next round
             occupied[p.elem_index] = True
+            patches.append(p)
+        if len(patches) > 1 and _crew.helpers(len(patches)) > 1:       # several patches: on several cores
+            _progress.stage(f"Improving the mesh: {len(patches)} parts of it", len(patches))
+            done = _crew.each("oceanmeshstudio.pipeline:_climb", [(p.sub, ops, objective, max_rounds, strategy) for p in patches], _progress.advance)
+        else:
+            done = (None if k and _finish_requested() else hill_climb(p.sub, ops, objective, max_rounds, strategy) for k, p in enumerate(patches))
+        for p, c in zip(patches, done):
+            if c is None:
+                break
             n_patches += 1
-            c = hill_climb(p.sub, ops, objective, max_rounds, strategy)
             climbs.append(c)
             if any(s.accepted for s in c.steps):
                 todo.append(p); results.append(c.mesh); n_improved += 1

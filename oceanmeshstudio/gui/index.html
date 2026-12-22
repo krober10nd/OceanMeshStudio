@@ -529,7 +529,7 @@
       <label class="row"><input type="checkbox" id="walkpreview" checked> show each change before keeping it</label>
       <div class="row" id="walkautorow" style="margin-left:20px">&hellip;unless it likely needs no review: then keep it <select id="walkautokeep" title="Each change gets an estimate of how likely it needs your review (from where it is and whether every measure got better)">
         <option value="0">never: show every change</option><option value="0.12" selected>if obvious (review need &le; 12%)</option><option value="0.3">if routine (&le; 30%)</option></select></div>
-      <div class="row"><button id="walkbatch" title="Improve the areas one after another, worst first: keep the obvious changes automatically and stop at the first one that needs your review (Stop or Esc ends the run)">&#9654;&#9654; Fix the obvious ones</button>
+      <div class="row"><button id="walkbatch" title="Improve every area, worst first, several at a time on this computer's processor cores: keep the obvious changes automatically and stop when one needs your review (Stop or Esc ends the run)">&#9654;&#9654; Fix the obvious ones</button>
         <label class="small" style="margin-left:4px"><input type="checkbox" id="walkbatchskip"> set aside changes that need review and go on</label></div>
       <div id="walkbatchinfo" class="small"></div>
       <div id="chanrow" style="display:none;margin-top:4px">
@@ -3824,7 +3824,7 @@ async function refresh(dirty, cats, keepNode) {
   scheduleLabels(); loadBcList();
   updateReady(); interpNote();
   if (S.walkPreview && S.walkPreview.after && S.meta.version !== S.walkPreview.after.version) { S.walkPreview = null; S.walkHold = false; renderWalk(); }
-  if (S.walk && !S.walkHold) { S.walkTris = null; await loadClusters(false); }
+  if (S.walk && !S.walkHold && !S.batch) { S.walkTris = null; await loadClusters(false); }
 }
 async function reloadMesh(fit = true) {
   S.bcSel = null; stopBcDelete(); setTimeout(loadBcList, 0);
@@ -4947,7 +4947,7 @@ async function walkApply(label, busyText, run, noneText) {
     const r = await run(c);
     if (r.cancelled) { S.walkHold = false; return "stopped"; }
     logLine(r.message || JSON.stringify(r));
-    if (!r.changed) { S.walkHold = false; if (!S.batch) toast(r.message && r.ok === false ? r.message : noneText, "err"); return "nochange"; }
+    if (!r.changed) { S.walkHold = false; toast(r.message && r.ok === false ? r.message : noneText, "err"); return "nochange"; }
     await refresh(r.dirty, r.changed_categories);
     status = "kept";
     if (S.walkHold) {
@@ -4959,10 +4959,10 @@ async function walkApply(label, busyText, run, noneText) {
       }
       P.review = reviewNeed(P, kind);
       S.walkPreview = P;
-      const thr = S.batch ? S.batch.thr : +$("walkautokeep").value;
+      const thr = +$("walkautokeep").value;
       if (thr > 0 && P.review.p <= thr) {                // obvious: keep it without asking
         logLine(`${label}: kept automatically (${reviewText(P.review, false)})`);
-        if (!S.batch) toast(`Kept automatically: ${Math.round(100 * P.review.p)}% likely to need review (${P.review.reasons.map(x => x[1]).join("; ")}). Ctrl+Z undoes it.`, "ok");
+        toast(`Kept automatically: ${Math.round(100 * P.review.p)}% likely to need review (${P.review.reasons.map(x => x[1]).join("; ")}). Ctrl+Z undoes it.`, "ok");
         await walkKeep(true);
         return "auto";
       }
@@ -5048,40 +5048,35 @@ async function walkBatch() {
   if (S.batch) { S.batch.stop = true; $("walkbatch").textContent = "Stopping..."; return; }
   if (!S.meta.has_mesh) return;
   if (S.walkPreview) await walkKeep(true);
-  $("walkpreview").checked = true;                     // the review is what judges each change
-  const thr = +$("walkautokeep").value || 0.12;
-  S.batch = { stop: false, thr, kept: 0, plain: 0, none: 0, aside: [], tried: new Set(), t0: performance.now() };
+  const thr = +$("walkautokeep").value || 0.12, skip = $("walkbatchskip").checked, B = S.batch = { stop: false, kept: 0, none: 0, steps: 0, aside: [], t0: performance.now() };
   $("walkbatch").innerHTML = "&#9632; Stop the run"; $("walkbatch").disabled = false;
-  const info = (extra) => { const B = S.batch; $("walkbatchinfo").innerHTML = `${B.kept.toLocaleString()} kept automatically, ${B.none.toLocaleString()} with nothing to gain` +
-      (B.aside.length ? `, ${B.aside.length} set aside for review` : "") + ` (${((performance.now() - B.t0) / 1000).toFixed(0)} s)${extra || ""}`; };
-  let ended = "every area visited";
+  const tol = +(document.querySelector(".cmptol") || { value: 50 }).value / 100 || 0.5;
+  const req = { ops: [...document.querySelectorAll("#climbops input:checked")].map(e => e.value), max_rounds: +$("rounds").value || 4, strategy: $("strategy").value,
+    rings: Math.max(2, +$("rings").value || 2), keep: thr, skip, required: requiredCats(), size_tol: $("walksize").checked ? tol : null };
+  let ended = "every area visited", see = null;
   try {
-    if (!S.walk) await loadClusters(true);
-    for (let it = 0; it < 5000; it++) {
-      if (S.batch.stop) { ended = "stopped"; break; }
-      const W = S.walk; if (!W || !W.clusters.length) { ended = "no problem areas left"; break; }
-      const k = W.clusters.findIndex(c => !S.batch.tried.has(boxKey(c.box)));
-      if (k < 0) break;
-      await goCluster(k);
-      S.batch.tried.add(boxKey(W.clusters[k].box));
-      const res = await walkImprove();
-      if (res === "auto") S.batch.kept++;
-      else if (res === "nochange") S.batch.none++;
-      else if (res === "stopped" || res === "error") { ended = res === "stopped" ? "stopped" : "an error (see Messages)"; break; }
-      else if (res === "review") {
-        if ($("walkbatchskip").checked) {
-          const P = S.walkPreview; S.batch.aside.push({ box: P.box, p: P.review.p, why: P.review.reasons.filter(x => x[0]).map(x => x[1]).join("; ") });
-          await walkUndoChange();
-          S.batch.tried.add(boxKey(P.box));
-        } else { ended = "a change needs your review (below): keep or undo it, then run again"; break; }
-      }
-      info();
+    for (let it = 0; it < 5000; it++) {                  // a round at a time: areas that do not touch, on all processor cores
+      if (B.stop) { ended = "stopped"; break; }
+      busy(true, "Fixing the obvious ones..."); $("walkbatch").disabled = false;
+      let r; try { r = await post("/api/walk/batch", { ...req, start: it === 0 }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+      if (r.cancelled) { ended = "stopped"; break; }
+      if (!r.ok) { ended = "an error (see Messages)"; logLine("Failed: " + r.message); break; }
+      B.kept += r.kept; B.none += r.none; B.steps += r.kept ? 1 : 0; B.aside.push(...(skip ? r.aside : []));
+      if (r.dirty.length) await refresh(r.dirty, r.changed_categories);
+      $("walkbatchinfo").innerHTML = `${B.kept.toLocaleString()} kept automatically, ${B.none.toLocaleString()} with nothing to gain` +
+        (B.aside.length ? `, ${B.aside.length} set aside for review` : "") + `, ${r.left.toLocaleString()} to go (${((performance.now() - B.t0) / 1000).toFixed(0)} s)`;
+      if (r.review) { see = r.review; ended = "a change needs your review (below): keep or undo it, then run again"; break; }
+      if (r.done) break;
     }
   } finally {
-    const B = S.batch; S.batch = null;
-    $("walkbatch").innerHTML = "&#9654;&#9654; Fix the obvious ones";
-    $("walkbatchinfo").innerHTML = `Run ended: ${ended}. ${B.kept.toLocaleString()} change${B.kept === 1 ? "" : "s"} kept automatically (Undo steps back through the last few only), ${B.none.toLocaleString()} area${B.none === 1 ? "" : "s"} with nothing to gain.` +
-      (B.aside.length ? `<br>Set aside for your review: ` + B.aside.map((a2, i) => `<a href="#" data-i="${i}">area ${i + 1} (${Math.round(100 * a2.p)}%: ${a2.why})</a>`).join(", ") : "");
+    S.batch = null; $("walkbatch").innerHTML = "&#9654;&#9654; Fix the obvious ones";
+    await loadClusters(true);
+    if (see && S.walk) {                                 // the first that needs a look: shown as a change under review
+      const k = S.walk.clusters.findIndex(c => boxKey(c.box) === boxKey(see)); $("walkpreview").checked = true;
+      if (k >= 0) { await goCluster(k); await walkImprove(); }
+    } else if (S.walk && !S.walk.clusters.length) ended = "no problem areas left";
+    $("walkbatchinfo").innerHTML = `Run ended: ${ended}. ${B.kept.toLocaleString()} change${B.kept === 1 ? "" : "s"} kept automatically${B.steps ? ` (${B.steps} step${B.steps === 1 ? "" : "s"} of Undo)` : ""}, ${B.none.toLocaleString()} area${B.none === 1 ? "" : "s"} with nothing to gain.` +
+      (B.aside.length ? `<br>Set aside for your review: ` + B.aside.map((a2, i) => `<a href="#" data-i="${i}">area ${i + 1} (${Math.round(100 * a2.p)}%: ${escHtml(a2.why)})</a>`).join(", ") : "");
     for (const el of $("walkbatchinfo").querySelectorAll("a[data-i]")) el.onclick = (e) => { e.preventDefault(); const a2 = B.aside[+el.dataset.i]; const w = a2.box[2] - a2.box[0], h = a2.box[3] - a2.box[1], pad = Math.max(w, h) * 2.5 + 1e-9; fitTo([a2.box[0] - pad, a2.box[1] - pad, a2.box[2] + pad, a2.box[3] + pad]); };
     logLine(`Fix the obvious ones: ${B.kept} kept automatically, ${B.none} nothing to gain, ${B.aside.length} set aside; ${ended}.`);
     updateReady();

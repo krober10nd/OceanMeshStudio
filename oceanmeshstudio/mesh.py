@@ -225,6 +225,9 @@ class Mesh:
                 raise ValueError(f"element attribute {k!r} has {len(v)} rows, mesh has {m} elements")
         self._cache = {}
 
+    def __getstate__(self):                                      # sent to a helper program (crew.py): without what can be made again
+        return {**{k: v for k, v in self.__dict__.items() if k != "near"}, "_cache": {}}
+
     # -- basic properties
     @property
     def n_nodes(self):
