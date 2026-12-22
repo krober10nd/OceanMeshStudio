@@ -5149,24 +5149,27 @@ $("bgen").onclick = generateMesh;
 $("ninvert").onchange = staleDomain;
 // ---- between nests: how sizes pass from each finer nest to what lies around it (n.trans), with a preview before building
 S.trans = null;                 // the preview shown: { nest (index in S.nests), at, r (answer), busy }
-function transOf(n) { return { mode: "gradation", rate: "", width: "", power: 1, ...(n.trans || {}) }; }
-function transPayload(n) { const t = transOf(n), o = { mode: t.mode }; if (t.mode === "blend") { if (+t.width > 0) o.width = +t.width; if (+t.power > 0 && +t.power !== 1) o.power = +t.power; } else if (+t.rate > 0) o.rate = +t.rate; return o; }
+function transOf(n) { return { rate: "", width: "", ...(n.trans || {}) }; }
+function transPayload(n) { const t = transOf(n); return +t.width > 0 ? { width: +t.width } : +t.rate > 0 ? { rate: +t.rate } : null; }
 function usedNests() { return S.nests.map((n, k) => k).filter(k => S.nests[k].enabled !== false); }
-function oldBlend(nests, f) {  // projects from before 1.6 had one setting for every pair
-  if (f && f.nblend) for (const n of nests) if (!n.trans && f.nblend === "blend") n.trans = { mode: "blend", rate: "", width: f.nbw || "", power: f.nbp || 1 };
+function oldBlend(nests, f) {  // projects from before 1.6: one setting for every pair; a blend width becomes a distance
+  if (f && f.nblend === "blend" && +f.nbw > 0) for (const n of nests) if (!n.trans) n.trans = { rate: "", width: f.nbw };
 }
+// the slider runs from gradual (0.02) to quick (0.5), evenly in ratio
+const trSlide = (r) => Math.round(100 * Math.log(Math.max(0.02, Math.min(0.5, r)) / 0.02) / Math.log(25)), trRate = (s) => +(0.02 * Math.pow(25, s / 100)).toPrecision(2);
+function trKnown(k) { const T = S.trans, t = transOf(S.nests[k]), r = T && T.nest === k && T.r ? T.r : null; const u = usedNests(), p = S.nests[u[Math.max(0, u.indexOf(k) - 1)]];   // rate and distance in force
+  return { rate: +t.rate > 0 ? +t.rate : r ? r.rate : +t.width > 0 ? null : (parseFloat(p.size.g) || 0.2), width: +t.width > 0 ? +t.width : r ? r.line.reach : null }; }
 function renderTrans() {
   const box = $("transbox"), used = usedNests();
   if (used.length < 2) { if (S.trans) closeTrans(); box.innerHTML = `<div class="small"><b>Between nests:</b> with two or more nests, how element sizes pass from one to the next is set and previewed here.</div>`; return; }
   if (S.trans) { const k = S.nests.indexOf(S.trans.n); if (k !== S.trans.nest) S.trans.sig = null; if (used.slice(1).includes(k)) S.trans.nest = k; else S.trans = null; }
-  box.innerHTML = `<b>Between nests</b> <span class="small" title="Sizes are smallest in the finer nest and grow outwards from its edge">how sizes grow away from each finer nest</span>` + used.slice(1).map(k => { const t = transOf(S.nests[k]), on = S.trans && S.trans.nest === k;
-    return `<div class="trrow" data-k="${k}" style="border-left:4px solid rgb(${NEST_TINTS[k % NEST_TINTS.length].join(",")})"><div class="row"><b>Around nest ${k + 1}</b> <select class="trm"><option value="gradation" ${t.mode === "gradation" ? "selected" : ""}>grow at a rate (OceanMesh2D)</option><option value="blend" ${t.mode === "blend" ? "selected" : ""}>blend over a width (oceanmesh)</option></select></div>
-      <div class="row">${t.mode === "blend" ? `width <input type="number" class="trw" min="0" step="any" value="${t.width}" placeholder="automatic" style="width:80px" title="Empty: wide enough to cover each size difference at the coarser nest's gradation"> m, power <input type="number" class="trp" min="0.1" step="0.5" value="${t.power}" style="width:46px" title="Above 1: sizes stay small for longer near the nest">`
-        : `rate <input type="number" class="trr" min="0.01" step="0.01" value="${t.rate}" placeholder="the coarser nest's" style="width:120px" title="Metres of size per metre of distance. Empty: the gradation of the nest around it. Smaller is smoother, with more nodes">`}
-        <button class="ic trv ${on ? "on" : ""}" title="Show the blending region, sizes and growth on the map and as a plot, without building anything">${on ? "hide preview" : "preview"}</button></div></div>`; }).join("") + `<div id="trview"></div>`;
-  for (const d of box.querySelectorAll(".trrow")) { const n = S.nests[+d.dataset.k], q = (c) => d.querySelector(c), put = (o) => { n.trans = { ...transOf(n), ...o }; syncBuild(); renderRecipe(); scheduleTrans(0); };
-    q(".trm").onchange = (e) => { put({ mode: e.target.value }); renderTrans(); };
-    if (q(".trr")) q(".trr").onchange = (e) => put({ rate: e.target.value }); if (q(".trw")) q(".trw").onchange = (e) => put({ width: e.target.value }); if (q(".trp")) q(".trp").onchange = (e) => put({ power: e.target.value || 1 });
+  box.innerHTML = `<b>Between nests</b> <div class="small">Sizes grow steadily away from each finer nest. The sizes asked of neighbouring elements never differ by more than the growth set here, however large the step between the nests.</div>` + used.slice(1).map(k => { const t = transOf(S.nests[k]), on = S.trans && S.trans.nest === k, v = trKnown(k);
+    return `<div class="trrow" data-k="${k}" style="border-left:4px solid rgb(${NEST_TINTS[k % NEST_TINTS.length].join(",")})"><div class="row"><b>Around nest ${k + 1}</b><span style="flex:1"></span><button class="ic trv ${on ? "on" : ""}" title="Show the sizes around the nest on the map and as a plot, without building anything">${on ? "hide preview" : "preview"}</button></div>
+      <div class="row small">gradual <input type="range" class="trs" min="0" max="100" value="${trSlide(v.rate || 0.2)}" style="flex:1" title="How quickly sizes grow away from the nest"> quick</div>
+      <div class="row">growth <input type="number" class="trr" min="0.5" max="100" step="1" value="${+t.rate > 0 ? +(100 * t.rate).toPrecision(3) : ""}" placeholder="${v.rate ? +(100 * v.rate).toPrecision(3) : ""}" style="width:56px" title="How much larger each element may be than the one before it, going away from the nest. Empty: the gradation of the nest around it"> % &nbsp;or complete within <input type="number" class="trw" min="0" step="any" value="${+t.width > 0 ? +(t.width / 1000).toPrecision(4) : ""}" placeholder="${v.width ? +(v.width / 1000).toPrecision(3) : ""}" style="width:58px" title="Distance from the nest's edge at which sizes have reached those of the nest around it; the growth follows from it"> km</div></div>`; }).join("") + `<div id="trview"></div>`;
+  for (const d of box.querySelectorAll(".trrow")) { const n = S.nests[+d.dataset.k], q = (c) => d.querySelector(c), put = (o, ms = 0) => { n.trans = { rate: "", width: "", ...o }; syncBuild(); renderRecipe(); scheduleTrans(ms); };
+    q(".trs").oninput = (e) => { const r = trRate(+e.target.value); q(".trr").value = +(100 * r).toPrecision(3); q(".trw").value = ""; n.trans = { rate: r, width: "" }; scheduleTrans(60); }; q(".trs").onchange = () => put(n.trans);
+    q(".trr").onchange = (e) => { put({ rate: +e.target.value > 0 ? +(e.target.value / 100).toPrecision(4) : "" }); renderTrans(); }; q(".trw").onchange = (e) => { put({ width: +e.target.value > 0 ? +(1000 * e.target.value).toPrecision(4) : "" }); renderTrans(); };
     q(".trv").onclick = () => { if (S.trans && S.trans.nest === +d.dataset.k) closeTrans(); else openTrans(+d.dataset.k); }; }
   renderTrView();
 }
@@ -5182,6 +5185,7 @@ async function loadTrans() {
   if (S.trans !== T) return; T.sig = sig;
   if (r.ok) { T.r = r; T.msg = null; T.img = r.shade ? shadeImage(r.shade) : null; } else { T.msg = r.message; if (!T.r) T.img = null; }
   if (T.fit && r.ok) { T.fit = false; const b = r.shade ? r.shade.box : null, o = r.outline.flat(); if (o.length) { const xs = [...o.map(p => p[0]), ...(b ? [b[0], b[2]] : [])], ys = [...o.map(p => p[1]), ...(b ? [b[1], b[3]] : [])], w = 0.06 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); fitTo([Math.min(...xs) - w, Math.min(...ys) - w, Math.max(...xs) + w, Math.max(...ys) + w]); } }
+  if (r.ok) for (const d of document.querySelectorAll(`.trrow[data-k="${T.nest}"]`)) { const v = trKnown(T.nest), q = (c) => d.querySelector(c); q('.trr').placeholder = +(100 * v.rate).toPrecision(3); q('.trw').placeholder = v.width ? +(v.width / 1000).toPrecision(3) : ''; if (document.activeElement !== q('.trs')) q('.trs').value = trSlide(v.rate); }
   renderTrView(); redrawOverlay(); if (T.again) loadTrans();
 }
 function shadeImage(s) {
@@ -5204,10 +5208,10 @@ function renderTrView() {
     ${xt.map(v => `<text x="${X(v)}" y="${Ht - 11}" text-anchor="middle">${+(v / u).toPrecision(3)}</text>`).join("")}<text x="${(l + W) / 2}" y="${Ht - 1}" text-anchor="middle">distance from the edge of nest ${T.nest + 1} (${km ? "km" : "m"})</text>
     <line x1="${X(0)}" x2="${X(0)}" y1="6" y2="${Ht - b}" stroke="#1d1d1b" stroke-dasharray="3 2"/>
     <path d="${path(L.before)}" fill="none" stroke="#9a9a95" stroke-dasharray="4 3"/><path d="${path(L.h)}" fill="none" stroke="#1f5fbf" stroke-width="2"/>
-    ${L.steepest > 0 ? `<circle cx="${X(L.at)}" cy="${Y(L.at_h)}" r="4" fill="${col}" stroke="#fff"/>` : ""}</svg>
-    <div class="small"><span style="color:#1f5fbf">&#9644;</span> element size &nbsp;<span style="color:#9a9a95">&#9644;</span> without nest ${T.nest + 1} &nbsp;<span style="color:${col}">&#9679;</span> steepest on this line: ${L.steepest.toFixed(2)}</div>
-    <div class="small">Largest growth in the shaded region: <b style="color:${col}">${r.steepest.toFixed(2)}</b> metres of size per metre (nest ${usedNests()[r.parent] + 1}'s gradation: ${+r.allowed.toFixed(3)}).</div>
-    ${r.flag ? `<div class="small sev-warning" id="trflag">&#9888; ${escHtml(r.flag)}</div>` : ""}${L.step[1] > 1.4 * L.step[0] ? `<div class="small" id="trstep">At the edge itself the size steps from ${fmtLen(L.step[0])} to ${fmtLen(L.step[1])}: nest ${usedNests()[r.parent] + 1}'s sizes are held on ${fmtLen(L.cell)} cells, too coarse to follow the first part of the growth. A nest of in-between size around nest ${T.nest + 1} removes the step.</div>` : ""}${r.shade ? "" : `<div class="small">The sizes on both sides already match: there is nothing to blend.</div>`}
+    </svg>
+    <div class="small"><span style="color:#1f5fbf">&#9644;</span> element size &nbsp;<span style="color:#9a9a95">&#9644;</span> without nest ${T.nest + 1}</div>
+    <div class="small">Growth at most <b style="color:${col}">${+(100 * r.rate).toPrecision(3)}%</b> from one element to the next (nest ${usedNests()[r.parent] + 1}'s gradation: ${+(100 * r.allowed).toPrecision(3)}%); complete ${fmtLen(L.reach)} from the edge on this line.</div>
+    ${r.flag ? `<div class="small sev-warning" id="trflag">&#9888; ${escHtml(r.flag)}</div>` : ""}${r.shade ? "" : `<div class="small">The sizes on both sides already match: there is nothing to blend.</div>`}
     ${T.msg ? `<div class="small sev-error">${escHtml(T.msg)}</div>` : ""}
     <div class="small" style="color:#666">${T.busy ? "Updating..." : "Click near the nest's edge to move the line; drag the dashed edge of the shaded region to make the transition wider or narrower."}</div>`;
 }
@@ -5222,7 +5226,6 @@ function drawTrans() {
   for (const l of r.edge) { poly(l); ov.setLineDash([8, 5]); ov.lineWidth = T.drag ? 4 : 2.5; ov.strokeStyle = "#d46a00"; ov.stroke(); ov.setLineDash([]); }
   for (const o of r.outline) { poly(o); ov.closePath(); ov.lineWidth = 2; ov.strokeStyle = "#1d1d1b"; ov.stroke(); }
   poly(r.line.ends); ov.lineWidth = 5; ov.strokeStyle = "#fff"; ov.stroke(); ov.lineWidth = 2.5; ov.strokeStyle = "#1f5fbf"; ov.stroke();
-  if (r.line.steepest > 0) { const [x, y] = toScreen(...r.line.mark); ov.beginPath(); ov.arc(x, y, 5, 0, 2 * Math.PI); ov.fillStyle = r.flag ? "#c62828" : "#1a7f37"; ov.fill(); ov.lineWidth = 2; ov.strokeStyle = "#fff"; ov.stroke(); }
   ov.restore();
 }
 function polyDist(lines, m, close) {            // map distance from a place to polylines
@@ -5230,11 +5233,11 @@ function polyDist(lines, m, close) {            // map distance from a place to 
   return bd;
 }
 function transEdgeHit(m) { const T = S.trans; return !!(T && T.r && S.stage === 1 && !S.drawing && !S.shape && !S.vedit && !S.cedit && !S.measure && T.r.edge.length && polyDist(T.r.edge, m) * scale() < 7); }
-function transGrab(m) { const T = S.trans, t = transOf(S.nests[T.nest]); return { d0: Math.max(polyDist(T.r.outline, m, true), 1e-15), width: +t.width > 0 ? +t.width : T.r.line.reach, rate: +t.rate > 0 ? +t.rate : T.r.allowed }; }
-function transDragTo(m) {                       // twice as far from the nest: twice the width, or half the rate
-  const T = S.trans, g = T.drag, n = S.nests[T.nest], t = transOf(n), f = Math.max(0.05, Math.min(20, polyDist(T.r.outline, m, true) / g.d0));
-  n.trans = t.mode === "blend" ? { ...t, width: Math.max(1, +(g.width * f).toPrecision(3)) } : { ...t, rate: Math.max(0.01, Math.min(1, +(g.rate / f).toPrecision(2))) };
-  const row = document.querySelector(`.trrow[data-k="${T.nest}"]`), i = row && row.querySelector(t.mode === "blend" ? ".trw" : ".trr"); if (i) i.value = t.mode === "blend" ? n.trans.width : n.trans.rate; scheduleTrans(60);
+function transGrab(m) { return { d0: Math.max(polyDist(S.trans.r.outline, m, true), 1e-15), rate: S.trans.r.rate }; }
+function transDragTo(m) {                       // twice as far from the nest: half the growth
+  const T = S.trans, n = S.nests[T.nest], f = Math.max(0.05, Math.min(20, polyDist(T.r.outline, m, true) / T.drag.d0)), rate = Math.max(0.01, Math.min(1, +(T.drag.rate / f).toPrecision(2)));
+  n.trans = { rate, width: "" }; const row = document.querySelector(`.trrow[data-k="${T.nest}"]`);
+  if (row) { row.querySelector(".trr").value = +(100 * rate).toPrecision(3); row.querySelector(".trw").value = ""; row.querySelector(".trs").value = trSlide(rate); } scheduleTrans(60);
 }
 $("goimprove").onclick = () => setStage(2);
 $("gobathy").onclick = () => { setStage(2); openSection("i-bathy"); if (!demLayers().length) toast("Add an elevation model first (Add data\u2026).", ""); };

@@ -3100,9 +3100,7 @@ class State:
         with self.lock:
             try:
                 nests = self._nests_from(req.get("nests") or [], req)
-                bw = req.get("blend_width")
-                r = EF.quick_estimate(nests, invert=bool(req.get("invert", False)), blend=req.get("blend", "gradation"),
-                                      blend_width=None if bw in (None, "") else float(bw))
+                r = EF.quick_estimate(nests, invert=bool(req.get("invert", False)))
             except ValueError as e:
                 return {"ok": False, "message": str(e)}
             names = [n.name for n in nests if n.enabled]
@@ -3153,7 +3151,7 @@ class State:
                     P = P[np.unique(np.linspace(0, len(P) - 1, most).astype(int))]
                 ll = D.to_lonlat(P)
                 return lonlat_to_merc(ll[:, 0], ll[:, 1]).round(12).tolist()
-            G = V.windows[V.parent][0]
+            G = V.G
             shade = None
             if zone.any():
                 i, j = np.nonzero(zone)
@@ -3168,23 +3166,18 @@ class State:
                 z = np.zeros(len(P), bool)
                 z[ok] = zone[fy[ok], fx[ok]] & (D.sdf(P[ok]) < 0)
                 shade = {"w": W, "h": H, "box": [*a.tolist(), *b.tolist()], "bits": base64.b64encode(np.packbits(z).tobytes()).decode()}
-            region = V.steepest()
-            top = max(region, ln["steepest"])
             msg = None
-            if V.flagged(top):
-                msg = (f"Sizes grow by up to {top:.2f} m per metre, faster than nest {V.parent + 1}'s gradation ({V.allowed:g}): "
-                       + ("widen the blend, or leave its width empty." if V.tr["mode"] == "blend" else "lower the growth rate."))
-            return {"ok": True, "k": k, "parent": V.parent, "allowed": V.allowed, "steepest": top, "flag": msg, "shade": shade,
+            if V.flagged:
+                need = ln["reach"] * V.rate / V.allowed
+                msg = (f"Sizes grow faster here ({V.rate:.2g}) than nest {V.parent + 1}'s gradation ({V.allowed:g}). At that gradation "
+                       f"the sizes need about {EF._m(float('%.2g' % need))} to grow.")
+            return {"ok": True, "k": k, "parent": V.parent, "allowed": V.allowed, "rate": V.rate, "flag": msg, "shade": shade,
                     "levels": [{"h": lv, "lines": [merc(q) for q in sorted(qs, key=len)[-40:]]} for lv, qs in levels],
                     "edge": [merc(q) for q in sorted(edge, key=len)[-40:]], "outline": [merc(q, 2000) for q in V.nest.outline],
                     "line": {"s": ln["s"].round(2).tolist(), "h": ln["h"].round(3).tolist(), "before": ln["before"].round(3).tolist(),
-                             "step": ln["step"].tolist(), "cell": self._cell_of(V), "reach": ln["reach"], "steepest": ln["steepest"], "at": ln["steepest_at"], "at_h": ln["steepest_h"],
+                             "reach": ln["reach"], "steepest": ln["steepest"], "at": ln["steepest_at"], "at_h": ln["steepest_h"],
                              "ends": merc(ln["points"][[0, -1]]), "edge": merc(ln["edge"][None])[0], "mark": merc(ln["points"][[int(np.argmin(np.abs(ln["s"] - ln["steepest_at"])))]])[0]},
                     "seconds": time.time() - t0}
-
-    @staticmethod
-    def _cell_of(V):
-        return float(V.owner.full_grid(V.parent).dx)
 
     def size_check(self, req):
         """The size settings of every nest checked against each other, as they are typed (no state lock: it reads
@@ -3240,9 +3233,7 @@ class State:
                     if [id(x) for x in new_dems] != [id(x) for x in d.nest.dems]:
                         d.nest.dems = new_dems
                         d.z = None
-            bw = req.get("blend_width")
-            S = EF.build_size(D, blend=req.get("blend", "gradation"), blend_width=None if bw in (None, "") else float(bw),
-                              blend_power=float(req.get("blend_power") or 1.0))
+            S = EF.build_size(D)
             self.build["efx"] = S
             self.build["page"] = req.get("page") or self.build.get("page")
             self.build.pop("constraints", None)           # constraint sets stay, marked out of date
@@ -3256,7 +3247,7 @@ class State:
             notes = [f"nest {k + 1}: functions used: {', '.join(n.parts) or 'none'}" + (f"; {'; '.join(n.notes)}" if n.notes else "")
                      for k, n in enumerate(S.nests)] + S.notes
             warn = [f"nest {k + 1}: {i['message']}" for k, n in enumerate(chk["nests"]) for i in n["issues"] if i["level"] == "warning"]
-            cross = EF.check_nests(D, S, req.get("blend", "gradation"), None if bw in (None, "") else float(bw))
+            cross = EF.check_nests(D, S)
             notes += [f"check: {m}" for m in warn + cross]
             return {"ok": True, "notes": notes, "estimate_nodes": est, "h_min": hmin, "h_max": hmax,
                     "dt": [n.dt for n in S.nests], "seconds": time.time() - t0, "layers": [info]}

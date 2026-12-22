@@ -70,10 +70,10 @@ def test_checks_across_nests():
     from oceanmeshstudio.domain import Domain, Nest
     from test_nest_shorelines import COARSE, INNER, OUTER
     D = Domain([Nest("outer", outline=[OUTER], shorelines=[COARSE], h0=2000.0, size=SizeOptions(max_el=400)),
-                Nest("inner", outline=[INNER], shorelines=[COARSE], h0=500.0, size=SizeOptions(g=0.2))])
-    notes = EF.check_nests(D, None, blend="blend", blend_width=1000)
+                Nest("inner", outline=[INNER], shorelines=[COARSE], h0=500.0, size=SizeOptions(g=0.2), transition={"rate": 0.4})])
+    notes = EF.check_nests(D, None)
     assert any("nest 1's largest size (400 m) is below nest 2's smallest size (h0 = 500 m)" in n for n in notes)
-    assert any("blend width 1,000 m is too narrow" in n and "about 7,500 m" in n for n in notes)
+    assert any("around nest 2 sizes grow by 0.4 m per metre, faster than nest 1's gradation (0.2)" in n for n in notes)
     D.data[0].z = np.full((4, 4), -4000.0)             # deep water and a long time step: the Courant limit
     D.data[0].nest.size.dt = 60.0
     notes = EF.check_nests(D, None)

@@ -65,6 +65,8 @@ commit per part.
 ## I. Nest transitions
 - [x] I1 Blending region and contours; size along a line; growth-rate flag
 - [x] I2 Quick preview; controls per pair of nests, with dragging
+- [x] I3 Sizes joined by cones, provably no faster than the growth set and without a step at nest edges (Keith, 2026-12-21:
+  not bound to the earlier smoothing)
 
 ## J. Large meshes
 - [x] J0 `tests/tools/large_mesh.py`: a synthetic coast with 190 islands, 4.6 million nodes and 9.2 million elements in

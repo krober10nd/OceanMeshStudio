@@ -316,25 +316,35 @@ it, which brings them back. An outline whose points were edited by hand (Edit po
 resized, smoothed or edited by accident. A locked outline has a padlock on the map; dragging it pans the map and lights
 the padlock up. Projects keep the lock.
 
-**Between nests.** Sizes are smallest in the finer nest and grow outwards from its edge. Each finer nest has its own setting,
-*Around nest 2*, *Around nest 3* and so on:
+**Between nests.** Sizes grow steadily away from the edge of each finer nest, at a rate you set for each one under *Around
+nest 2*, *Around nest 3* and so on. The slider runs from gradual to quick. The same setting can be typed as
 
-* **Grow at a rate** (OceanMesh2D): sizes grow by the rate, in metres of size per metre of distance; empty takes the
-  gradation of the nest around it. A smaller rate is smoother and gives more nodes.
-* **Blend over a width** (oceanmesh): sizes pass from the nest's edge values to the coarser ones over the width; empty takes
-  the width that the gradation needs. A power above 1 keeps sizes small for longer near the nest.
+* the **growth**, in percent: how much larger each element may be than the one before it, going away from the nest (a growth
+  of 20% is a rate of 0.2 metres of size per metre). Empty takes the gradation of the nest around it; or
+* the **distance** within which the change is complete, from which the growth is found.
 
-**Preview** shows the result before anything is built: the blending region is shaded, with contours of size in it, and a plot
-gives size against distance along a line across the nest's edge (blue; dashed grey: without the finer nest). The steepest place is
-marked, and growth faster than the coarser nest's gradation is flagged in red. Click near the nest's edge to move the line. Drag
-the dashed edge of the region to make the transition wider or narrower: twice as far gives twice the width, or half the rate.
-The first preview takes a few seconds and later ones well under a second; it is worked out by the same code as the size function
-on the coarser nest's own cells, and agreed with the built sizes within 3% in the tests (10% where the nests' grids are very
-large). Changing a transition puts the size function out of date, not the domain.
+*Why this is certain to be smooth.* Every place on a nest's edge asks for a size that grows with distance from it at the
+rate set; a size field is the smallest of all these and of the nests' own sizes. Each of them changes by at most its rate per
+metre, and the smallest of such functions does so too, so between any two places the size changes by no more than the rate
+times their distance, across every nest edge and however large the step between the nests. It is also the largest field with that
+property that is nowhere above the sizes asked for, so no element is smaller than smoothness needs. Sizes on both sides of an
+edge are the same: where the outer sizes are the smaller ones, they grow into the finer nest in the same way. Beside a nest the
+sizes are held on cells as fine as its own, and on cells twice as wide each time further out, so the growth is followed from
+the first element. In the tests the field as defined keeps to the rate within 3%, and as held on the cells within 10%, for steps
+from 30 m to 5 km. (A Courant number limit can still raise sizes afterwards in its own nest, and the generated elements follow
+the size function closely but not exactly.)
 
-The panel also says when the size **steps** at the edge itself: the coarser nest's sizes are held on cells of half its h0, so
-beside a much finer nest they cannot follow the first metres of growth. A nest of in-between size removes the step.
-Projects from before 1.6, with one setting for all nests, open with it on every nest.
+**Preview** shows this before anything is built: the region in which the nest changes the sizes around it is shaded, with
+contours of size, and a plot gives size against distance along a line across the nest's edge (blue; dashed grey: without the
+finer nest). Growth faster than the coarser nest's own gradation is flagged in red, with the distance it would need. Click near
+the nest's edge to move the line. Drag the dashed edge of the region outwards for slower growth, inwards for quicker: twice as
+far is half the growth. The first preview takes a few seconds and later ones about half a second or less. Changing a growth puts
+the size function out of date, not the domain.
+
+This replaces the two ways of versions before 1.6 (OceanMesh2D's `smooth_outer` and oceanmesh's blend over a width), which held
+the sizes outside a nest on the coarser nest's cells and could step at its edge: beside a 30 m nest in a 1 km one, from 65 m to
+200 m at once. The same design therefore gives a slightly different mesh around its nests, usually with some more nodes. A
+project that blended over a width opens with that distance on every nest.
 
 **Points along the meshing boundary** are coloured once you zoom in, and the text under *Build domain* gives the numbers
 in metres for each nest. The target distance between them is half the nest's h0: blue points are closer than 0.75 times
@@ -466,7 +476,7 @@ D = Domain([
                           g=0.15, dt=0, cr=(0, 0.7)),
          weirs=[(weir_layer, 2.5, 50.0, 100.0)], constraints=[levee_layer]),
 ], invert=False)
-S = build_size(D, blend="gradation")          # or blend="blend", blend_width=5000; for one nest: Nest(..., transition={"mode": "blend", "width": 5000})
+S = build_size(D)          # around the nests: rate=0.1 or width=5000 for all, or Nest(..., transition={"rate": 0.1}) for one
 mesh = generate(D, S, itmax=100, qual_tol=0.85)
 mesh, counts = make_bc(mesh, method="domain", domain=D)
 write_mesh("fort.14", mesh)

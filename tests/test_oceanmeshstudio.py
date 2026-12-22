@@ -628,14 +628,14 @@ def test_multiscale_nests_grade_into_each_other(build_inputs):
     from oceanmeshstudio.meshgen import generate
     dom, shore = build_inputs
     inner = np.array([[150.42, -33.68], [150.58, -33.68], [150.58, -33.52], [150.42, -33.52], [150.42, -33.68]])
-    for blend in ("gradation", "blend"):
+    for width in (None, 20_000):
         D = Domain([Nest("outer", outline=[dom.parts[0]], shorelines=[shore], h0=2500, size=SizeOptions(dis=0.2, max_el=8000)),
                     Nest("inner", outline=[inner], shorelines=[shore], h0=300, size=SizeOptions(dis=0.1, max_el=1500))])
-        S = build_size(D, blend=blend, blend_width=4000)
+        S = build_size(D, width=width)
         c = D.from_lonlat(np.array([[150.47, -33.55], [150.1, -33.95]]))
         h = S(c) / D.data[0].grid.scale_factor(c)
         assert h[0] < 1600 and h[1] > 2400
-        if blend == "gradation":
+        if width is None:
             m = generate(D, S, itmax=40)
             assert not any(v.count for v in find_issues(m).issues.values() if v.severity == "error")
             near = m.xy[(np.abs(m.xy[:, 0] - 150.5) < 0.05) & (np.abs(m.xy[:, 1] + 33.6) < 0.05)]
@@ -812,14 +812,14 @@ def test_boundaries_carried_through_mesh_operations(build_inputs):
     assert kinds(b.mesh) == kinds(m)
 
 
-def test_blend_width_is_automatic_and_graded(build_inputs):
+def test_sizes_around_a_nest_keep_to_the_gradation(build_inputs):
     from oceanmeshstudio.domain import Domain, Nest
     from oceanmeshstudio.edgefx import SizeOptions, build_size
     dom, shore = build_inputs
     inner = np.array([[150.42, -33.68], [150.58, -33.68], [150.58, -33.52], [150.42, -33.52], [150.42, -33.68]])
     D = Domain([Nest("outer", outline=[dom.parts[0]], shorelines=[shore], h0=2500, size=SizeOptions(dis=0.2, max_el=8000, g=0.2)),
                 Nest("inner", outline=[inner], shorelines=[shore], h0=300, size=SizeOptions(dis=0.1, max_el=1500))])
-    S = build_size(D, blend="blend")
+    S = build_size(D)
     H = S.nests[0].H.astype(float)
     gy, gx = np.gradient(H, S.nests[0].grid.dx)
     assert np.percentile(np.hypot(gx, gy), 99.5) <= 0.2 * 1.05
