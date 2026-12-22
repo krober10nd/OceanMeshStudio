@@ -12,3 +12,13 @@
 
 ## C. Improve
 - [ ] C1 Problem areas that do not touch, at the same time, with the same result whatever the number of cores
+
+## D. Better meshes from the generator (the front page's pictures, at Keith's request)
+- [x] D1 `regular.py`: small trials about irregular nodes, kept where better; the same result for any number of cores; operator `regularize`
+- [x] D2 Nodes along the domain's boundary spaced in step with the sizes (`even_edge`); both after generation, on by default
+- [x] D3 Water narrower than a chosen number of h0 left out, per nest, off by default; the shoreline exact elsewhere
+- [x] D4 Viewer: light mesh edges on dark fills, elements across 180 degrees at both edges of world maps, no map label over another
+- [x] D5 Global domains with every GSHHS polygon: 66 s to 7 s
+- [x] D6 Fixed: an area put back into a large mesh could turn elements over, when new nodes got the numbers of an old element
+- [x] D7 Pictures of the front page from real data, made by scripts
+- [x] D8 Version number 1.7.0 (1.6 is not released by itself)

@@ -82,6 +82,8 @@ module.exports = async (page, h) => {
     return { out, n: s.elements, tris: s.tris ? s.tris.length / 6 : 0 };
   });
   h.ok(r.n > 20 && r.n < 4000, `a box over 180 degrees selects ${r.n} elements`);
+  r = await page.evaluate(() => { redrawOverlay(); const b = gratBoxes; let hit = 0; for (let i = 0; i < b.length; i++) for (let j = Math.max(i + 1, 4); j < b.length; j++) if (b[i][0] < b[j][2] && b[i][2] > b[j][0] && b[i][1] < b[j][3] && b[i][3] > b[j][1]) hit++; return { n: b.length, hit }; });
+  h.ok(r.n > 5 && r.hit === 0, `labels of the grid do not cover one another (${r.n}, ${r.hit})`);
   const save = await page.evaluate(() => projectPayload().state.view.projection);
   h.ok(save === "north", 'the choice of projection goes into the project');
 };

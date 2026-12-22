@@ -3,7 +3,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 (async () => {
   const [url, dir, spec] = process.argv.slice(2), { views, size } = JSON.parse(spec);
   const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: size[0], height: size[1] } });
+  const page = await browser.newPage({ viewport: { width: size[0], height: size[1] }, deviceScaleFactor: JSON.parse(spec).density || 1 });
   await page.goto(url); await page.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
   if (JSON.parse(spec).panel) {
     await page.evaluate(async () => {
@@ -22,9 +22,11 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
   for (const [i, v] of views.entries()) {
     await page.evaluate(async (v) => {
       S.projChoice = v.projection; await syncProj(false); resize();
-      S.field = "size"; const f = $("field"); if (f) { f.value = "size"; f.onchange && await f.onchange(); }
+      const f = $("field"); S.field = f.value = v.field || "size"; f.onchange && await f.onchange();
+      $("cmap").value = v.field === "elevation" ? "topobathy" : v.cmap || "viridis"; $("alpha").value = v.alpha || 0.6; $("showgrat").checked = v.grid !== false;
       setColormap(); S.vmin = v.range[0]; S.vmax = v.range[1]; await loadAllChunks();
-      if (v.box) { const a = llToMerc(v.box[0], v.box[1]), b = llToMerc(v.box[2], Math.min(v.box[3], 89.9)); fitTo([a[0], b[1], b[0], a[1]]); const w = view(); setView(w.C[0], w.C[1], w.Z / 0.9); } else { if (v.at) { S.cx = (v.at[0] + 180) / 360; S.cy = yOf(v.at[1] * DEG); } fitTo([0, -0.3, 1, 1.3]); S.cy = yOf(v.at[1] * DEG); S.zoom = Math.log2(0.46 * Math.min(S.W, S.H) * stretchAt(S.cx, S.cy) / 256); if (v.half && v.half < 100) S.zoom += Math.log2(Math.min(12, 75 / v.half)); }
+      if (v.box) { const a = llToMerc(v.box[0], v.box[1]), b = llToMerc(v.box[2], Math.min(v.box[3], 89.9)); fitTo([a[0], b[1], b[0], a[1]]); const w = view(); setView(w.C[0], w.C[1], w.Z / 0.9); } else if (v.at) { S.cx = (v.at[0] + 180) / 360; S.cy = yOf(v.at[1] * DEG); S.zoom = Math.log2(0.46 * (v.closer || 1) * Math.min(S.W, S.H) * stretchAt(S.cx, S.cy) / 256); }
+      else fitTo([0, -0.3, 1, 1.3]);
       if (!v.box && !v.at) { const w = view(); setView(w.C[0], w.C[1], w.Z * 1.07); }
       S.labels = null; S.edgeLabels = null; redraw();
     }, v);

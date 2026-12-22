@@ -6,7 +6,10 @@ fixes the obvious ones for you. It runs on your own computer and needs only Pyth
 
 ## New: meshes on the sphere, the whole globe, and nests that join smoothly
 
-![One mesh of the world ocean on the sphere: the Atlantic, the Pacific across 180 degrees, and the North Pole](docs/sphere_view.png)
+![One mesh, four views: the world ocean on the sphere, the north-west Atlantic, Long Island and New Jersey, and New York Harbor](docs/sphere_view.png)
+
+*One mesh of 118,000 nodes, from 330 km in the open ocean to 100 m in New York Harbor. Nine of every ten interior nodes have six
+neighbours, and the mean element quality is 0.986 (1 is equilateral). It comes straight from the generator: nothing was edited by hand.*
 
 **See any mesh on the sphere.** Choose *Sphere (3D)* as the map projection and turn the globe with the mouse. Shorelines, sizes,
 meshes and every drawing and editing tool work on it, and further in it becomes an ordinary map of the place. Robinson, North Pole
@@ -16,7 +19,7 @@ and South Pole maps are there too, and a mesh with a coordinate system of its ow
 at the North Pole, with ordinary finer nests on top wherever you need detail. Smaller domains can lie anywhere: across an ocean,
 across 180&deg; or round a pole.
 
-![One mesh of the world ocean on a Robinson map, and the same mesh over the North Pole](docs/global_mesh.png)
+![The same mesh on a Robinson map, over the Pacific across 180 degrees, and over the Arctic](docs/global_mesh.png)
 
 **You decide how smoothly nests join.** One number for each nest says how fast elements may grow away from it, and the size
 function never grows faster. See the result on the map before you build. Below, the same domain and the same nest; only the
@@ -24,7 +27,11 @@ growth differs.
 
 ![The same domain and nest meshed with growth rates of 5, 12 and 35 percent away from the nest](docs/nest_smoothness.png)
 
-**From the shoreline to the ready mesh.** The US East Coast and Gulf of Mexico at 1 km to 50 km, with New York at 30 m:
+**Cleaner elements by themselves.** After generation the connections are evened out: nearly every interior node ends with six
+neighbours, elements are close to equilateral, and the shoreline's nodes are spaced in step with the sizes. Inlets too narrow for
+an element can be left out, with the shoreline exact everywhere else.
+
+**From the shoreline to the finished mesh.** The US East Coast and Gulf of Mexico at 1 km to 50 km, with New York at 30 m:
 
 ![The US East Coast and Gulf of Mexico example: a 1 km to 50 km mesh with a 30 m New York inset, shaded by topography and bathymetry](docs/hero.png)
 
@@ -35,6 +42,7 @@ growth differs.
 - **Build a mesh**: shorelines, a domain you draw (boxes you can rotate, edges you can bow into arcs) and
   nested finer regions; distance, feature size, wavelength, slope and channel sizing; gradation and a
   Courant number limit; lines kept as mesh edges; boundary conditions made for you.
+- **Even out the connections**: six neighbours at nearly every interior node, by itself after generation or on any mesh you open.
 - **Fix it with the automated walkthrough**: problem areas are visited worst first, each change is shown
   before and after, and changes that are clearly safe can be kept automatically (see below).
 - **Estimate it first**: how many nodes a design will have, in seconds, before building it.
@@ -60,7 +68,7 @@ and sets the rest aside for you to look at.
 
 ![Reviewing one change: before and after, and how likely it needs a look](docs/walk_review.png)
 
-![After Fix the obvious ones: 69 changes kept automatically, 7 set aside for review](docs/walk_auto.png)
+![After Fix the obvious ones: 241 changes kept automatically, 6 set aside for review](docs/walk_auto.png)
 
 ## Dependencies
 
@@ -89,16 +97,19 @@ Your browser opens the viewer. Open a mesh from **File**, or start one with **Ad
 
 ## The example in these pictures
 
-The pictures show OceanMesh2D's Example 3, the US East Coast and Gulf of Mexico (ECGC), set up from
-**File ▾ Example region: ECGC** with the GSHHS (Global Self-consistent, Hierarchical, High-resolution
-Geography) full-resolution shoreline and SRTM15+ (Shuttle Radar Topography Mission, 15 arc-second
-topography and bathymetry). On a 2-core machine the domain builds in about 9 s, the size function in about 13 s
-and the 81,657-node mesh in about 42 s.
+The pictures of the viewer show OceanMesh2D's Example 3, the US East Coast and Gulf of Mexico (ECGC), set up from
+**File ▾ Example region: ECGC** with its New York inset. The walkthrough's two pictures start from a mesh exactly as the iterations
+leave it, with evening out and cleaning turned off, so that there is something to fix; the large picture shows the finished mesh of
+112,000 nodes. On a 2-core machine the domain takes about 30 s, the size function about 20 s and the mesh about 80 s.
+
+Shorelines: GSHHS (Global Self-consistent, Hierarchical, High-resolution Geography; Wessel and Smith 1996), full resolution.
+Depths: ETOPO2 (2-minute global relief, NOAA National Centers for Environmental Information). The scripts that make the pictures are
+in `docs/tools/` (`feature_pictures.py` and `front_page.js`).
 
 ## Coming next
 
 Internal tide friction and sponge layers calculated from data, NOAA station lists in fort.15, SCHISM
-vertical grids and boundary forcing files, and global meshes.
+vertical grids and boundary forcing files.
 
 ## Learn more
 

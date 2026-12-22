@@ -488,3 +488,17 @@ def test_processor_cores(monkeypatch, tmp_path):
     was = speed.compare
     monkeypatch.setattr(speed, "compare", lambda **kw: was(nodes=8000, iterations=4, **kw))
     run_part("cores", State(None, None))
+
+
+def test_evening_out_and_narrow_water(monkeypatch, tmp_path):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.gui.server import State
+    from test_parallel import coast
+    from test_regular import BOX
+    import numpy as np
+    monkeypatch.setenv("OUT_DIR", str(tmp_path))
+    s = State(None, None)
+    s._register_layer(coast(), role="shoreline")
+    s._register_layer(G.LineLayer("box", "", CRS.geographic(), [np.vstack([BOX, BOX[:1]])], [True]), role="domain")
+    run_part("even", s)

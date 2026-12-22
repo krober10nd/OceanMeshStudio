@@ -502,6 +502,7 @@
       <div class="hint" title="Force-balance generation as OceanMesh2D's meshgen: points placed by the size function, then Delaunay triangulation and spring forces, with long bars split and short ones collapsed every 10 iterations">OceanMesh2D meshgen; stops early when mean &minus; 3&sigma; of quality reaches the target.</div>
       <div class="grid2"><label>iterations (itmax)</label><input type="number" id="gitmax" value="100" min="5" max="1000">
         <label>stop at mean &minus; 3&sigma; of</label><input type="number" id="gqual" value="0.85" min="0" max="1" step="0.05"></div>
+      <label class="row" title="After the iterations: many small trials all over the mesh (a node more or less, flips, smoothing), each kept only where its surroundings come out better. Raises the share of interior nodes with six neighbours from about 7 in 10 to 17 in 20, and the quality of nearly every element. Nodes on the boundary and constraint edges stay. Takes about half as long again"><input type="checkbox" id="geven" checked> even out the connections (six neighbours)</label>
       <label class="row" title="Fix invalid and poor elements, then smooth"><input type="checkbox" id="gclean" checked> clean afterwards</label>
       <label class="row" title="Open, land and island boundaries from the outline (ocean) and the shorelines (land); off by default: make them after looking at the mesh, under Next steps or Boundaries. Weir pairs from the nests are always made"><input type="checkbox" id="gbc"> make boundaries</label>
       <div class="opts" id="gensetbox"><b>Constraint sets to keep as element edges</b><div id="gensets" class="small"></div></div>
@@ -858,16 +859,16 @@ precision highp float; precision highp int;
 in vec2 a_pos;
 uniform vec2 u_off; uniform float u_scale; uniform vec2 u_view;
 uniform highp sampler2D u_vals; uniform int u_texw;
-flat out float v_val; out vec3 v_bary;
+flat out float v_val; out vec3 v_bary; out float v_x;
 ${WARP_SRC}void main(){
-  vec2 p = warp(u_off + a_pos * u_scale);
+  vec2 p = warp(u_off + a_pos * u_scale); v_x = u_off.x + a_pos.x * u_scale;
   gl_Position = vec4(2.0*p.x/u_view.x, -2.0*p.y/u_view.y, g_z, 1.0);
   int e = gl_VertexID / 3; int k = gl_VertexID - 3*e;
   v_val = texelFetch(u_vals, ivec2(e % u_texw, e / u_texw), 0).r;
   v_bary = vec3(k==0 ? 1.0 : 0.0, k==1 ? 1.0 : 0.0, k==2 ? 1.0 : 0.0);
 }`, `#version 300 es
 precision highp float; precision highp int;
-flat in float v_val; in vec3 v_bary;
+flat in float v_val; in vec3 v_bary; in float v_x; uniform vec2 u_clip;      // (u_clip: the edges of a map of the whole globe)
 uniform sampler2D u_cmap; uniform vec2 u_range; uniform float u_alpha; uniform float u_wire; uniform int u_mode; uniform int u_log; uniform float u_fill;
 uniform vec4 u_cat[24];
 out vec4 o;
@@ -875,6 +876,7 @@ void main(){
   vec4 c;
   bool missing = isnan(v_val);
   if (missing && u_log != 2) discard;
+  if (u_clip.y > u_clip.x && (v_x < u_clip.x || v_x > u_clip.y)) discard;
   if (u_mode == 1) {
     int code = int(v_val + 0.5);
     c = code <= 0 ? vec4(0.82, 0.82, 0.80, 0.25) : vec4(u_cat[min(code, 23)].rgb, 1.0);
@@ -896,10 +898,12 @@ void main(){
   float edge = 1.0 - min(min(a3.x, a3.y), a3.z);
   float px = max(max(d.x, d.y), d.z);
   float show = u_wire * (1.0 - smoothstep(0.12, 0.30, px));
-  vec3 col = mix(c.rgb, vec3(0.08), edge * show * 0.85);
+  float dark = u_fill < 0.5 ? 0.0 : 1.0 - smoothstep(0.16, 0.34, dot(c.rgb, vec3(0.30, 0.59, 0.11)) * u_alpha + 0.92 * (1.0 - u_alpha));   // light edges on dark fills
+  vec3 line = mix(vec3(0.08), vec3(0.80, 0.90, 1.0), dark); float strong = mix(0.85, 0.55, dark);
+  vec3 col = mix(c.rgb, line, edge * show * strong);
   float a = c.a * u_alpha * u_fill;
   if (u_fill < 0.5) col = vec3(0.08);
-  a = max(a, edge * show * 0.85 * min(1.0, max(u_alpha, 0.55) + 0.3));
+  a = max(a, edge * show * strong * min(1.0, max(u_alpha, 0.55) + 0.3));
   o = vec4(col * a, a);
 }`);
 const TILE = compile(`#version 300 es
@@ -1485,10 +1489,11 @@ function drawMesh() {
   gl.uniform4fv(MESH.u["u_cat[0]"], cat);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, cmapTex);
   gl.activeTexture(gl.TEXTURE0);
-  const [x0, y0, x1, y1] = viewBox(), sc = scale();
+  const [x0, y0, x1, y1] = viewBox(), sc = scale(), whole = PROJ && PROJ.whole;
+  if (whole) gl.uniform2f(MESH.u.u_clip, -S.cx * sc, (1 - S.cx) * sc); else gl.uniform2f(MESH.u.u_clip, 0, 0);
   for (const ch of S.chunks.values()) {
     if (!ch.n || !ch.vao || !ch.valTex) continue;
-    const b = ch.box, T = turns(b).filter(t => b[2] + t >= x0 && b[0] + t <= x1); if (!T.length || b[3] < y0 || b[1] > y1) continue;
+    const b = ch.box, T = (whole ? [-1, 0, 1].filter(t => b[2] + t > 0 && b[0] + t < 1) : turns(b)).filter(t => b[2] + t >= x0 && b[0] + t <= x1); if (!T.length || b[3] < y0 || b[1] > y1) continue;
     gl.bindTexture(gl.TEXTURE_2D, ch.valTex);
     gl.bindVertexArray(ch.vao);
     for (const t of T) { gl.uniform2f(MESH.u.u_off, (ch.origin[0] + t - S.cx) * sc, (ch.origin[1] - S.cy) * sc); let i = 0;
@@ -2313,7 +2318,14 @@ function fmtDeg(v, step, pos, neg) {
   let sec = Math.round((mi - Math.floor(mi)) * 60); let m2 = Math.floor(mi); if (sec === 60) { m2++; sec = 0; }
   return `${d}\u00b0${String(m2).padStart(2, "0")}\u2032${String(sec).padStart(2, "0")}\u2033${h}`;
 }
+let gratBoxes = [];                          // where its labels are: the panels over the map first, then each label drawn
+const boxFree = (x0, y0, x1, y1) => !gratBoxes.some(b => x0 < b[2] && x1 > b[0] && y0 < b[3] && y1 > b[1]);
+function gratLabel(t, x, y, left) {            // drawn only where nothing hides it and no other label is in the way
+  const w = ov.measureText(t).width, x0 = left ? x : x - w / 2; if (!boxFree(x0 - 3, y - 6, x0 + w + 3, y + 6)) return;
+  gratBoxes.push([x0 - 2, y - 6, x0 + w + 2, y + 6]); ov.strokeText(t, x, y); ov.fillText(t, x, y);
+}
 function drawGraticule() {
+  gratBoxes = [];
   const on = $("showgrat") && $("showgrat").checked;
   if (!on || (S.meta && S.meta.has_mesh && S.meta.georeferenced === false)) { if ($("gratstep")) $("gratstep").textContent = ""; return; }
   const [x0, y0, x1, y1] = viewBox();
@@ -2330,6 +2342,9 @@ function drawGraticule() {
   }
   if ($("gratstep")) $("gratstep").textContent = `every ${fmtDeg(step, step, "", "")}${thin}`;
   const latY = (lat) => (1 - Math.log(Math.tan(Math.PI / 4 + lat * DEG / 2)) / Math.PI) / 2;
+  const at = ov.canvas.getBoundingClientRect();
+  for (const k of ["legend", "island", "marklegend"]) { const q = $(k); if (!q || !q.offsetParent) continue; const b = q.getBoundingClientRect(); if (b.width) gratBoxes.push([b.left - at.left, b.top - at.top, b.right - at.left, b.bottom - at.top]); }
+  gratBoxes.push([8, S.H - 44, 140, S.H - 22]);                    // the scale bar
   ov.save();
   ov.lineWidth = 0.8;
   const lons = [], lats = [];
@@ -2345,7 +2360,7 @@ function drawGraticule() {
     ov.font = "10px Arial"; ov.lineJoin = "round"; ov.lineWidth = 3; ov.strokeStyle = "rgba(255,255,255,0.85)"; ov.fillStyle = "rgba(35,48,62,0.85)"; ov.textAlign = "center"; ov.textBaseline = "middle";
     const rim = Math.max(-60, Math.min(60, PROJ.key === "south" || PROJ.key === "north" ? 0 : mid));
     for (const [v, lon] of all) { const [sx, sy] = lon ? toScreen((v + 180) / 360, whole ? latY(rim) : S.cy) : toScreen(whole && !PROJ.ball ? (PROJ.periodic ? 0.5 + 1 / 24 : 0.5) : S.cx, latY(v));
-      if (isNaN(sx) || sx < 14 || sy < 8 || sx > S.W - 14 || sy > S.H - 8) continue; const t = lon ? fmtDeg(v, step, "E", "W") : fmtDeg(v, step, "N", "S"); ov.strokeText(t, sx, sy); ov.fillText(t, sx, sy); }
+      if (isNaN(sx) || sx < 14 || sy < 8 || sx > S.W - 14 || sy > S.H - 8) continue; gratLabel(lon ? fmtDeg(v, step, "E", "W") : fmtDeg(v, step, "N", "S"), sx, sy); }
     ov.restore(); return;
   }
   for (const v of lons) {
@@ -2359,10 +2374,10 @@ function drawGraticule() {
     ov.strokeStyle = Math.abs(v) < 1e-9 ? "rgba(40,55,70,0.38)" : "rgba(40,55,70,0.2)"; ov.stroke();
   }
   ov.font = "10px Arial"; ov.lineJoin = "round"; ov.lineWidth = 3; ov.strokeStyle = "rgba(255,255,255,0.85)"; ov.fillStyle = "rgba(35,48,62,0.85)";
-  ov.textBaseline = "bottom"; ov.textAlign = "center";
-  for (const v of lons) { const [sx] = toScreen((v + 180) / 360, 0), t = fmtDeg(v, step, "E", "W"); if (sx < 24 || sx > S.W - 24) continue; ov.strokeText(t, sx, S.H - 3); ov.fillText(t, sx, S.H - 3); }
+  ov.textBaseline = "middle"; ov.textAlign = "center";
+  for (const v of lons) { const [sx] = toScreen((v + 180) / 360, 0), t = fmtDeg(v, step, "E", "W"); if (sx < 24 || sx > S.W - 24) continue; gratLabel(t, sx, S.H - 9); }
   ov.textBaseline = "middle"; ov.textAlign = "left";
-  for (const v of lats) { const [, sy] = toScreen(0, latY(v)), t = fmtDeg(v, step, "N", "S"); if (sy < 10 || sy > S.H - 18) continue; ov.strokeText(t, 4, sy); ov.fillText(t, 4, sy); }
+  for (const v of lats) { const [, sy] = toScreen(0, latY(v)), t = fmtDeg(v, step, "N", "S"); if (sy < 10 || sy > S.H - 18) continue; gratLabel(t, 4, sy, true); }
   ov.restore();
 }
 $("startdata").onclick = () => $("adddata").click();
@@ -2497,7 +2512,7 @@ function drawLabels() {
     const rpx = L.r[i] * (PROJ ? scale([L.x[i], L.y[i]]) : sc); if (rpx < 26 || L.v[i] === null) continue;
     if (live.length && live.some(t => inside(L.x[i], L.y[i], t))) continue;
     const [sx, sy] = toScreen(L.x[i], L.y[i]);
-    if (sx < -50 || sy < -50 || sx > S.W + 50 || sy > S.H + 50) continue;
+    if (sx < -50 || sy < -50 || sx > S.W + 50 || sy > S.H + 50 || !boxFree(sx - 13, sy - 6, sx + 13, sy + 6)) continue;
     const v = L.v[i], txt = quality ? v.toFixed(2) : (+v.toPrecision(3)).toString();
     ov.font = `${Math.max(9, Math.min(14, rpx * 0.22))}px Arial`;
     ov.fillStyle = quality && v < 0 ? "rgba(179,38,30,0.95)" : "rgba(15,15,15,0.55)";   // values drawn faintly
@@ -2598,7 +2613,7 @@ function drawEdgeLengths() {
   for (let i = 0; i < E.len.length; i++) {
     const dl = E.b[i][0] - E.a[i][0], [ax, ay] = toScreen(E.a[i][0] + (dl > 0.5 ? 1 : 0), E.a[i][1]), [bx, by] = toScreen(E.b[i][0] + (dl < -0.5 ? 1 : 0), E.b[i][1]);
     const px = Math.hypot(bx - ax, by - ay); if (px < 46) continue;
-    const mx = (ax + bx) / 2, my = (ay + by) / 2; if (mx < -20 || my < -20 || mx > S.W + 20 || my > S.H + 20) continue;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2; if (mx < -20 || my < -20 || mx > S.W + 20 || my > S.H + 20 || !boxFree(mx - 18, my - 8, mx + 18, my + 8)) continue;
     // fade in as edges grow on screen: faint near the zoom where labels start, clear when zoomed well in
     const u = Math.min(1, (px - 46) / 90), fade = u * u * (3 - 2 * u);
     const size = Math.min(12, 8.5 + px / 60), t = fmtLen(E.len[i]);
@@ -3714,14 +3729,14 @@ function scheduleGenTime() { clearTimeout(genTimer); genTimer = setTimeout(genTi
 async function genTime(always) {        // always: also while the step is folded, so that it is right when it opens
   if ((always !== true && !$("b-gen").open) || S.build.running) return;
   $("gname").placeholder = S.project ? genName() : "mesh";
-  let r; try { r = await post("/api/build/time", { name: genName(), folder: genFolder(), itmax: +$("gitmax").value || 100, clean: $("gclean").checked }); } catch (e) { return; }
+  let r; try { r = await post("/api/build/time", { name: genName(), folder: genFolder(), itmax: +$("gitmax").value || 100, clean: $("gclean").checked, even: $("geven").checked }); } catch (e) { return; }
   S.nameError = r.name_error || null;
   $("gfile").innerHTML = r.name_error ? `<span class="sev-error">${escHtml(r.name_error)}</span>` : `Saved as <b>${escHtml(r.file)}</b> in ${escHtml(r.folder)}`;
   $("gtime").innerHTML = S.build.efx && r.nodes ? `About <b>${(+r.nodes.toPrecision(3)).toLocaleString()} nodes</b>; at most <b>${roughTime(r.low)} to ${roughTime(r.high)}</b> on this computer, less if the quality target is reached before iteration ${r.iterations}${r.known ? "" : ` (a rough figure until one mesh has been generated here with ${r.cores} core${r.cores === 1 ? "" : "s"})`}. ` : "";
   $("gtime").insertAdjacentHTML("beforeend", `Uses <a href="#" id="gcores" title="Change how many processor cores are used">${r.cores} processor core${r.cores === 1 ? "" : "s"}</a>.`); $("gcores").onclick = (e) => { e.preventDefault(); coresDialog(); };
   updateButtons();
 }
-for (const id of ["gname", "gitmax", "gclean"]) $(id).addEventListener("input", scheduleGenTime);
+for (const id of ["gname", "gitmax", "gclean", "geven"]) $(id).addEventListener("input", scheduleGenTime);
 $("b-gen").addEventListener("toggle", scheduleGenTime);
 $("gfolder").onclick = (e) => { e.preventDefault(); openBrowser({ kind: "mesh", mode: "save", title: "Name and folder of the generated mesh", okLabel: "Use", name: genName() + ".14", dir: genFolder(), extra: `<div class="small">Nothing is written now. An existing file is never replaced: the next free name is used.</div>`,
   onOk: (p) => { S.genDir = p.replace(/[\\/][^\\/]*$/, ""); $("gname").value = p.split(/[\\/]/).pop().replace(/\.(14|grd)$/i, ""); genTime(); } }); };
@@ -3755,7 +3770,9 @@ function busy(on, text) {
   if (on) { S.busyT0 = performance.now(); S.busyTimer = setInterval(() => pollProgress(text), 500); }
   if (!on && document.body.classList.contains("striped") && !S.build.running && !$("strip").className) strip(null);
   $("busystop").disabled = false; $("busystop").innerHTML = "&#9632; Stop";
-  for (const b of document.querySelectorAll("#right button, #top button")) { if (on) { b.dataset.was = b.disabled ? "1" : ""; b.disabled = true; } else b.disabled = b.dataset.was === "1"; }
+  for (const b of document.querySelectorAll("#right button, #top button")) {   // (jobs may overlap: only the first notes how a button was, only the first to end puts it back)
+    if (on) { if (b.dataset.was === undefined) b.dataset.was = b.disabled ? "1" : ""; b.disabled = true; } else if (b.dataset.was !== undefined) { b.disabled = b.dataset.was === "1"; delete b.dataset.was; }
+  }
   if (!on) updateButtons();
 }
 function setStat(t) { $("stat").textContent = t; }
@@ -3842,7 +3859,7 @@ function buildSigs() {
   if (!S.nests.length) return { domain: "", efx: "", con: "" };
   const R = buildRequest(), nests = R.nests.filter(n => n.enabled), at = (ids) => ids.map(geomStamp);
   const domain = canon({ invert: R.invert, weirs: R.weirs.map(w => ({ ...w, id: geomStamp(w.id) })), nests: nests.map(n => ({ outline: n.globe ? "globe " + (n.south ?? "") : geomStamp(n.outline), h0: n.h0, source: n.source,
-    level: n.source === "dem" ? n.level : null, floodplain: n.floodplain, window: n.window, min_area: n.min_area, shorelines: at(n.shorelines), dems: n.source === "dem" || (n.floodplain !== "" && n.floodplain != null) ? n.dems : null })) });
+    level: n.source === "dem" ? n.level : null, floodplain: n.floodplain, window: n.window, ...(n.narrow ? { narrow: n.narrow } : {}), min_area: n.min_area, shorelines: at(n.shorelines), dems: n.source === "dem" || (n.floodplain !== "" && n.floodplain != null) ? n.dems : null })) });
   const efx = canon({ domain, sizes: nests.map(n => ({ ...n.size, dems: sizeNeedsDem(n.size) ? n.dems : null })), features: R.features.map(f => ({ ...f, id: geomStamp(f.id) })), channels: at(R.channels),
     between: nests.slice(1).map(n => n.transition) });
   const cons = nests.map(n => at(n.constraints));
@@ -4275,7 +4292,7 @@ function newNest(outlineId, name) {
   const k = S.nests.length;
   const h0 = k === 0 ? 1000 : Math.max(10, Math.round((S.nests[k - 1].h0 || 1000) / 5));
   const n = { name: name || (k === 0 ? "outer domain" : `nest ${k + 1}`), outline: outlineId ?? "extent", h0, source: "vector", level: 0,
-              floodplain: "", window: 0, min_area: "", dems: demLayers().map(L => L.info.id), enabled: true, size: defaultSize(h0) };
+              floodplain: "", window: 0, narrow: 0, min_area: "", dems: demLayers().map(L => L.info.id), enabled: true, size: defaultSize(h0) };
   // shorelines: the outer nest uses every shoreline layer; a nest inside it uses the shoreline layers lying within its
   // outline, or else the same as the nest before it
   const shores = shorelineLayers();
@@ -4428,6 +4445,7 @@ function renderNests() {
         <label>shoreline from</label><select class="src"><option value="vector" ${n.source === "vector" ? "selected" : ""}>shoreline layers</option><option value="dem" ${n.source === "dem" ? "selected" : ""}>elevation contour</option></select>
         <label class="lvl">${n.source === "dem" ? "contour level (m)" : "floodplain up to (m)"}</label><input type="number" class="lv" step="any" value="${n.source === "dem" ? n.level : n.floodplain}" placeholder="${n.source === "dem" ? "0" : "off"}">
         <label title="Moving average over this many shoreline points (OceanMesh2D window). 0 or 1 turns it off. Off by default: smoothing moves the meshing boundary off the shoreline.">shoreline smoothing (points; 0 = off)</label><input type="number" class="win" value="${n.window}" min="0" max="25">
+        ${n.source === "dem" ? "" : `<label title="Inlets, creeks and gaps between islands narrower than this many times h0 are left out: one element could not cross them, and they leave ragged edges and dead ends one element wide. Everywhere else the shoreline stays exactly where it is. 1 to 1.5 is a good choice for coarse nests; 0 keeps every inlet.">leave out water narrower than (&times; h0)</label><input type="number" class="nw" value="${n.narrow || 0}" min="0" max="10" step="0.1">`}
         <label>drop polygons under (km&sup2;)</label><input type="number" class="ma" value="${n.min_area}" placeholder="(4 h0)&sup2;" step="any">
       </div>
       ${n.globe ? `<div class="hint">One mesh of the world ocean with no seam, not at 180&deg; and not at the North Pole. It needs a world shoreline with Antarctica (GSHHS levels 1 and 6, say). 4 km is the usual smallest size; use finer nests on top where you need detail. Below 4 km you are asked first, because memory and time grow quickly. Without a largest size (Sizes), 5 times h0 is used.</div>` : ""}
@@ -4452,6 +4470,7 @@ function renderNests() {
     q(".src").onchange = (e) => { n.source = e.target.value; staleDomain(); renderNests(); };
     q(".lv").onchange = (e) => { if (n.source === "dem") n.level = e.target.value === "" ? 0 : +e.target.value; else n.floodplain = e.target.value; staleDomain(); };
     q(".win").onchange = (e) => { n.window = +e.target.value; staleDomain(); };
+    if (q(".nw")) q(".nw").onchange = (e) => { n.narrow = Math.max(0, +e.target.value || 0); staleDomain(); };
     q(".ma").onchange = (e) => { n.min_area = e.target.value; staleDomain(); };
     for (const c of d.querySelectorAll(".cn")) c.onchange = () => { n.constraints = [...d.querySelectorAll(".cn:checked")].map(x => +x.value); staleDomain(); renderHfInfo(); renderHfCount(); renderRoles(); redraw(); };   // the constraints step and what follows
     for (const c of d.querySelectorAll(".sl")) c.onchange = () => { n.shorelines = [...d.querySelectorAll(".sl:checked")].map(x => +x.value); staleDomain(); renderRoles(); scheduleShoreMasks(); };
@@ -5429,7 +5448,7 @@ function buildRequest() {
   const ids = (r) => lines.filter(L => L.role === r).map(L => L.info.id);
   return {
     nests: S.nests.map(n => ({ name: n.name, outline: n.outline, globe: !!n.globe, south: n.globe ? n.south ?? "" : "", h0: n.h0, source: n.source, level: n.level, floodplain: n.source === "dem" ? "" : n.floodplain,
-      window: n.window, min_area: n.min_area, dems: stackOrder(n.dems.filter(i => S.layerGL.has(i))), shorelines: n.source === "dem" ? [] : nestShorelines(n), constraints: nestConstraints(n),
+      window: n.window, narrow: n.narrow || 0, min_area: n.min_area, dems: stackOrder(n.dems.filter(i => S.layerGL.has(i))), shorelines: n.source === "dem" ? [] : nestShorelines(n), constraints: nestConstraints(n),
       enabled: n.enabled, size: sizePayload(n.size, nestHasDem(n)), transition: transPayload(n) })),
     features: lines.filter(L => L.role === "feature" || (L.role === "constraint" && L.both)).map(L => ({ id: L.info.id, h: L.fh || null, rate: L.fr ?? 0.15, max: L.fmax || null })),
     channels: ids("channel"), constraints: lines.filter(L => L.role === "constraint" || (L.role === "feature" && L.both)).map(L => L.info.id),
@@ -5501,7 +5520,7 @@ async function generateMesh() {
   if (S.meta.has_mesh && S.meta.can_undo && !confirm("Replace the mesh in the viewer (and its undo history) with a newly generated one?")) return;
   const sets = S.hf && S.hf.sets && S.hf.sets.length && S.genSets ? [...S.genSets.on] : undefined;
   S.genSig = buildSigs().con;
-  const r = await post("/api/build/generate", { nests: buildRequest().nests, page: pageState(S.built), itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, bc: $("gbc").checked ? "domain" : "none",
+  const r = await post("/api/build/generate", { nests: buildRequest().nests, page: pageState(S.built), itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, even: $("geven").checked, bc: $("gbc").checked ? "domain" : "none",
     collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, sets, name: genName(), folder: genFolder() });
   if (!r.ok) { toast(r.message, "err"); return; }
   S.build.running = true; S.build.stopping = null; S.build.job = null; updateButtons(); $("genlog").innerHTML = ""; genStrip({}); $("st4s").textContent = "running";
@@ -6764,7 +6783,7 @@ if (IS_MAC) for (const el of document.querySelectorAll(".kbd")) el.textContent =
 
 // ---------------------------------------------------------------- projects
 S.project = null;          // path of the project file
-const FORM_IDS = { build: ["ninvert", "gitmax", "gqual", "gclean", "gbc", "gname"],
+const FORM_IDS = { build: ["ninvert", "gitmax", "gqual", "geven", "gclean", "gbc", "gname"],
                    improve: ["im", "iN", "bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
                              "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp", "f20step"],
                    display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };

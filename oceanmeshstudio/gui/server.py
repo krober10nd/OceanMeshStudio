@@ -2007,7 +2007,7 @@ class State(LocalEdits):
                 name=s.get("name") or f"nest {k + 1}", outline=outline,
                 shorelines=self._lines(s.get("shorelines")), dems=self._rasters(s.get("dems")),
                 h0=num("h0", 1000.0), min_area=None if s.get("min_area") in (None, "") else float(s["min_area"]) * 1e6,
-                window=int(num("window", 0)), source=s.get("source", "vector"), level=num("level", 0.0),
+                window=int(num("window", 0)), narrow=max(0.0, num("narrow", 0.0)), source=s.get("source", "vector"), level=num("level", 0.0),
                 floodplain=num("floodplain"), size=size_options(s.get("size") or {}),
                 features=[(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in s.get("features", [])],
                 channels=self._lines(s.get("channels")), constraints=self._lines(s.get("constraints")),
@@ -4227,7 +4227,7 @@ class State(LocalEdits):
         collar = float(req.get("collar") or 0.5)
         cclean = bool(req.get("clean_constraints", True))
 
-        clean = bool(req.get("clean", True))
+        clean, even = bool(req.get("clean", True)), bool(req.get("even"))
         qual = float(req.get("qual_tol") or 0.85)
         bc = req.get("bc", "none")
 
@@ -4255,7 +4255,7 @@ class State(LocalEdits):
                     clock["used"], clock["nodes"], clock["last"] = it, n, now
                     T = clock["iter"]
                     per = (T[-1] - T[0]) / (len(T) - 1) if len(T) > 1 else now - clock["start"]
-                    after = n * (tail["final"] + (tail["clean"] if clean else 0.0))
+                    after = n * (tail["final"] + (tail["clean"] if clean else 0.0) + (tail["even"] if even else 0.0))
                     job["eta"] = (itmax - it) * per + after
                     job["live"] = {"iteration": it, "of": itmax, "nodes": int(n), "elements": int(elems), "quality": mean,
                                    "reached": lcl, "target": qual}
@@ -4272,6 +4272,20 @@ class State(LocalEdits):
                 t_gen = time.time()
                 halted = "iteration" if CANCEL.finish_requested() else None
                 job["eta"], job["stage"] = (mesh.n_nodes * tail["clean"] if clean and not halted else None), "cleaning" if clean else "finishing"
+                even_s = None
+                if even and not halted:
+                    from .. import regular as RG
+                    job["eta"], job["stage"] = mesh.n_nodes * (tail["even"] + (tail["clean"] if clean else 0.0)), "evening out the connections"
+                    PROGRESS.stage("Evening out the connections: interior nodes with six neighbours", 60)
+                    note("evening out the connections: small trials all over the mesh, each kept only where it is better")
+                    mesh, f = RG.finish(mesh, D, S, 60, say=lambda rd, six, q, n: PROGRESS.set_done(rd))
+                    even_s = time.time() - t_gen
+                    if f:
+                        note(f"interior nodes with six neighbours: {100 * f['six_before']:.0f}% before, {100 * f['six_after']:.0f}% now; mean quality "
+                             f"{f['quality_before']:.3f} before, {f['quality_after']:.3f} now; {f['edge_moved']:,} boundary nodes spaced evenly along the shoreline and outline")
+                    if CANCEL.finish_requested():
+                        halted, even_s = "cleaning", None
+                        note("stopped while evening out, as asked: what it had improved is kept")
                 n_seg = int(len(cset.segs)) + sum(len(w.segments()) for w in D.all_weirs() if w.ok)     # weir faces too
                 n_gen = int(mesh.constraint_edges_present().sum()) if n_seg else 0
                 cleaned = clean and not halted
@@ -4288,7 +4302,7 @@ class State(LocalEdits):
                     note("not cleaned, because generation was stopped early: Automatic improvement in stage 2 does the same")
                 if clock["used"]:
                     SPEED.record(clock["nodes"], clock["used"], clock["last"] - clock["start"], t_gen - clock["last"],
-                                 time.time() - t_gen if cleaned and not halted else None)
+                                 time.time() - t_gen - (even_s or 0.0) if cleaned and not halted else None, even_s)
                 if n_seg:
                     n_end = int(mesh.constraint_edges_present().sum())
                     msg = f"constraint edges: {n_gen:,} of {n_seg:,} after generation"
@@ -4407,7 +4421,7 @@ class State(LocalEdits):
             if c is None or c[0] is not S:
                 c = self._n_est = (S, S.estimate_nodes())
         itmax = max(1, int(req.get("itmax") or 100))
-        out.update(nodes=c[1], iterations=itmax, **SPEED.estimate(c[1], itmax, bool(req.get("clean", True))))
+        out.update(nodes=c[1], iterations=itmax, **SPEED.estimate(c[1], itmax, bool(req.get("clean", True)), bool(req.get("even"))))
         return out
 
     # -- whole-mesh operations (boundaries, remesh, extract, merge, Courant limit)

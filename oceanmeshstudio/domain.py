@@ -141,6 +141,73 @@ def clip_ring(r, box):
     return P
 
 
+def without_narrow_water(grid, land, width, scale=None, min_area=0.0):
+    """Land rings with the water taken out that is narrower than `width` (metres): what a disc of that width cannot reach.  Inlets,
+    creeks and gaps between islands that one element could not cross close up; everywhere else the shoreline stays where it was.
+    scale(P): how much the plane stretches lengths at P, where it does.  Rings smaller than min_area are dropped."""
+    if not land or width <= 0:
+        return land
+    dx, rad = grid.dx, 0.5 * width
+    lines = [np.vstack([a, a[:1]]) for a in land]
+    coast = [resample(a, 0.12 * dx, False) for a in lines]
+    whose = np.repeat(np.arange(len(coast)), [len(a) for a in coast])
+    coast = np.vstack(coast)
+    x0, y0, x1, y1 = grid.box
+    e = 1e-6 * dx
+    rim = (coast[:, 0] < x0 + e) | (coast[:, 1] < y0 + e) | (coast[:, 0] > x1 - e) | (coast[:, 1] > y1 - e)
+    coast, whose = coast[~rim], whose[~rim]
+    wet = ~rasterize_rings(grid, land, ring_edges(land))
+    if not len(coast) or wet.all():
+        return land
+    P = grid.points()
+    k = np.ones(len(P)) if scale is None else np.asarray(scale(P), float)
+    most = rad * float(k.max()) + 3 * dx
+
+    def reach(points):                                             # true distance to the nearest of the points, as far as it matters
+        T, hit = cKDTree(points), np.zeros(grid.shape, bool)
+        j, i = np.rint((points[:, 0] - x0) / dx).astype(np.int64), np.rint((points[:, 1] - y0) / dx).astype(np.int64)
+        ok = (i >= 0) & (j >= 0) & (i < grid.ny) & (j < grid.nx)
+        hit[i[ok], j[ok]] = True
+        out = most / k
+        c = np.flatnonzero(edt(grid, hit).ravel() < most + 1.5 * dx)
+        if len(c):
+            out[c] = par.rows(lambda s: np.minimum(T.query(P[c[s]], distance_upper_bound=most)[0], most) / k[c[s]], len(c))
+        return out
+    d = reach(coast)
+    w = wet.ravel()
+    disc = contour_segments((rad - np.where(w, d, -d)).reshape(grid.shape), 0.0, grid.x0, grid.y0, dx)    # where a disc's middle can go
+    if not len(disc):
+        return [np.array([[x0, y0], [x1, y0], [x1, y1], [x0, y1]])]
+    a, b = disc[:, 0], disc[:, 1]
+    d2 = reach(np.vstack([a + t * (b - a) for t in (0.0, 0.2, 0.4, 0.6, 0.8)]))
+    f = np.where(w & (d >= rad), -np.minimum(d2, rad) - rad, d2 - rad)
+    Z = f.reshape(grid.shape).copy()
+    for edge in (Z[0], Z[-1], Z[:, 0], Z[:, -1]):                  # land that runs off the grid ends at its rim
+        np.minimum(edge, -1e-6 * rad, out=edge)
+    segs = contour_segments(Z, 0.0, grid.x0, grid.y0, dx)
+    T, out = cKDTree(coast), []
+    for q in link_segments(segs):
+        if len(q) < 4 or np.hypot(*(q[0] - q[-1])) > 1e-3 * dx:
+            continue
+        q = q[:-1]
+        c = float(scale(q.mean(axis=0)[None])[0]) if scale is not None else 1.0
+        if abs(ring_area(q)) / c ** 2 < min_area:
+            continue
+        near, i = T.query(q)                                       # onto the shoreline itself where it is still the edge
+        inside = (q[:, 0] > x0 + dx) & (q[:, 1] > y0 + dx) & (q[:, 0] < x1 - dx) & (q[:, 1] < y1 - dx)
+        on = (near < 0.45 * dx) & inside
+        q = np.where(on[:, None], coast[i], q)
+        j = np.roll(i, -1)                                         # and along it between two such places: a headland keeps its corner
+        n = np.where(on & np.roll(on, -1) & (whose[i] == whose[j]) & (np.abs(j - i) * 0.12 < 4), np.maximum(np.abs(j - i) - 1, 0), 0)
+        at = np.repeat(np.arange(len(q)), n + 1)
+        step = np.arange(len(at)) - np.repeat(np.cumsum(n + 1) - n - 1, n + 1)
+        q = np.where((step == 0)[:, None], q[at], coast[np.clip(i[at] + np.sign(j - i)[at] * step, 0, len(coast) - 1)])
+        q = q[np.r_[True, np.hypot(*np.diff(q, axis=0).T) > 1e-9 * dx]]
+        if len(q) >= 3:
+            out.append(q)
+    return out
+
+
 def part_boxes(L):
     """Bounding boxes (lon0, lat0, lon1, lat1) of every part of a line layer, computed once and kept on it,
     so that choosing the parts near a nest does not visit every vertex of a large file each time."""
@@ -269,6 +336,7 @@ class Nest:
     min_area: float | None = None          # m^2; default (4 h0)^2
     window: int = 0                        # moving average of shoreline vertices (OceanMesh2D 'window'); off by default
                                            # because it moves the meshing boundary off the shoreline
+    narrow: float = 0.0                    # water narrower than this many times h0 is left out (0: every inlet is kept)
     source: str = "vector"                 # 'vector' | 'dem' (shoreline = contour of the elevation model)
     level: float = 0.0                     # contour level for source='dem' (metres, positive up)
     floodplain: float | None = None        # also mesh ground below this elevation (vector source)
@@ -455,6 +523,11 @@ class Domain:
                 s_all = s_all[s_all > 0]
                 if len(s_all):
                     notes.append(f"shoreline vertices about {np.median(s_all):,.0f} m apart (median)")
+            if n.narrow and n.narrow > 0 and land:
+                _stop_check()
+                scale = None if isinstance(self.proj, TransverseMercator) else self.proj.scale
+                land = [resample(q, sp, True) for q in without_narrow_water(grid, land, n.narrow * n.h0, scale, min_area)]
+                notes.append(f"water narrower than {n.narrow * n.h0:,.0f} m ({n.narrow:g} h0) left out")
         t_shore = time.time() - t_shore
         weirs = []
         for w in n.weirs:

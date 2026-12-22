@@ -10,11 +10,11 @@ and Gulf of Mexico (ECGC), with a New York inset (section 2, *Global elevation m
 
 **New in this version:** [any mesh on the sphere](#the-sphere-3d), [meshes of the whole globe](#meshes-of-the-whole-globe) in one
 piece, [domains anywhere](#large-domains-across-180-degrees-or-round-a-pole), [nests that join as smoothly as you
-choose](#stage-1-build-a-mesh) (*Between nests*), and [a map in the coordinate system of the mesh](#the-maps-projection).
+choose](#stage-1-build-a-mesh) (*Between nests*), [six neighbours at nearly every node](#evening-out-the-connections), and [a map in the coordinate system of the mesh](#the-maps-projection).
 
-![One mesh of the world ocean on the sphere: the Atlantic, the Pacific across 180 degrees, and the North Pole](sphere_view.png)
+![One mesh, four views: the world ocean on the sphere, the north-west Atlantic, Long Island and New Jersey, and New York Harbor](sphere_view.png)
 
-![One mesh of the world ocean on a Robinson map, and the same mesh over the North Pole](global_mesh.png)
+![The same mesh on a Robinson map, over the Pacific across 180 degrees, and over the Arctic](global_mesh.png)
 
 ![The same domain and nest meshed with growth rates of 5, 12 and 35 percent away from the nest](nest_smoothness.png)
 
@@ -44,7 +44,7 @@ from Python and the command line.
   written too (sections below).
 * **Licence:** GNU General Public License, version 3 or later (as OceanMesh2D and oceanmesh).
 
-![The ECGC example: the outer domain at h0 = 1 km and the New York inset at 30 m, with the meshing region shaded](hero.png)
+![The finished ECGC mesh by its depths: 1 km to 50 km, with the New York inset at 30 m](hero.png)
 
 ---
 
@@ -67,7 +67,7 @@ The import name is `oceanmeshstudio`, so it installs alongside the CGAL-based `o
 ## 2. The viewer
 
 The **version and the commit** the copy was made from are shown in small text under the name in the title bar
-(*1.5.0 &middot; 94bbc80*; *modified* when a git checkout has uncommitted edits); `oceanmeshstudio --version` prints
+(*1.7.0 &middot; 94bbc80*; *modified* when a git checkout has uncommitted edits); `oceanmeshstudio --version` prints
 the same. The commit comes from git in a checkout, or is written into the package by `git archive` and GitHub's zip
 downloads; otherwise it reads *commit unknown*. The browser tab and bookmarks show the OceanMeshStudio icon.
 
@@ -343,7 +343,7 @@ nest 2*, *Around nest 3* and so on. The slider runs from gradual to quick. The s
 * the **distance** within which the change is complete, from which the growth is found.
 
 The pictures at the top of this guide show one domain with one nest, meshed three times with growths of 5, 12 and 35 percent: a low
-growth spreads the change over a wide area and takes more nodes (5,358 against 2,826 there), a high one keeps it short.
+growth spreads the change over a wide area and takes more nodes (7,026 against 3,917 there), a high one keeps it short.
 
 *Why this is certain to be smooth.* Every place on a nest's edge asks for a size that grows with distance from it at the
 rate set; a size field is the smallest of all these and of the nests' own sizes. Each of them changes by at most its rate per
@@ -417,6 +417,31 @@ along constraint lines are not counted. Once the size function is built, a close
 ![Step 4: a constraint set being edited by hand, one edge flagged as too long for the local size (blue)](build_constraints.png)
 ![The shape editor: a box over Chesapeake Bay turned 24 degrees, with one edge bowed outwards as an arc](shape_editor.png)
 ![The generated ECGC mesh (81,657 nodes) with its open, mainland and island boundaries](build_generated.png)
+
+### Evening out the connections
+
+In the best triangular mesh every interior node has six neighbours and every element is nearly equilateral. The iterations of
+generation leave about seven nodes in ten that way; the others sit in pairs of five and seven neighbours that smoothing alone cannot
+remove. *Even out the connections (six neighbours)*, on by default under *Generate mesh*, removes most of them.
+
+* **How it works.** Around each irregular node a small patch is tried in another way: a node more, a node less, or a shake, then edge
+  flips and smoothing. The new patch is kept only where it scores better in neighbours, element quality, steps in area and closeness to
+  the sizes asked for. Many patches are tried at once, for 60 rounds, and the result is the same for any number of processor cores.
+* **Along the shoreline** the nodes slide on the domain's own boundary until their spacing follows the sizes. Corners of more than 40
+  degrees, fixed nodes and constraint lines stay where they are, and no node moves if that leaves a poor element.
+* **What it brings.** On the example of the front page (112,000 nodes) nodes with six neighbours went from 71% to 88%, mean quality from
+  0.962 to 0.981. With *clean afterwards* on as well, the mesh came out with 98 flagged items in place of 999. It adds roughly half as much time as the iterations take, and the
+  *Generate mesh* estimate counts it.
+* **On a mesh you open:** the operator *Even out the connections* in stage 2 (`regularize` on the command line and in Python) does the
+  same with the sizes the mesh has. Boundary nodes, fixed nodes, constraint edges and weirs stay. In Python,
+  `regular.finish(mesh, domain, size)` does what the viewer does after generation, and `regular.even_edge` only the shoreline.
+
+### Water too narrow for an element
+
+Each nest has the setting *leave out water narrower than (&times; h0)*, 0 (off) by default. With 1, inlets and channels narrower than one
+smallest element are not meshed, which avoids the strings of elements with every node on land that no smoothing can mend. The shoreline
+stays exact everywhere else: this does not smooth it. The domain's notes say how much was left out. Look at the domain before
+generating: a narrow channel that matters for the flow needs a smaller h0 there, or 0 here.
 
 ### Large domains, across 180 degrees, or round a pole
 
@@ -862,6 +887,7 @@ of a patch halo.
 | `direct_smooth` | One sparse solve over the free nodes, with a cap on how far nodes move and a quality guard | OceanMesh2D `direct_smoother_lur` |
 | `hill_climb_smooth` | Node by node, keeps only improvements | in the spirit of OceanMesh2D `ds=2` |
 | `area_change_smooth` | Reduces neighbour area change below the SMS limit | tri_mesh_repair |
+| `regularize` | Six neighbours at nearly every interior node: small patches tried another way, kept only where better (*Evening out the connections*) | new |
 
 The editing functions are `move_nodes`, `flip_edge`, `flip_around`, `delete_elements`, `add_node`,
 `add_element` and `renumber` (reverse Cuthill–McKee, as OceanMesh2D `msh.renum`).
@@ -970,7 +996,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
-tests/      python -m pytest -q   (490 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (503 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

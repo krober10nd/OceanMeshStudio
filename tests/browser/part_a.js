@@ -1,7 +1,7 @@
 // Part A: version under the logo, tab icons, element box closes, Space pans in a drawing tool, L toggles labels.
 module.exports = async (page, h) => {
   const ver = await page.$eval('#buildtxt', e => e.textContent);
-  h.ok(/^1\.5\.0 · /.test(ver), 'version and commit under the name: ' + ver);
+  h.ok(/^1\.7\.0 · /.test(ver), 'version and commit under the name: ' + ver);
   const icons = await page.$$eval('link[rel~="icon"], link[rel="apple-touch-icon"]', ls => ls.map(l => l.getAttribute('href')));
   h.ok(icons.includes('/favicon.ico') && icons.includes('/apple-touch-icon.png'), 'tab icons ' + icons.join(' '));
   const ico = await page.evaluate(async () => { const r = await fetch('/favicon.ico'); return [r.status, (await r.arrayBuffer()).byteLength]; });

@@ -1096,6 +1096,15 @@ def untangle(mesh: Mesh, max_iter: int = 30, rings: int = 1) -> OpResult:
     return _finish_move(mesh, P, moved, "untangle", {"inverted_left": int((_area2(P, t) <= 0).sum())})
 
 
+@planar_op
+def regularize(mesh: Mesh, rounds: int = 60, ratio=None, seed: int = 0, say=None) -> OpResult:
+    """Give interior nodes six neighbours nearly everywhere: many small trials at once (a node more or less, or a shake, then flips
+    and smoothing), each kept only where its surroundings come out better.  Boundary nodes, fixed nodes and constraint edges stay.
+    More rounds bring more, each less than the one before."""
+    from .regular import regularize_mesh
+    return regularize_mesh(mesh, rounds, ratio, seed, say)
+
+
 # ----------------------------------------------------------------------------- registry
 OPERATORS = {
     "untangle": (untangle, "Untangle inverted elements", {"max_iter": 30}),
@@ -1113,6 +1122,7 @@ OPERATORS = {
     "direct_smooth": (direct_smooth, "Direct smoother (implicit)", {"guard": True, "q_floor": 0.75, "max_move": 0.5}),
     "hill_climb_smooth": (hill_climb_smooth, "Hill-climbing smoother", {"passes": 6, "max_move": 0.5}),
     "area_change_smooth": (area_change_smooth, "Area-change smoother", {"change_limit": 0.5}),
+    "regularize": (regularize, "Even out the connections (six neighbours)", {"rounds": 60}),
 }
 
 

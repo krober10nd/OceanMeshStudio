@@ -6,3 +6,7 @@ their computer. The choice SHALL be kept for later sessions. The command line SH
 #### Scenario: Comparison
 - **WHEN** "Compare on this computer" is pressed
 - **THEN** the time with 1, 2, 4, ... cores is listed, with whether each mesh is the same, and how many cores are enough
+
+### Requirement: Readable map
+Mesh edges SHALL be light over dark fills. Labels of the latitude and longitude lines SHALL not be drawn over one another, under a panel, or
+over the values of elements.

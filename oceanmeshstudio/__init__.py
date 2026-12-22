@@ -35,7 +35,7 @@ from .rivers import flux_table, make_flow, node_shares, read_series, river_bound
 from .boundary import assign_boundary, boundary_path, delete_strings, fill_unlabelled, list_strings, make_bc
 from .meshops import bound_courant, extract, merge, remesh_patch
 
-__version__ = "1.5.0"
+__version__ = "1.7.0"
 
 _BUILD = None
 

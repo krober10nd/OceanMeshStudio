@@ -17,7 +17,7 @@ from . import parallel as par
 from .debuglog import cache_dir
 
 # seconds per node on the reference computer (2 cores): one iteration, the last steps, cleaning; and its trial
-REF = {"iteration": 4.2e-6, "final": 2.0e-5, "clean": 7.0e-5}
+REF = {"iteration": 4.2e-6, "final": 2.0e-5, "clean": 7.0e-5, "even": 2.4e-4}
 REF_TRIAL_S = 1.0
 KEEP = 12
 MIN_NODES = 2000                    # smaller runs say little about large ones
@@ -37,14 +37,14 @@ def _runs():
         return []
 
 
-def record(nodes, iterations, iter_s, final_s, clean_s=None):
+def record(nodes, iterations, iter_s, final_s, clean_s=None, even_s=None):
     """Remember a run: its nodes, its iterations and the seconds spent iterating, finishing and cleaning (None: not
     cleaned).  Never fails."""
     if nodes < MIN_NODES or iterations < 3:
         return
     try:
         runs = _runs() + [{"nodes": int(nodes), "iteration": iter_s / nodes / iterations, "final": final_s / nodes,
-                           "clean": None if clean_s is None else clean_s / nodes, "cores": par.cores(), "when": time.strftime("%Y-%m-%d %H:%M")}]
+                           "clean": None if clean_s is None else clean_s / nodes, "even": None if even_s is None else even_s / nodes, "cores": par.cores(), "when": time.strftime("%Y-%m-%d %H:%M")}]
         f = _file()
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(json.dumps(runs[-KEEP:]))
@@ -75,19 +75,21 @@ def rates(nodes=None):
     if runs:
         if nodes:
             runs = sorted(runs, key=lambda r: abs(np.log(r["nodes"] / nodes)))[:3]
-        k = min(2.0, trial() / REF_TRIAL_S) if not any(r.get("clean") for r in runs) else 1.0
+        k = min(2.0, trial() / REF_TRIAL_S) if not all(any(r.get(n) for r in runs) for n in ("clean", "even")) else 1.0
+        even = [r["even"] for r in runs if r.get("even")]
         clean = [r["clean"] for r in runs if r.get("clean")]
         return {"iteration": float(np.median([r["iteration"] for r in runs])), "final": float(np.median([r["final"] for r in runs])),
-                "clean": float(np.median(clean)) if clean else REF["clean"] * k}, True
+                "clean": float(np.median(clean)) if clean else REF["clean"] * k,
+                "even": float(np.median(even)) if even else REF["even"] * k}, True
     k = trial() / REF_TRIAL_S
     return {n: v * k for n, v in REF.items()}, False
 
 
-def estimate(nodes, iterations, clean=True):
+def estimate(nodes, iterations, clean=True, even=False):
     """{low, high, seconds, known}: how long generating about `nodes` nodes takes if every iteration is used.  The
     range is wider when nothing has been generated on this computer yet."""
     r, known = rates(nodes)
-    s = nodes * (iterations * r["iteration"] + r["final"] + (r["clean"] if clean else 0.0)) + 0.5
+    s = nodes * (iterations * r["iteration"] + r["final"] + (r["clean"] if clean else 0.0) + (r["even"] if even else 0.0)) + 0.5
     lo, hi = (0.8, 1.25) if known else (0.6, 1.7)
     return {"low": lo * s, "high": hi * s, "seconds": s, "known": known}
 
