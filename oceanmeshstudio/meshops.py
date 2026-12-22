@@ -151,10 +151,14 @@ class PolyRegion:
         return q
 
 
+PATCH_POINTS = 1.2       # (measured on 48 patches: 1.0 gave elements 6% too large, and in the worst patch 39% within 25% of the size; now 2% and 66%)
+
+
 def fill_region(region: PolyRegion, size, pfix, itmax=60, seed=0, bedges=None, clearance=1.05, oversample=4.0):
     """Small DistMesh: a triangulation of `region` with sizes size(P) whose fixed points pfix (the hole's
     boundary nodes) stay put.  Returns (points, triangles) with pfix first.  oversample: initial points per
-    node of an equilateral mesh of the sizes (1: element sizes follow size(P); the merge gap filler uses 4)."""
+    node of an equilateral mesh of the sizes (PATCH_POINTS: element sizes follow size(P), as points near the edge are left out; the merge
+    gap filler uses 4)."""
     rng = np.random.default_rng(seed)
     lo = np.r_[region.A, region.B].min(axis=0)
     hi = np.r_[region.A, region.B].max(axis=0)
@@ -279,7 +283,7 @@ def _weir_nodes(mesh: Mesh):
     return np.unique(np.concatenate(w)) if w else np.zeros(0, np.int64)
 
 
-def remesh_patch(mesh: Mesh, polygon_lonlat=None, elements=None, h=None, itmax=60, size_fn=None, oversample=1.0,
+def remesh_patch(mesh: Mesh, polygon_lonlat=None, elements=None, h=None, itmax=60, size_fn=None, oversample=PATCH_POINTS,
                  labels=True) -> OpResult:
     """Replace the elements inside a polygon (or the given elements) by a new mesh with size h (metres;
     None: the sizes of the elements removed, interpolated), joined to the rest edge to edge.  size_fn: element
@@ -591,7 +595,7 @@ def patch(mesh: Mesh, polygon_lonlat, mode="both", size=None, size_fn=None, doma
     miss = None
     for attempt in range(4):
         p, t = fill_region(region, sz, pfix, itmax=itmax, bedges=pairs if len(pairs) else None, seed=attempt,
-                           clearance=1.05 + 0.25 * attempt, oversample=1.0)
+                           clearance=1.05 + 0.25 * attempt, oversample=PATCH_POINTS)
         miss = _missing_edges(t, pairs.tolist()) if len(pairs) else 0
         if not miss and len(t):
             break

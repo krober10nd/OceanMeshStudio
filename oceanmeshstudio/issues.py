@@ -221,7 +221,7 @@ def find_issues(mesh: Mesh, thresholds: Thresholds | None = None, **overrides) -
     m, n = mesh.n_elems, mesh.n_nodes
     if m == 0:
         return rep
-    A = mesh.signed_area()
+    A = Q.signed_area(mesh)
     nbr = mesh.neighbors
     bnode = mesh.boundary_nodes
     val = mesh.valence

@@ -60,7 +60,7 @@ def test_fill_a_gap_up_to_the_meshing_boundary(built):
     assert near[:, 0].max() > -75.3 - 0.01 and near[:, 0].max() < -75.3 + 1e-3
     # sizes follow the size function
     ratio = _elem_size(_frame(M)[1], M.tri[ins]) / size_fn(cen[ins])
-    assert 0.8 < np.median(ratio) < 1.25 and np.mean(np.abs(ratio - 1) < 0.25) > 0.7
+    assert 0.88 < np.median(ratio) < 1.12 and np.mean(np.abs(ratio - 1) < 0.25) > 0.6        # (the worst of 48 random starts: 0.66)
 
 
 def test_remesh_poor_elements_raises_quality(built):

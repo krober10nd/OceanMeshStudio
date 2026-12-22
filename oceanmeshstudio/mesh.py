@@ -419,6 +419,15 @@ class Mesh:
         plane = self.plane()
         return self._cached("P", lambda: par.rows(lambda s: plane.forward(self.xy[s, 0], self.xy[s, 1]), self.n_nodes))
 
+    def on_sphere(self):
+        """Nodes of a geographic mesh as places in space (metres from the middle of the Earth): flat maps stretch large elements far
+        from their middle, and by how much depends on the rest of the mesh."""
+        def one(s):
+            lon, lat = np.radians(self.xy[s, 0]), np.radians(self.xy[s, 1])
+            c = np.cos(lat)
+            return EARTH_RADIUS * np.c_[c * np.cos(lon), c * np.sin(lon), np.sin(lat)]
+        return self._cached("sphere", lambda: par.rows(one, self.n_nodes))
+
     def plane(self):
         """The projection P() uses for a geographic mesh."""
         return self._cached("plane", lambda: plane_for(self.xy))

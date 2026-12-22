@@ -1,7 +1,8 @@
 """Vectorized element and node quality measures.
 
-All functions take a `Mesh`.  Lengths and areas are in metres for geographic meshes (on a conformal
-plane, corrected by the projection's scale factor) and in the mesh's own units otherwise.
+All functions take a `Mesh`.  Elements of a geographic mesh are measured on the sphere itself (the flat triangle between their
+corners), in metres, so an element's numbers do not depend on the rest of the mesh; others in the mesh's own units, or in metres
+with the projection's scale factor.
 
 Author: Keith Roberts.
 """
@@ -25,9 +26,41 @@ def planar_scale(mesh: Mesh):
     return (mesh.plane() if mesh.geographic else mesh.projection).scale(mesh.P())
 
 
+def _cross(u, w):
+    return (u[:, 1] * w[:, 2] - u[:, 2] * w[:, 1], u[:, 2] * w[:, 0] - u[:, 0] * w[:, 2], u[:, 0] * w[:, 1] - u[:, 1] * w[:, 0])
+
+
+def _corners(X, t):
+    return X.take(t[:, 0], axis=0), X.take(t[:, 1], axis=0), X.take(t[:, 2], axis=0)
+
+
+def _sphere_area2(a, b, c):
+    """Twice the area of triangles in space, negative where they are seen turned over from outside."""
+    n = _cross(b - a, c - a)
+    up = n[0] * a[:, 0] + n[1] * a[:, 1] + n[2] * a[:, 2]
+    return np.copysign(np.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2), up)
+
+
+@_unbroken
+def signed_area(mesh: Mesh):
+    """Element areas, negative for inverted ones: square metres on the sphere for a geographic mesh, else in the mesh's plane."""
+    if not mesh.geographic:
+        return mesh.signed_area()
+    X = mesh.on_sphere()
+    return par.rows(lambda s: 0.5 * _sphere_area2(*_corners(X, mesh.tri[s])), mesh.n_elems)
+
+
 @_unbroken
 def element_quality(mesh: Mesh, P=None):
     """4 sqrt(3) A / (l1^2 + l2^2 + l3^2): 1 for an equilateral element, <= 0 for an inverted one."""
+    if P is None and mesh.geographic:
+        X = mesh.on_sphere()
+
+        def ball(s):
+            a, b, c = _corners(X, mesh.tri[s])
+            l2 = ((b - a) ** 2).sum(1) + ((c - b) ** 2).sum(1) + ((a - c) ** 2).sum(1)
+            return 2.0 * math.sqrt(3.0) * _sphere_area2(a, b, c) / np.maximum(l2, 1e-300)
+        return par.rows(ball, mesh.n_elems)
     P = mesh.P() if P is None else P
 
     def one(s):
@@ -42,6 +75,15 @@ def element_quality(mesh: Mesh, P=None):
 @_unbroken
 def element_angles(mesh: Mesh, P=None):
     """(m, 3) interior angles in degrees; column k is the angle at vertex k."""
+    if P is None and mesh.geographic:
+        X = mesh.on_sphere()
+
+        def ball(s):
+            v = _corners(X, mesh.tri[s])
+            n = _cross(v[1] - v[0], v[2] - v[0])
+            area2 = np.sqrt(n[0] ** 2 + n[1] ** 2 + n[2] ** 2)
+            return np.stack([np.degrees(np.arctan2(area2, ((v[(k + 1) % 3] - v[k]) * (v[(k + 2) % 3] - v[k])).sum(1))) for k in range(3)], axis=1)
+        return par.rows(ball, mesh.n_elems)
     P = mesh.P() if P is None else P
 
     def one(s):
@@ -59,6 +101,8 @@ def element_angles(mesh: Mesh, P=None):
 @_unbroken
 def element_area(mesh: Mesh):
     """Unsigned element area (square metres for geographic meshes)."""
+    if mesh.geographic:
+        return np.abs(signed_area(mesh))
     A = np.abs(mesh.signed_area())
     k = planar_scale(mesh)
     if not np.all(k == 1):
@@ -69,7 +113,7 @@ def element_area(mesh: Mesh):
 @_unbroken
 def pair_area_change(mesh: Mesh, A=None):
     """(m, 3) area change with each edge neighbour, (larger - smaller) / larger (SMS 'element area change')."""
-    A = np.abs(mesh.signed_area()) if A is None else A
+    A = np.abs(signed_area(mesh)) if A is None else A
     nbr = mesh.neighbors
 
     def one(s):

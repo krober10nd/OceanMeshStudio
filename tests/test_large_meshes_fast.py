@@ -85,8 +85,8 @@ def test_a_file_comes_back_with_its_boundaries(tmp_path):
     IO.write_fort14(tmp_path / "a.14", m)
     a = IO.read_fort14(tmp_path / "a.14")
     text = (tmp_path / "a.14").read_text().replace("\n", "\r\n")
-    (tmp_path / "b.14").write_text(text, newline="")
-    (tmp_path / "c.14").write_text(text.replace("\r\n", " \n").replace("1 ", "1e0 ", 1), newline="")
+    (tmp_path / "b.14").write_bytes(text.encode())
+    (tmp_path / "c.14").write_bytes(text.replace("\r\n", " \n").replace("1 ", "1e0 ", 1).encode())
     for b in (IO.read_fort14(tmp_path / "b.14"), a):
         assert np.array_equal(b.tri, m.tri) and np.allclose(b.xy, m.xy, atol=6e-11) and b.title == m.title
         assert [(q.kind, q.ibtype, q.nodes.tolist()) for q in b.boundaries] == [(q.kind, q.ibtype, q.nodes.tolist()) for q in m.boundaries]
