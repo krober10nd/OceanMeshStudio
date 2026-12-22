@@ -106,3 +106,21 @@ def test_large_layer_selects_points_beyond_the_view_limit():
     assert st.vector_select({"id": lid, "polygon": box(-81, 37, -69, 39)})["selected"] == 200_000
     r = st.vector_edit({"id": lid, "op": "move_selection", **shift(0.01)})
     assert r["ok"] and r["crossings"] == []
+
+
+def test_a_drawn_outline_keeps_its_layer_when_shaped_again():
+    from oceanmeshstudio.crs import lonlat_to_merc
+    from oceanmeshstudio.gui.server import State
+    st = State(None, None)
+    ring = lambda x1: lonlat_to_merc(np.array([-75, x1, x1, -75.0]), np.array([38, 38, 38.5, 38.5])).tolist()
+    r = st.layer_from_polygon({"coords": ring(-74.5), "role": "domain", "name": "bay"})
+    i = r["id"]
+    first = np.array(st.layers[i].parts[0])
+    a = st.vector_edit({"id": i, "op": "outline", "part": 0, "coords": ring(-74.2)})
+    L = st.layers[i]
+    assert a["ok"] and a["info"]["geom"] == 1 and a["info"]["name"] == "bay" and not getattr(L, "edited", False)
+    assert L.closed == [True] and len(L.parts[0]) == 5 and np.isclose(L.parts[0][:, 0].max(), -74.2) and np.allclose(L.parts[0][0], L.parts[0][-1])
+    assert a["info"]["merc_bbox"][2] > r["merc_bbox"][2]
+    assert not st.vector_edit({"id": i, "op": "outline", "part": 0, "coords": ring(-74.2)[:2]})["ok"]
+    u = st.vector_edit({"id": i, "op": "undo", "outline": True})
+    assert u["info"]["geom"] == 0 and np.array_equal(st.layers[i].parts[0], first) and u["info"]["name"] == "bay"

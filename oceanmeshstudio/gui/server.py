@@ -2802,6 +2802,12 @@ class State:
                     pieces = []
                 elif op == "replace":                # the part by these open lines (longitude/latitude)
                     pieces = [(np.asarray(p, float)[:, :2], False) for p in req.get("pieces") or [] if len(p) > 1]
+                elif op == "outline":                # a drawn outline given a new shape (a ring in map coordinates)
+                    c = np.asarray(req.get("coords") or [], float).reshape(-1, 2)
+                    if len(c) < 3 or not np.isfinite(c).all():
+                        return {"ok": False, "message": "An outline needs at least three corners."}
+                    ll = merc_to_lonlat(c[:, 0], c[:, 1])
+                    pieces = [(np.vstack([ll, ll[:1]]), True)]
                 elif op == "delete_range":
                     j = int(req["index2"])
                     if rep:
@@ -2847,9 +2853,13 @@ class State:
             if op != "move_selection":
                 L._selection = {}                          # indexes change with every other edit
             feeds = self._layer_feeds(L)
+            self._pack_lines(L, L.info)
+            if (op == "outline" or req.get("outline")) and not L.info.get("path") and not getattr(L, "edited", False):
+                for key in ("_vcheck", "_part_boxes"):     # drawn here and shaped again: still just a drawn outline
+                    L.__dict__.pop(key, None)
+                return {"ok": True, "info": L.info, "undo": len(hist), "message": note, "stale": sorted(feeds), "selected": 0, "crossings": None}
             L.edited = True
             L.saved_edits = False
-            self._pack_lines(L, L.info)
             if "(edited)" not in L.info["name"]:
                 L.info["name"] += " (edited)"
             L.info["edited"] = True

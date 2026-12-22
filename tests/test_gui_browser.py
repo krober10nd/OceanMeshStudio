@@ -394,3 +394,7 @@ def test_nest_options_without_an_elevation_model():
     st = _constraint_state()
     st._register_layer(_dem())
     run_part("nest_options", st)
+
+
+def test_shape_editing(tmp_path):
+    run_part("shape_edit", _constraint_state(), {"PROJ": str(tmp_path / "p.om2c")})

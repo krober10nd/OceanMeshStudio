@@ -60,7 +60,7 @@ commit per part.
 - [ ] G6 The rest of 5.3, once known (the list breaks off at "Consider replaci")
 
 ## H. Boxes and polygons
-- [ ] H1 Insert and delete vertices; box to polygon; resize that keeps the rectangle; lock; undo; projects
+- [x] H1 Insert and delete vertices; box to polygon; resize that keeps the rectangle; lock; undo; projects
 
 ## I. Nest transitions
 - [ ] I1 Blending region and contours; size along a line; growth-rate flag

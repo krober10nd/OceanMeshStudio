@@ -8,7 +8,7 @@ module.exports = async (page, h) => {
   await page.evaluate(() => { openSection('b-nests'); document.querySelector('.wfix').click(); });
   await page.waitForFunction(() => S.weirFix && document.querySelector('.wapply'), null, { timeout: 5000 });
   h.ok(await page.evaluate(() => S.weirFix.keep.length === 2 && [...S.layerGL.values()].find(L => L.info.name === 'one').info.parts === 1), 'the fix is shown, nothing is changed yet');
-  await page.click('.wapply'); await page.waitForFunction(() => [...S.layerGL.values()].some(L => /^one/.test(L.info.name) && L.info.parts === 2), null, { timeout: 5000 });
+  await page.click('.wapply'); await page.waitForFunction(() => [...S.layerGL.values()].some(L => /^one/.test(L.info.name) && L.info.parts === 2) && !S.build.domain, null, { timeout: 5000 });
   h.ok(await page.evaluate(() => !S.build.domain), 'applied: the weir is two pieces and the domain is out of date');
   await page.evaluate(() => buildDomain()); await h.idle();
   await page.evaluate(() => buildEdgefx()); await h.idle();

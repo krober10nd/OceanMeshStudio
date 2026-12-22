@@ -106,6 +106,7 @@
   .gsub { font-size:10.5px; color:#7a7a7a; padding:3px 8px 1px 14px; text-transform:uppercase; letter-spacing:.04em; }
   #shapecard { position:absolute; bottom:34px; left:50%; transform:translateX(-50%); z-index:30; background:rgba(255,255,255,0.97); border:1px solid #cfd6dd; border-radius:6px; box-shadow:0 2px 10px rgba(0,0,0,.18); padding:7px 10px; font-size:12px; width:380px; }
   #shapecard .row { margin:3px 0; } #shapecard input[type=range] { flex:1; }
+  button.ic.on { background:#1f5f8b; color:#fff; border-color:#1f5f8b; }
   #shapecard .tiltv { font-weight:bold; min-width:52px; display:inline-block; text-align:right; }
   .flash { animation: flash 1.8s ease-out; }
   @keyframes flash { 0% { background:#ffe08a; box-shadow:0 0 0 3px #ffd24d; } 70% { background:#fff3cf; box-shadow:0 0 0 2px rgba(255,210,77,.4); } 100% { box-shadow:none; } }
@@ -222,6 +223,7 @@
   #banner { position:absolute; left:50%; bottom:10px; transform:translateX(-50%); background:#fff3f2; border:1px solid var(--err); color:var(--err); padding:4px 10px; font-weight:bold; display:none; cursor:pointer; z-index:4; }
   #toast .toastrep { margin-left:8px; background:#fff; color:#b3261e; border:0; border-radius:3px; padding:2px 8px; cursor:pointer; font-weight:bold; }
   #toast { position:absolute; left:50%; bottom:52px; transform:translateX(-50%); max-width:70%; padding:8px 14px; border-radius:4px; background:#1d1d1b; color:#fff; display:none; z-index:7; box-shadow:0 2px 8px rgba(0,0,0,.25); }
+  body:has(#shapecard[style*="block"]) #toast { z-index:31; bottom:auto; top:52px; }
   #toast.err { background:#b3261e; } #toast.ok { background:#1a7f37; }
   #attrib { position:absolute; left:6px; bottom:4px; font-size:10px; color:#333; background:rgba(255,255,255,.7); padding:1px 4px; }
   #empty { position:absolute; left:50%; top:40%; transform:translate(-50%,-50%); background:rgba(255,255,255,.92); border:1px solid var(--line); padding:14px 18px; display:none; text-align:center; z-index:2; }
@@ -1339,7 +1341,7 @@ async function removeLayer(id, ask = true) {
   if (S.demOff) S.demOff.delete(+id);
   if (S.curLayer === id) S.curLayer = null;
   if (S.hlInput != null && +S.hlInput === +id) S.hlInput = null;
-  if (S.shapes) delete S.shapes[id];
+  if (S.shapes) { delete S.shapes[id]; delete S.shapePrev[id]; S.locked.delete(+id); }
   if (S.recipe) S.recipe.inputs = (S.recipe.inputs || []).map((x, k) => +x.id === +id ? { ...x, id: -1000 - k, removed: true } : x), keepRecipe();   // the record keeps its name only
   dropLayer(id);
   if (feeds || dropped) staleDomain();
@@ -1614,6 +1616,7 @@ async function loadEditParts() {
 }
 function startVectorEdit(id) {
   if (S.drawing || S.shape) { toast("Finish the drawing first.", "err"); return; }
+  if (S.locked.has(+id)) { toast("This outline is locked: unlock it on its nest's card first.", ""); flashLock(); return; }
   setMode(null); if (S.measure) setMeasure(false);
   S.vedit = { id, parts: [], nsel: 0 }; post("/api/vector/select", { id, clear: true }).then(loadEditParts); renderLayerList(); veditHint();
   toast("Drag a point to move it, or a box round several to move them together. Hold Space to pan; Esc stops.", "ok");
@@ -2642,7 +2645,8 @@ mapEl.addEventListener("mousedown", (e) => {
   if (S.spacePan) { e.preventDefault(); drag = { sx, sy, cx: S.cx, cy: S.cy, moved: false, spacePan: true }; mapEl.classList.add("grabbing"); return; }
   if (e.button === 0) { const h = nestHit(sx, sy); if (h) { e.preventDefault(); S.nestDrag = h; drag = { nestDrag: true, sx, sy, moved: false }; redrawOverlay(); return; } }
   if (S.drawing && S.drawing.kind === "box") { S.drawing.pts = [m, m]; drag = { box: true }; return; }
-  if (S.shape) { const h = shapeHit(sx, sy); if (h) { S.shapeDrag = { h, sx, sy, moved: false }; drag = { shape: true }; return; } }
+  if (S.shape && e.button === 0) { const d = shapeDown(sx, sy, m, e); if (d) { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); S.shapeDrag = d; drag = { shape: true }; redrawOverlay(); return; } }
+  else if (e.button === 0 && S.locked.size && S.stage === 1 && !S.drawing && !S.vedit && !S.cedit && onLockedOutline(sx, sy)) flashLock();
   if (S.cedit && !S.drawing && e.button === 0) { const u = csMouseDown(sx, sy, m); if (u === "drag") { drag = { cedit: true }; return; } if (u) { drag = { cclick: true }; return; } }
   if (S.vedit && !S.drawing && e.button === 0 && S.vedit.tool === "range") { const h = vHit(sx, sy);
     if (h) { e.preventDefault(); const f = S.vedit.first;
@@ -2672,7 +2676,9 @@ window.addEventListener("mousemove", (e) => {
     $("stat").textContent = (ll ? `lon ${ll[0].toFixed(5)}  lat ${ll[1].toFixed(5)}` : "") + `  zoom ${S.zoom.toFixed(1)}`;
   }
   if (S.drawing && S.drawing.kind === "poly") { S.drawing.hover = m; redrawOverlay(); }
-  if (S.shape && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = shapeHit(sx, sy); mapEl.style.cursor = h ? (h.kind === "rotate" ? "grab" : h.kind === "edge" ? "pointer" : "move") : "default"; }
+  if (S.shape && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = shapeHit(sx, sy), side = h ? null : shapeSideHit(sx, sy), sh = S.shape;
+    mapEl.style.cursor = sh.locked ? (h || side ? "not-allowed" : "default") : h ? (h.kind === "rotate" ? "grab" : h.kind === "edge" ? "pointer" : "move") : side ? (sh.adding ? "copy" : "move") : "default";
+    const gh = sh.adding && side && !sh.locked ? side.m : null; if (gh || S.shapeGhost) { S.shapeGhost = gh; redrawOverlay(); } }
   if (S.measure && !drag && !S.measure.done) { S.measure.hover = m; redrawOverlay(); }
   if (S.bcDel && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) bcDelHover(m);
   if (S.bcPick && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) bcHover(m, e.shiftKey);
@@ -2724,10 +2730,12 @@ window.addEventListener("mouseup", (e) => {
     return; }
   if (drag.shape) {
     const d = S.shapeDrag, sh = S.shape; S.shapeDrag = null; drag = null;
+    if (d && sh && d.added) { sh.adding = false; shapeStep(); return; }
+    if (d && sh && !d.moved && d.alt && d.h.kind === "corner" && !sh.box) { deleteCorner(d.h.i); return; }
     if (d && sh && !d.moved && d.h.kind === "edge") {        // a click on an edge handle: arc <-> straight
       const i = d.h.i; sh.bulge[i] = Math.abs(sh.bulge[i] || 0) > 1e-4 ? 0 : 0.2; sh.sel = i;
     } else if (d && sh && d.h.kind === "edge") sh.sel = d.h.i;
-    renderShapeCard(); redrawOverlay(); return;
+    shapeStep(); return;
   }
   if (drag.node) { const d = S.dragNode; S.dragNode = null; drag = null; if (d && (Math.abs(sx - d.sx) + Math.abs(sy - d.sy) > 2)) sendMove(d.want); else redraw(); return; }
   if (!drag.moved && mapEl.contains(e.target)) {
@@ -2746,6 +2754,9 @@ window.addEventListener("mouseup", (e) => {
 });
 mapEl.addEventListener("contextmenu", (e) => { if (S.drawing && S.drawing.kind === "poly") { e.preventDefault(); finishPoly(); } });
 mapEl.addEventListener("dblclick", (e) => {
+  if (S.shape && !S.shape.locked) { const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
+    if (shapeHit(sx, sy)) { e.preventDefault(); return; }
+    const side = shapeSideHit(sx, sy); if (side) { e.preventDefault(); insertCorner(side); shapeStep(); return; } }
   if (S.vedit && S.vedit.tool === "add") { e.preventDefault(); return; }
   if (S.vedit && !S.drawing) { const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     const h = vSegHit(sx, sy); if (h && !vHit(sx, sy, 4)) { e.preventDefault(); const m = toMerc(sx, sy); vectorEdit({ op: "insert", part: h.part, index: h.index, x: m[0], y: m[1] }); return; } }
@@ -2812,6 +2823,8 @@ window.addEventListener("keydown", (e) => {
     const d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key]; vNudge(d[0], d[1]); return; }
   if (S.vedit && S.vedit.nsel && !S.drawing && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); vectorEdit({ op: "delete_selection" }); return; }
   if (S.cedit && e.key === "Escape" && !(S.drawing && S.drawing.pts && S.drawing.pts.length)) { e.preventDefault(); stopCsEdit(); return; }
+  if (S.shape && mod && (key === "z" || key === "y")) { e.preventDefault(); shapeUndo(key === "y" || e.shiftKey ? 1 : -1); return; }
+  if (S.shape && (e.key === "Delete" || e.key === "Backspace") && S.shape.corner !== null) { e.preventDefault(); deleteCorner(S.shape.corner); return; }
   if (S.cedit && mod && key === "z") { e.preventDefault(); csUndo(e.shiftKey); return; }
   if (S.vedit && mod && key === "z" && !e.shiftKey) { e.preventDefault(); vectorEdit({ op: "undo" }); return; }
   if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); if (!$("redo").disabled) $("redo").click(); return; }
@@ -3337,8 +3350,8 @@ S.genDir = null; let genTimer = null;
 function genName() { return $("gname").value.trim() || (S.project ? S.project.split(/[\\/]/).pop().replace(/\.om2c$/, "") : "mesh"); }
 function genFolder() { return S.genDir || (S.project ? S.project.replace(/[\\/][^\\/]*$/, "") : null) || lastDir("mesh"); }
 function scheduleGenTime() { clearTimeout(genTimer); genTimer = setTimeout(genTime, 250); }
-async function genTime() {
-  if (!$("b-gen").open || S.build.running) return;
+async function genTime(always) {        // always: also while the step is folded, so that it is right when it opens
+  if ((always !== true && !$("b-gen").open) || S.build.running) return;
   $("gname").placeholder = S.project ? genName() : "mesh";
   let r; try { r = await post("/api/build/time", { name: genName(), folder: genFolder(), itmax: +$("gitmax").value || 100, clean: $("gclean").checked }); } catch (e) { return; }
   S.nameError = r.name_error || null;
@@ -4045,7 +4058,7 @@ function renderNests() {
         <label>drop polygons under (km&sup2;)</label><input type="number" class="ma" value="${n.min_area}" placeholder="(4 h0)&sup2;" step="any">
       </div>
       <div class="smo" style="display:${n.outline !== "extent" && n.outline !== undefined ? "block" : "none"}">
-        <div class="row"><button class="ic smt" title="Smooth and resample this nest's outline">&#12316; smooth outline&hellip;</button>${S.shapes[n.outline] ? `<button class="ic rsh" title="Turn the box, move corners, bow edges into arcs">&#10227; reshape&hellip;</button>` : ""}</div>
+        <div class="row"><button class="ic smt" ${S.locked.has(+n.outline) ? "disabled" : ""} title="Smooth and resample this nest's outline">&#12316; smooth outline&hellip;</button>${shapeOf(n.outline) ? `<button class="ic rsh" ${S.locked.has(+n.outline) ? "disabled" : ""} title="Move, resize or turn it, add and delete corners, bow edges into arcs">&#10227; reshape&hellip;</button>${(S.shapePrev[n.outline] || []).length ? `<button class="ic rshu" ${S.locked.has(+n.outline) ? "disabled" : ""} title="Undo the last reshape of this outline">&#8630;</button>` : ""}` : ""}<button class="ic lck ${S.locked.has(+n.outline) ? "on" : ""}" title="${S.locked.has(+n.outline) ? "Locked: the outline cannot be moved, resized or edited. Click to unlock" : "Lock the outline, so that it cannot be moved, resized or edited by accident"}">${LOCK_SVG(S.locked.has(+n.outline))} ${S.locked.has(+n.outline) ? "locked" : "lock"}</button></div>
         <div class="smbox" style="display:${S.smoothFor === k ? "block" : "none"};background:#f6f8fa;border-radius:4px;padding:4px 6px;margin:2px 0">
           <div class="row">how <select class="smm"><option value="spline">smooth curve through the corners</option><option value="chaikin">cut the corners (for dense outlines)</option><option value="none">only resample</option></select></div>
           <div class="row smit">passes <input type="range" class="smi" min="1" max="7" value="3" style="width:90px"> <span class="smiv">3</span></div>
@@ -4083,6 +4096,8 @@ function renderNests() {
     };
     if (S.smoothFor === k) { const L = S.layerGL.get(n.outline); if (L && L.info.vertices > 400) q(".smm").value = "chaikin"; setTimeout(smPreview, 0); }
     if (q(".rsh")) q(".rsh").onclick = () => { const L = S.layerGL.get(+n.outline); if (L && L.info.merc_bbox) fitTo(L.info.merc_bbox); reshapeOutline(n.outline); };
+    if (q(".rshu")) q(".rshu").onclick = () => undoReshape(n.outline);
+    q(".lck").onclick = () => setLocked(n.outline, !S.locked.has(+n.outline));
     q(".smt").onclick = () => { S.smoothFor = S.smoothFor === k ? null : k; if (S.smoothFor === null) { S.smoothPreview = null; redrawOverlay(); } renderNests(); };
     for (const c of [".smm", ".smi", ".sms"]) q(c).oninput = smPreview;
     q(".smc").onclick = () => { S.smoothFor = null; S.smoothPreview = null; renderNests(); redrawOverlay(); };
@@ -5015,7 +5030,7 @@ function buildRequest() {
 // what a page reload needs to know which results are still those of the settings: sent with every build
 function pageState(built) {
   const layers = {}; for (const [id, L] of S.layerGL) if (!L.info.generated) layers[id] = { role: L.role, ...inputParams(L) };
-  return { nests: JSON.parse(JSON.stringify(S.nests)), cur: S.curNest, layers, forms: Object.fromEntries(["nblend", "nbw", "nbp"].map(k => [k, $(k).value])), invert: $("ninvert").checked, built };
+  return { nests: JSON.parse(JSON.stringify(S.nests)), cur: S.curNest, layers, forms: Object.fromEntries(["nblend", "nbw", "nbp"].map(k => [k, $(k).value])), invert: $("ninvert").checked, built, shapes: S.shapes, locked: [...S.locked] };
 }
 function keepRecipe() { post("/api/build/recipe", { recipe: S.recipe }).catch(() => {}); }    // the mesh's own settings, for a page reload
 async function restoreBuild() {
@@ -5025,6 +5040,7 @@ async function restoreBuild() {
   for (const n of S.nests) { for (const i of n.shorelines || []) S.shoreSeen.add(+i); for (const i of n.constraints || []) S.consSeen.add(+i); }
   S.built = { domain: p.built.domain, efx: r.efx ? p.built.efx : null, con: null }; S.everBuilt = { domain: true, efx: !!p.built.efx };
   if (r.recipe && S.meta.has_mesh) S.recipe = r.recipe;
+  S.shapes = p.shapes || {}; S.locked = new Set((p.locked || []).filter(i => S.layerGL.has(+i)).map(Number));
   setWeirs(r); $("nblend").onchange(); renderNests(); renderEfxNestSelect(); afterLayersChanged(); syncBuild(true); renderWeirs(); await refreshConstraintSets(); updateButtons();
 }
 async function buildDomain() {
@@ -5101,7 +5117,7 @@ async function pollJob() {
   $("st4").classList.add("done"); $("st4s").textContent = `${S.meta.nodes.toLocaleString()} nodes`;
   toast((res.stopped === "cleaning" ? "Stopped while cleaning" : res.stopped ? `Stopped after iteration ${res.iterations}` : "Mesh generated") + `: ${S.meta.nodes.toLocaleString()} nodes, ${S.meta.elements.toLocaleString()} elements` + (res.saved ? `; saved as ${res.path.split(/[\\/]/).pop()}` : ""), "ok");
   logLine(res.message || "Mesh generated.");
-  openSection("b-next");
+  openSection("b-next"); genTime(true);
 }
 async function loadBcLayers(layers) {
   if (!layers) { const r = await post("/api/bc_layers", {}); layers = r.layers || []; }
@@ -5183,49 +5199,123 @@ function shapeHandles(sh) {
 }
 function startShapeEdit(sh) {
   sh.bulge = sh.bulge || new Array(sh.box ? 4 : sh.pts.length).fill(0);
-  sh.sel = sh.sel ?? null;
+  sh.sel = sh.sel ?? null; sh.corner = null; sh.adding = false; sh.hist = [shapeState(sh)]; sh.at = 0;
   S.shape = sh; renderShapeCard(); redrawOverlay();
 }
 function shapeTiltDeg(sh) { let a = sh.angle / DEG; a = ((a + 180) % 360 + 360) % 360 - 180; return Math.round(a * 10) / 10; }
 function renderShapeCard() {
-  const sh = S.shape, box = $("shapecard");
+  const sh = S.shape, box = $("shapecard"), lk = sh && sh.locked ? "disabled" : "";
   if (!sh) { box.style.display = "none"; $("empty").style.display = S.meta && (S.meta.has_mesh || S.layerGL.size) ? "none" : "block"; return; }
   box.style.display = "block"; $("empty").style.display = "none";
   const e = sh.sel, b = e === null ? 0 : (sh.bulge[e] || 0);
   const arcs = sh.bulge.filter(v => Math.abs(v) > 1e-4).length;
-  box.innerHTML = `<div class="row" style="justify-content:space-between"><b>${sh.reshape ? "Reshape" : "Shape"} the nest outline</b><span class="small">${sh.box ? "box" : sh.pts.length + " corners"}${arcs ? ` &middot; ${arcs} arc${arcs > 1 ? "s" : ""}` : ""}</span></div>
-    ${sh.box ? `<div class="row">tilt <input type="range" id="shtilt" min="-90" max="90" step="0.5" value="${shapeTiltDeg(sh)}"><input type="number" id="shtiltn" step="0.5" style="width:62px" value="${shapeTiltDeg(sh)}">&deg;</div>` : ""}
-    <div class="small">${sh.box ? "Drag the round handle above the box to turn it (Shift: 15&deg; steps), a corner to resize it. " : "Drag a corner to move it. "}Click an edge's middle handle to bow it outwards as an arc; drag it to set the curvature.</div>
-    ${e !== null ? `<div class="row">edge ${e + 1} <input type="range" id="shbulge" min="-50" max="50" step="1" value="${Math.round(b * 100)}"><span class="tiltv" id="shbv">${Math.abs(b) < 1e-4 ? "straight" : (b > 0 ? "out " : "in ") + Math.round(Math.abs(b) * 100) + "%"}</span><button class="ic" id="shstr" title="Make this edge straight">straight</button></div>` : ""}
-    <div class="row"><button id="shall" ${arcs ? "" : "disabled"} title="Make every edge straight">Straighten all</button><span style="flex:1"></span><button id="shcancel" title="Esc">Cancel</button><button class="primary" id="shok" title="Enter">${sh.reshape ? "Use this outline" : "Create nest"}</button></div>`;
+  box.innerHTML = `<div class="row" style="justify-content:space-between"><b>${sh.reshape ? "Reshape" : "Shape"} the nest outline</b><span class="small">${sh.box ? "box" : sh.pts.length + " corners"}${arcs ? ` &middot; ${arcs} arc${arcs > 1 ? "s" : ""}` : ""} <button class="ic ${sh.locked ? "on" : ""}" id="shlock" title="${sh.locked ? "Locked: it cannot be moved or changed. Click to unlock" : "Lock it, so that it cannot be moved or changed by accident"}">${LOCK_SVG(sh.locked)} ${sh.locked ? "Unlock" : "Lock"}</button></span></div>
+    <div class="row"><button class="ic ${sh.adding ? "on" : ""}" id="shadd" ${lk} title="Then press on a side, and drag to place the corner. A double-click on a side adds one too">+ Add corner</button><button class="ic" id="shdel" ${lk || (sh.corner === null ? "disabled" : "")} title="Delete the chosen corner (Delete); Alt+click a polygon's corner does the same">Delete corner</button><span style="flex:1"></span><button class="ic" id="shundo" ${lk || (sh.at > 0 ? "" : "disabled")} title="Undo (Ctrl+Z)">&#8630;</button><button class="ic" id="shredo" ${lk || (sh.at < sh.hist.length - 1 ? "" : "disabled")} title="Redo (Ctrl+Y)">&#8631;</button></div>
+    ${sh.box ? `<div class="row">tilt <input type="range" id="shtilt" ${lk} min="-90" max="90" step="0.5" value="${shapeTiltDeg(sh)}"><input type="number" id="shtiltn" ${lk} step="0.5" style="width:62px" value="${shapeTiltDeg(sh)}">&deg;</div>` : ""}
+    <div class="small">${sh.locked ? "Locked: dragging pans the map. Unlock it to change it." : `${sh.box ? "Drag the round handle above the box to turn it (Shift: 15&deg; steps), a corner to resize it (Alt: that corner alone, making it a polygon)" : "Drag a corner to move it"}, or a side to move the whole outline. Double-click a side to add a corner. Click an edge's middle handle to bow it outwards as an arc; drag it to set the curvature.`}</div>
+    ${e !== null ? `<div class="row">edge ${e + 1} <input type="range" id="shbulge" ${lk} min="-50" max="50" step="1" value="${Math.round(b * 100)}"><span class="tiltv" id="shbv">${Math.abs(b) < 1e-4 ? "straight" : (b > 0 ? "out " : "in ") + Math.round(Math.abs(b) * 100) + "%"}</span><button class="ic" id="shstr" ${lk} title="Make this edge straight">straight</button></div>` : ""}
+    <div class="row"><button id="shall" ${lk || (arcs ? "" : "disabled")} title="Make every edge straight">Straighten all</button><span style="flex:1"></span><button id="shcancel" title="Esc">Cancel</button><button class="primary" id="shok" title="Enter">${sh.reshape ? "Use this outline" : "Create nest"}</button></div>`;
   const tilt = (v) => { sh.angle = (+v || 0) * DEG; if ($("shtilt")) $("shtilt").value = shapeTiltDeg(sh); if ($("shtiltn")) $("shtiltn").value = shapeTiltDeg(sh); redrawOverlay(); };
-  if ($("shtilt")) { $("shtilt").oninput = (ev) => tilt(ev.target.value); $("shtiltn").onchange = (ev) => tilt(ev.target.value); }
+  if ($("shtilt")) { $("shtilt").oninput = (ev) => tilt(ev.target.value); $("shtilt").onchange = shapeStep; $("shtiltn").onchange = (ev) => { tilt(ev.target.value); shapeStep(); }; }
+  $("shlock").onclick = () => { sh.locked = !sh.locked; sh.adding = false; S.shapeGhost = null; renderShapeCard(); redrawOverlay(); };
+  $("shadd").onclick = () => { sh.adding = !sh.adding; S.shapeGhost = null; renderShapeCard(); redrawOverlay(); };
+  $("shdel").onclick = () => deleteCorner(sh.corner); $("shundo").onclick = () => shapeUndo(-1); $("shredo").onclick = () => shapeUndo(1);
+  if ($("shbulge")) $("shbulge").onchange = shapeStep;
   if ($("shbulge")) $("shbulge").oninput = (ev) => { sh.bulge[e] = +ev.target.value / 100; const v = sh.bulge[e]; $("shbv").textContent = Math.abs(v) < 1e-4 ? "straight" : (v > 0 ? "out " : "in ") + Math.round(Math.abs(v) * 100) + "%"; redrawOverlay(); };
-  if ($("shstr")) $("shstr").onclick = () => { sh.bulge[e] = 0; renderShapeCard(); redrawOverlay(); };
-  $("shall").onclick = () => { sh.bulge.fill(0); renderShapeCard(); redrawOverlay(); };
+  if ($("shstr")) $("shstr").onclick = () => { sh.bulge[e] = 0; shapeStep(); };
+  $("shall").onclick = () => { sh.bulge.fill(0); shapeStep(); };
   $("shcancel").onclick = cancelShape; $("shok").onclick = applyShape;
 }
-function cancelShape() { S.shape = null; S.shapeDrag = null; renderShapeCard(); redraw(); }
+function cancelShape() { S.shape = null; S.shapeDrag = null; S.shapeGhost = null; renderShapeCard(); redraw(); }
+// every finished change is one step of the editor's own undo (Ctrl+Z, Ctrl+Y)
+const SHAPE_KEYS = ["box", "pts", "c", "hw", "hh", "angle", "bulge"];
+const shapeState = (sh) => JSON.stringify(Object.fromEntries(SHAPE_KEYS.map(k => [k, sh[k]])));
+function shapeStep() {
+  const sh = S.shape; if (!sh) return; const now = shapeState(sh);
+  if (now !== sh.hist[sh.at]) { sh.hist.length = sh.at + 1; sh.hist.push(now); sh.at++; }
+  renderShapeCard(); redrawOverlay();
+}
+function shapeUndo(d) {
+  const sh = S.shape; if (!sh || sh.locked || sh.at + d < 0 || sh.at + d >= sh.hist.length) return;
+  sh.at += d; for (const k of SHAPE_KEYS) delete sh[k]; Object.assign(sh, JSON.parse(sh.hist[sh.at]));
+  sh.sel = sh.corner = null; renderShapeCard(); redrawOverlay();
+}
+function shapeToPolygon(sh) { if (!sh.box) return; sh.pts = shapeCorners(sh); sh.box = false; for (const k of ["c", "hw", "hh", "angle"]) delete sh[k]; }
+function shapeSideHit(sx, sy, tol = 8) {      // the side under the cursor: which one, how far along it, and the place on it
+  const sh = S.shape, P = shapeCorners(sh), sg = Math.sign(shapeArea2(P)) || 1; let best = null, bd = tol;
+  for (let i = 0; i < P.length; i++) {
+    const g = edgeGeom(P, i, sg), q = [P[i], ...arcPoints(g, sh.bulge[i] || 0), P[(i + 1) % P.length]], n = q.length - 1;
+    for (let k = 0; k < n; k++) { const a = toScreen(...q[k]), b = toScreen(...q[k + 1]), dx = b[0] - a[0], dy = b[1] - a[1];
+      const u = Math.max(0, Math.min(1, ((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy || 1))), dd = Math.hypot(a[0] + u * dx - sx, a[1] + u * dy - sy);
+      if (dd < bd) { bd = dd; best = { i, f: (k + u) / n, m: [q[k][0] + u * (q[k + 1][0] - q[k][0]), q[k][1] + u * (q[k + 1][1] - q[k][1])] }; } } }
+  return best;
+}
+function insertCorner(h) {                    // a corner on side h.i at the fraction h.f; an arc keeps its curve as two arcs
+  const sh = S.shape; shapeToPolygon(sh);
+  const f = Math.max(0.02, Math.min(0.98, h.f)), P = sh.pts, b = sh.bulge[h.i] || 0, g = edgeGeom(P, h.i, Math.sign(shapeArea2(P)) || 1);
+  let p = [g.A[0] + f * (g.B[0] - g.A[0]), g.A[1] + f * (g.B[1] - g.A[1])], b1 = 0, b2 = 0;
+  if (Math.abs(b) > 1e-4) { const s = b * g.L, R = (g.L * g.L / 4 + s * s) / (2 * s), C = [g.M[0] + g.n[0] * (s - R), g.M[1] + g.n[1] * (s - R)], sw = 4 * Math.atan(2 * b);
+    const th = (f - 0.5) * sw, e = [(g.B[0] - g.A[0]) / g.L, (g.B[1] - g.A[1]) / g.L];
+    p = [C[0] + R * (g.n[0] * Math.cos(th) + e[0] * Math.sin(th)), C[1] + R * (g.n[1] * Math.cos(th) + e[1] * Math.sin(th))];
+    b1 = Math.tan(f * sw / 4) / 2; b2 = Math.tan((1 - f) * sw / 4) / 2; }
+  sh.pts.splice(h.i + 1, 0, p); sh.bulge.splice(h.i, 1, b1, b2); sh.sel = null; sh.corner = h.i + 1;
+  return h.i + 1;
+}
+function deleteCorner(i) {
+  const sh = S.shape; if (!sh || sh.locked || i === null || i === undefined) return;
+  if (shapeCorners(sh).length <= 3) { toast("An outline needs at least three corners.", ""); return; }
+  shapeToPolygon(sh); const n = sh.pts.length;
+  sh.bulge[(i + n - 1) % n] = 0; sh.pts.splice(i, 1); sh.bulge.splice(i, 1); sh.sel = sh.corner = null; shapeStep();
+}
+function flashLock() { S.lockFlash = performance.now() + 900; redrawOverlay(); setTimeout(redrawOverlay, 950); }
+function drawPadlock(x, y, k = 1) {
+  const hot = (S.lockFlash || 0) > performance.now(); if (hot) k *= 1.5;
+  ov.save(); ov.translate(x, y); ov.scale(k, k);
+  if (hot) { ov.beginPath(); ov.arc(0, 1, 13, 0, 2 * Math.PI); ov.fillStyle = "rgba(255,196,0,0.85)"; ov.fill(); }
+  ov.beginPath(); ov.arc(0, -2, 4, Math.PI, 0); ov.lineTo(4, 1); ov.moveTo(-4, -2); ov.lineTo(-4, 1); ov.lineWidth = 4; ov.strokeStyle = "#fff"; ov.stroke(); ov.lineWidth = 2; ov.strokeStyle = "#1d1d1b"; ov.stroke();
+  ov.beginPath(); ov.rect(-6.5, 0, 13, 9.5); ov.fillStyle = "#1d1d1b"; ov.fill(); ov.lineWidth = 1; ov.strokeStyle = "#fff"; ov.stroke();
+  ov.beginPath(); ov.arc(0, 4.5, 1.6, 0, 2 * Math.PI); ov.fillStyle = "#fff"; ov.fill(); ov.restore();
+}
+const LOCK_SVG = (on) => `<svg width="11" height="13" viewBox="0 0 11 13" style="vertical-align:-2px"><path d="M2.5 6V4a3 3 0 0 1 6 0${on ? "V6" : ""}" fill="none" stroke="currentColor" stroke-width="1.6"/><rect x="1" y="6" width="9" height="6.5" rx="1" fill="currentColor"/></svg>`;
+function ringCrosses(ring) {                  // whether an outline crosses itself (map coordinates)
+  const n = ring.length, o = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (i === 0 && j === n - 1) continue;
+    const a = ring[i], b = ring[i + 1], c = ring[j], d = ring[(j + 1) % n];
+    if (Math.max(a[0], b[0]) < Math.min(c[0], d[0]) || Math.max(c[0], d[0]) < Math.min(a[0], b[0])) continue;
+    if (o(a, b, c) * o(a, b, d) < 0 && o(c, d, a) * o(c, d, b) < 0) return true; }
+  return false;
+}
+S.locked = new Set(); S.shapePrev = {};       // outline layers that are locked; earlier shapes of an outline, for Undo reshape
+function shapeOf(id) { const sh = S.shapes[id], L = S.layerGL.get(+id); return sh && L && (sh.geom || 0) === (L.info.geom || 0) ? sh : null; }   // none once its points were edited by hand
+function setLocked(id, on) { if (on) S.locked.add(+id); else S.locked.delete(+id); renderNests(); redraw(); }
 async function applyShape() {
   const sh = S.shape; if (!sh) return;
-  const ring = shapeRing(sh), keep = JSON.parse(JSON.stringify({ ...sh, sel: null, reshape: undefined }));
-  S.shape = null; S.shapeDrag = null; renderShapeCard();
+  const ring = shapeRing(sh), keep = JSON.parse(shapeState(sh));
+  if (ringCrosses(ring)) { toast("The outline crosses itself: move a corner first.", ""); return; }
   if (sh.reshape) {
-    const k = S.nests.findIndex(n => String(n.outline) === String(sh.reshape)), old = S.layerGL.get(+sh.reshape);
-    const r = await post("/api/layer/from_polygon", { coords: ring, role: "domain", name: old ? old.info.name : "nest outline" });
-    if (!r.ok) { toast(r.message || "Could not make the outline.", "err"); return; }
-    r.role = "domain"; await installLayer(r); S.shapes[r.id] = keep;
-    if (k >= 0) S.nests[k].outline = r.id;
-    if (old) { await post("/api/layer/remove", { id: +sh.reshape }); dropLayer(+sh.reshape); delete S.shapes[sh.reshape]; }
-    staleDomain(); afterLayersChanged(); renderNests(); toast("Outline reshaped; build the domain again to use it.", "ok");
+    const id = +sh.reshape, changed = shapeState(sh) !== sh.hist[0];
+    if (changed) {
+      const r = await post("/api/vector/edit", { id, op: "outline", part: 0, coords: ring });
+      if (!r.ok) { toast(r.message || "Could not change the outline.", "err"); return; }
+      (S.shapePrev[id] = S.shapePrev[id] || []).push(S.shapes[id]); S.shapes[id] = { ...keep, geom: r.info.geom };
+      S.shape = null; S.shapeDrag = null; await reloadLayerGeometry(id, r.info);
+    }
+    S.shape = null; S.shapeDrag = null; setLocked(id, sh.locked); renderShapeCard(); staleDomain(); afterLayersChanged(); renderNests();
+    if (changed) toast("Outline changed; build the domain again to use it.", "ok");
     return;
   }
+  S.shape = null; S.shapeDrag = null; renderShapeCard();
   const id = await nestFromPolygon(ring, { smooth: false });
-  if (id !== undefined) { S.shapes[id] = keep; renderNests(); }
+  if (id !== undefined) { S.shapes[id] = keep; setLocked(id, sh.locked); }
+}
+async function undoReshape(id) {
+  const prev = S.shapePrev[id] || []; if (!prev.length || !shapeOf(id) || S.locked.has(+id)) return;
+  const r = await post("/api/vector/edit", { id: +id, op: "undo", outline: true }); if (!r.ok) { toast(r.message, "err"); return; }
+  S.shapes[id] = prev.pop(); await reloadLayerGeometry(+id, r.info); staleDomain(); afterLayersChanged(); renderNests(); toast("The outline is as it was before.", "ok");
 }
 function reshapeOutline(id) {
-  const sh = S.shapes[id]; if (!sh) return;
-  startShapeEdit({ ...JSON.parse(JSON.stringify(sh)), reshape: id, sel: null });
+  const sh = shapeOf(id); if (!sh) return;
+  startShapeEdit({ ...JSON.parse(JSON.stringify(sh)), geom: undefined, reshape: id, sel: null, locked: S.locked.has(+id) });
 }
 function shapeHit(sx, sy) {
   if (!S.shape) return null;
@@ -5233,18 +5323,32 @@ function shapeHit(sx, sy) {
   for (const h of shapeHandles(S.shape)) { const [x, y] = toScreen(h.m[0], h.m[1]), d = Math.hypot(x - sx, y - sy) - (h.kind === "rotate" ? 3 : 0); if (d < bd) { bd = d; best = h; } }
   return best;
 }
+function shapeDown(sx, sy, m, e) {          // what a press on the map does in the editor: a drag, "used", or null (pan)
+  const sh = S.shape, h = shapeHit(sx, sy), side = h ? null : shapeSideHit(sx, sy);
+  if (sh.locked) { if (h || side) flashLock(); return null; }
+  if (h && h.kind === "corner" && e.altKey && sh.adding !== true && !sh.box) return { h, sx, sy, moved: false, alt: true };
+  if (h) { if (h.kind === "corner") sh.corner = h.i; const d = { h, sx, sy, moved: false, alt: e.altKey };
+    if (sh.box && h.kind === "corner") d.fixed = shapeCorners(sh)[(h.i + 2) % 4];
+    return d; }
+  if (!side) return null;
+  if (sh.adding) { const i = insertCorner(side); S.shapeGhost = null; return { h: { kind: "corner", i, m: sh.pts[i] }, sx, sy, moved: false, added: true }; }
+  return { h: { kind: "move" }, sx, sy, moved: false, from: m, start: shapeState(sh) };
+}
 function shapeDragTo(m, e) {
   const sh = S.shape, d = S.shapeDrag; if (!sh || !d) return;
   const h = d.h;
-  if (h.kind === "corner") {
+  if (h.kind === "move") {
+    const o = JSON.parse(d.start), v = [m[0] - d.from[0], m[1] - d.from[1]];
+    if (sh.box) sh.c = [o.c[0] + v[0], o.c[1] + v[1]]; else sh.pts = o.pts.map(p => [p[0] + v[0], p[1] + v[1]]);
+  } else if (h.kind === "corner") {
+    if (sh.box && d.alt) shapeToPolygon(sh);   // Alt: this corner alone, the box becomes a polygon
     if (!sh.box) sh.pts[h.i] = m;
-    else {                                    // resize: the opposite corner stays put
-      const c = Math.cos(sh.angle), s = Math.sin(sh.angle);
-      const toLocal = (p) => { const x = p[0] - sh.c[0], y = p[1] - sh.c[1]; return [x * c - y * s, x * s + y * c]; };
-      const toMap = (q) => [sh.c[0] + q[0] * c + q[1] * s, sh.c[1] - q[0] * s + q[1] * c];
-      const U = [[-1, -1], [1, -1], [1, 1], [-1, 1]][h.i], o = [-U[0] * sh.hw, -U[1] * sh.hh], q = toLocal(m);
-      const nc = toMap([(q[0] + o[0]) / 2, (q[1] + o[1]) / 2]);
-      sh.hw = Math.max(Math.abs(q[0] - o[0]) / 2, 2 / scale()); sh.hh = Math.max(Math.abs(q[1] - o[1]) / 2, 2 / scale()); sh.c = nc;
+    else {                                    // resize: still a rectangle at the same tilt, the opposite corner stays put
+      const c = Math.cos(sh.angle), s = Math.sin(sh.angle), F = d.fixed, least = 4 / scale();
+      const x = m[0] - F[0], y = m[1] - F[1], U = [[-1, -1], [1, -1], [1, 1], [-1, 1]][h.i];
+      const w = Math.max(least, U[0] * (x * c - y * s)), t = Math.max(least, U[1] * (x * s + y * c));      // it stops at the opposite sides
+      sh.hw = w / 2; sh.hh = t / 2; const q = [U[0] * sh.hw, U[1] * sh.hh];
+      sh.c = [F[0] + q[0] * c + q[1] * s, F[1] - q[0] * s + q[1] * c];
     }
   } else if (h.kind === "edge") {
     const P = shapeCorners(sh), g = edgeGeom(P, h.i, Math.sign(shapeArea2(P)) || 1);
@@ -5272,11 +5376,13 @@ function drawShape() {
   ov.setLineDash([4, 4]); ov.lineWidth = 1; ov.strokeStyle = "rgba(179,38,30,0.45)";
   P.forEach((p, i) => { if (Math.abs(sh.bulge[i] || 0) > 1e-4) { const q = P[(i + 1) % P.length], a = toScreen(p[0], p[1]), b = toScreen(q[0], q[1]); ov.beginPath(); ov.moveTo(a[0], a[1]); ov.lineTo(b[0], b[1]); ov.stroke(); } });
   ov.setLineDash([]);
+  if (sh.locked) { const x = sc.map(p => p[0]), y = sc.map(p => p[1]); drawPadlock((Math.min(...x) + Math.max(...x)) / 2, (Math.min(...y) + Math.max(...y)) / 2, 1.6); ov.restore(); return; }
   if (sh.box) drawTiltDial(sh);
+  if (S.shapeGhost) { const [x, y] = toScreen(...S.shapeGhost); ov.beginPath(); ov.rect(x - 4.5, y - 4.5, 9, 9); ov.fillStyle = "#ffd27a"; ov.fill(); ov.lineWidth = 1.6; ov.strokeStyle = "#8a4a00"; ov.stroke(); }
   for (const h of shapeHandles(sh)) {
     const [x, y] = toScreen(h.m[0], h.m[1]), hot = S.shapeDrag && S.shapeDrag.h.kind === h.kind && S.shapeDrag.h.i === h.i;
     ov.beginPath();
-    if (h.kind === "corner") { ov.rect(x - 4.5, y - 4.5, 9, 9); ov.fillStyle = "#fff"; ov.fill(); ov.lineWidth = 1.6; ov.strokeStyle = "#b3261e"; ov.stroke(); }
+    if (h.kind === "corner") { ov.rect(x - 4.5, y - 4.5, 9, 9); ov.fillStyle = sh.corner === h.i ? "#b3261e" : "#fff"; ov.fill(); ov.lineWidth = 1.6; ov.strokeStyle = "#b3261e"; ov.stroke(); }
     else if (h.kind === "edge") {
       const arc = Math.abs(sh.bulge[h.i] || 0) > 1e-4;
       ov.arc(x, y, hot || sh.sel === h.i ? 6.5 : 5, 0, 2 * Math.PI);
@@ -5396,7 +5502,15 @@ function drawNestLabels() {
     ov.font = "bold 11px Arial"; const txt = `Nest ${k + 1} \u00b7 h0 ${n.h0} m`, w = ov.measureText(txt).width + 8;
     ov.fillStyle = `rgba(${NEST_TINTS[k % NEST_TINTS.length].join(",")},0.9)`; ov.fillRect(sx, sy - 16, w, 15);
     ov.fillStyle = "#fff"; ov.textAlign = "left"; ov.textBaseline = "middle"; ov.fillText(txt, sx + 4, sy - 8);
+    if (S.locked.has(+n.outline) && !(S.shape && +S.shape.reshape === +n.outline)) drawPadlock(sx + w + 11, sy - 10);
   });
+}
+function onLockedOutline(sx, sy) {
+  for (const id of S.locked) { const sh = shapeOf(id), L = S.layerGL.get(+id); if (!sh || !L.visible) continue;
+    const q = shapeRing(sh).map(p => toScreen(p[0], p[1]));
+    for (let i = 0; i < q.length; i++) { const a = q[i], b = q[(i + 1) % q.length], dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, ((sx - a[0]) * dx + (sy - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      if (Math.hypot(a[0] + u * dx - sx, a[1] + u * dy - sy) < 6) return true; } }
+  return false;
 }
 let sizeTimer = null;
 S.sizeHere = null;
@@ -6053,6 +6167,8 @@ const SHORTCUTS = [        // [what, Windows/Linux, Mac]; [x] is a key
   ["Nudge or delete the selected points", "arrows ([Shift]: 10 px); [Delete]", "arrows ([&#8679;]: 10 px); [Delete]"],
   ["Nudge the picked node (move tool)", "arrows ([Shift]: 10 px)", "arrows ([&#8679;]: 10 px)"],
   ["Shaping a drawn nest: create / cancel", "[Enter] / [Esc]", "[Return] / [Esc]"],
+  ["Shaping: add a corner / delete one", "double-click a side / [Delete]", "double-click a side / [Delete]"],
+  ["Shaping a box: one corner alone (it becomes a polygon)", "[Alt] drag", "[&#8997;] drag"],
   ["Turning a box: 15&deg; steps", "hold [Shift]", "hold [&#8679;]"],
   ["Fixing the issues"],
   ["Next / previous problem area (worst first)", "[N] / [Shift+N]", "[N] / [&#8679;N]"],
@@ -6111,7 +6227,7 @@ function projectPayload() {
              built: { domain: !!S.build.domain, efx: !!S.build.efx },
              forms: { build: formValues(FORM_IDS.build), improve: formValues(FORM_IDS.improve), display: formValues(FORM_IDS.display) },
              bc_type: S.bcType, view: { cx: S.cx, cy: S.cy, zoom: S.zoom, basemap: S.basemap, stage: S.stage, field: S.field, fill_off: !!S.fillOff },
-             mesh_save: S.save, recipe: S.recipe || null, shapes: S.shapes },
+             mesh_save: S.save, recipe: S.recipe || null, shapes: Object.fromEntries(Object.keys(S.shapes).filter(shapeOf).map(k => [k, { ...S.shapes[k], geom: undefined }])), locked: [...S.locked] },
   };
 }
 async function saveProjectTo(path, overwrite) {
@@ -6167,7 +6283,7 @@ async function openProject(path) {
     renderNests(); afterLayersChanged(); updateButtons();
     S.project = path; showProjectName();
     S.save = st.mesh_save || null; S.savedVersion = S.meta.version; S.projectVersion = S.meta.version; markUnsaved();
-    S.shapes = {};
+    S.shapes = {}; S.shapePrev = {}; S.locked = new Set((st.locked || []).map(map).filter(v => v !== null && v !== "extent" && S.layerGL.has(+v)).map(Number));
     for (const [k, v] of Object.entries(st.shapes || {})) { const id = map(k); if (id !== null && id !== "extent" && S.layerGL.has(+id)) S.shapes[+id] = v; }
     S.recipe = null; S.recipeOnly = false; keepRecipe();
     if (st.recipe && S.meta.has_mesh) {          // the inputs the mesh was made from, with this session's layer ids
@@ -6237,7 +6353,7 @@ async function clearMesh(everything) {
   dropGenerated(["bc"]); S.recipe = null; S.recipeOnly = false; keepRecipe();
   if (everything) {
     dropGenerated(["prepared", "region", "edgefx"]); for (const id of [...S.layerGL.keys()]) dropLayer(id);
-    S.built = { domain: null, efx: null, con: null }; S.nests = []; S.curNest = 0; S.build.domain = false; S.build.efx = false; S.hf = null; S.smoothPreview = null; S.shapes = {}; S.shape = null; renderShapeCard();
+    S.built = { domain: null, efx: null, con: null }; S.nests = []; S.curNest = 0; S.build.domain = false; S.build.efx = false; S.hf = null; S.smoothPreview = null; S.shapes = {}; S.shapePrev = {}; S.locked = new Set(); S.shape = null; renderShapeCard();
     ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
     S.project = null; showProjectName(); renderNests();
   }

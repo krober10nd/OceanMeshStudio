@@ -21,6 +21,7 @@ module.exports = async (page, h) => {
   h.ok(await page.evaluate(() => /Stopped after iteration \d+/.test($('strip').textContent) && $('meshname').textContent === 'Delaware Bay v3' && !$('unsaved').classList.contains('on')), 'kept, named and saved');
   h.ok(await page.evaluate(() => $('gendet') && !$('gendet').open && /stopped after iteration/.test($('genlog').querySelector('.gm.done').textContent)), 'the closing message, with the rest under Details');
   const n = await page.evaluate(() => S.meta.nodes);
+  await page.waitForFunction(() => $('b-next').open && !$('b-gen').open, null, { timeout: 10000 }); await page.waitForTimeout(150);      // the run has ended and moved on
   await page.evaluate(() => { openSection('b-gen'); }); await page.waitForFunction(() => /Delaware Bay v3_2\.14/.test($('gfile').textContent), null, { timeout: 5000 });
   h.ok(true, 'the next one will not replace it');
   await page.click('#bgen'); await page.waitForFunction(() => S.build.running && S.build.job && S.build.job.live && S.build.job.live.iteration > 2, null, { timeout: 30000 });
