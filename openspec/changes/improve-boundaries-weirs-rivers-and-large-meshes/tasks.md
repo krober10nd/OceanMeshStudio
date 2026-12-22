@@ -63,8 +63,8 @@ commit per part.
 - [x] H1 Insert and delete vertices; box to polygon; resize that keeps the rectangle; lock; undo; projects
 
 ## I. Nest transitions
-- [ ] I1 Blending region and contours; size along a line; growth-rate flag
-- [ ] I2 Quick preview; controls per pair of nests, with dragging
+- [x] I1 Blending region and contours; size along a line; growth-rate flag
+- [x] I2 Quick preview; controls per pair of nests, with dragging
 
 ## J. Large meshes
 - [x] J0 `tests/tools/large_mesh.py`: a synthetic coast with 190 islands, 4.6 million nodes and 9.2 million elements in

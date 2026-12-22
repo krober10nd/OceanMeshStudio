@@ -15,6 +15,7 @@ Author: Keith Roberts.
 """
 from __future__ import annotations
 
+import base64
 import json
 import re
 import shutil
@@ -122,7 +123,7 @@ def _build():
 
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
-               "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note",
+               "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
                "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
@@ -1851,7 +1852,7 @@ class State:
                 features=[(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in s.get("features", [])],
                 channels=self._lines(s.get("channels")), constraints=self._lines(s.get("constraints")),
                 weirs=[(self.layers[int(w["id"])], w.get("crest", 1.0), w.get("width"), w.get("spacing")) for w in s.get("weirs", [])],
-                enabled=bool(s.get("enabled", True))))
+                enabled=bool(s.get("enabled", True)), transition=s.get("transition") or None))
         if not nests:
             raise ValueError("add at least one nest")
         return nests
@@ -3113,6 +3114,78 @@ class State:
             self.log.append("estimate: " + msg)
             return {"ok": True, **r, "names": names, "message": msg}
 
+    def transition(self, req):
+        """A preview of how sizes pass from nest k (0: the outer one; only nests in use count) to the nests around it: the
+        blending region, contours of size, and size against distance along a line across its edge (through `at`, a place
+        on the map, or where they change most).  Needs no build; the first call for some settings takes the longest."""
+        from ..transitions import TransitionPreview
+        with self.lock:
+            if self.job and self.job.get("running"):
+                return {"ok": False, "message": "Wait until the mesh is generated."}
+            t0 = time.time()
+            specs = [s for s in req.get("nests") or [] if s.get("enabled", True)]
+            chk = self.size_check(req)
+            errs = [f"nest {k + 1}: {i['message']}" for k, n in enumerate(chk["nests"]) for i in n["issues"] if i["level"] == "error"]
+            if errs:
+                return {"ok": False, "message": "Size settings to fix first: " + "; ".join(errs)}
+            what = {k: req.get(k) for k in ("features", "channels", "weirs", "invert")}
+            what["nests"] = [{k: v for k, v in s.items() if k not in ("name", "transition", "constraints")} for s in specs]
+            stamp = sorted((i, id(L), L.info.get("geom") or 0) for i, L in self.layers.items() if not getattr(L, "generated", None))
+            sig = json.dumps([what, stamp], sort_keys=True, default=str)
+            trs = [s.get("transition") or None for s in specs]
+            try:
+                c = getattr(self, "_transition", None)
+                if c is None or c[0] != sig:
+                    self._transition = None
+                    c = self._transition = (sig, TransitionPreview(self._nests_from(specs, req), invert=bool(req.get("invert"))))
+                k = int(req.get("k", 1))
+                V = c[1].pair(k, trs)
+                D = V.domain
+                at = req.get("at")
+                ln = V.line(None if not at else D.from_lonlat(merc_to_lonlat(np.array([at[0]]), np.array([at[1]])))[0])
+                levels, edge, zone = V.map_lines()
+            except ValueError as e:
+                return {"ok": False, "message": str(e)}
+
+            def merc(P, most=600):
+                P = np.asarray(P, float)
+                if len(P) > most:
+                    P = P[np.unique(np.linspace(0, len(P) - 1, most).astype(int))]
+                ll = D.to_lonlat(P)
+                return lonlat_to_merc(ll[:, 0], ll[:, 1]).round(12).tolist()
+            G = V.windows[V.parent][0]
+            shade = None
+            if zone.any():
+                i, j = np.nonzero(zone)
+                c0 = np.array([[G.x0 + (j.min() - 1) * G.dx, G.y0 + (i.min() - 1) * G.dx], [G.x0 + (j.max() + 1) * G.dx, G.y0 + (i.max() + 1) * G.dx]])
+                m = np.array(merc([[x, y] for x in c0[:, 0] for y in c0[:, 1]]))
+                a, b = m.min(axis=0), m.max(axis=0)
+                W, H = (max(2, int(round(320 * v / max(b - a)))) for v in b - a)
+                MX, MY = np.meshgrid(a[0] + (np.arange(W) + 0.5) / W * (b[0] - a[0]), a[1] + (np.arange(H) + 0.5) / H * (b[1] - a[1]))
+                P = D.from_lonlat(merc_to_lonlat(MX.ravel(), MY.ravel()))
+                fx, fy = (np.rint(v).astype(int) for v in G.fractional(P))
+                ok = (fx >= 0) & (fy >= 0) & (fx < G.nx) & (fy < G.ny)
+                z = np.zeros(len(P), bool)
+                z[ok] = zone[fy[ok], fx[ok]] & (D.sdf(P[ok]) < 0)
+                shade = {"w": W, "h": H, "box": [*a.tolist(), *b.tolist()], "bits": base64.b64encode(np.packbits(z).tobytes()).decode()}
+            region = V.steepest()
+            top = max(region, ln["steepest"])
+            msg = None
+            if V.flagged(top):
+                msg = (f"Sizes grow by up to {top:.2f} m per metre, faster than nest {V.parent + 1}'s gradation ({V.allowed:g}): "
+                       + ("widen the blend, or leave its width empty." if V.tr["mode"] == "blend" else "lower the growth rate."))
+            return {"ok": True, "k": k, "parent": V.parent, "allowed": V.allowed, "steepest": top, "flag": msg, "shade": shade,
+                    "levels": [{"h": lv, "lines": [merc(q) for q in sorted(qs, key=len)[-40:]]} for lv, qs in levels],
+                    "edge": [merc(q) for q in sorted(edge, key=len)[-40:]], "outline": [merc(q, 2000) for q in V.nest.outline],
+                    "line": {"s": ln["s"].round(2).tolist(), "h": ln["h"].round(3).tolist(), "before": ln["before"].round(3).tolist(),
+                             "step": ln["step"].tolist(), "cell": self._cell_of(V), "reach": ln["reach"], "steepest": ln["steepest"], "at": ln["steepest_at"], "at_h": ln["steepest_h"],
+                             "ends": merc(ln["points"][[0, -1]]), "edge": merc(ln["edge"][None])[0], "mark": merc(ln["points"][[int(np.argmin(np.abs(ln["s"] - ln["steepest_at"])))]])[0]},
+                    "seconds": time.time() - t0}
+
+    @staticmethod
+    def _cell_of(V):
+        return float(V.owner.full_grid(V.parent).dx)
+
     def size_check(self, req):
         """The size settings of every nest checked against each other, as they are typed (no state lock: it reads
         only the layers' geometry).  Returns per nest: h0, the range of sizes allowed and the issues."""
@@ -3159,6 +3232,7 @@ class State:
             chans = self._lines(req.get("channels"))
             for d, s in zip(D.data, specs):            # sizing options may have changed since the domain was built
                 d.nest.size = size_options(s.get("size") or {})
+                d.nest.transition = s.get("transition") or None
                 d.nest.features = feats
                 d.nest.channels = chans
                 if s.get("dems") is not None:
@@ -5305,6 +5379,8 @@ def make_handler(state: State):
                     return self._json(state.layer_from_points(req))
                 if path == "/api/layer/contours":
                     return self._json(state.contour_layer(req))
+                if path == "/api/build/transition":
+                    return self._json(state.transition(req))
                 if path == "/api/size_check":
                     return self._json(state.size_check(req))
                 if path == "/api/debug/client":                # the page's own errors and failed actions

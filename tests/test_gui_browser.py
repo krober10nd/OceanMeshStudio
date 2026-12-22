@@ -398,3 +398,15 @@ def test_nest_options_without_an_elevation_model():
 
 def test_shape_editing(tmp_path):
     run_part("shape_edit", _constraint_state(), {"PROJ": str(tmp_path / "p.om2c")})
+
+
+def test_transitions_between_nests(tmp_path):
+    from oceanmeshstudio.crs import CRS
+    from oceanmeshstudio.geodata import LineLayer
+    from oceanmeshstudio.gui.server import State
+    from test_transitions import COAST, INNER, OUTER
+    st = State(None, None)
+    for name, ring in (("outer", OUTER), ("inner", INNER)):
+        st._register_layer(LineLayer(name, "", CRS.geographic(), [ring], [True]), role="domain")
+    st._register_layer(COAST, role="shoreline")
+    run_part("transitions", st, {"PROJ": str(tmp_path / "p.om2c")})

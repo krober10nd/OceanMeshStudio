@@ -266,6 +266,7 @@ class Nest:
     constraints: list = field(default_factory=list)    # LineLayers kept as mesh edges (fixed points)
     weirs: list = field(default_factory=list)          # (LineLayer, crest elevation, width m[, spacing m])
     enabled: bool = True
+    transition: dict | None = None         # into the coarser nests: mode, width, power, rate (edgefx.transition_of)
 
 
 @dataclass

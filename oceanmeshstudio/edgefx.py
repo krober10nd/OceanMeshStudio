@@ -355,7 +355,9 @@ def build_size(domain, blend="gradation", blend_width=None, blend_power=1.0, pro
                then is graded with its own rate, so sizes grow at most at that rate outward from each nest
                (OceanMesh2D smooth_outer);
     blend:     over `blend_width` metres outside each finer nest, the coarser sizes are blended from the
-               finer nest's edge values with weight (distance / width)^power (as oceanmesh's blend)."""
+               finer nest's edge values with weight (distance / width)^power (as oceanmesh's blend).
+
+    Nest.transition of a finer nest overrides these for its own edge (see transition_of)."""
     say = progress or (lambda m: None)
     nests = []
     _progress.stage("Building the size function", len(domain.data) + 1)
@@ -367,50 +369,78 @@ def build_size(domain, blend="gradation", blend_width=None, blend_power=1.0, pro
         _progress.advance()
     _progress.note("Building the size function: transitions between nests, gradation")
     notes = []
-    # transitions: fine to coarse
-    for k in range(len(nests) - 1, 0, -1):
-        fine = nests[k]
-        Dk = domain.data[k]
+    for k in range(len(nests) - 1, 0, -1):                 # fine to coarse
+        tr = transition_of(domain.data[k].nest, blend, blend_width, blend_power)
         for p in range(k - 1, -1, -1):
-            coarse = nests[p]
-            Gp = coarse.grid
-            Pp = Gp.points()
-            in_fine = Dk.grid.contains(Pp)
-            if not in_fine.any():
-                continue
-            reg = np.zeros(len(Pp), bool)
-            sub = np.flatnonzero(in_fine)
-            fx, fy = Dk.grid.fractional(Pp[sub])
-            j, i = np.rint(fx).astype(np.int64), np.rint(fy).astype(np.int64)
-            reg[sub] = Dk.region[np.clip(i, 0, Dk.grid.ny - 1), np.clip(j, 0, Dk.grid.nx - 1)]
-            if not reg.any():
-                continue
-            reg = reg.reshape(Gp.shape)
-            hf = np.full(len(Pp), np.nan)
-            hf[sub] = Dk.grid.interp(fine.H, Pp[sub])
-            hf = hf.reshape(Gp.shape)
-            H = coarse.H.astype(float)
-            g = domain.data[p].nest.size.g if domain.data[p].nest.size else 0.2
-            grr = _ranges(g)
-            rate = max(v for v, *_ in grr) if grr else 0.2
-            if blend == "blend":
-                # sizes outside the finer nest move from its edge values to the coarse ones over the blend
-                # width with smooth (C1) weights; with no width given, each place takes the width that the
-                # gradation rate needs to cover its size difference; the rate is enforced afterwards
-                dist, (ii, jj) = ndimage.distance_transform_edt(~reg, sampling=Gp.dx, return_indices=True)
-                edge_val = hf[ii, jj]
-                w = blend_width if blend_width else np.maximum((H - edge_val) / rate, Gp.dx)
-                tt = np.clip(dist / w, 0, 1)
-                wt = (tt * tt * (3 - 2 * tt)) ** blend_power
-                Hb = (1 - wt) * edge_val + wt * H
-                H = np.where(reg, np.fmin(H, hf), np.where(dist < w, np.fmin(H, Hb), H))
-                H = limit_gradation(H, Gp.dx, rate * (1.5 if blend_width else 1.0))
-            else:
-                H = np.where(reg, np.fmin(H, hf), H)
-                H = limit_gradation(H, Gp.dx, rate)
-            coarse.H = H.astype(np.float32)
-        notes.append(f"nest {k + 1} blended into the coarser nests by {blend}")
+            Gp = nests[p].grid
+            reg, hf = finer_on(domain, k, nests[k].H, Gp)
+            if reg is not None:
+                nests[p].H = merge_sizes(nests[p].H, Gp.dx, reg, hf, own_rate(domain.data[p].nest), tr).astype(np.float32)
+        notes.append(f"nest {k + 1} blended into the coarser nests by {tr['mode']}"
+                     + (f" over {_m(tr['width'])}" if tr["mode"] == "blend" and tr["width"] else "")
+                     + (f" at a growth rate of {tr['rate']:g}" if tr["mode"] == "gradation" and tr["rate"] else ""))
     return SizeField(domain, nests, blend, notes)
+
+
+def own_rate(nest):
+    """A nest's gradation as one number (the largest when it is given by elevation range)."""
+    r = _ranges(nest.size.g) if nest.size else []
+    return max(v for v, *_ in r) if r else 0.2
+
+
+def transition_of(nest, blend="gradation", width=None, power=1.0):
+    """How a nest's sizes pass into the nests around it: its own settings (Nest.transition), else those given.
+    mode 'gradation' or 'blend'; width in metres (None: automatic); power; rate (None: the coarser nest's gradation)."""
+    t = {"mode": blend, "width": width, "power": power, "rate": None, **{k: v for k, v in (nest.transition or {}).items() if v not in (None, "")}}
+    if t["mode"] not in ("gradation", "blend"):
+        raise ValueError("between nests: the mode must be 'gradation' or 'blend'")
+    for k, what in (("width", "blend width"), ("rate", "growth rate"), ("power", "power")):
+        if t[k] is not None:
+            t[k] = float(t[k])
+            if not (math.isfinite(t[k]) and t[k] > 0):
+                raise ValueError(f"between nests: the {what} must be above zero")
+    return t
+
+
+def finer_on(domain, k, H, Gp):
+    """Nest k's region and its sizes H (on its own grid) on another grid: (cells inside, sizes), or (None, None)."""
+    Dk, Pp = domain.data[k], Gp.points()
+    sub = np.flatnonzero(Dk.grid.contains(Pp))
+    if not len(sub):
+        return None, None
+    reg = np.zeros(len(Pp), bool)
+    fx, fy = Dk.grid.fractional(Pp[sub])
+    j, i = np.rint(fx).astype(np.int64), np.rint(fy).astype(np.int64)
+    reg[sub] = Dk.region[np.clip(i, 0, Dk.grid.ny - 1), np.clip(j, 0, Dk.grid.nx - 1)]
+    if not reg.any():
+        return None, None
+    hf = np.full(len(Pp), np.nan)
+    hf[sub] = Dk.grid.interp(H, Pp[sub])
+    return reg.reshape(Gp.shape), hf.reshape(Gp.shape)
+
+
+def merge_sizes(H, dx, reg, hf, own, tr):
+    """The coarser sizes H with a finer nest's (hf, inside reg) taken in, by the transition tr; own: the coarser nest's
+    gradation."""
+    H = np.asarray(H, float)
+    inner = np.where(reg, np.fmin(H, hf), H)
+    if tr["mode"] == "blend":
+        # sizes outside the finer nest move from its edge values to the coarse ones over the blend width with smooth
+        # (C1) weights; with no width given, each place takes the width that the gradation rate needs to cover its
+        # size difference; the rate is enforced afterwards
+        rate = tr["rate"] or own
+        dist, (ii, jj) = ndimage.distance_transform_edt(~reg, sampling=dx, return_indices=True)
+        edge_val = hf[ii, jj]
+        w = tr["width"] if tr["width"] else np.maximum((H - edge_val) / rate, dx)
+        tt = np.clip(dist / w, 0, 1)
+        wt = (tt * tt * (3 - 2 * tt)) ** tr["power"]
+        Hb = (1 - wt) * edge_val + wt * H
+        H = np.where(reg, inner, np.where(dist < w, np.fmin(H, Hb), H))
+        return limit_gradation(H, dx, rate * (1.5 if tr["width"] else 1.0))
+    if tr["rate"]:                                         # this transition's own rate; the rest of the nest is graded already
+        grown = limit_gradation(np.where(reg, inner, np.nan), dx, tr["rate"])
+        return np.fmin(inner, grown)
+    return limit_gradation(inner, dx, own)
 
 
 # ----------------------------------------------------------------------------- display bands
@@ -611,12 +641,16 @@ def check_nests(domain, sizes=None, blend="gradation", blend_width=None):
             if hi < inner.h0:
                 notes.append(f"nest {p + 1}'s largest size ({_m(hi)}) is below nest {k + 1}'s smallest size "
                              f"(h0 = {_m(inner.h0)}): around nest {k + 1} the sizes cannot match")
-        if blend == "blend" and blend_width:
+        tr = transition_of(inner, blend, blend_width)
+        own = own_rate(data[k - 1].nest)
+        if tr["mode"] == "gradation" and tr["rate"] and tr["rate"] > own * 1.001:
+            notes.append(f"around nest {k + 1} sizes grow at {tr['rate']:g}, faster than nest {k}'s gradation ({own:g})")
+        if tr["mode"] == "blend" and tr["width"]:
             io = inner.size or SizeOptions()
             g = float(io.g) if np.ndim(io.g) == 0 else min(r[0] for r in _ranges(io.g))
             step = data[0].nest.h0 - inner.h0
-            if g > 0 and step > 0 and float(blend_width) < step / g:
-                notes.append(f"the blend width {_m(blend_width)} is too narrow to grow from nest {k + 1}'s h0 "
+            if g > 0 and step > 0 and tr["width"] < step / g:
+                notes.append(f"the blend width {_m(tr['width'])} is too narrow to grow from nest {k + 1}'s h0 "
                              f"({_m(inner.h0)}) to nest 1's ({_m(data[0].nest.h0)}) at gradation {g:g}: it needs "
                              f"about {_m(step / g)}")
     for k, D in enumerate(data):

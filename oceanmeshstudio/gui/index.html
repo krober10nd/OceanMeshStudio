@@ -170,6 +170,7 @@
   #efxerrs .flag { margin:3px 0; font-size:11px; }
   [data-k].bad { border-color:#b3261e !important; background:#fdf0ef; } [data-k].warn { border-color:#c98a12 !important; }
   .grid2 label.off { color:#aaa; }
+  .trrow { padding:2px 0 2px 6px; margin:4px 0; } #trplot { display:block; margin:4px 0 2px; background:#fff; border:1px solid #e3e3e0; } #trplot text { font:9px Arial; fill:#555; }
   .needdem { color:#8a5a00; margin:0 0 3px; } .nodem { grid-column:1 / -1; margin:0; }
   .sptab { margin-top:3px; border-collapse:collapse; } .sptab td, .sptab th { padding:0 10px 0 0; text-align:left; font-weight:normal; }
   .bar > div { height:100%; background:var(--accent); width:0; transition:width .3s; }
@@ -445,9 +446,7 @@
       <div class="row"><button id="nestbox" title="Drag a box on the map (B)">+ Nest: draw box</button><button id="nestpoly" title="Click corners; double-click to finish (P)">+ Nest: draw polygon</button><button id="nestlayer" title="Use a line layer with role outline">+ Nest from an outline layer</button></div>
         <div class="row"><button id="nestsave" title="Write the nests' outlines (and, once built, the meshing boundary) to a shapefile or GeoJSON file, to use again or in other software">Save domains&hellip;</button></div>
       <div class="opts">
-        <div class="row">Between nests <select id="nblend"><option value="gradation">grade sizes (OceanMesh2D)</option><option value="blend">blend over a width (oceanmesh)</option></select></div>
-        <div class="row" id="nblendrow" style="display:none">width <input type="number" id="nbw" placeholder="automatic" style="width:80px"> m, power <input type="number" id="nbp" value="1" step="0.5" style="width:46px"></div>
-        <div class="small" id="nblendhint" style="display:none" title="Wide enough to cover each size difference at the nest's gradation rate; smooth weights; the rate is enforced afterwards">Empty width: set automatically.</div>
+        <div id="transbox"></div>
         <label class="row"><input type="checkbox" id="ninvert"> invert: mesh the land inside the outlines</label>
       </div>
       <div class="row"><button id="bbuild" class="primary">Build domain</button><button id="bestimate" title="How many nodes this design will have, before building anything at full resolution: built with coarser h0 and carried back (a few seconds). Uses the sizes set under Mesh size.">Estimate nodes</button></div>
@@ -2119,7 +2118,7 @@ function drawOverlay() {
   if (S.picked) {
     path(S.picked.merc, true); ov.lineWidth = 3; ov.strokeStyle = "#000"; ov.stroke(); ov.lineWidth = 1.5; ov.strokeStyle = "#fff"; ov.stroke();
   }
-  drawDemFootprints(); drawTrack(); drawNestZone();
+  drawDemFootprints(); drawTrack(); drawNestZone(); drawTrans();
   if (S.flash) {
     const age = (performance.now() - S.flash.t) / 1000;
     if (age < 1.2) { const [sx, sy] = toScreen(S.flash.x, S.flash.y); ov.beginPath(); ov.arc(sx, sy, 10 + 30 * age, 0, 2 * Math.PI); ov.strokeStyle = `rgba(179,38,30,${1 - age / 1.2})`; ov.lineWidth = 3; ov.stroke(); redrawOverlay(); }
@@ -2645,6 +2644,7 @@ mapEl.addEventListener("mousedown", (e) => {
   if (S.spacePan) { e.preventDefault(); drag = { sx, sy, cx: S.cx, cy: S.cy, moved: false, spacePan: true }; mapEl.classList.add("grabbing"); return; }
   if (e.button === 0) { const h = nestHit(sx, sy); if (h) { e.preventDefault(); S.nestDrag = h; drag = { nestDrag: true, sx, sy, moved: false }; redrawOverlay(); return; } }
   if (S.drawing && S.drawing.kind === "box") { S.drawing.pts = [m, m]; drag = { box: true }; return; }
+  if (e.button === 0 && transEdgeHit(m)) { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); S.trans.drag = transGrab(m); drag = { trans: true }; redrawOverlay(); return; }
   if (S.shape && e.button === 0) { const d = shapeDown(sx, sy, m, e); if (d) { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); S.shapeDrag = d; drag = { shape: true }; redrawOverlay(); return; } }
   else if (e.button === 0 && S.locked.size && S.stage === 1 && !S.drawing && !S.vedit && !S.cedit && onLockedOutline(sx, sy)) flashLock();
   if (S.cedit && !S.drawing && e.button === 0) { const u = csMouseDown(sx, sy, m); if (u === "drag") { drag = { cedit: true }; return; } if (u) { drag = { cclick: true }; return; } }
@@ -2679,6 +2679,7 @@ window.addEventListener("mousemove", (e) => {
   if (S.shape && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = shapeHit(sx, sy), side = h ? null : shapeSideHit(sx, sy), sh = S.shape;
     mapEl.style.cursor = sh.locked ? (h || side ? "not-allowed" : "default") : h ? (h.kind === "rotate" ? "grab" : h.kind === "edge" ? "pointer" : "move") : side ? (sh.adding ? "copy" : "move") : "default";
     const gh = sh.adding && side && !sh.locked ? side.m : null; if (gh || S.shapeGhost) { S.shapeGhost = gh; redrawOverlay(); } }
+  if (S.trans && S.stage === 1 && !drag && !S.shape && !S.vedit && !S.cedit && !S.drawing && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) mapEl.style.cursor = transEdgeHit(m) ? "ew-resize" : "crosshair";
   if (S.measure && !drag && !S.measure.done) { S.measure.hover = m; redrawOverlay(); }
   if (S.bcDel && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) bcDelHover(m);
   if (S.bcPick && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) bcHover(m, e.shiftKey);
@@ -2690,6 +2691,7 @@ window.addEventListener("mousemove", (e) => {
     if (h) { mapEl.style.cursor = "ew-resize"; S.nestHover = true; } else if (S.nestHover) { mapEl.style.cursor = ""; S.nestHover = false; } }
   if (!drag) return;
   if (drag.nestDrag) { if (Math.abs(sx - drag.sx) + Math.abs(sy - drag.sy) > 2) { drag.moved = true; nestDragTo(m); } return; }
+  if (drag.trans) { if (S.trans && S.trans.drag) transDragTo(m); return; }
   if (drag.vclick) return;
   if (drag.vbox) { if (S.vedit) { S.vedit.box = [S.vedit.box[0], m]; redrawOverlay(); } return; }
   if (drag.vedit) { if (S.vdrag && (S.vdrag.m || Math.abs(sx - S.vdrag.sx) + Math.abs(sy - S.vdrag.sy) > 2)) { S.vdrag.m = m; redrawOverlay(); } return; }
@@ -2710,6 +2712,7 @@ window.addEventListener("mouseup", (e) => {
   if (drag.nestDrag) { drag = null; S.nestDrag = null; scheduleNestZone(0); redrawOverlay(); return; }
   const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, m = toMerc(sx, sy);
   if (drag.box) { finishBox(); drag = null; return; }
+  if (drag.trans) { drag = null; if (S.trans) { S.trans.drag = null; syncBuild(); renderRecipe(); scheduleTrans(0); redrawOverlay(); } return; }
   if (drag.cclick) { drag = null; return; }
   if (drag.cedit) { const d = S.cdrag; drag = null;
     if (d && d.m) csEdit({ op: "move", i: d.i, x: d.m[0], y: d.m[1] }).then(() => { S.cdrag = null; redraw(); });
@@ -2741,6 +2744,7 @@ window.addEventListener("mouseup", (e) => {
   if (!drag.moved && mapEl.contains(e.target)) {
     if (S.drawing && S.drawing.kind === "poly") { S.drawing.pts.push(m); updateDrawHint(); redraw(); }
     else if (S.measure) measureClick(m, e);
+    else if (S.trans && S.trans.r && S.stage === 1 && !S.shape && !S.vedit && !S.cedit) { S.trans.at = m; scheduleTrans(0); }
     else if (S.bcDel) bcDelClick(m);
     else if (S.bcPick) bcClick(m, e);
     else if (S.flipMode) doFlip();
@@ -2823,6 +2827,7 @@ window.addEventListener("keydown", (e) => {
     const d = { ArrowLeft: [-st, 0], ArrowRight: [st, 0], ArrowUp: [0, -st], ArrowDown: [0, st] }[e.key]; vNudge(d[0], d[1]); return; }
   if (S.vedit && S.vedit.nsel && !S.drawing && (e.key === "Delete" || e.key === "Backspace")) { e.preventDefault(); vectorEdit({ op: "delete_selection" }); return; }
   if (S.cedit && e.key === "Escape" && !(S.drawing && S.drawing.pts && S.drawing.pts.length)) { e.preventDefault(); stopCsEdit(); return; }
+  if (S.trans && e.key === "Escape" && !S.drawing && !S.shape && !S.vedit && !S.cedit && !S.measure) { e.preventDefault(); closeTrans(); mapEl.style.cursor = "default"; return; }
   if (S.shape && mod && (key === "z" || key === "y")) { e.preventDefault(); shapeUndo(key === "y" || e.shiftKey ? 1 : -1); return; }
   if (S.shape && (e.key === "Delete" || e.key === "Backspace") && S.shape.corner !== null) { e.preventDefault(); deleteCorner(S.shape.corner); return; }
   if (S.cedit && mod && key === "z") { e.preventDefault(); csUndo(e.shiftKey); return; }
@@ -3482,7 +3487,7 @@ function buildSigs() {
   const domain = canon({ invert: R.invert, weirs: R.weirs.map(w => ({ ...w, id: geomStamp(w.id) })), nests: nests.map(n => ({ outline: geomStamp(n.outline), h0: n.h0, source: n.source,
     level: n.source === "dem" ? n.level : null, floodplain: n.floodplain, window: n.window, min_area: n.min_area, shorelines: at(n.shorelines), dems: n.source === "dem" || (n.floodplain !== "" && n.floodplain != null) ? n.dems : null })) });
   const efx = canon({ domain, sizes: nests.map(n => ({ ...n.size, dems: sizeNeedsDem(n.size) ? n.dems : null })), features: R.features.map(f => ({ ...f, id: geomStamp(f.id) })), channels: at(R.channels),
-    blend: R.blend === "blend" ? [R.blend, R.blend_width, R.blend_power] : R.blend });
+    between: nests.slice(1).map(n => n.transition) });
   const cons = nests.map(n => at(n.constraints));
   return { domain, efx, con: canon({ efx, cons, how: cons.some(c => c.length) ? [$("hfcollar").value, $("hfclean").checked] : null }) };
 }
@@ -3495,7 +3500,7 @@ function setAside(role, stale) {                 // layers of one built role off
 function markSets(sigs) { let hid = 0; for (const s of (S.hf && S.hf.sets) || []) { const was = s.stale; s.stale = !!(s.srv || !S.build.efx || (S.built.con !== null && S.built.con !== sigs.con)); if (s.stale && !was) hid++; } return hid; }
 let syncing = false;
 function syncBuild(quiet) {
-  if (syncing || !S.meta) return; syncing = true;
+  if (syncing || !S.meta) return; scheduleTrans(); syncing = true;
   try {
     const g = buildSigs(), d0 = !!S.build.domain, e0 = !!S.build.efx, cs = (S.hf && S.hf.sets) || [], c0 = cs.map(s => s.stale).join();
     S.build.domain = S.built.domain !== null && S.built.domain === g.domain;
@@ -4039,7 +4044,7 @@ function renderRoles() {
   renderNests();
 }
 function renderNests() {
-  const box = $("nestlist"); box.innerHTML = ""; renderSpacing();
+  const box = $("nestlist"); box.innerHTML = ""; renderSpacing(); renderTrans();
   const outlines = inputLines().filter(L => L.role === "domain");
   const dems = demLayers();
   S.nests.forEach((n, k) => {
@@ -4069,7 +4074,7 @@ function renderNests() {
       ${constraintLayers().length ? `<div class="small" title="Constraint lines are kept as element edges only where this nest decides the domain (inside its outline, outside finer nests)">constraints: ${constraintLayers().map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="cn" value="${L.info.id}" ${nestConstraints(n).includes(+L.info.id) ? "checked" : ""}> ${escHtml(L.info.name)}</label>`).join("")}</div>` : ""}
       <div class="small">elevation models${dems.length > 1 ? ' <span title="Later ones take precedence where they have data; change the order with Order&hellip;">(in stack order, later wins)</span> <a href="#" class="dmorder">Order&hellip;</a>' : ""}: ${dems.length ? dems.map(L => `<label class="row" style="display:inline-flex;margin:0 6px 0 0"><input type="checkbox" class="dm" value="${L.info.id}" ${n.dems.map(Number).includes(+L.info.id) ? "checked" : ""}> ${escHtml(L.info.name)}</label>`).join("") : "none loaded"}</div>`;
     const q = (c) => d.querySelector(c);
-    q(".en").onchange = (e) => { n.enabled = e.target.checked; staleDomain(); };
+    q(".en").onchange = (e) => { n.enabled = e.target.checked; staleDomain(); renderTrans(); };
     q(".nm").onchange = (e) => { n.name = e.target.value; renderEfxNestSelect(); redraw(); };
     q(".ol").onchange = (e) => { n.outline = e.target.value === "extent" ? "extent" : +e.target.value; staleDomain(); redraw(); };
     q(".h0").onchange = (e) => { n.h0 = +e.target.value; staleDomain(); };
@@ -4750,7 +4755,7 @@ function renderAttractors() {
 const PARAM_KEYS = ["both", "fh", "fmax", "fr", "crest", "weirWidth", "weirSpacing"];
 function inputParams(L) { const o = {}; for (const k of PARAM_KEYS) if (L[k] !== undefined && L[k] !== null && L[k] !== false) o[k] = L[k]; return o; }
 function inputSig(L) { return L.info.kind === "raster" ? JSON.stringify(demNests(L)) : JSON.stringify([L.role, inputParams(L)]); }
-function nestSig(nests) { return canon((nests || []).map(n => ({ ...n, name: null, dems: (n.dems || []).map(Number), outline: String(n.outline) }))); }
+function nestSig(nests) { return canon((nests || []).map(n => ({ ...n, name: null, trans: transPayload(n), dems: (n.dems || []).map(Number), outline: String(n.outline) }))); }
 function snapshotInputs() {
   const used = new Map(), vec = S.nests.some(n => n.enabled && n.source !== "dem");
   for (const L of inputLines()) {
@@ -4766,7 +4771,7 @@ function snapshotInputs() {
   const order = ["domain", "shoreline", "dem", "feature", "channel", "constraint", "weir"];
   inputs.sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
   return { inputs, nests: JSON.parse(JSON.stringify(S.nests)), nestsSig: nestSig(S.nests), stack: stackNow(),
-           options: { blend: $("nblend").value, invert: $("ninvert").checked } };
+           options: { invert: $("ninvert").checked } };
 }
 function recipeRowState(x) {
   const L = S.layerGL.get(+x.id);
@@ -5020,28 +5025,28 @@ function buildRequest() {
   return {
     nests: S.nests.map(n => ({ name: n.name, outline: n.outline, h0: n.h0, source: n.source, level: n.level, floodplain: n.source === "dem" ? "" : n.floodplain,
       window: n.window, min_area: n.min_area, dems: stackOrder(n.dems.filter(i => S.layerGL.has(i))), shorelines: n.source === "dem" ? [] : nestShorelines(n), constraints: nestConstraints(n),
-      enabled: n.enabled, size: sizePayload(n.size, nestHasDem(n)) })),
+      enabled: n.enabled, size: sizePayload(n.size, nestHasDem(n)), transition: transPayload(n) })),
     features: lines.filter(L => L.role === "feature" || (L.role === "constraint" && L.both)).map(L => ({ id: L.info.id, h: L.fh || null, rate: L.fr ?? 0.15, max: L.fmax || null })),
     channels: ids("channel"), constraints: lines.filter(L => L.role === "constraint" || (L.role === "feature" && L.both)).map(L => L.info.id),
     weirs: lines.filter(L => L.role === "weir").map(L => ({ id: L.info.id, crest: L.crest ?? 1, width: L.weirWidth || null, spacing: L.weirSpacing || null })),
-    invert: $("ninvert").checked, blend: $("nblend").value, blend_width: $("nbw").value, blend_power: $("nbp").value,
+    invert: $("ninvert").checked, 
   };
 }
 // what a page reload needs to know which results are still those of the settings: sent with every build
 function pageState(built) {
   const layers = {}; for (const [id, L] of S.layerGL) if (!L.info.generated) layers[id] = { role: L.role, ...inputParams(L) };
-  return { nests: JSON.parse(JSON.stringify(S.nests)), cur: S.curNest, layers, forms: Object.fromEntries(["nblend", "nbw", "nbp"].map(k => [k, $(k).value])), invert: $("ninvert").checked, built, shapes: S.shapes, locked: [...S.locked] };
+  return { nests: JSON.parse(JSON.stringify(S.nests)), cur: S.curNest, layers, invert: $("ninvert").checked, built, shapes: S.shapes, locked: [...S.locked] };
 }
 function keepRecipe() { post("/api/build/recipe", { recipe: S.recipe }).catch(() => {}); }    // the mesh's own settings, for a page reload
 async function restoreBuild() {
   const r = await post("/api/build/state", {}), p = r.ok && r.page; if (!p || !p.nests || !p.nests.length || S.nests.length) return;
   for (const [id, x] of Object.entries(p.layers || {})) { const L = S.layerGL.get(+id); if (L) { Object.assign(L, x); L.colour = L.info.colour || ROLE_COLOUR[L.role] || L.colour; } }
-  S.nests = p.nests; S.curNest = Math.min(p.cur || 0, S.nests.length - 1); for (const [k, v] of Object.entries(p.forms || {})) $(k).value = v; $("ninvert").checked = !!p.invert;
+  S.nests = p.nests; S.curNest = Math.min(p.cur || 0, S.nests.length - 1); $("ninvert").checked = !!p.invert;
   for (const n of S.nests) { for (const i of n.shorelines || []) S.shoreSeen.add(+i); for (const i of n.constraints || []) S.consSeen.add(+i); }
   S.built = { domain: p.built.domain, efx: r.efx ? p.built.efx : null, con: null }; S.everBuilt = { domain: true, efx: !!p.built.efx };
   if (r.recipe && S.meta.has_mesh) S.recipe = r.recipe;
   S.shapes = p.shapes || {}; S.locked = new Set((p.locked || []).filter(i => S.layerGL.has(+i)).map(Number));
-  setWeirs(r); $("nblend").onchange(); renderNests(); renderEfxNestSelect(); afterLayersChanged(); syncBuild(true); renderWeirs(); await refreshConstraintSets(); updateButtons();
+  setWeirs(r); renderNests(); renderEfxNestSelect(); afterLayersChanged(); syncBuild(true); renderWeirs(); await refreshConstraintSets(); updateButtons();
 }
 async function buildDomain() {
   ensureNest(); renderNests();
@@ -5142,7 +5147,95 @@ $("bestimate").onclick = estimateNodes;
 $("bedgefx").onclick = buildEdgefx;
 $("bgen").onclick = generateMesh;
 $("ninvert").onchange = staleDomain;
-$("nblend").onchange = () => { const b = $("nblend").value === "blend"; $("nblendrow").style.display = b ? "flex" : "none"; $("nblendhint").style.display = b ? "block" : "none"; syncBuild(); };
+// ---- between nests: how sizes pass from each finer nest to what lies around it (n.trans), with a preview before building
+S.trans = null;                 // the preview shown: { nest (index in S.nests), at, r (answer), busy }
+function transOf(n) { return { mode: "gradation", rate: "", width: "", power: 1, ...(n.trans || {}) }; }
+function transPayload(n) { const t = transOf(n), o = { mode: t.mode }; if (t.mode === "blend") { if (+t.width > 0) o.width = +t.width; if (+t.power > 0 && +t.power !== 1) o.power = +t.power; } else if (+t.rate > 0) o.rate = +t.rate; return o; }
+function usedNests() { return S.nests.map((n, k) => k).filter(k => S.nests[k].enabled !== false); }
+function oldBlend(nests, f) {  // projects from before 1.6 had one setting for every pair
+  if (f && f.nblend) for (const n of nests) if (!n.trans && f.nblend === "blend") n.trans = { mode: "blend", rate: "", width: f.nbw || "", power: f.nbp || 1 };
+}
+function renderTrans() {
+  const box = $("transbox"), used = usedNests();
+  if (used.length < 2) { if (S.trans) closeTrans(); box.innerHTML = `<div class="small"><b>Between nests:</b> with two or more nests, how element sizes pass from one to the next is set and previewed here.</div>`; return; }
+  if (S.trans) { const k = S.nests.indexOf(S.trans.n); if (k !== S.trans.nest) S.trans.sig = null; if (used.slice(1).includes(k)) S.trans.nest = k; else S.trans = null; }
+  box.innerHTML = `<b>Between nests</b> <span class="small" title="Sizes are smallest in the finer nest and grow outwards from its edge">how sizes grow away from each finer nest</span>` + used.slice(1).map(k => { const t = transOf(S.nests[k]), on = S.trans && S.trans.nest === k;
+    return `<div class="trrow" data-k="${k}" style="border-left:4px solid rgb(${NEST_TINTS[k % NEST_TINTS.length].join(",")})"><div class="row"><b>Around nest ${k + 1}</b> <select class="trm"><option value="gradation" ${t.mode === "gradation" ? "selected" : ""}>grow at a rate (OceanMesh2D)</option><option value="blend" ${t.mode === "blend" ? "selected" : ""}>blend over a width (oceanmesh)</option></select></div>
+      <div class="row">${t.mode === "blend" ? `width <input type="number" class="trw" min="0" step="any" value="${t.width}" placeholder="automatic" style="width:80px" title="Empty: wide enough to cover each size difference at the coarser nest's gradation"> m, power <input type="number" class="trp" min="0.1" step="0.5" value="${t.power}" style="width:46px" title="Above 1: sizes stay small for longer near the nest">`
+        : `rate <input type="number" class="trr" min="0.01" step="0.01" value="${t.rate}" placeholder="the coarser nest's" style="width:120px" title="Metres of size per metre of distance. Empty: the gradation of the nest around it. Smaller is smoother, with more nodes">`}
+        <button class="ic trv ${on ? "on" : ""}" title="Show the blending region, sizes and growth on the map and as a plot, without building anything">${on ? "hide preview" : "preview"}</button></div></div>`; }).join("") + `<div id="trview"></div>`;
+  for (const d of box.querySelectorAll(".trrow")) { const n = S.nests[+d.dataset.k], q = (c) => d.querySelector(c), put = (o) => { n.trans = { ...transOf(n), ...o }; syncBuild(); renderRecipe(); scheduleTrans(0); };
+    q(".trm").onchange = (e) => { put({ mode: e.target.value }); renderTrans(); };
+    if (q(".trr")) q(".trr").onchange = (e) => put({ rate: e.target.value }); if (q(".trw")) q(".trw").onchange = (e) => put({ width: e.target.value }); if (q(".trp")) q(".trp").onchange = (e) => put({ power: e.target.value || 1 });
+    q(".trv").onclick = () => { if (S.trans && S.trans.nest === +d.dataset.k) closeTrans(); else openTrans(+d.dataset.k); }; }
+  renderTrView();
+}
+function closeTrans() { S.trans = null; renderTrans(); redrawOverlay(); }
+function openTrans(k) { S.trans = { nest: k, n: S.nests[k], at: null, r: null, sig: null, fit: true }; renderTrans(); scheduleTrans(0); }
+let transTimer = null;
+function scheduleTrans(ms = 300) { if (!S.trans) return; clearTimeout(transTimer); transTimer = setTimeout(loadTrans, ms); }
+async function loadTrans() {
+  const T = S.trans; if (!T || S.stage !== 1) return; if (T.busy) { T.again = true; return; }
+  const req = { ...buildRequest(), k: usedNests().indexOf(T.nest), at: T.at }, stamps = [...S.layerGL.values()].filter(L => !L.info.generated).map(L => [L.info.id, L.info.geom || 0]);
+  const sig = canon([req, stamps]); if (sig === T.sig) return;
+  T.busy = true; T.again = false; renderTrView(); let r; try { r = await post("/api/build/transition", req); } catch (e) { r = { ok: false, message: String(e) }; } T.busy = false;
+  if (S.trans !== T) return; T.sig = sig;
+  if (r.ok) { T.r = r; T.msg = null; T.img = r.shade ? shadeImage(r.shade) : null; } else { T.msg = r.message; if (!T.r) T.img = null; }
+  if (T.fit && r.ok) { T.fit = false; const b = r.shade ? r.shade.box : null, o = r.outline.flat(); if (o.length) { const xs = [...o.map(p => p[0]), ...(b ? [b[0], b[2]] : [])], ys = [...o.map(p => p[1]), ...(b ? [b[1], b[3]] : [])], w = 0.06 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)); fitTo([Math.min(...xs) - w, Math.min(...ys) - w, Math.max(...xs) + w, Math.max(...ys) + w]); } }
+  renderTrView(); redrawOverlay(); if (T.again) loadTrans();
+}
+function shadeImage(s) {
+  const c = document.createElement("canvas"); c.width = s.w; c.height = s.h; const x = c.getContext("2d"), im = x.createImageData(s.w, s.h), b = atob(s.bits);
+  for (let i = 0; i < s.w * s.h; i++) if (b.charCodeAt(i >> 3) & (128 >> (i & 7))) { im.data[4 * i] = 255; im.data[4 * i + 1] = 150; im.data[4 * i + 2] = 0; im.data[4 * i + 3] = 80; }
+  x.putImageData(im, 0, 0); return c;
+}
+function renderTrView() {
+  const box = $("trview"), T = S.trans; if (!box) return; if (!T) { box.innerHTML = ""; return; }
+  if (!T.r) { box.innerHTML = `<div class="small">${T.msg ? `<span class="sev-error">${escHtml(T.msg)}</span>` : "Working out the sizes (a few seconds the first time)..."}</div>`; return; }
+  const r = T.r, L = r.line, W = 300, Ht = 150, l = 40, b = 24, n = L.s.length, km = Math.abs(L.s[n - 1]) >= 3000, u = km ? 1000 : 1;
+  const all = [...L.h, ...L.before], lo = Math.log(Math.min(...all) * 0.9), hi = Math.log(Math.max(...all) * 1.1), X = (s) => l + (s - L.s[0]) / (L.s[n - 1] - L.s[0]) * (W - l - 6), Y = (h) => 6 + (hi - Math.log(h)) / (hi - lo) * (Ht - b - 6);
+  const path = (v) => v.map((h, i) => `${i ? "L" : "M"}${X(L.s[i]).toFixed(1)},${Y(h).toFixed(1)}`).join("");
+  let yt = []; for (const st of [[1, 2, 5], [1, 3], [1]]) { yt = []; for (let e = 0; e < 7; e++) for (const m of st) { const v = m * 10 ** e; if (Math.log(v) > lo && Math.log(v) < hi) yt.push(v); } if (yt.length <= 5) break; }
+  const span = L.s[n - 1] - L.s[0], raw = span / 4, e = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map(m => m * e).find(v => v >= raw), xt = []; for (let v = Math.ceil(L.s[0] / step) * step; v <= L.s[n - 1]; v += step) xt.push(v);
+  const bad = !!r.flag, col = bad ? "#c62828" : "#1a7f37";
+  box.innerHTML = `<svg id="trplot" viewBox="0 0 ${W} ${Ht}" width="100%" role="img" aria-label="Element size against distance from the nest's edge">
+    <rect x="${X(0)}" y="6" width="${Math.max(0, X(Math.min(L.reach, L.s[n - 1])) - X(0))}" height="${Ht - b - 6}" fill="rgba(255,150,0,0.18)"/>
+    ${yt.map(v => `<line x1="${l}" x2="${W - 6}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e3e3e0"/><text x="${l - 4}" y="${Y(v) + 3}" text-anchor="end">${v >= 1000 ? v / 1000 + " km" : v + " m"}</text>`).join("")}
+    ${xt.map(v => `<text x="${X(v)}" y="${Ht - 11}" text-anchor="middle">${+(v / u).toPrecision(3)}</text>`).join("")}<text x="${(l + W) / 2}" y="${Ht - 1}" text-anchor="middle">distance from the edge of nest ${T.nest + 1} (${km ? "km" : "m"})</text>
+    <line x1="${X(0)}" x2="${X(0)}" y1="6" y2="${Ht - b}" stroke="#1d1d1b" stroke-dasharray="3 2"/>
+    <path d="${path(L.before)}" fill="none" stroke="#9a9a95" stroke-dasharray="4 3"/><path d="${path(L.h)}" fill="none" stroke="#1f5fbf" stroke-width="2"/>
+    ${L.steepest > 0 ? `<circle cx="${X(L.at)}" cy="${Y(L.at_h)}" r="4" fill="${col}" stroke="#fff"/>` : ""}</svg>
+    <div class="small"><span style="color:#1f5fbf">&#9644;</span> element size &nbsp;<span style="color:#9a9a95">&#9644;</span> without nest ${T.nest + 1} &nbsp;<span style="color:${col}">&#9679;</span> steepest on this line: ${L.steepest.toFixed(2)}</div>
+    <div class="small">Largest growth in the shaded region: <b style="color:${col}">${r.steepest.toFixed(2)}</b> metres of size per metre (nest ${usedNests()[r.parent] + 1}'s gradation: ${+r.allowed.toFixed(3)}).</div>
+    ${r.flag ? `<div class="small sev-warning" id="trflag">&#9888; ${escHtml(r.flag)}</div>` : ""}${L.step[1] > 1.4 * L.step[0] ? `<div class="small" id="trstep">At the edge itself the size steps from ${fmtLen(L.step[0])} to ${fmtLen(L.step[1])}: nest ${usedNests()[r.parent] + 1}'s sizes are held on ${fmtLen(L.cell)} cells, too coarse to follow the first part of the growth. A nest of in-between size around nest ${T.nest + 1} removes the step.</div>` : ""}${r.shade ? "" : `<div class="small">The sizes on both sides already match: there is nothing to blend.</div>`}
+    ${T.msg ? `<div class="small sev-error">${escHtml(T.msg)}</div>` : ""}
+    <div class="small" style="color:#666">${T.busy ? "Updating..." : "Click near the nest's edge to move the line; drag the dashed edge of the shaded region to make the transition wider or narrower."}</div>`;
+}
+function drawTrans() {
+  const T = S.trans; if (!T || !T.r || S.stage !== 1) return; const r = T.r;
+  if (T.img) { const b = r.shade.box, p = toScreen(b[0], b[1]), q = toScreen(b[2], b[3]); ov.imageSmoothingEnabled = true; ov.drawImage(T.img, p[0], p[1], q[0] - p[0], q[1] - p[1]); }
+  const poly = (l) => { ov.beginPath(); l.forEach((m, i) => { const [x, y] = toScreen(m[0], m[1]); i ? ov.lineTo(x, y) : ov.moveTo(x, y); }); };
+  ov.save(); ov.font = "bold 10px Arial"; ov.textAlign = "center"; ov.textBaseline = "middle";
+  for (const lv of r.levels) for (const l of lv.lines) { poly(l); ov.lineWidth = 1.1; ov.strokeStyle = "rgba(20,60,120,0.75)"; ov.stroke(); }
+  for (const lv of r.levels) { const l = lv.lines[lv.lines.length - 1]; if (!l) continue; const s = l.map(m => toScreen(m[0], m[1])).filter(p => p[0] > 20 && p[1] > 20 && p[0] < S.W - 20 && p[1] < S.H - 20); if (!s.length) continue;
+    const [x, y] = s[Math.floor(s.length * 0.3)], t = lv.h >= 1000 ? `${+(lv.h / 1000).toPrecision(3)} km` : `${+lv.h.toPrecision(3)} m`; ov.lineWidth = 3; ov.strokeStyle = "rgba(255,255,255,0.95)"; ov.strokeText(t, x, y); ov.fillStyle = "#143c78"; ov.fillText(t, x, y); }
+  for (const l of r.edge) { poly(l); ov.setLineDash([8, 5]); ov.lineWidth = T.drag ? 4 : 2.5; ov.strokeStyle = "#d46a00"; ov.stroke(); ov.setLineDash([]); }
+  for (const o of r.outline) { poly(o); ov.closePath(); ov.lineWidth = 2; ov.strokeStyle = "#1d1d1b"; ov.stroke(); }
+  poly(r.line.ends); ov.lineWidth = 5; ov.strokeStyle = "#fff"; ov.stroke(); ov.lineWidth = 2.5; ov.strokeStyle = "#1f5fbf"; ov.stroke();
+  if (r.line.steepest > 0) { const [x, y] = toScreen(...r.line.mark); ov.beginPath(); ov.arc(x, y, 5, 0, 2 * Math.PI); ov.fillStyle = r.flag ? "#c62828" : "#1a7f37"; ov.fill(); ov.lineWidth = 2; ov.strokeStyle = "#fff"; ov.stroke(); }
+  ov.restore();
+}
+function polyDist(lines, m, close) {            // map distance from a place to polylines
+  let bd = Infinity; for (const l of lines) for (let i = 0; i + (close ? 0 : 1) < l.length; i++) { const a = l[i], b = l[(i + 1) % l.length], dx = b[0] - a[0], dy = b[1] - a[1], u = Math.max(0, Math.min(1, ((m[0] - a[0]) * dx + (m[1] - a[1]) * dy) / (dx * dx + dy * dy || 1e-300))); bd = Math.min(bd, Math.hypot(a[0] + u * dx - m[0], a[1] + u * dy - m[1])); }
+  return bd;
+}
+function transEdgeHit(m) { const T = S.trans; return !!(T && T.r && S.stage === 1 && !S.drawing && !S.shape && !S.vedit && !S.cedit && !S.measure && T.r.edge.length && polyDist(T.r.edge, m) * scale() < 7); }
+function transGrab(m) { const T = S.trans, t = transOf(S.nests[T.nest]); return { d0: Math.max(polyDist(T.r.outline, m, true), 1e-15), width: +t.width > 0 ? +t.width : T.r.line.reach, rate: +t.rate > 0 ? +t.rate : T.r.allowed }; }
+function transDragTo(m) {                       // twice as far from the nest: twice the width, or half the rate
+  const T = S.trans, g = T.drag, n = S.nests[T.nest], t = transOf(n), f = Math.max(0.05, Math.min(20, polyDist(T.r.outline, m, true) / g.d0));
+  n.trans = t.mode === "blend" ? { ...t, width: Math.max(1, +(g.width * f).toPrecision(3)) } : { ...t, rate: Math.max(0.01, Math.min(1, +(g.rate / f).toPrecision(2))) };
+  const row = document.querySelector(`.trrow[data-k="${T.nest}"]`), i = row && row.querySelector(t.mode === "blend" ? ".trw" : ".trr"); if (i) i.value = t.mode === "blend" ? n.trans.width : n.trans.rate; scheduleTrans(60);
+}
 $("goimprove").onclick = () => setStage(2);
 $("gobathy").onclick = () => { setStage(2); openSection("i-bathy"); if (!demLayers().length) toast("Add an elevation model first (Add data\u2026).", ""); };
 $("gobc").onclick = () => { setStage(2); openSection("i-bc"); };
@@ -6212,7 +6305,7 @@ if (IS_MAC) for (const el of document.querySelectorAll(".kbd")) el.textContent =
 
 // ---------------------------------------------------------------- projects
 S.project = null;          // path of the project file
-const FORM_IDS = { build: ["ninvert", "nblend", "nbw", "nbp", "gitmax", "gqual", "gclean", "gbc", "gname"],
+const FORM_IDS = { build: ["ninvert", "gitmax", "gqual", "gclean", "gbc", "gname"],
                    improve: ["im", "iN", "bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
                              "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp", "f20step"],
                    display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
@@ -6276,7 +6369,7 @@ async function openProject(path) {
     if (st.dem_order) { S.demOrder = st.dem_order.map(map).filter(v => v !== null && v !== "extent").map(Number); S.demOff = new Set((st.dem_off || []).map(map).filter(v => v !== null && v !== "extent").map(Number)); demSent = null; syncDemOrder(); }
     S.curNest = Math.min(st.cur_nest || 0, Math.max(0, S.nests.length - 1));
     const f = st.forms || {}; setFormValues(f.build); setFormValues(f.improve); setFormValues(f.display); if (+$("f15nws").value) windCheck();
-    $("nblend").onchange && $("nblend").onchange();
+    oldBlend(S.nests, f.build);
     if (st.bc_type) { S.bcType = st.bc_type; document.querySelectorAll(".bct").forEach(x => x.classList.toggle("on", x.dataset.t === S.bcType)); }
     S.built = { domain: null, efx: null, con: null }; S.build.domain = false; S.build.efx = false; S.build.restored = false; S.mstale = { hid: null, shownFor: null };
     ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
@@ -6291,6 +6384,7 @@ async function openProject(path) {
       const nests = (R.nests || []).map(n => ({ ...n, outline: mp(n.outline) ?? "extent", dems: (n.dems || []).map(mp).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.constraints ? { constraints: n.constraints.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}) }));
       const inputs = (R.inputs || []).map(x => { const id = mp(x.id); return { ...x, id: id === null || id === "extent" ? -1 - Math.abs(+x.id) : +id }; });
       const stack = R.stack === undefined ? undefined : R.stack.map(mp).filter(v => v !== null && v !== "extent").map(Number);
+      oldBlend(nests, (st.forms || {}).build);
       S.recipe = { ...R, sig: undefined, inputs, nests, nestsSig: nestSig(nests), stack, version: S.meta.version };
       for (const x of inputs) { const L = S.layerGL.get(+x.id); if (!L) continue;
         // a signature from this session (layer ids for elevation models changed when reopened)

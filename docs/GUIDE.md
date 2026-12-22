@@ -316,6 +316,26 @@ it, which brings them back. An outline whose points were edited by hand (Edit po
 resized, smoothed or edited by accident. A locked outline has a padlock on the map; dragging it pans the map and lights
 the padlock up. Projects keep the lock.
 
+**Between nests.** Sizes are smallest in the finer nest and grow outwards from its edge. Each finer nest has its own setting,
+*Around nest 2*, *Around nest 3* and so on:
+
+* **Grow at a rate** (OceanMesh2D): sizes grow by the rate, in metres of size per metre of distance; empty takes the
+  gradation of the nest around it. A smaller rate is smoother and gives more nodes.
+* **Blend over a width** (oceanmesh): sizes pass from the nest's edge values to the coarser ones over the width; empty takes
+  the width that the gradation needs. A power above 1 keeps sizes small for longer near the nest.
+
+**Preview** shows the result before anything is built: the blending region is shaded, with contours of size in it, and a plot
+gives size against distance along a line across the nest's edge (blue; dashed grey: without the finer nest). The steepest place is
+marked, and growth faster than the coarser nest's gradation is flagged in red. Click near the nest's edge to move the line. Drag
+the dashed edge of the region to make the transition wider or narrower: twice as far gives twice the width, or half the rate.
+The first preview takes a few seconds and later ones well under a second; it is worked out by the same code as the size function
+on the coarser nest's own cells, and agreed with the built sizes within 3% in the tests (10% where the nests' grids are very
+large). Changing a transition puts the size function out of date, not the domain.
+
+The panel also says when the size **steps** at the edge itself: the coarser nest's sizes are held on cells of half its h0, so
+beside a much finer nest they cannot follow the first metres of growth. A nest of in-between size removes the step.
+Projects from before 1.6, with one setting for all nests, open with it on every nest.
+
 **Points along the meshing boundary** are coloured once you zoom in, and the text under *Build domain* gives the numbers
 in metres for each nest. The target distance between them is half the nest's h0: blue points are closer than 0.75 times
 the target (more points than needed, which can force small elements on the coast), green ones are on target, and red ones
@@ -446,7 +466,7 @@ D = Domain([
                           g=0.15, dt=0, cr=(0, 0.7)),
          weirs=[(weir_layer, 2.5, 50.0, 100.0)], constraints=[levee_layer]),
 ], invert=False)
-S = build_size(D, blend="gradation")          # or blend="blend", blend_width=5000
+S = build_size(D, blend="gradation")          # or blend="blend", blend_width=5000; for one nest: Nest(..., transition={"mode": "blend", "width": 5000})
 mesh = generate(D, S, itmax=100, qual_tol=0.85)
 mesh, counts = make_bc(mesh, method="domain", domain=D)
 write_mesh("fort.14", mesh)
