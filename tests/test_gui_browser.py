@@ -478,3 +478,13 @@ def test_part_k_map_in_the_coordinate_system_of_the_mesh():
     X, Y = np.meshgrid([200e3, 250e3, 300e3], [4.45e6, 4.5e6, 4.55e6])
     ll = crs.to_lonlat(X.ravel(), Y.ravel())
     run_part("own_projection", s, {"PTS": json.dumps(lonlat_to_merc(ll[:, 0], ll[:, 1]).tolist())})
+
+
+def test_processor_cores(monkeypatch, tmp_path):
+    from oceanmeshstudio import parallel, speed
+    from oceanmeshstudio.gui.server import State
+    monkeypatch.setattr(parallel, "_file", lambda: tmp_path / "cores.json")
+    monkeypatch.setattr(parallel, "_cores", None)
+    was = speed.compare
+    monkeypatch.setattr(speed, "compare", lambda **kw: was(nodes=8000, iterations=4, **kw))
+    run_part("cores", State(None, None))

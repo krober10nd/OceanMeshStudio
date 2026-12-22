@@ -329,6 +329,8 @@
         <div class="msep"></div>
         <button id="pjdomains">Save domains (nest outlines, meshing boundary)&hellip;</button>
         <div class="msep"></div>
+        <button id="pjcores" title="How many of this computer's processor cores the work uses">Processor cores&hellip;</button>
+        <div class="msep"></div>
         <button id="pjecgc" title="OceanMesh2D Example 3: the US East Coast and Gulf of Mexico with GSHHS full-resolution shorelines and SRTM15+">Example region: ECGC (US East and Gulf coasts)&hellip;</button>
         <div class="msep"></div>
         <button id="pjclear" title="Remove the mesh; the data layers, nests and size function stay, and the view fits what is left">Clear the mesh</button>
@@ -766,6 +768,16 @@
   <div class="small" id="exnyn" style="display:none;margin-left:20px">Example 3 meshes the inset with the PostSandyNCEI 1/9 arc-second elevation model and shoreline, which are not included;
     with SRTM15+ (about 450 m cells) and GSHHS it will mesh, but the 30 m detail is not in the data.</div>
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="excancel">Cancel</button><button id="exok" class="primary">Set up the region</button></div>
+</div></div>
+<div id="coredlg" class="modal"><div class="mbox" style="width:460px">
+  <div class="mh"><b>Processor cores</b><button class="ic" id="coreclose">&#10005;</button></div>
+  <div class="small">Building the domain and the sizes, generating and reading large grids are shared among processor cores. The mesh is exactly the same
+    whatever the number. Use fewer to leave room for other programs.</div>
+  <div class="row" style="margin:8px 0"><label for="corenum">Use</label> <input type="number" id="corenum" min="1" step="1" style="width:64px"> <span id="coreof"></span>
+    <button id="coreall">Use all</button></div>
+  <div class="row"><button id="corecmp" title="Builds the same small mesh of about 120,000 nodes with 1, 2, 4, ... cores">Compare on this computer</button> <span class="small">takes about 10 seconds for each number</span></div>
+  <div id="coreres"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="corecancel">Cancel</button><button id="coreok" class="primary">Use this number</button></div>
 </div></div>
 <div id="fdlg" class="modal"><div class="mbox">
   <div id="fstrip"><span class="stxt"></span><div class="sbar"><div></div></div></div>
@@ -3705,7 +3717,8 @@ async function genTime(always) {        // always: also while the step is folded
   let r; try { r = await post("/api/build/time", { name: genName(), folder: genFolder(), itmax: +$("gitmax").value || 100, clean: $("gclean").checked }); } catch (e) { return; }
   S.nameError = r.name_error || null;
   $("gfile").innerHTML = r.name_error ? `<span class="sev-error">${escHtml(r.name_error)}</span>` : `Saved as <b>${escHtml(r.file)}</b> in ${escHtml(r.folder)}`;
-  $("gtime").innerHTML = S.build.efx && r.nodes ? `About <b>${(+r.nodes.toPrecision(3)).toLocaleString()} nodes</b>; at most <b>${roughTime(r.low)} to ${roughTime(r.high)}</b> on this computer, less if the quality target is reached before iteration ${r.iterations}${r.known ? "" : " (a rough figure until one mesh has been generated here)"}.` : "";
+  $("gtime").innerHTML = S.build.efx && r.nodes ? `About <b>${(+r.nodes.toPrecision(3)).toLocaleString()} nodes</b>; at most <b>${roughTime(r.low)} to ${roughTime(r.high)}</b> on this computer, less if the quality target is reached before iteration ${r.iterations}${r.known ? "" : ` (a rough figure until one mesh has been generated here with ${r.cores} core${r.cores === 1 ? "" : "s"})`}. ` : "";
+  $("gtime").insertAdjacentHTML("beforeend", `Uses <a href="#" id="gcores" title="Change how many processor cores are used">${r.cores} processor core${r.cores === 1 ? "" : "s"}</a>.`); $("gcores").onclick = (e) => { e.preventDefault(); coresDialog(); };
   updateButtons();
 }
 for (const id of ["gname", "gitmax", "gclean"]) $(id).addEventListener("input", scheduleGenTime);
@@ -5962,6 +5975,29 @@ async function exampleDialog() {
   }
 }
 $("pjecgc").onclick = exampleDialog;
+async function coresDialog() {
+  $("projmenu").classList.remove("open");
+  const r = await post("/api/cores", {}); if (!r.ok) { toast(r.message, "err"); return; }
+  $("corenum").value = r.cores; $("coreof").textContent = `of ${r.available} on this computer`; $("coreall").onclick = () => { $("corenum").value = r.available; $("corenum").dataset.all = "1"; };
+  $("corenum").dataset.all = r.all ? "1" : ""; $("corenum").oninput = () => { $("corenum").dataset.all = ""; };
+  $("coreres").innerHTML = ""; $("coredlg").style.display = "block";
+}
+$("pjcores").onclick = coresDialog; $("coreclose").onclick = $("corecancel").onclick = () => { $("coredlg").style.display = "none"; };
+$("coreok").onclick = async () => {
+  const el = $("corenum"), n = +el.value; if (!(n >= 1 && Number.isInteger(n))) { toast("The number of cores must be a whole number, 1 or more.", "err"); return; }
+  const r = await post("/api/cores", { cores: el.dataset.all ? 0 : n }); if (!r.ok) { toast(r.message, "err"); return; }
+  $("coredlg").style.display = "none"; toast(`Using ${r.cores} processor core${r.cores === 1 ? "" : "s"} from now on, in later sessions too.`, "ok"); genTime();
+};
+$("corecmp").onclick = async () => {
+  $("corecmp").disabled = true; $("coreres").innerHTML = "<div class='small'>Comparing&hellip;</div>"; busy(true, "Building the same mesh with different numbers of cores...");
+  let r; try { r = await post("/api/cores", { compare: true }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); $("corecmp").disabled = false; }
+  if (!r.ok) { $("coreres").innerHTML = `<div class="small sev-error">${escHtml(r.message)}</div>`; return; }
+  const t1 = r.runs[0].seconds, best = r.runs.reduce((a, b) => b.seconds < 0.95 * a.seconds ? b : a);
+  $("coreres").innerHTML = `<table class="small" style="margin:6px 0"><tr><th>cores</th><th style="padding-left:16px">seconds</th><th style="padding-left:16px">times as fast</th><th style="padding-left:16px">same mesh</th></tr>` +
+    r.runs.map(q => `<tr${q === best ? " style='font-weight:bold'" : ""}><td>${q.cores}</td><td style="padding-left:16px">${q.seconds.toFixed(1)}</td><td style="padding-left:16px">${(t1 / q.seconds).toFixed(2)}</td><td style="padding-left:16px">${q.same ? "yes" : "NO"}</td></tr>`).join("") +
+    `</table><div class="small">${best.cores} core${best.cores === 1 ? " is" : "s are"} enough here: more bring less than 5%. Larger meshes gain more from many cores.</div>`;
+  logLine("Processor cores compared: " + r.runs.map(q => `${q.cores}: ${q.seconds.toFixed(1)} s`).join(", ")); $("corenum").value = best.cores; $("corenum").dataset.all = "";
+};
 $("exclose").onclick = $("excancel").onclick = () => { $("exdlg").style.display = "none"; };
 $("excoastb").onclick = () => openBrowser({ kind: "data", mode: "open", title: "Shoreline: GSHHS_f_L1.shp", okLabel: "Use", onOk: (p) => { $("excoast").value = p; $("fdlg").style.display = "none"; } });
 $("exdemb").onclick = () => openBrowser({ kind: "data", mode: "open", title: "Elevation model: SRTM15+", okLabel: "Use", onOk: (p) => { $("exdem").value = p; $("fdlg").style.display = "none"; } });

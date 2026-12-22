@@ -495,7 +495,7 @@ decoder. Now:
   against 3&ndash;8 MB/s before (6 to 13 times). If the optional package **imagecodecs** is installed, its
   decoder (written in C) is used instead.
 * **Several cores.** Reads that touch many blocks are decoded in parallel worker processes, one fewer than the
-  computer's cores (at most 16; `OCEANMESHSTUDIO_WORKERS` sets the number, 1 turns it off).
+  processor cores (as many as set under *File, Processor cores*, at most 16; `OCEANMESHSTUDIO_WORKERS` sets another number for this, 1 turns it off).
 * **Fast copy.** A large LZW-compressed or uncompressed file can be copied once into the cache
   (`~/.cache/oceanmeshstudio/fastcopy`, or `$OCEANMESHSTUDIO_CACHE`) as Deflate-compressed 512 &times; 512 tiles
   with overviews at 1/2 to 1/64. After that the layer reads from the copy (about 160 MB/s on the test machine,
@@ -572,6 +572,8 @@ oceanmeshstudio project  fort.14 out.14 --to EPSG:5070 [--from "utm 18N"]
 oceanmeshstudio fastcopy dem.tif          # a fast copy of a slow GeoTIFF in the cache, used from then on
 oceanmeshstudio report [--note "what I was doing"] [--out report.zip]    # a debug report from the recent sessions
 oceanmeshstudio list
+oceanmeshstudio cores                     # time a small job with 1, 2, 4, ... processor cores
+oceanmeshstudio --cores 8 improve fort.14 out.14      # so many cores, for any command
 ```
 
 ## 4. Python, and how generation works
@@ -886,6 +888,34 @@ does not follow the mesh size function.
 
 ## 7. Speed and memory (measured)
 
+### Using several processor cores
+
+Building the domain, the size functions and the mesh, joining nests and reading or writing large grids are shared among this computer's
+processor cores. **File, Processor cores…** sets how many; the *Generate mesh* step shows the number and links to the same dialog. It
+starts with all of them, and the choice is kept for later sessions. Use fewer to leave room for other programs.
+
+* **The result does not depend on the number.** The work is cut into pieces that are the same however many cores there are, so the mesh is the same to the
+  last bit on 1 core and on many. The tests check this.
+* **Compare on this computer** builds the same small mesh (about 120,000 nodes) with 1, 2, 4, ... cores and shows the time of each and
+  whether the meshes are equal. More cores help less and less, because some steps wait for memory or cannot be shared; the dialog
+  says how many are enough on your computer.
+* The *Generate mesh* time estimate uses only earlier runs with the same number of cores.
+* From the command line: `oceanmeshstudio cores` prints the comparison, and `oceanmeshstudio --cores 8 ...` sets the number for one command. In
+  Python: `oceanmeshstudio.parallel.set_cores(8)`. The environment variable `OCEANMESHSTUDIO_CORES` sets it too.
+
+Two nests off the US East Coast with Natural Earth's shoreline, 30 iterations and cleaning, seconds for domain + sizes + generation on
+a computer with 2 cores (averages of two or three runs, which differed by up to a fifth):
+
+| Nodes | Before | Now, 1 core | Now, 2 cores |
+|---|---|---|---|
+| 142,000 | 1.8 + 9.5 + 23.6 = 35 | 1.5 + 8.9 + 19.0 = 29 | 1.5 + 6.7 + 14.4 = 23 |
+| 351,000 | 3.2 + 14.9 + 61.9 = 80 | 2.5 + 13.5 + 44.7 = 61 | 2.0 + 8.6 + 32.6 = 43 |
+
+(Before, only searches for nearest points used all cores.) Not measured on more than 2 cores. Improving a mesh, the walkthrough and
+the checks still use one core for most of their work.
+
+### Earlier measurements
+
 Generation on a 2-core machine, NWWA domain (232,000 km&sup2;, 12-million-vertex shoreline):
 
 | Case | Domain | Sizes | Generation |
@@ -940,7 +970,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/index.html
-tests/      python -m pytest -q   (478 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (490 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

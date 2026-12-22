@@ -419,13 +419,13 @@ def test_the_viewer_builds_a_globe_with_a_nest_across_180(tmp_path):
 def test_a_fine_globe_asks_first_and_never_refuses(monkeypatch):
     from oceanmeshstudio.gui import server as SV
     n = lambda h: [nest(h0=h)]
-    monkeypatch.setattr(SV, "computer_memory", lambda: 64e9)
+    monkeypatch.setattr(SV.PAR, "memory", lambda: 64e9)
     assert SV.State._globe_question(n(4000.0)) is None
     ask = SV.State._globe_question(n(2000.0))
     assert "2 km" in ask and "64 GB" in ask and "Continue anyway?" in ask and "more than there is" not in ask
-    monkeypatch.setattr(SV, "computer_memory", lambda: 8e9)
+    monkeypatch.setattr(SV.PAR, "memory", lambda: 8e9)
     assert "more than there is" in SV.State._globe_question(n(1000.0))
-    monkeypatch.setattr(SV, "computer_memory", lambda: None)
+    monkeypatch.setattr(SV.PAR, "memory", lambda: None)
     assert "Continue anyway?" in SV.State._globe_question(n(1000.0))
     assert SV.State._globe_question([Nest("n", h0=10.0)]) is None
     s = SV.State(None, None)                                               # through the route: a question, then a go-ahead

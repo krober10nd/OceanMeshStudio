@@ -107,6 +107,7 @@ from .. import progress as PROGRESS
 from .. import debuglog as DEBUG
 from .. import wind as W
 from .. import rivers as RV
+from .. import parallel as PAR
 from .. import speed as SPEED
 from .. import workarea as A
 from .localedit import LocalEdits
@@ -127,7 +128,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -2030,7 +2031,7 @@ class State(LocalEdits):
         if not on or not on[0].globe:
             return None
         h0 = float(on[0].h0)
-        c, mem = globe.cost(h0), computer_memory()
+        c, mem = globe.cost(h0), PAR.memory()
         tight = mem is not None and c["bytes"] > 0.6 * mem
         if h0 >= globe.PAUSE_H0 and not tight:
             return None
@@ -4373,12 +4374,28 @@ class State(LocalEdits):
                 return Path(f)
         return Path.home()
 
+    def cores(self, req):
+        """How many cores the work uses.  {cores: n} (0: all) sets it, for later sessions too; {compare: true} times a small job
+        with 1, 2, 4, ... of them."""
+        out = {"ok": True}
+        if req.get("compare"):
+            if self.job and self.job["running"]:
+                return {"ok": False, "message": "A mesh is being generated: compare when it has finished."}
+            with self.lock:
+                out["runs"] = SPEED.compare(progress=lambda t: PROGRESS.stage("Trying " + t))
+        elif "cores" in req:
+            try:
+                PAR.set_cores(req["cores"], keep=True)
+            except ValueError as e:
+                return {"ok": False, "message": str(e)[0].upper() + str(e)[1:] + "."}
+        return {**out, "cores": PAR.cores(), "available": PAR.available(), "all": PAR.kept() is None}
+
     def build_time(self, req):
         """Before generating: the expected nodes and time for the current size function, and the file the mesh will be
         saved to (or why its name cannot be used)."""
         with self.lock:
             S = self.build.get("efx")
-            out = {"ok": True, "nodes": None}
+            out = {"ok": True, "nodes": None, "cores": PAR.cores()}
             try:
                 p = free_path(self.mesh_folder(req.get("folder")), mesh_name(req.get("name")))
                 out.update(path=str(p), folder=str(p.parent), file=p.name)
@@ -5420,25 +5437,6 @@ def size_options(d):
     return o
 
 
-def computer_memory():
-    """Memory of this computer in bytes, or None when it cannot be told."""
-    try:
-        return float(os.sysconf("SC_PAGE_SIZE")) * os.sysconf("SC_PHYS_PAGES")
-    except (AttributeError, ValueError, OSError):
-        pass
-    try:
-        import ctypes
-
-        class Status(ctypes.Structure):
-            _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong)] + [(k, ctypes.c_ulonglong) for k in "abcdefg"]
-        s = Status()
-        s.length = ctypes.sizeof(s)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(s))
-        return float(s.a) or None
-    except Exception:
-        return None
-
-
 def clean_path(path):
     """Accept paths pasted with quotes (Windows "Copy as path") or with ~."""
     p = str(path).strip().strip('"').strip("'").strip()
@@ -5784,6 +5782,8 @@ def make_handler(state: State):
                     return self._json(state.vector_edit(req))
                 if path == "/api/vector/save":
                     return self._json(state.vector_save(req))
+                if path == "/api/cores":
+                    return self._json(state.cores(req))
                 if path == "/api/build/time":
                     return self._json(state.build_time(req))
                 if path == "/api/build/generate":

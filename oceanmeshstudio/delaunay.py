@@ -17,22 +17,31 @@ Author: Keith Roberts.
 from __future__ import annotations
 
 import numpy as np
+from scipy import sparse
+from scipy.sparse import csgraph
 from scipy.spatial import Delaunay
 
+from . import parallel as par
 from . import progress as _progress
 from .cancel import check as _stop_check
 
 
 def _orient(p, t):
-    a, b, c = p[t[:, 0]], p[t[:, 1]], p[t[:, 2]]
-    return (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    def some(s):
+        a, b, c = p.take(t[s, 0], axis=0), p.take(t[s, 1], axis=0), p.take(t[s, 2], axis=0)
+        return (b[:, 0] - a[:, 0]) * (c[:, 1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (c[:, 0] - a[:, 0])
+    return par.rows(some, len(t))
+
+
+def inverted(p, t):
+    """Numbers of the triangles that are flat or turned over."""
+    return par.pick(lambda s: s.start + np.flatnonzero(_orient(p, t[s]) <= 0), len(t))
 
 
 def _incircle(p, a, b, c, d):
     """> 0 when d is inside the circumcircle of the counter-clockwise triangle a, b, c (scaled)."""
-    ax, ay = p[a, 0] - p[d, 0], p[a, 1] - p[d, 1]
-    bx, by = p[b, 0] - p[d, 0], p[b, 1] - p[d, 1]
-    cx, cy = p[c, 0] - p[d, 0], p[c, 1] - p[d, 1]
+    q = p.take(d, axis=0)
+    (ax, ay), (bx, by), (cx, cy) = ((p.take(i, axis=0) - q).T for i in (a, b, c))
     a2, b2, c2 = ax * ax + ay * ay, bx * bx + by * by, cx * cx + cy * cy
     det = ax * (by * c2 - b2 * cy) - ay * (bx * c2 - b2 * cx) + a2 * (bx * cy - by * cx)
     return det / ((a2 + b2 + c2) ** 2 + 1e-300)
@@ -54,9 +63,165 @@ def neighbours(t, n):
     return nb.reshape(m, 3)
 
 
+TILE = 40_000                                     # points in a tile of a triangulation done in parts
+_QHULL = "Qbb Qc Qz Q12"
+
+
+def _boxes(p, k):
+    """The points in 2^k tiles by halving at medians: [(numbers of the points, box (x0, y0, x1, y1), open outwards)]."""
+    parts = [(np.arange(len(p)), (-np.inf, -np.inf, np.inf, np.inf))]
+    for _ in range(k):
+        def halve(part):
+            i, (x0, y0, x1, y1) = part
+            q = p.take(i, axis=0)
+            c = int(np.ptp(q[:, 1]) > np.ptp(q[:, 0]))
+            m = float(np.median(q[:, c]))
+            low = q[:, c] < m
+            a = (x0, y0, m, y1) if c == 0 else (x0, y0, x1, m)
+            b = (m, y0, x1, y1) if c == 0 else (x0, m, x1, y1)
+            return (i[low], a), (i[~low], b)
+        parts = [h for two in par.over(halve, parts) for h in two]
+    return parts
+
+
+def triangulate(p):
+    """The Delaunay triangulation of the points: triangles, counter-clockwise.
+
+    Many points are done in tiles, several at a time.  In a tile's own triangulation every triangle whose circumcircle lies in the
+    tile is final, as no other point can be in the circle.  All other triangles of the whole join points that are not yet surrounded by
+    final ones; these few points are triangulated together, and of the result the triangles are taken that fill what the final ones leave
+    open.  The tiles depend on the points only, not on the number of cores.  Should the parts not fit (points on one circle, say), Qhull
+    does all points at once."""
+    k = 0 if len(p) < 2 * TILE else int(round(np.log2(len(p) / TILE)))
+    t = _in_tiles(p, k) if k else None
+    if t is None:
+        t = _turned(p, Delaunay(p, qhull_options=_QHULL).simplices.astype(np.int64))
+    return t
+
+
+def _peel(p, t):
+    """A triangulation without the flat triangles between points on one straight side of the outline, and those triangles.  Their area
+    is no more than rounding, so that even which way round they are is chance."""
+    all_, where = t, np.arange(len(t))
+    x = p[t]
+    long2 = np.max([((x[:, i] - x[:, i - 1]) ** 2).sum(1) for i in range(3)], axis=0)
+    flat = np.abs(_orient(p, t)) <= 1e-11 * long2
+    while flat.any():
+        n = len(p)
+        a = np.sort(t, axis=1)
+        b = np.concatenate([a[:, 0] * n + a[:, 1], a[:, 1] * n + a[:, 2], a[:, 0] * n + a[:, 2]])
+        f = np.flatnonzero(flat)
+        mine = np.stack([a[f, 0] * n + a[f, 1], a[f, 1] * n + a[f, 2], a[f, 0] * n + a[f, 2]], axis=1)
+        q = np.unique(mine)
+        c = np.bincount(np.searchsorted(q, b[_among(b, q)]), minlength=len(q))
+        out = f[(c[np.searchsorted(q, mine)] == 1).any(axis=1)]                # on the outline
+        if not len(out):
+            break
+        keep = np.ones(len(t), bool)
+        keep[out] = False
+        t, flat, where = t[keep], flat[keep], where[keep]
+    gone = np.ones(len(all_), bool)
+    gone[where] = False
+    return t, all_[gone]
+
+
+def _turned(p, t):
+    neg = _orient(p, t) < 0
+    t[neg] = t[neg][:, [0, 2, 1]]
+    return t
+
+
+def _in_tiles(p, k):
+    def tile(part):
+        i, (x0, y0, x1, y1) = part
+        q = p.take(i, axis=0)
+        try:
+            t = Delaunay(q, qhull_options=_QHULL).simplices.astype(np.int64)
+        except Exception:                          # (all on a line, say)
+            return np.zeros((0, 3), np.int64), i
+        t = _turned(q, t)
+        a = q.take(t[:, 0], axis=0)
+        b, c = q.take(t[:, 1], axis=0) - a, q.take(t[:, 2], axis=0) - a
+        d = 2.0 * (b[:, 0] * c[:, 1] - b[:, 1] * c[:, 0])
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+            b2, c2 = (b * b).sum(1), (c * c).sum(1)
+            ux, uy = (c[:, 1] * b2 - b[:, 1] * c2) / d, (b[:, 0] * c2 - c[:, 0] * b2) / d
+            r = np.hypot(ux, uy) * (1 + 1e-9)
+            x, y = a[:, 0] + ux, a[:, 1] + uy
+            final = (x - r > x0) & (y - r > y0) & (x + r < x1) & (y + r < y1)
+        n = len(q)
+        loose = np.ones(n, bool)
+        loose[t[final]] = False
+        loose[t[~final]] = True
+        e = np.minimum(t, np.roll(t, -1, axis=1)) * n + np.maximum(t, np.roll(t, -1, axis=1))      # the outer edges
+        u, m = np.unique(e, return_counts=True)
+        u = u[m == 1]
+        loose[u // n] = True
+        loose[u % n] = True
+        return i[t[final]], i[loose]
+    got = par.over(tile, _boxes(p, k))
+    done = np.concatenate([g[0] for g in got])
+    left = np.sort(np.concatenate([g[1] for g in got]))
+    if len(left) < 3 or len(left) > 0.7 * len(p):
+        return None
+    q = p[left]
+    t = triangulate(q) if 4 * TILE < len(left) < 0.5 * len(p) else _turned(q, Delaunay(q, qhull_options=_QHULL).simplices.astype(np.int64))
+    t, flat = _peel(q, t)                                                     # (left out while the parts are fitted together)
+    t, flat = left[t], left[flat]
+    # the outline of the final triangles, as directed edges; beyond it lie the triangles to take
+    n = len(p)
+    key = lambda t: (t * n + np.roll(t, -1, axis=1)).reshape(-1)
+    back = lambda e: (e % n) * n + e // n
+    isleft = np.zeros(n, bool)
+    isleft[left] = True
+    near = done[isleft.take(done).any(axis=1)]                                # (only these can have an outer edge)
+    e = np.sort(key(near))
+    rim = e[~_among(back(e), e)]
+    rim = rim[isleft[rim // n] & isleft[rim % n]]                             # edges inside, between near and the other final ones, drop out
+    f = key(t)
+    order = np.argsort(f, kind="stable")
+    fs = f[order]
+    at = lambda e: np.minimum(np.searchsorted(fs, e), len(fs) - 1)
+    a, b = at(back(rim)), at(rim)
+    beyond, within = fs[a] == back(rim), fs[b] == rim
+    if not (beyond | within).all():                                           # an edge of the outline is missing
+        return None                                                           # (beyond is not there where it is the hull of all points)
+    side_in, side_out = order[b[within]] // 3, order[a[beyond]] // 3
+    j = at(back(f))
+    has = fs[j] == back(f)
+    open_ = has & ~_among(f, np.sort(np.r_[rim, back(rim)]))
+    g = sparse.coo_matrix((np.ones(int(open_.sum()), np.int8), (np.flatnonzero(open_) // 3, order[j[open_]] // 3)), shape=(len(t), len(t)))
+    nc, lab = csgraph.connected_components(g, directed=False)
+    take, drop = np.zeros(nc, bool), np.zeros(nc, bool)
+    take[lab[side_out]] = True
+    drop[lab[side_in]] = True
+    if (take & drop).any() or not (take | drop).all():
+        return None
+    out = np.concatenate([done, t[take[lab]]])
+    # Euler: a triangulation of n points with h of them on the hull has 2 n - h - 2 triangles
+    hull = int((~has & take[lab][np.arange(len(f)) // 3]).sum()) + int((~beyond).sum())
+    used = np.zeros(n, bool)
+    used[out] = True
+    if len(out) != 2 * int(used.sum()) - hull - 2:
+        return None
+    return np.concatenate([out, flat])
+
+
+def _among(q, s):
+    """Which of q are in the sorted s."""
+    if not len(s):
+        return np.zeros(len(q), bool)
+    return s[np.minimum(np.searchsorted(s, q), len(s) - 1)] == q
+
+
 def _slot(t, nb, u, v):
     """Edge slot of triangle u that faces triangle v."""
-    return np.argmax(nb[u] == v[:, None], axis=1)
+    return np.argmax(nb.take(u, axis=0) == v[:, None], axis=1)
+
+
+def _corner(t, e, k):
+    """t[e, k % 3] of a table with three columns."""
+    return t.reshape(-1).take(3 * e + k % 3)
 
 
 class KeptDelaunay:
@@ -67,14 +232,11 @@ class KeptDelaunay:
         self._rebuild(p)
 
     def _rebuild(self, p):
-        _stop_check()                              # Qhull itself cannot be interrupted
+        _stop_check()
         _progress.detail("triangulating every point")
-        T = Delaunay(p, qhull_options="Qbb Qc Qz Q12")
+        t = triangulate(p)
         _progress.detail_done()
         _stop_check()
-        t = T.simplices.astype(np.int64)
-        neg = _orient(p, t) < 0
-        t[neg] = t[neg][:, [0, 2, 1]]
         self.tri = t
         self.n = len(p)
         self.nb = neighbours(t, self.n)
@@ -84,29 +246,35 @@ class KeptDelaunay:
     def update(self, p, tol=1e-12, checked=False):
         """Make the triangulation Delaunay again for the moved points p (same number of points).
         checked=True: the caller has made sure no triangle is inverted."""
-        if len(p) != self.n or (not checked and (_orient(p, self.tri) <= 0).any()):
+        if len(p) != self.n or (not checked and len(inverted(p, self.tri))):
             self._rebuild(p)
             return
         t, nb = self.tri, self.nb
-        # candidate edges: every interior edge once
-        tt, kk = np.nonzero(nb > np.arange(len(t))[:, None])
+        def wrong(tt, kk):
+            """Of these edges (sides kk of triangles tt), the ones to flip, with their four corners."""
+            u = _corner(nb, tt, kk)
+            ku = _slot(t, nb, u, tt)
+            a, b, c = _corner(t, tt, kk), _corner(t, tt, kk + 1), _corner(t, tt, kk + 2)
+            d = _corner(t, u, ku + 2)
+            v = np.flatnonzero(_incircle(p, a, b, c, d) > tol)
+            return tuple(x[v] for x in (tt, kk, u, ku, a, b, c, d))
+
+        def every(s):                              # first every interior edge once
+            tt, kk = np.nonzero(nb[s] > np.arange(s.start, s.stop)[:, None])
+            return wrong(tt + s.start, kk)
+        tt = None
         for _ in range(self.max_rounds):
-            if len(tt) == 0:
+            if tt is not None and len(tt) == 0:
                 return
             _stop_check()
-            u = nb[tt, kk]
-            ku = _slot(t, nb, u, tt)
-            a, b, c = t[tt, kk], t[tt, (kk + 1) % 3], t[tt, (kk + 2) % 3]
-            d = t[u, (ku + 2) % 3]
-            viol = _incircle(p, a, b, c, d) > tol
-            if not viol.any():
+            tt, kk, u, ku, a, b, c, d = par.pick(every, len(t)) if tt is None else par.pick(lambda s: wrong(tt[s], kk[s]), len(tt))
+            if not len(tt):
                 return
-            cand = np.flatnonzero(viol)
-            ids = np.arange(len(cand))
-            first = np.full(len(t), len(cand), np.int64)
-            np.minimum.at(first, tt[cand], ids)
-            np.minimum.at(first, u[cand], ids)
-            go = cand[(first[tt[cand]] == ids) & (first[u[cand]] == ids)]
+            ids = np.arange(len(tt))
+            first = np.full(len(t), len(tt), np.int64)
+            np.minimum.at(first, tt, ids)
+            np.minimum.at(first, u, ids)
+            go = np.flatnonzero((first[tt] == ids) & (first[u] == ids))
             t1, k1, t2, k2 = tt[go], kk[go], u[go], ku[go]
             A, B, C, D = a[go], b[go], c[go], d[go]
             new1, new2 = np.c_[A, D, C], np.c_[D, B, C]
@@ -268,12 +436,15 @@ class KeptDelaunay:
     def bars(self, keep):
         """Unique edges of the kept triangles."""
         t, nb = self.tri, self.nb
-        m = len(t)
-        tt, kk = np.nonzero((nb < 0) | (nb > np.arange(m)[:, None]))
-        other = nb[tt, kk]
-        sel = keep[tt] | ((other >= 0) & keep[np.maximum(other, 0)])
-        tt, kk = tt[sel], kk[sel]
-        return np.c_[t[tt, kk], t[tt, (kk + 1) % 3]]
+
+        def some(s):
+            tt, kk = np.nonzero((nb[s] < 0) | (nb[s] > np.arange(s.start, s.stop)[:, None]))
+            tt += s.start
+            other = _corner(nb, tt, kk)
+            sel = keep.take(tt) | ((other >= 0) & keep.take(np.maximum(other, 0)))
+            tt, kk = tt[sel], kk[sel]
+            return np.c_[_corner(t, tt, kk), _corner(t, tt, kk + 1)]
+        return par.pick(some, len(t))
 
     def check(self, p):
         """(for tests) neighbour table consistent and every interior edge locally Delaunay."""

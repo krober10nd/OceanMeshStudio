@@ -108,8 +108,9 @@ def clear():
 def system_info():
     """Versions and the machine: what a fix usually depends on."""
     from . import __version__
+    from .parallel import cores
     info = {"oceanmeshstudio": __version__, "python": sys.version.split()[0], "platform": platform.platform(),
-            "machine": platform.machine(), "processors": os.cpu_count()}
+            "machine": platform.machine(), "processors": os.cpu_count(), "cores_used": cores()}
     try:
         from .gui.server import build_info
         info["commit"] = build_info().get("commit")

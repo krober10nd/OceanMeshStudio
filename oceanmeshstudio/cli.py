@@ -9,6 +9,8 @@
   python -m oceanmeshstudio merge   parent.14 nest1.14 [nest2.14 ...] out.14 [--zone 3 | --zone-m 2000] [--lock 2 | --lock-m 5000] [--grade 0.15] [--smooth 6]
   python -m oceanmeshstudio patch   mesh.14 out.14 --polygon poly.csv [--mode fill|remesh|both] [--size 200] [--allow-large]
   python -m oceanmeshstudio list
+  python -m oceanmeshstudio cores
+  python -m oceanmeshstudio --cores 8 improve mesh.14 out.14      (any command)
 
 Polygons are CSV or whitespace files of x y (or lon lat) rows in the mesh's own coordinates.
 
@@ -71,7 +73,10 @@ def _main(argv=None):
     ap = argparse.ArgumentParser(prog="oceanmeshstudio", description="Build, check and improve coastal ocean meshes (with no command: open the viewer)")
     from . import version_text
     ap.add_argument("--version", action="version", version=f"OceanMeshStudio {version_text()}")
+    ap.add_argument("--cores", type=int, metavar="N", help="processor cores to use, before the command (default: the number kept in the viewer, else all). "
+                    "The answers are the same for any number")
     sub = ap.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("cores", help="time a small meshing job with 1, 2, 4, ... cores on this computer, and show how many are used")
 
     def common(p):
         p.add_argument("--dt", type=float, help="time step (s) for the Courant check")
@@ -162,6 +167,19 @@ def _main(argv=None):
     p.add_argument("--note", default="", help="what you were doing when it went wrong")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)
+    from . import parallel
+    if a.cores is not None:
+        if a.cores < 0:
+            ap.error("--cores must be 1 or more (0: all)")
+        parallel.set_cores(a.cores)
+    if a.cmd == "cores":
+        from .speed import compare
+        print(f"{parallel.cores()} of {parallel.available()} cores are used (--cores N, the viewer's File menu or OCEANMESHSTUDIO_CORES change it)")
+        runs = compare()
+        print("cores   seconds   times as fast   same mesh")
+        for r in runs:
+            print(f"{r['cores']:5d}{r['seconds']:10.2f}{runs[0]['seconds'] / r['seconds']:16.2f}   {'yes' if r['same'] else 'NO'}")
+        return 0 if all(r["same"] for r in runs) else 1
 
     if a.cmd == "report":
         from . import debuglog

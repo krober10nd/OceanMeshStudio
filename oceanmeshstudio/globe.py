@@ -22,6 +22,7 @@ from types import SimpleNamespace as NS
 
 import numpy as np
 
+from . import parallel as par
 from . import edgefx as EF
 from .cancel import check as _stop_check
 from .domain import (Domain, Nest, _NestData, clip_open, clip_ring, make_weir, part_boxes, resample, ring_area, ring_edges,
@@ -530,6 +531,8 @@ class GlobalDomain:
 
     # -- as Domain
     def sdf(self, P, exact_band=2.0):
+        if len(P) > par.GRAIN:
+            return par.rows(lambda s: self.sdf(P[s], exact_band), len(P))
         out = np.empty(len(P))
         for p, s, Q, k in self.each(P):
             out[s] = p.domain.sdf(Q, exact_band) * k
@@ -725,6 +728,8 @@ class GlobalSize:
 
     def __call__(self, P):
         P = np.asarray(P, float).reshape(-1, 2)
+        if len(P) > par.GRAIN:
+            return par.rows(lambda s: self(P[s]), len(P))
         out = np.empty(len(P))
         for p, s, Q, k in self.domain.each(P):
             out[s] = p.size(Q) / p.domain.data[0].grid.scale_factor(Q) * MESH_PLANE.scale(P[s])

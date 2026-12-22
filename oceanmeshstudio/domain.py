@@ -32,6 +32,7 @@ from .grid import Grid, edt, elevation_on_grid, rasterize_rings, ring_edges
 from .mesh import TransverseMercator
 from .cancel import check as _stop_check
 from .weirs import make_weir, subdivide
+from . import parallel as par
 from . import progress as _progress
 
 
@@ -211,19 +212,28 @@ def inpoly(pts, edges, bands=None):
     porder = np.argsort(pb, kind="stable")
     pstart = np.searchsorted(pb[porder], np.arange(K + 1))
     x1, y1, x2, y2 = edges[:, 0, 0], edges[:, 0, 1], edges[:, 1, 0], edges[:, 1, 1]
-    for k in np.unique(pb):
+
+    def band_of(k):
         pi = porder[pstart[k]:pstart[k + 1]]
         ei = eid[bstart[k]:bstart[k + 1]]
         if len(pi) == 0 or len(ei) == 0:
-            continue
-        step = max(1, 4_000_000 // max(len(ei), 1))
+            return
+        X1, Y1, X2, Y2 = x1[ei], y1[ei], x2[ei], y2[ei]
+        run, rise = X2 - X1, np.where(Y2 == Y1, 1e-300, Y2 - Y1)
+        step = max(1, 250_000 // max(len(ei), 1))
         for c in range(0, len(pi), step):
             p = pi[c:c + step]
             px, py = pts[p, 0][:, None], pts[p, 1][:, None]
-            cross = (y1[ei] > py) != (y2[ei] > py)
+            cross = (Y1 > py) != (Y2 > py)
             with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
-                xint = x1[ei] + (py - y1[ei]) * (x2[ei] - x1[ei]) / np.where(y2[ei] == y1[ei], 1e-300, y2[ei] - y1[ei])
+                xint = X1 + (py - Y1) * run / rise
             inside[p] = (np.count_nonzero(cross & (px < xint), axis=1) % 2) == 1
+    bands_in = np.unique(pb)
+    if n < 20_000:
+        for k in bands_in:
+            band_of(k)
+    else:
+        par.each(lambda s: [band_of(k) for k in bands_in[s]], len(bands_in), 16)
     return inside
 
 
@@ -231,7 +241,9 @@ def segment_project(P, A, B, tree, k=6, full=False):
     """Nearest point on a set of segments A-B (whose midpoints are in `tree`) and the distance to it
     (with full=True also the segment index and the position t along it)."""
     k = min(k, len(A))
-    _, idx = tree.query(P, k=k, workers=-1)
+    if len(P) > par.GRAIN:                                # in pieces: they fit in a core's cache, and several go at a time
+        return par.rows(lambda s: segment_project(P[s], A, B, tree, k, full), len(P))
+    _, idx = tree.query(P, k=k, workers=1)
     idx = idx.reshape(len(P), k)
     a, b = A[idx], B[idx]
     ab = b - a
@@ -286,7 +298,6 @@ class _NestData:  # noqa: D101
     notes: list = field(default_factory=list)
 
 
-SDF_BLOCK = 250_000                      # points per block of a signed distance evaluation
 
 
 class Domain:
@@ -321,7 +332,8 @@ class Domain:
             _stop_check()
             self.data.append(self._prepare(n, max_cells, need_dem))
         # each nest's own region and combined water mask, then its signed distance grid
-        for k, D in enumerate(self.data):
+        def distances(kD):
+            k, D = kD
             say(f"nest {k + 1}/{len(nests)}: signed distance on {D.grid.nx:,} x {D.grid.ny:,} cells")
             _stop_check()
             t_sdf = time.time()
@@ -337,6 +349,7 @@ class Domain:
             D.mask = mask
             D.times["signed distance"] = time.time() - t_sdf
             D.notes.append("time: " + ", ".join(f"{k2} {v:.1f} s" for k2, v in D.times.items()))
+        par.over(distances, enumerate(self.data), most=par.room([60 * D.grid.nx * D.grid.ny for D in self.data]))
         say("boundary segments")
         _stop_check()
         self._build_boundary()
@@ -686,12 +699,10 @@ class Domain:
 
     def sdf(self, P, exact_band=2.0):
         """Signed distance (metres, projected) to the domain boundary, negative inside."""
-        if len(P) > SDF_BLOCK:                            # in blocks, so that a stop is noticed quickly
-            out = np.empty(len(P))
-            for i in range(0, len(P), SDF_BLOCK):
-                _stop_check()
-                out[i:i + SDF_BLOCK] = self.sdf(P[i:i + SDF_BLOCK], exact_band)
-            return out
+        if self._weir_tree is None:
+            self._weir_tree = self._weir_index() or False
+        if len(P) > par.GRAIN:                            # in pieces, several at a time
+            return par.rows(lambda s: self.sdf(P[s], exact_band), len(P))
         d = np.empty(len(P))
         g = self.grid_of(P)
         band = np.zeros(len(P))
@@ -705,13 +716,11 @@ class Domain:
             d[out] = np.inf
             band[out] = np.inf
         near = np.abs(d) < band
-        if self._weir_tree is None:
-            self._weir_tree = self._weir_index() or False
         if self._weir_tree:
             # a weir can be narrower than a grid cell: the grid then does not know it is there, so points near a
             # crest line always get the exact distance, and no point is deeper inside than its distance to a weir
             tree, wide = self._weir_tree
-            dw, i = tree.query(P, workers=-1 if len(P) > 200_000 else 1)
+            dw, i = tree.query(P)
             near |= dw < band + wide[i]
             ins = d < 0
             d[ins] = np.maximum(d[ins], -np.maximum(dw[ins] - wide[i[ins]], 1e-9))
@@ -725,7 +734,7 @@ class Domain:
         """Exact distance to the boundary segments and the side, from the pseudo-normal (the sum of the
         inward normals of every nearest segment, so corners shared by two segments are decided correctly)."""
         k = min(k, len(self.A))
-        _, idx = self.tree.query(P, k=k, workers=-1 if len(P) > 200_000 else 1)   # threads cost more than they save on small sets
+        _, idx = self.tree.query(P, k=k)
         idx = idx.reshape(len(P), k)
         a, b = self.A[idx], self.B[idx]
         ab = b - a

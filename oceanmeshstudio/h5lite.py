@@ -26,7 +26,7 @@ from .cancel import check as _stop_check
 
 SIG = b"\x89HDF\r\n\x1a\n"
 _PREAD = hasattr(os, "pread")
-THREADS = max(1, min(8, os.cpu_count() or 1))
+THREADS = 8                         # at most (fewer when fewer cores are set)
 
 
 def is_hdf5(path):
@@ -238,9 +238,11 @@ class Dataset:
             _stop_check()
             ent, src, dst = job
             out[dst] = self._read_chunk(ent)[src]
-        if len(jobs) > 48 and THREADS > 1:                # zlib lets go of the interpreter lock: decompress in parallel
+        from .parallel import cores
+        n = min(THREADS, cores())
+        if len(jobs) > 48 and n > 1:                # zlib lets go of the interpreter lock: decompress in parallel
             from concurrent.futures import ThreadPoolExecutor
-            with ThreadPoolExecutor(THREADS) as ex:
+            with ThreadPoolExecutor(n) as ex:
                 for _ in ex.map(one, jobs, chunksize=16):
                     pass
         else:
