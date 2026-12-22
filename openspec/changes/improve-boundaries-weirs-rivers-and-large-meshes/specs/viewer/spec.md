@@ -63,7 +63,8 @@ Selecting a weir SHALL show its crest height, width, number of pairs and any pro
 ### Requirement: Map projection
 The system SHALL show the map in the coordinate system of the open mesh when it has one of its own (UTM, state plane, EPSG code, CPP,
 .prj), in the North Pole's stereographic plane for a whole-globe mesh or design, and as a web map otherwise. The user SHALL be able to
-choose web map, longitude/latitude, Robinson, North Pole or South Pole instead. Everything drawn and every tool SHALL work in each.
+choose web map, longitude/latitude, sphere (3D), Robinson, North Pole or South Pole instead. The sphere SHALL turn as the map is
+dragged, hide its far side, and keep the place under the pointer when zooming. Everything drawn and every tool SHALL work in each.
 
 #### Scenario: A mesh in UTM
 - **WHEN** a mesh in a UTM zone is opened
@@ -73,10 +74,19 @@ choose web map, longitude/latitude, Robinson, North Pole or South Pole instead. 
 - **WHEN** any place on the screen is taken to the map and back, in any projection
 - **THEN** it returns to within 0.001 pixel, and the mesh is drawn within 1 pixel of it
 
+#### Scenario: On the sphere
+- **WHEN** a whole-globe mesh is shown on the sphere, over the Atlantic, across 180 degrees or over the North Pole
+- **THEN** each element on the near side is drawn where a click finds it, and none on the far side shows
+
 #### Scenario: No streaks
 - **WHEN** a whole-globe mesh is shown in the Robinson view
 - **THEN** no element or shoreline is drawn across the map from one edge to the other
 
-### Requirement: New features up front
-The start page, the README and the top of the guide SHALL show whole-globe meshes and the control over how smoothly nests join, the
-latter with one domain and nest meshed at several growth rates side by side.
+### Requirement: Start dialog
+While nothing is open the start dialog SHALL lead to adding data and to opening a mesh, and hold nothing else. The whole-globe nest SHALL
+be offered with the other ways to add a nest, in step 2. The README and the top of the guide SHALL show whole-globe meshes and the
+control over how smoothly nests join, the latter with one domain and nest meshed at several growth rates side by side.
+
+#### Scenario: Whole globe round nests already made
+- **WHEN** "+ Nest: whole globe" is pressed with two nests in the list
+- **THEN** it becomes nest 1 and the two become nests 2 and 3

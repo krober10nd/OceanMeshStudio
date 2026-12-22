@@ -391,7 +391,7 @@ appears under Mesh size.
 
 ### Meshes of the whole globe
 
-Choose **the whole globe** as the outline of nest 1 (or press **Mesh the whole globe** on the start page). The result is one mesh of
+Choose **the whole globe** as the outline of nest 1 (or press **+ Nest: whole globe** in step 2, *Nests and domain*; nests you have already become finer nests on top). The result is one mesh of
 the world ocean with no seam: elements lie across 180&deg; and over the North Pole like anywhere else. Later nests are ordinary ones,
 drawn on the map or taken from an outline layer; they may lie across 180&deg; or round the pole too.
 
@@ -422,10 +422,16 @@ From Python: `Nest("ocean", globe=True, shorelines=[...], h0=4000, size=SizeOpti
 **Map projection** in *Layers, Imagery* says how the map is laid out. **Automatic** follows what is open: a mesh with a coordinate system
 of its own (a UTM zone, a state plane, any EPSG code, CPP or a `.prj` file) is shown in that system, so its grid is square and its north is
 up; a mesh of the whole globe, or a design for one, is shown on the North Pole's plane it is meshed on; other meshes on the web map.
-You can also choose **Web map**, **Longitude / latitude**, **Robinson** (the whole world), **North Pole** or **South Pole**. Meshes, colours,
+You can also choose **Web map**, **Longitude / latitude**, **Robinson** (the whole world), **Sphere (3D)**, **North Pole** or **South Pole**. Meshes, colours,
 shorelines, pictures of sizes and elevation, basemaps, markers and all editing tools work in each of them. Lines that are straight on the
 web map bend as they should, a dragged box is a box on the screen, and longitude and latitude lines carry their values. The scale bar holds for the
 middle of the map. The choice is kept in the project.
+
+**Sphere (3D)** shows the mesh on a lit globe. Drag to turn it (north stays up), scroll to zoom in on the place under the pointer; further in it
+becomes a flat map of that place. The far side is hidden. It is for any mesh in longitude and latitude, and shows a whole-globe mesh
+without the distortion of a flat map. Editing works on it too. A mesh of more than 1.5 million elements is redrawn when you let go.
+
+![The same mesh of the world ocean on the sphere: the Atlantic, the Pacific across 180 degrees, and the North Pole](sphere_view.png)
 
 ### Large elevation models (regional 10 m grids)
 

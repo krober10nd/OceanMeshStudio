@@ -92,7 +92,8 @@ commit per part.
 - [x] K4 The map in the mesh's own coordinate system, and Robinson, polar and longitude/latitude maps
 - [x] K5 Coarse global tests in the suite; 4 km with a 500 m nest across 180 degrees on Natural Earth's shoreline (1.24 million nodes,
       3.5 minutes, 4.4 GB)
-- [x] K6 Whole-globe meshes and nest smoothness up front: README, start page, guide (`docs/tools/feature_pictures.py`)
+- [x] K6 Whole-globe meshes and nest smoothness up front: README and guide (`docs/tools/feature_pictures.py`)
+- [x] K8 The map on a sphere (3D), as one of the projections; start dialog leads only to adding data or opening a mesh
 - [ ] K7 Keith: Example 7 with GSHHS and SRTM15+ on his computer
 
 ## Closing

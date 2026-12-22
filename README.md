@@ -10,9 +10,11 @@ fixes the obvious ones for you. It runs on your own computer and needs only Pyth
 
 **Mesh the world ocean in one piece.** Set the first nest to *the whole globe*: one mesh with no seam, not at 180&deg; and not
 at the North Pole, with ordinary finer nests on top wherever you need detail. The map follows, laid out in the coordinate system
-of the mesh or as a Robinson, North Pole or South Pole map.
+of the mesh, on a sphere you can turn, or as a Robinson, North Pole or South Pole map.
 
 ![One mesh of the world ocean on a Robinson map, and the same mesh over the North Pole](docs/global_mesh.png)
+
+![The same mesh on the sphere: the Atlantic, the Pacific across 180 degrees, and the North Pole](docs/sphere_view.png)
 
 **You decide how smoothly nests join.** One number for each nest says how fast elements may grow away from it, and the size
 function never grows faster. See the result on the map before you build. Below, the same domain and the same nest; only the

@@ -186,6 +186,9 @@ Not faster yet: opening (about 40 s after 13 s of reading), hand labelling of bo
   exactly; the graphics card reads it from a grid over the view (257 by 257 points for the globe, 97 by 97 for a region) and is
   within a fraction of a pixel. A mesh's own system comes from the server as a table round the mesh, so every system the tool can convert
   works, with or without pyproj.
+- **Sphere.** Seen from far away, centred on the middle of the map. The graphics card works it out exactly for every vertex from
+  differences to the middle, so it is steady at any zoom; what is past the horizon is cut away by its depth. A light and shade picture on
+  top fades out once the map is flat.
 - **Measured (2 cores).** Natural Earth 1:10 million, 4 to 24 km and a 500 m nest over Fiji: 1,243,441 nodes; domain 16 s, sizes 29 s,
   generation 163 s; 4.4 GB. Memory: 45 bytes a cell while sizes are built, then about 2.5 kB a node.
 - Found on the way: the size function's GeoTIFF stored its row spacing with the wrong sign, so this tool read it upside down; fixed.

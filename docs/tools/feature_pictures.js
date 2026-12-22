@@ -13,8 +13,8 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
       S.projChoice = v.projection; await syncProj(false); resize();
       S.field = "size"; const f = $("field"); if (f) { f.value = "size"; f.onchange && await f.onchange(); }
       setColormap(); S.vmin = v.range[0]; S.vmax = v.range[1]; await loadAllChunks();
-      if (v.box) { const a = llToMerc(v.box[0], v.box[1]), b = llToMerc(v.box[2], Math.min(v.box[3], 89.9)); fitTo([a[0], b[1], b[0], a[1]]); const w = view(); setView(w.C[0], w.C[1], w.Z / 0.9); } else fitTo(S.meta.bbox);
-      if (!v.box) { const w = view(); setView(w.C[0], w.C[1], w.Z * 1.07); }
+      if (v.box) { const a = llToMerc(v.box[0], v.box[1]), b = llToMerc(v.box[2], Math.min(v.box[3], 89.9)); fitTo([a[0], b[1], b[0], a[1]]); const w = view(); setView(w.C[0], w.C[1], w.Z / 0.9); } else { if (v.at) { S.cx = (v.at[0] + 180) / 360; S.cy = yOf(v.at[1] * DEG); } fitTo(S.meta.bbox); }
+      if (!v.box && !v.at) { const w = view(); setView(w.C[0], w.C[1], w.Z * 1.07); }
       S.labels = null; S.edgeLabels = null; redraw();
     }, v);
     await page.waitForTimeout(1500); await page.evaluate(() => { S.settled = true; redraw(); }); await page.waitForTimeout(600);

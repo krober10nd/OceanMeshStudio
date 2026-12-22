@@ -91,6 +91,8 @@ def globe(land):
     panels([a, b], ["One mesh of the world ocean", "No seam: the same mesh over the North Pole"],
            [f"{m.n_nodes:,} nodes; 90 km at the coast, 450 km offshore, a 30 km nest in the western Atlantic",
             "joined across 180\u00b0 and at the pole itself"], DOCS / "global_mesh.png")
+    c = shoot(m, [{"projection": "sphere", "box": None, "at": at, "range": rng} for at in ([-45, 25], [180, 5], [-150, 72])], [590, 560])
+    panels(c, ["On the sphere: the Atlantic", "The Pacific, across 180\u00b0", "The Arctic"], ["the finer nest off North America", "no seam", "no hole at the pole"], DOCS / "sphere_view.png")
 
 
 def nests(land):

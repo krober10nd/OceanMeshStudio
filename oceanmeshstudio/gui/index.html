@@ -227,7 +227,7 @@
   body:has(#shapecard[style*="block"]) #toast { z-index:31; bottom:auto; top:52px; }
   #toast.err { background:#b3261e; } #toast.ok { background:#1a7f37; }
   #attrib { position:absolute; left:6px; bottom:4px; font-size:10px; color:#333; background:rgba(255,255,255,.7); padding:1px 4px; }
-  #empty .news { margin-top:12px; padding-top:10px; border-top:1px solid var(--line); } #empty .news .small { margin:3px 0 9px; }
+  #empty .ways { margin-top:10px; } #empty .ways .small { margin:3px 0 9px; }
   #empty { position:absolute; left:50%; top:40%; transform:translate(-50%,-50%); background:rgba(255,255,255,.92); border:1px solid var(--line); padding:14px 18px; display:none; text-align:center; z-index:2; }
   /* floating quality panel */
   #efxlegend { position:absolute; left:12px; bottom:44px; background:rgba(255,255,255,.94); border:1px solid #c9c7bf; border-radius:6px; padding:6px 8px 5px; font-size:11px; z-index:4; box-shadow:0 2px 8px rgba(0,0,0,.12); max-width:340px; }
@@ -399,7 +399,7 @@
     <div id="bmnote" class="small" style="margin-left:20px"></div>
   </div>
   <div class="lyr" id="ly-proj"><div class="lrow"><span class="chip" style="background:#7d93b8;margin-left:22px"></span><span class="lname" style="flex:0 0 auto">Map projection</span><select id="mapproj" style="flex:1;min-width:0" title="How the map is laid out. Automatic: a mesh in a coordinate system of its own (a UTM zone, a state plane, CPP...) is shown in that system, a mesh of the whole globe on the North Pole's plane it is meshed on, and others on the web map">
-    <option value="auto">Automatic</option><option value="web">Web map</option><option value="lonlat">Longitude / latitude</option><option value="robinson">Robinson (whole world)</option><option value="north">North Pole</option><option value="south">South Pole</option></select></div>
+    <option value="auto">Automatic</option><option value="web">Web map</option><option value="lonlat">Longitude / latitude</option><option value="sphere">Sphere (3D)</option><option value="robinson">Robinson (whole world)</option><option value="north">North Pole</option><option value="south">South Pole</option></select></div>
     <div class="small" id="projnote" style="margin-left:42px"></div></div>
   <div class="lyr" id="ly-grat"><div class="lrow"><input type="checkbox" id="showgrat" checked title="Show or hide the lines (G)"><span class="chip" style="background:repeating-linear-gradient(90deg,#fff 0 4px,#8a96a3 4px 5px)"></span><span class="lname2"><span class="ln">Latitude / longitude lines</span><span class="small" id="gratstep"></span></span><select id="gratsel" title="Spacing of the lines (automatic follows the zoom)" style="width:74px;font-size:11px"><option value="auto">automatic</option>
     <option value="30">30&deg;</option><option value="20">20&deg;</option><option value="10">10&deg;</option><option value="5">5&deg;</option><option value="2">2&deg;</option><option value="1">1&deg;</option>
@@ -430,9 +430,9 @@
   <div id="tip"></div>
   <div id="drawhint"></div>
   <div id="toast"></div>
-  <div id="empty"><b>No mesh yet.</b><br><span class="small">Build one in <b>1 Build mesh</b>, or <b>File &#9662; Open mesh&hellip;</b> to check and improve an existing one.</span>
-    <div class="news"><button id="goglobe" class="primary">Mesh the whole globe&hellip;</button><div class="small">One mesh of the world ocean with no seam, with finer nests on top.</div>
-      <button id="gotrans">Nests that join smoothly</button><div class="small">Choose how fast elements grow away from each nest, and see it on the map before you build.</div></div></div>
+  <div id="empty"><b>No mesh yet.</b>
+    <div class="ways"><button id="startdata" class="primary">Add data&hellip;</button><div class="small">Shorelines, domain outlines and elevation models, to build a mesh.</div>
+      <button id="startmesh">Open mesh&hellip;</button><div class="small">Check and improve a mesh you have.</div></div></div>
   <div id="attrib"></div>
 </div>
 
@@ -449,7 +449,7 @@
     <details class="acc" id="b-nests"><summary><span class="step" id="st2">2</span>Nests and domain<span class="state" id="st2s"></span></summary><div class="body">
       <div class="hint">Nest 1 is the outer domain; later nests are finer regions inside it. Inside a nest only its own settings and shorelines apply.</div>
       <div id="nestlist"></div>
-      <div class="row"><button id="nestbox" title="Drag a box on the map (B)">+ Nest: draw box</button><button id="nestpoly" title="Click corners; double-click to finish (P)">+ Nest: draw polygon</button><button id="nestlayer" title="Use a line layer with role outline">+ Nest from an outline layer</button></div>
+      <div class="row"><button id="nestbox" title="Drag a box on the map (B)">+ Nest: draw box</button><button id="nestpoly" title="Click corners; double-click to finish (P)">+ Nest: draw polygon</button><button id="nestlayer" title="Use a line layer with role outline">+ Nest from an outline layer</button><button id="nestglobe" title="One mesh of the world ocean with no seam at 180 degrees or the North Pole. It becomes nest 1; nests you have already become finer nests on top of it">+ Nest: whole globe</button></div>
         <div class="row"><button id="nestsave" title="Write the nests' outlines (and, once built, the meshing boundary) to a shapefile or GeoJSON file, to use again or in other software">Save domains&hellip;</button></div>
       <div class="opts">
         <div id="transbox"></div>
@@ -812,9 +812,16 @@ if (!gl) { document.body.innerHTML = "<p style='padding:20px'>This viewer needs 
 
 // ---------------------------------------------------------------- GL programs
 // places in pixels from the middle of the web map, taken to the map's projection by a grid (see "the map's projection")
-const WARP_SRC = `uniform highp sampler2D u_warp; uniform vec4 u_wbox; uniform int u_wn;
+const WARP_SRC = `uniform highp sampler2D u_warp; uniform vec4 u_wbox; uniform int u_wn; uniform vec3 u_ball;
+float g_z = 0.0;                                 // past 1 (and so cut away) on the far side of the sphere
 vec2 warp(vec2 p){
   if (u_wn == 0) return p;
+  if (u_wn < 0) {                                // the sphere: exact, from differences to the middle of the map
+    float a = 6.2831853 * p.x / u_ball.x, d = -6.2831853 * p.y / u_ball.x, q = u_ball.y, f = 0.5 * d;
+    float c = 1.0 / cosh(q + d), c0 = 1.0 / cosh(q), sh = abs(f) < 0.05 ? f * (1.0 + f * f / 6.0) : sinh(f), h = sin(0.5 * a);
+    g_z = 1.0 - (tanh(q + d) * tanh(q) + c * c0 * cos(a));
+    return u_ball.z * vec2(c * sin(a), -2.0 * c * (cosh(q + f) * sh * c0 + tanh(q) * h * h));
+  }
   vec2 g = (p - u_wbox.xy) * u_wbox.zw, i = clamp(floor(g), 0.0, float(u_wn - 2)), f = g - i; ivec2 k = ivec2(i);
   vec2 a = mix(texelFetch(u_warp, k, 0).rg, texelFetch(u_warp, k + ivec2(1, 0), 0).rg, f.x), b = mix(texelFetch(u_warp, k + ivec2(0, 1), 0).rg, texelFetch(u_warp, k + ivec2(1, 1), 0).rg, f.x);
   return mix(a, b, f.y);
@@ -841,7 +848,7 @@ uniform highp sampler2D u_vals; uniform int u_texw;
 flat out float v_val; out vec3 v_bary;
 ${WARP_SRC}void main(){
   vec2 p = warp(u_off + a_pos * u_scale);
-  gl_Position = vec4(2.0*p.x/u_view.x, -2.0*p.y/u_view.y, 0.0, 1.0);
+  gl_Position = vec4(2.0*p.x/u_view.x, -2.0*p.y/u_view.y, g_z, 1.0);
   int e = gl_VertexID / 3; int k = gl_VertexID - 3*e;
   v_val = texelFetch(u_vals, ivec2(e % u_texw, e / u_texw), 0).r;
   v_bary = vec3(k==0 ? 1.0 : 0.0, k==1 ? 1.0 : 0.0, k==2 ? 1.0 : 0.0);
@@ -891,7 +898,7 @@ ${WARP_SRC}void main(){
   int c = gl_VertexID / 6;                       // u_n by u_n pieces, so that the picture can bend
   vec2 q = (Q[gl_VertexID - 6 * c] + vec2(c % u_n, c / u_n)) / float(u_n);
   vec2 p = warp(u_rect.xy + q * u_rect.zw);
-  gl_Position = vec4(2.0*p.x/u_view.x, -2.0*p.y/u_view.y, 0.0, 1.0);
+  gl_Position = vec4(2.0*p.x/u_view.x, -2.0*p.y/u_view.y, g_z, 1.0);
   v_uv = u_uv.xy + q * u_uv.zw;
 }`, `#version 300 es
 precision highp float;
@@ -902,7 +909,7 @@ precision highp float;
 in vec2 a_pos; uniform vec2 u_off; uniform float u_scale; uniform vec2 u_view; uniform float u_size;
 ${WARP_SRC}void main(){
   vec2 p = warp(u_off + a_pos * u_scale);
-  gl_Position = vec4(2.0*p.x/u_view.x, -2.0*p.y/u_view.y, 0.0, 1.0);
+  gl_Position = vec4(2.0*p.x/u_view.x, -2.0*p.y/u_view.y, g_z, 1.0);
   gl_PointSize = u_size;
 }`, `#version 300 es
 precision highp float;
@@ -979,14 +986,15 @@ function renderScene() {
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  const v = view(); c.C = v.C; c.Z = v.Z; c.p = PROJ; c.W = S.W; c.H = S.H;
+  const v = view(); c.C = v.C; c.Z = v.Z; c.p = PROJ; c.at = [S.cx, S.cy]; c.W = S.W; c.H = S.H;
   S.sceneMs = performance.now() - t0;
 }
 function blitScene() {
   const c = S.cache; if (!c) return;
   if (c.p !== PROJ) return;
   const v = view(), k = v.Z / c.Z;       // where the cached picture lands in the current view
-  const x0 = ((-c.W / 2) / c.Z + c.C[0] - v.C[0]) * v.Z, y0 = ((-c.H / 2) / c.Z + c.C[1] - v.C[1]) * v.Z;
+  let x0 = ((-c.W / 2) / c.Z + c.C[0] - v.C[0]) * v.Z, y0 = ((-c.H / 2) / c.Z + c.C[1] - v.C[1]) * v.Z;
+  if (PROJ && PROJ.ball) { const m = toScreen(...c.at); if (isNaN(m[0])) return; x0 += m[0] - S.W / 2; y0 += m[1] - S.H / 2; }
   gl.useProgram(BLIT.p); gl.bindVertexArray(emptyVAO);
   gl.uniform2f(BLIT.u.u_view, S.W, S.H); gl.uniform4f(BLIT.u.u_rect, x0, y0, c.W * k, c.H * k);
   gl.uniform1i(BLIT.u.u_tex, 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c.tex);
@@ -1070,6 +1078,15 @@ const ROBINSON = { whole: true, most: [0, -0.3, 1, 1.3],
     return [X / (0.8487 * cubic(ROB_L, a) * TAU) + 0.5, yOf(-Math.sign(Y) * Math.min(a, 17.999) * Math.PI / 36)]; } };
 const PLATE = { whole: true, most: [0, -0.3, 1, 1.3], F: (x, y) => [TAU * (x - 0.5), -latOf(y)],
   G: (X, Y) => [X / TAU + 0.5, yOf(-Math.max(-1.57078, Math.min(1.57078, Y)))] };
+// the sphere seen from far away, with the middle of the map nearest; what is on its far side has no place on the map (NaN)
+const SPHERE = { periodic: true, ball: true,
+  F: (x, y) => { const q = Math.PI * (1 - 2 * S.cy), d = TAU * (S.cy - y), a = TAU * near1(x - S.cx, 0), c = 1 / Math.cosh(q + d), c0 = 1 / Math.cosh(q), h = Math.sin(a / 2);
+    if (Math.tanh(q + d) * Math.tanh(q) + c * c0 * Math.cos(a) <= 0) return [NaN, NaN];
+    return [c * Math.sin(a), -2 * c * (Math.cosh(q + d / 2) * Math.sinh(d / 2) * c0 + Math.tanh(q) * h * h)]; },
+  G: (X, Y) => { const r = Math.hypot(X, Y); if (r > 0.999999) { X *= 0.999999 / r; Y *= 0.999999 / r; }       // off its edge: the nearest place on it
+    const q = Math.PI * (1 - 2 * S.cy), s0 = Math.tanh(q), c0 = 1 / Math.cosh(q), z = Math.sqrt(1 - X * X - Y * Y), n = z * s0 - Y * c0;
+    return [S.cx + Math.atan2(X, z * c0 + Y * s0) / TAU, (1 - Math.atanh(Math.max(-1 + 1e-13, Math.min(1 - 1e-13, n))) / Math.PI) / 2]; },
+  stretch: (x, y) => { const q = Math.PI * (1 - 2 * S.cy), p = Math.PI * (1 - 2 * y), c = 1 / Math.cosh(p), z = Math.tanh(p) * Math.tanh(q) + c / Math.cosh(q) * Math.cos(TAU * (x - S.cx)); return TAU * c * Math.sqrt(Math.max(z, 1e-4)); } };
 // a mesh's own coordinate system, from the server's table of it round the mesh: smooth cubic pieces, straight on beyond the table
 function planarMap(t) {
   const n = t.n, [bx0, by0, bx1, by1] = t.box, hx = (bx1 - bx0) / (n - 1), hy = (by1 - by0) / (n - 1), T = t.xy;
@@ -1091,9 +1108,9 @@ function planarMap(t) {
     return [x, y]; };
   return { F, G, label: t.label, key: t.key };
 }
-const PROJS = { lonlat: PLATE, robinson: ROBINSON, north: polar(false), south: polar(true) };
+const PROJS = { lonlat: PLATE, robinson: ROBINSON, north: polar(false), south: polar(true), sphere: SPHERE };
 for (const [k, p] of Object.entries(PROJS)) p.key = k;
-const PROJ_LABEL = { web: "web map", lonlat: "longitude / latitude", robinson: "Robinson (whole world)", north: "North Pole", south: "South Pole" };
+const PROJ_LABEL = { web: "web map", lonlat: "longitude / latitude", robinson: "Robinson (whole world)", north: "North Pole", south: "South Pole", sphere: "sphere (3D)" };
 let PROJ = null, VIEW = null, WARP = null;    // the projection in use (null: the web map), the view in it, its grid on the graphics card
 function stretchAt(x, y) {                    // plane units per unit of Web Mercator at a place
   if (!PROJ) return 1;
@@ -1104,7 +1121,7 @@ function stretchAt(x, y) {                    // plane units per unit of Web Mer
 function view() {                             // {C: the middle of the map on its plane, Z: pixels per unit there}
   if (VIEW && VIEW.p === PROJ && VIEW.cx === S.cx && VIEW.cy === S.cy && VIEW.zoom === S.zoom) return VIEW;
   const sc = 256 * Math.pow(2, S.zoom);
-  VIEW = { p: PROJ, cx: S.cx, cy: S.cy, zoom: S.zoom, C: PROJ ? PROJ.F(S.cx, S.cy) : [S.cx, S.cy], Z: sc / stretchAt(S.cx, S.cy) };
+  VIEW = { p: PROJ, cx: S.cx, cy: S.cy, zoom: S.zoom, C: !PROJ ? [S.cx, S.cy] : PROJ.ball ? [0, 0] : PROJ.F(S.cx, S.cy), Z: sc / stretchAt(S.cx, S.cy) };
   return VIEW;
 }
 function setView(X, Y, Z) {
@@ -1112,6 +1129,14 @@ function setView(X, Y, Z) {
   const m = PROJ.G(X, Y, S.cx, S.cy); S.cx = PROJ.periodic ? m[0] - Math.floor(m[0]) : m[0]; S.cy = m[1];
   S.zoom = Math.log2(Z * stretchAt(S.cx, S.cy) / 256);
   VIEW = { p: PROJ, cx: S.cx, cy: S.cy, zoom: S.zoom, C: [X, Y], Z };
+}
+// the view V moved by some pixels; the sphere turns under the pointer instead, north staying up
+function moveView(V, dx, dy) {
+  if (!PROJ || !PROJ.ball) { setView(V.C[0] + dx / V.Z, V.C[1] + dy / V.Z, V.Z); return; }
+  const lim = 89.9999 * DEG, lat = latOf(V.cy), most = (v) => Math.max(-3, Math.min(3, v));
+  const x = V.cx + most(dx / V.Z) / Math.max(0.2, Math.cos(lat)) / TAU;
+  S.cx = x - Math.floor(x); S.cy = yOf(Math.max(-lim, Math.min(lim, lat - most(dy / V.Z)))); S.zoom = Math.log2(V.Z * stretchAt(S.cx, S.cy) / 256);
+  VIEW = { p: PROJ, cx: S.cx, cy: S.cy, zoom: S.zoom, C: [0, 0], Z: V.Z };
 }
 // pixels per unit of Web Mercator: in the middle of the map, or at a place on it
 const scale = (m) => PROJ && m ? view().Z * stretchAt(m[0], m[1]) : 256 * Math.pow(2, S.zoom);
@@ -1127,6 +1152,16 @@ const mercToLonLat = (x, y) => [x * 360 - 180, Math.atan(Math.sinh(Math.PI * (1 
 function viewBox() {                          // [x0, y0, x1, y1] in Web Mercator that holds all that is on the map
   if (!PROJ) { const a = toMerc(0, 0), b = toMerc(S.W, S.H); return [a[0], a[1], b[0], b[1]]; }
   const v = view(); if (v.box) return v.box;
+  if (PROJ.ball) {
+    let b = [Infinity, Infinity, -Infinity, -Infinity], edge = false; const n = 12;
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const x = S.W * i / n, y = S.H * j / n; if (Math.hypot(x - S.W / 2, y - S.H / 2) >= v.Z * 0.9999) { edge = true; continue; }
+      const m = toMerc(x, y); b = [Math.min(b[0], m[0]), Math.min(b[1], m[1]), Math.max(b[2], m[0]), Math.max(b[3], m[1])]; }
+    const lat = latOf(S.cy), up = lat > 0, p = toScreen(0.5, up ? -2 : 3);           // the pole on this side
+    const near = p[0] > -20 && p[1] > -20 && p[0] < S.W + 20 && p[1] < S.H + 20;
+    if (edge) b = [-0.5, up ? -2 : yOf(Math.min(89.99 * DEG, lat + 90 * DEG)), 1.5, up ? yOf(Math.max(-89.99 * DEG, lat - 90 * DEG)) : 3];
+    else { const px = 0.05 * (b[2] - b[0]), py = 0.05 * (b[3] - b[1]); b = [b[0] - px, b[1] - py, b[2] + px, b[3] + py]; if (near) b = [-0.5, up ? -2 : b[1], 1.5, up ? b[3] : 3]; }
+    return v.box = b;
+  }
   let b = [Infinity, Infinity, -Infinity, -Infinity];
   const n = 12; for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const m = toMerc(S.W * i / n, S.H * j / n); b = [Math.min(b[0], m[0]), Math.min(b[1], m[1]), Math.max(b[2], m[0]), Math.max(b[3], m[1])]; }
   const px = 0.03 * (b[2] - b[0]), py = 0.03 * (b[3] - b[1]); b = [b[0] - px, b[1] - py, b[2] + px, b[3] + py];
@@ -1136,6 +1171,11 @@ function viewBox() {                          // [x0, y0, x1, y1] in Web Mercato
   return v.box = b;
 }
 function fitTo(b) {
+  if (PROJ && PROJ.ball) {
+    const half = Math.max(b[2] - b[0], b[3] - b[1]) > 0.4 ? 1 : Math.sin(Math.min(1.5, Math.hypot(b[2] - b[0], b[3] - b[1]) * Math.PI * Math.cos(latOf((b[1] + b[3]) / 2))));
+    if (b[2] - b[0] < 0.9) { S.cx = (b[0] + b[2]) / 2; S.cy = (b[1] + b[3]) / 2; S.cx -= Math.floor(S.cx); } else if (Math.abs(latOf(S.cy)) > 80 * DEG) S.cy = yOf(20 * DEG);     // the whole globe: turned as it is
+    S.zoom = Math.log2(0.46 * Math.min(S.W, S.H) / Math.max(half, 1e-9) * stretchAt(S.cx, S.cy) / 256); redrawOverlay(); return;
+  }
   if (PROJ) {
     const m = PROJ.most; if (m && b[2] - b[0] > 0.9) b = [m[0], Math.max(m[1], b[1]), m[2], Math.min(m[3], b[3])];
     let q = [Infinity, Infinity, -Infinity, -Infinity]; const n = 16;
@@ -1152,7 +1192,7 @@ function fitTo(b) {
 // the grid the graphics card reads: where a place (in Web Mercator pixels from the middle) goes on the screen
 const warpTex = gl.createTexture();
 function makeWarp() {
-  if (!PROJ) { WARP = null; return; }
+  if (!PROJ || PROJ.ball) { WARP = null; return; }
   const v = view(); if (WARP && WARP.v === v && WARP.W === S.W && WARP.H === S.H) return;
   const b = viewBox(), wide = b[2] - b[0] > 0.3, n = wide ? 257 : 97, m = wide ? 0.02 : 0.15, sc = scale();
   const x0 = b[0] - m * (b[2] - b[0]), y0 = b[1] - m * (b[3] - b[1]), dx = (b[2] - b[0]) * (1 + 2 * m) / (n - 1), dy = (b[3] - b[1]) * (1 + 2 * m) / (n - 1);
@@ -1165,25 +1205,28 @@ function makeWarp() {
   WARP = { v, W: S.W, H: S.H, n, box: [(x0 - S.cx) * sc, (y0 - S.cy) * sc, 1 / (dx * sc), 1 / (dy * sc)] };
 }
 function warpOn(P) {                          // for a program in use
-  makeWarp(); gl.uniform1i(P.u.u_wn, PROJ ? WARP.n : 0); gl.uniform1i(P.u.u_warp, 2);
-  if (!PROJ) return;
+  makeWarp(); gl.uniform1i(P.u.u_wn, WARP ? WARP.n : PROJ ? -1 : 0); gl.uniform1i(P.u.u_warp, 2);
+  if (PROJ && PROJ.ball) gl.uniform3f(P.u.u_ball, scale(), Math.PI * (1 - 2 * S.cy), view().Z);
+  if (!WARP) return;
   gl.uniform4f(P.u.u_wbox, ...WARP.box); gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, warpTex); gl.activeTexture(gl.TEXTURE0);
 }
 // how many whole turns to move something so that it shows (0, but round a pole the view may lie across the map's edge)
-function turns(b) {
+function turns(b, parts) {
   if (!PROJ || !PROJ.periodic) return [0];
   const v = viewBox(); if (v[2] - v[0] > 0.98) return [0];
-  return [-1, 0, 1].filter(t => b[2] + t >= v[0] && b[0] + t <= v[2]);
+  const T = [-1, 0, 1].filter(t => b[2] + t >= v[0] && b[0] + t <= v[2]);
+  return PROJ.ball && !parts ? T.slice(0, 1) : T;       // (the sphere comes round by itself; parts: only what is in view is drawn each time)
 }
 // a line on the overlay: straight between the points on the web map, bent as the projection bends it elsewhere
 function trace(pts, close) {
-  let last = null; ov.beginPath();
+  let last = null, down = false, broken = false; ov.beginPath();
+  const put = (mx, my) => { const [x, y] = toScreen(mx, my); if (isNaN(x)) { down = false; broken = true; return; } if (down) ov.lineTo(x, y); else ov.moveTo(x, y); down = true; };   // (lifted on the far side of the sphere)
   const go = (p) => {
     if (last && PROJ) { const dx = PROJ.periodic ? p[0] - last[0] - Math.round(p[0] - last[0]) : p[0] - last[0], dy = p[1] - last[1], n = Math.min(200, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) * 180));
-      for (let i = 1; i < n; i++) ov.lineTo(...toScreen(last[0] + dx * i / n, last[1] + dy * i / n)); }
-    const [x, y] = toScreen(p[0], p[1]); if (last) ov.lineTo(x, y); else ov.moveTo(x, y); last = p; };
+      for (let i = 1; i < n; i++) put(last[0] + dx * i / n, last[1] + dy * i / n); }
+    put(p[0], p[1]); last = p; };
   for (const p of pts) go(p);
-  if (close && pts.length) { if (PROJ) go(pts[0]); ov.closePath(); }
+  if (close && pts.length) { if (PROJ) go(pts[0]); if (!broken) ov.closePath(); }
 }
 // long straight pieces of a line layer, cut so that they can bend (pairs of points)
 function cutLong(a) {
@@ -1229,7 +1272,8 @@ function resize() {
 // redrawOverlay(): only the view, the cursor or the 2D overlay changed (the cached picture is reused)
 function redraw() { S.sceneDirty = true; if (!S.dirty) { S.dirty = true; requestAnimationFrame(draw); } }
 function redrawOverlay() { if (!S.dirty) { S.dirty = true; requestAnimationFrame(draw); } }
-function interacting() { S.lastInteract = performance.now(); clearTimeout(S.settleTimer); S.settleTimer = setTimeout(() => { S.settled = true; redrawOverlay(); }, 160); S.settled = false; }
+function interacting() { if (PROJ && PROJ.ball && (!S.meta || !(S.meta.elements > 1500000))) S.sceneDirty = true;      // the sphere turns: drawn again, not moved
+  S.lastInteract = performance.now(); clearTimeout(S.settleTimer); S.settleTimer = setTimeout(() => { S.settled = true; redrawOverlay(); }, 160); S.settled = false; }
 
 // ---------------------------------------------------------------- tiles
 function tileUrl(tpl, z, x, y) {
@@ -1295,6 +1339,7 @@ function drawTiles() {
   gl.uniform1i(TILE.u.u_tex, 0); gl.activeTexture(gl.TEXTURE0);
   const sc = scale();
   for (let ty = ty0; ty <= ty1; ty++) for (let tx = tx0; tx <= tx1; tx++) {
+    if (PROJ && PROJ.ball && z > 1 && [0, 0.5, 1].every(i => [0, 0.5, 1].every(j => isNaN(toScreen((tx + i) / n, (ty + j) / n)[0])))) continue;       // on the far side
     const wx = ((tx % n) + n) % n;
     let t = getTile(b.url, z, wx, ty, true), zz = z, ax = wx, ay = ty, uv = [0, 0, 1, 1];
     while ((!t || !t.ready) && zz > 0 && z - zz < 6) {   // fall back to a loaded ancestor
@@ -1376,7 +1421,7 @@ function drawMesh() {
     gl.bindTexture(gl.TEXTURE_2D, ch.valTex);
     gl.bindVertexArray(ch.vao);
     for (const t of T) { gl.uniform2f(MESH.u.u_off, (ch.origin[0] + t - S.cx) * sc, (ch.origin[1] - S.cy) * sc); let i = 0;
-      for (const [at, pole] of ch.atPole || []) if (!PROJ || PROJ.key !== pole) { gl.drawArrays(gl.TRIANGLES, i, at - i); i = at + 3; }
+      for (const [at, pole] of ch.atPole || []) if (!PROJ || (!PROJ.ball && PROJ.key !== pole)) { gl.drawArrays(gl.TRIANGLES, i, at - i); i = at + 3; }
       gl.drawArrays(gl.TRIANGLES, i, ch.n - i); }
   }
   gl.bindVertexArray(null);
@@ -1398,7 +1443,7 @@ precision highp float;
 layout(location=0) in vec2 a_pos; layout(location=1) in float a_val;
 uniform vec2 u_off; uniform float u_scale; uniform vec2 u_view; uniform float u_size;
 flat out float v;
-${WARP_SRC}void main(){ vec2 p = warp(u_off + a_pos * u_scale); gl_Position = vec4(2.0*p.x/u_view.x, -2.0*p.y/u_view.y, 0.0, 1.0); gl_PointSize = u_size; v = a_val; }`,
+${WARP_SRC}void main(){ vec2 p = warp(u_off + a_pos * u_scale); gl_Position = vec4(2.0*p.x/u_view.x, -2.0*p.y/u_view.y, g_z, 1.0); gl_PointSize = u_size; v = a_val; }`,
 `#version 300 es
 precision highp float; flat in float v; out vec4 o;
 void main(){
@@ -1412,13 +1457,13 @@ precision highp float;
 layout(location=0) in vec2 a_a; layout(location=1) in vec2 a_b;
 uniform vec2 u_off; uniform float u_scale; uniform vec2 u_view; uniform float u_width;
 ${WARP_SRC}void main(){
-  vec2 p = warp(u_off + a_a * u_scale), q = warp(u_off + a_b * u_scale);
+  vec2 p = warp(u_off + a_a * u_scale); float za = g_z; vec2 q = warp(u_off + a_b * u_scale); float zb = g_z;
   vec2 d = q - p; float L = length(d); vec2 t = L > 1e-6 ? d / L : vec2(1.0, 0.0); vec2 n = vec2(-t.y, t.x);
   int k = gl_VertexID; float hw = 0.5 * u_width;
   vec2 end = (k == 1 || k == 2 || k == 4) ? q + t * hw : p - t * hw;
   float side = (k == 2 || k == 4 || k == 5) ? 1.0 : -1.0;
   vec2 v = end + n * hw * side;
-  gl_Position = vec4(2.0*v.x/u_view.x, -2.0*v.y/u_view.y, 0.0, 1.0);
+  gl_Position = vec4(2.0*v.x/u_view.x, -2.0*v.y/u_view.y, (k == 1 || k == 2 || k == 4) ? zb : za, 1.0);
 }`, `#version 300 es
 precision highp float; uniform vec4 u_color; out vec4 o; void main(){ o = vec4(u_color.rgb * u_color.a, u_color.a); }`);
 function drawLayers(kind) {
@@ -1434,7 +1479,7 @@ function drawLayers(kind) {
       gl.uniform2f(TILE.u.u_view, S.W, S.H); gl.uniform1f(TILE.u.u_alpha, L.alpha);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, L.tex); gl.uniform1i(TILE.u.u_tex, 0);
       const v = viewBox(), w = b[2] - b[0], h = b[3] - b[1];
-      for (const t of turns(b)) {              // in a projection only the part in view, so that its pieces are small enough to bend
+      for (const t of turns(b, true)) {        // in a projection only the part in view, so that its pieces are small enough to bend
         const q = PROJ ? [Math.max(b[0] + t, v[0]), Math.max(b[1], v[1]), Math.min(b[2] + t, v[2]), Math.min(b[3], v[3])] : b; if (q[2] <= q[0] || q[3] <= q[1]) continue;
         gl.uniform4f(TILE.u.u_rect, (q[0] - S.cx) * sc, (q[1] - S.cy) * sc, (q[2] - q[0]) * sc, (q[3] - q[1]) * sc);
         gl.uniform4f(TILE.u.u_uv, (q[0] - b[0] - t) / w, (q[1] - b[1]) / h, (q[2] - q[0]) / w, (q[3] - q[1]) / h);
@@ -2229,9 +2274,9 @@ function drawGraticule() {
     for (const v of M) { all.push([v, true]); trace(Array.from({ length: n + 1 }, (_, i) => [(v + 180) / 360, ya + (yb - ya) * i / n])); ov.strokeStyle = faint(v); ov.stroke(); }
     for (const v of T) { all.push([v, false]); trace(Array.from({ length: 2 * n + 1 }, (_, i) => [xa + (xb - xa) * i / (2 * n), latY(v)])); ov.strokeStyle = faint(v); ov.stroke(); }
     ov.font = "10px Arial"; ov.lineJoin = "round"; ov.lineWidth = 3; ov.strokeStyle = "rgba(255,255,255,0.85)"; ov.fillStyle = "rgba(35,48,62,0.85)"; ov.textAlign = "center"; ov.textBaseline = "middle";
-    const rim = Math.max(-60, Math.min(60, PROJ.key === "south" ? 0 : PROJ.key === "north" ? 0 : mid));
-    for (const [v, lon] of all) { const [sx, sy] = lon ? toScreen((v + 180) / 360, whole ? latY(rim) : S.cy) : toScreen(whole ? (PROJ.periodic ? 0.5 + 1 / 24 : 0.5) : S.cx, latY(v));
-      if (sx < 14 || sy < 8 || sx > S.W - 14 || sy > S.H - 8) continue; const t = lon ? fmtDeg(v, step, "E", "W") : fmtDeg(v, step, "N", "S"); ov.strokeText(t, sx, sy); ov.fillText(t, sx, sy); }
+    const rim = Math.max(-60, Math.min(60, PROJ.key === "south" || PROJ.key === "north" ? 0 : mid));
+    for (const [v, lon] of all) { const [sx, sy] = lon ? toScreen((v + 180) / 360, whole ? latY(rim) : S.cy) : toScreen(whole && !PROJ.ball ? (PROJ.periodic ? 0.5 + 1 / 24 : 0.5) : S.cx, latY(v));
+      if (isNaN(sx) || sx < 14 || sy < 8 || sx > S.W - 14 || sy > S.H - 8) continue; const t = lon ? fmtDeg(v, step, "E", "W") : fmtDeg(v, step, "N", "S"); ov.strokeText(t, sx, sy); ov.fillText(t, sx, sy); }
     ov.restore(); return;
   }
   for (const v of lons) {
@@ -2251,8 +2296,9 @@ function drawGraticule() {
   for (const v of lats) { const [, sy] = toScreen(0, latY(v)), t = fmtDeg(v, step, "N", "S"); if (sy < 10 || sy > S.H - 18) continue; ov.strokeText(t, 4, sy); ov.fillText(t, 4, sy); }
   ov.restore();
 }
-$("goglobe").onclick = () => startGlobe();
-$("gotrans").onclick = () => { setStage(1); openSection("b-efx"); toast("Add a shoreline and two nests, one inside the other: this step then shows how sizes grow between them.", "ok"); };
+$("startdata").onclick = () => $("adddata").click();
+$("startmesh").onclick = () => $("openmesh").click();
+$("nestglobe").onclick = () => addGlobe();
 $("showgrat").onchange = () => redrawOverlay();
 $("mapproj").onchange = () => { S.projChoice = $("mapproj").value; syncProj(true); };
 $("gratsel").onchange = () => { $("showgrat").checked = true; redrawOverlay(); };
@@ -2832,6 +2878,25 @@ function boxPts(a, b, n = 12) {
   return o;
 }
 
+// the sphere itself under everything (0), and its light and shade over the data (1), fading out as the map gets flat
+const BALL = compile(`#version 300 es
+precision highp float; uniform vec2 u_view; out vec2 v;
+void main(){ const vec2 Q[3] = vec2[3](vec2(-1.0,-1.0), vec2(3.0,-1.0), vec2(-1.0,3.0)); vec2 q = Q[gl_VertexID]; gl_Position = vec4(q, 0.0, 1.0); v = 0.5 * q * u_view; }`, `#version 300 es
+precision highp float; in vec2 v; uniform float u_r; uniform int u_over; out vec4 o;
+void main(){
+  float d = length(v), a = clamp(u_r - d + 0.5, 0.0, 1.0); if (a <= 0.0 && u_over == 1) discard;
+  vec2 n = v / u_r; float z = sqrt(max(0.0, 1.0 - dot(n, n)));
+  if (u_over == 0) { vec3 back = mix(vec3(0.80, 0.84, 0.89), vec3(0.93, 0.93, 0.91), smoothstep(0.0, 0.18, d / u_r - 1.0)); o = vec4(mix(back, vec3(0.93, 0.93, 0.91), a), 1.0); return; }
+  float light = dot(vec3(n, z), normalize(vec3(-0.35, 0.45, 0.82)));
+  float shade = 0.55 * pow(1.0 - clamp(light, 0.0, 1.0), 1.6), shine = 0.10 * pow(clamp(light, 0.0, 1.0), 12.0);
+  o = vec4(vec3(shine) * a, (shade + shine) * a);
+}`);
+function drawBall(over) {
+  if (!PROJ || !PROJ.ball) return;
+  const Z = view().Z; if (over && Z > 3 * Math.max(S.W, S.H)) return;
+  gl.useProgram(BALL.p); gl.bindVertexArray(emptyVAO); gl.uniform2f(BALL.u.u_view, S.W, S.H); gl.uniform1f(BALL.u.u_r, Z); gl.uniform1i(BALL.u.u_over, over);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
 function draw() {
   S.dirty = false;
   const t0 = performance.now();
@@ -2846,8 +2911,8 @@ function draw() {
   gl.viewport(0, 0, $("gl").width, $("gl").height);
   gl.clearColor(0.93, 0.93, 0.91, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  drawTiles();
-  blitScene();
+  drawBall(0); drawTiles();
+  blitScene(); drawBall(1);
   S.moving = S.cache && S.cache.vk !== vk;            // the picture is a stand-in until the view settles
   if (S.moving && S.settled) { S.settled = false; S.sceneDirty = true; redrawOverlay(); }
   drawOverlay();
@@ -2922,7 +2987,7 @@ window.addEventListener("mousemove", (e) => {
   if (drag.pending) return;
   const dx = sx - drag.sx, dy = sy - drag.sy;
   if (Math.abs(dx) + Math.abs(dy) > 3) drag.moved = true;
-  setView(drag.V.C[0] - dx / drag.V.Z, drag.V.C[1] - dy / drag.V.Z, drag.V.Z); interacting(); redrawOverlay();
+  moveView(drag.V, -dx, -dy); interacting(); redrawOverlay();
 });
 window.addEventListener("mouseup", (e) => {
   if (!drag) return;
@@ -2991,11 +3056,15 @@ mapEl.addEventListener("dblclick", (e) => {
     M.done = true; M.hover = null; measureHint(); redraw(); }, 250); }
 });
 function zoomAt(sx, sy, dz) {
-  const v = view(), k = stretchAt(0.5, 0.4), z0 = Math.log2(v.Z * k / 256), Z = 256 / k * Math.pow(2, Math.max(PROJ ? -1 : 0, Math.min(26, z0 + dz)));
-  const px = sx - S.W / 2, py = sy - S.H / 2; setView(v.C[0] + px / v.Z - px / Z, v.C[1] + py / v.Z - py / Z, Z);
+  const v = view(), k = PROJ && PROJ.ball ? 5.4 : stretchAt(0.5, 0.4), z0 = Math.log2(v.Z * k / 256), Z = 256 / k * Math.pow(2, Math.max(PROJ ? -1 : 0, Math.min(26, z0 + dz)));
+  const px = sx - S.W / 2, py = sy - S.H / 2;
+  if (PROJ && PROJ.ball) {                   // the place under the pointer stays there
+    const m = Math.hypot(px, py) < v.Z ? toMerc(sx, sy) : null; S.zoom += Math.log2(Z / v.Z);
+    for (let i = 0; m && i < 12; i++) { const t = toScreen(...m); if (isNaN(t[0]) || Math.hypot(t[0] - sx, t[1] - sy) < 1e-4) break; moveView(view(), t[0] - sx, t[1] - sy); }
+  } else setView(v.C[0] + px / v.Z - px / Z, v.C[1] + py / v.Z - py / Z, Z);
   interacting(); redrawOverlay();
 }
-function panBy(dx, dy) { const v = view(); setView(v.C[0] + dx / v.Z, v.C[1] + dy / v.Z, v.Z); interacting(); redrawOverlay(); }
+function panBy(dx, dy) { moveView(view(), dx, dy); interacting(); redrawOverlay(); }
 // Scrolling: a mouse wheel zooms; a trackpad's two-finger swipe pans and its pinch zooms.  "auto" tells them
 // apart (trackpads send small, fractional or sideways steps); the shortcuts panel can fix either behaviour.
 S.scrollMode = (() => { try { return localStorage.getItem("scrollMode") || "auto"; } catch (e) { return "auto"; } })();
@@ -4127,10 +4196,10 @@ function makeGlobe(n) {                       // the first nest covers the whole
   n.globe = true; n.outline = "extent"; if (!(+n.h0 >= 4000)) { n.h0 = 4000; n.size = { ...n.size, h0: "" }; }
   staleDomain(); renderNests(); syncProj(true); redraw();
 }
-function startGlobe() {                       // from the start page: stage 1 with a whole-globe nest
-  setStage(1); if (!S.nests.length) newNest("extent", "world ocean");
-  makeGlobe(S.nests[0]); openSection(shorelineLayers().length ? "b-nests" : "b-inputs");
-  if (!shorelineLayers().length) toast("The first nest now covers the whole globe. Next: add a world shoreline with Antarctica (Add data\u2026).", "ok");
+function addGlobe() {                         // a whole-globe nest round the nests there are, which become the finer ones
+  const had = S.nests; if (had.length && had[0].globe) return;
+  S.nests = []; const n = newNest("extent", "world ocean"); S.nests.push(...had); S.curNest = 0; makeGlobe(n);
+  if (!shorelineLayers().length) toast("Nest 1 now covers the whole globe. It needs a world shoreline with Antarctica: add one under Inputs.", "ok");
 }
 function newNest(outlineId, name) {
   const k = S.nests.length;
@@ -4271,6 +4340,7 @@ function renderRoles() {
   renderNests();
 }
 function renderNests() {
+  $("nestglobe").style.display = S.nests.length && S.nests[0].globe ? "none" : "";
   const box = $("nestlist"); box.innerHTML = ""; renderSpacing(); renderTrans();
   const outlines = inputLines().filter(L => L.role === "domain");
   const dems = demLayers();
