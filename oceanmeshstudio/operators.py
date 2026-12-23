@@ -33,6 +33,7 @@ import numpy as np
 from scipy import sparse
 from scipy.sparse.linalg import cg, spsolve
 
+from . import parallel as par
 from . import quality as Q
 from .mesh import INTERFACE_ATTR, ORIGIN_ATTR, WORK_ATTR, Mesh
 
@@ -154,11 +155,17 @@ def _local_ok(mesh: Mesh, removed, new_rows, P):
     return not (bc[nodes[nodes < len(bc)]] > 2).any()
 
 
+LOCATE = 8192                        # places looked up together
+
+
 def _locate(mesh: Mesh, pts, k=12):
     """Element and barycentric weights of points in a planar mesh (nearest element if outside)."""
     from scipy.spatial import cKDTree
     P, t = mesh.xy, mesh.tri
     tree = mesh._cached("cen_tree", lambda: cKDTree(P[t].mean(axis=1)))
+    pts = np.asarray(pts, float)
+    if len(pts) > LOCATE:
+        return par.rows(lambda s: _locate(mesh, pts[s], k), len(pts), LOCATE)
     k = min(k, len(t))
     _, cand = tree.query(pts, k)
     cand = cand.reshape(len(pts), -1)
