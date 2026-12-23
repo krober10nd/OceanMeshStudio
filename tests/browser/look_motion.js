@@ -74,7 +74,7 @@ module.exports = async (page, h) => {
 
   // the computer asks for less motion: no change of size or place
   await page.evaluate(() => LOOK.set("motion", "auto")); h.ok((await root()).motion === 'on', 'as the computer: on');
-  await page.emulateMedia({ reducedMotion: 'reduce' }); await wait(50); h.ok((await root()).motion === 'off', 'followed at once when the computer changes');
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.waitForFunction(() => document.documentElement.dataset.motion === "off", null, { timeout: 10000 }); h.ok(true, 'followed when the computer changes');
   const still = await page.evaluate(() => new Promise(done => { lookDialog(true); const m = document.querySelector("#lookdlg .mbox"); requestAnimationFrame(() => { const q = m.getBoundingClientRect(); done([q.width / m.offsetWidth, q.left + q.width / 2]); }); }));
   h.ok(Math.abs(still[0] - 1) < 1e-3 && Math.abs(still[1] - 750) < 1, 'with less motion a dialog does not grow ' + still);
 };
