@@ -1,6 +1,7 @@
 # Open changes
 
 - `work-in-tiles`: built on `dev-v1.8`, waiting for review.
+- `add-glass-look-and-motion`: proposed on `glass-look` (from `dev-v1.8`), waiting for Keith's agreement; nothing is built.
 
 Add one folder per change (see ../AGENTS.md); finished ones move to archive/.
 
