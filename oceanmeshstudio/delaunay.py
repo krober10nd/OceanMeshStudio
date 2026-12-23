@@ -327,6 +327,12 @@ class KeptDelaunay:
             tt, kk = tt[once], kk[once]
         self._rebuild(p)
 
+    def drop(self, gone):
+        """Leave out some triangles at the rim (a mask)."""
+        num = np.cumsum(~gone) - 1
+        num = np.r_[np.where(gone, -1, num), -1]    # (the last for "no neighbour", -1)
+        self.tri, self.nb = self.tri[~gone], num[self.nb[~gone]]
+
     # -- changing the point set without a rebuild (density control)
     def _incidence(self):
         t = self.tri
