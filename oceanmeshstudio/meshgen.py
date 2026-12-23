@@ -263,6 +263,8 @@ class Steps:
         need = np.flatnonzero(need)
         if len(need):
             knew[need] = domain.sdf(par.rows(lambda s: p.take(tv[need[s]], axis=0).mean(axis=1), len(need))) < -self.geps
+        if self.mine is not None:
+            knew[inverted(p, tv)] = False              # (flat ones along the shore that _walk let be)
         self.keep = knew
         T.touched = np.zeros(len(tv), bool)
         self.bars = T.bars(knew)
@@ -309,7 +311,7 @@ class Steps:
         if out.any():
             p[out] = self.domain.project(p[out])
         if self.mine is not None:
-            p = self._walk(p_prev, p)
+            p = self._walk(p_prev, p, d > -self.geps)
         elif self.kept_mode and T.n == len(p):
             # hold back, for this step, the few points whose move would invert a triangle, so the
             # triangulation can be repaired by flips instead of being rebuilt
@@ -345,15 +347,35 @@ class Steps:
         a = float((w * q).sum()) / max(m, 1e-300)
         return m, a, float((w * (q - a) ** 2).sum()) / max(m, 1e-300), move
 
-    def _walk(self, x, p):
+    def _walk(self, x, p, shore):
         """From x to p with the triangulation kept: where a triangle would turn over its points first go part of the way, and the flips
-        there clear the rest of it.  So a tile is seldom triangulated anew though many points cross an edge.  Returns where they got."""
+        there clear the rest of it.  So a tile is seldom triangulated anew though many points cross an edge.  A flat triangle between three
+        points on the shore may go either way (which way is a matter of rounding, and no bar depends on it).  Returns where they got."""
         T, near, left = self.T, None, len(p)
+
+        def turned(y, sub):
+            t = T.tri if sub is None else T.tri[sub]
+            i = inverted(y, t)
+            u = t[i]
+            i = i[~shore[u].all(axis=1) | (_quality(y, u) < -0.01)]
+            return i if sub is None else sub[i]
+        for _ in range(4):                                         # flat ones at the rim, outside the domain or among the company: not needed
+            t, n = T.tri, T.nb
+            rim = np.flatnonzero((n < 0).any(axis=1))
+            rim = rim[inverted(p, t[rim])]
+            rim = rim[~self.keep[rim] | ~self.mine[t[rim]].any(axis=1)]
+            if not len(rim):
+                break
+            gone = np.zeros(len(t), bool)
+            gone[rim] = True
+            T.drop(gone)
+            self.keep = self.keep[~gone]
+            T.touched = T.touched[~gone] if T.touched is not None and len(T.touched) == len(gone) else None
         for k in range(WALK):
             y, back = p.copy(), np.zeros(len(p), bool)
             sub = near
             for rnd in range(10):
-                bad = inverted(y, T.tri) if sub is None else sub[inverted(y, T.tri[sub])]
+                bad = turned(y, sub)
                 if not len(bad):
                     break
                 v = np.unique(T.tri[bad])
@@ -368,6 +390,9 @@ class Steps:
             if not n or n > 0.7 * left:                            # flat triangles on a straight shore stay stuck
                 break
             x, near, left = y, self._around(back), n
+        if n > max(20, 0.002 * len(p)):
+            T.valid = False
+            return p
         self.held += int(back.sum())
         self.fresh = True
         return y
@@ -442,8 +467,8 @@ class _Watch:
         self.itmax, self.qual_tol, self.say, self.on_iteration = itmax, qual_tol, say, on_iteration
         self.history = []
 
-    def over(self, it, n, elems, mean, var, move, last=True):
-        """After iteration it.  last: the iterations may end here (within a block of a tile they cannot)."""
+    def note(self, it, n, elems, mean, var, move):
+        """After iteration it: (mean minus 3 standard deviations, largest move, whether that is enough)."""
         lcl = mean - 3 * math.sqrt(max(var, 0.0)) if elems else 0.0
         self.history.append(lcl)
         h = self.history
@@ -451,10 +476,15 @@ class _Watch:
             self.on_iteration(it, n, int(round(elems)), mean, lcl)
         if it % 5 == 0 or it == 1:
             self.say(it, n, f"iteration {it}/{self.itmax}: {n:,} points, {int(round(elems)):,} elements, quality mean {mean:.3f}, mean - 3 std {lcl:.3f}")
-        if last and it > 15 and (lcl >= self.qual_tol or move < 0.001 or (len(h) > 10 and max(h[-6:]) - min(h[-6:]) < 0.002 and it > 40)):
+        still = len(h) > 10 and max(h[-6:]) - min(h[-6:]) < 0.002 and it > 40
+        return lcl, move, it > 15 and (lcl >= self.qual_tol or move < 0.001 or still)
+
+    def over(self, it, n, lcl, move, enough):
+        """Whether to end after iteration it."""
+        if enough:
             self.say(it, n, f"stopped at iteration {it}: mean - 3 std {lcl:.3f}, largest move {move:.4f} h")
             return True
-        if last and _finish_requested():
+        if _finish_requested():
             self.say(it, n, f"stopped after iteration {it}, as asked: mean - 3 std {lcl:.3f}; making the mesh from the points so far")
             return True
         return False
@@ -475,7 +505,7 @@ def _run(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iterati
                 say(it, len(S.p), f"stopped after iteration {it}, as asked; making the mesh from the points so far")
                 break
             continue
-        if W.over(it, len(S.p), *r):
+        if W.over(it, len(S.p), *W.note(it, len(S.p), *r)):
             break
     return (S.p,) + S.count() + (S.held,)
 
@@ -537,7 +567,7 @@ def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, o
             total += np.sum([g[5] for g in got], axis=0)
             scale = sum(g[4][0] for g in got) / max(sum(g[4][1] for g in got), 1e-300)
             F, N = np.array([g[2] for g in got]), np.sum([g[3] for g in got], axis=0)
-            stop = False
+            enough = False
             for k in range(some):
                 it += 1
                 m, mean, var, move = F[:, k].T
@@ -546,11 +576,9 @@ def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, o
                 if _adjusts(it, itmax):
                     say(it, len(p), f"iteration {it}: short bars merged and long bars split in place ({before:,} -> {len(p):,} points)")
                     continue
-                stop |= W.over(it, int(N[k]), e, a, float((m * (var + (mean - a) ** 2)).sum()) / max(e, 1e-300), float(move.max()), last=k == some - 1)
-            if not stop and _finish_requested():
-                say(it, len(p), f"stopped after iteration {it}, as asked; making the mesh from the points so far")
-                stop = True
-            if stop:
+                lcl, most, yes = W.note(it, int(N[k]), e, a, float((m * (var + (mean - a) ** 2)).sum()) / max(e, 1e-300), float(move.max()))
+                enough |= yes
+            if it < itmax and W.over(it, len(p), lcl, most, enough):          # (the tiles have done the block to its end)
                 break
     return (p,) + tuple(int(x) for x in total)
 
