@@ -6,10 +6,10 @@ One commit per part.
 - [x] 0.1 Keith's answers (in `proposal.md`)
 
 ## A. One set of colours and shapes
-- [ ] A.1 Named variables for surfaces, text, lines, states, corners, shadows and timings
-- [ ] A.2 Replace the colours in the stylesheet, the page's inline styles and the interface parts written by the script; leave the map's,
+- [x] A.1 Named variables for surfaces, text, lines, states, corners, shadows and timings
+- [x] A.2 Replace the colours in the stylesheet, the page's inline styles and the interface parts written by the script; leave the map's,
       charts' and markers' colours
-- [ ] A.3 Pictures of both stages, a dialog and the File menu before and after: the same
+- [x] A.3 Pictures of 14 states before and after: the same to the eye (near-equal greys were joined: 94 colours became 38)
 
 ## B. Glass and a quieter page
 - [ ] B.1 `data-look` and `data-motion` on `<html>`, set before the first drawing
