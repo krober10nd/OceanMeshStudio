@@ -26,9 +26,9 @@ One commit per part.
 - [x] C.4 A box that is closing takes no clicks
 
 ## D. Clicks that answer
-- [ ] D.1 Press and release of buttons
-- [ ] D.2 Sliding highlight for the stage tabs and *Fill*
-- [ ] D.3 Stage panels slide in from their side; contents of a section fade in (heights are not animated)
+- [x] D.1 Press and release of buttons
+- [x] D.2 Sliding highlight for the stage tabs and *Fill*
+- [x] D.3 Stage panels slide in from their side; contents of a section fade in (heights are not animated)
 
 ## E. A choice, tests and guide
 - [ ] E.1 *File > Look and motion...*, kept in the browser, with the computer's settings followed

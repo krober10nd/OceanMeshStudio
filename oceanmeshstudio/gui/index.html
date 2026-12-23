@@ -341,6 +341,21 @@
   :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
   @starting-style { :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
   #busy, #drawhint { --rise:0px; }                       /* these come and go often: they only fade */
+  /* presses: a button gives under the pointer. While it is small an unseen border keeps its edges, or a release there would miss it and the click be lost.
+     Buttons that touch others, in lists and small ones darken instead */
+  button { transition:scale var(--t-press) var(--spring), background-color .15s, border-color .15s, box-shadow .15s; }
+  button:active:not(:disabled) { scale:var(--give); transition-duration:.06s; box-shadow:inset 0 0 0 99px rgba(20,30,45,.07); }
+  button:not(.tab):active { position:relative; } button:active::after { content:""; position:absolute; inset:calc(-3% - 1px); }
+  :is(.menu button, .seg button, .modes button, .tab, .ic, .lyr button, td button):active:not(:disabled) { scale:none; }
+  /* the pill under the choice, placed by slidingPill() */
+  .slid::before { content:""; position:absolute; left:0; top:2px; bottom:2px; width:var(--pw, 0); translate:var(--pl, 0) 0; border-radius:var(--r1); background:var(--field);
+    box-shadow:0 1px 3px rgba(20,30,45,.18); transition:translate var(--t-slide) ease-out, width var(--t-slide) ease-out, opacity var(--t-slide); }
+  .slid.nopick::before { opacity:0; } #top .slid > button.on { background:none; box-shadow:none; }
+  /* the panel of a stage comes from its own side; what a section holds settles in (its height is not animated: stepToTop() measures it at once) */
+  #pane1, #pane2 { transition:translate var(--t-slide) ease-out, opacity var(--t-slide); }
+  @starting-style { #pane1 { opacity:0; translate:calc(-1 * var(--side)) 0; } #pane2 { opacity:0; translate:var(--side) 0; } }
+  #right[data-stage="2"] { animation:noside var(--t-slide); } @keyframes noside { from, to { overflow-x:hidden; } }     /* no sideways scroll bar meanwhile */
+  details.acc[open] > .body { animation:settle var(--t-slide) ease-out; } @keyframes settle { from { opacity:0; translate:0 var(--drop); } }
 </style>
 </head>
 <body>
@@ -4191,7 +4206,7 @@ async function updateIsland() {
 
 // ---------------------------------------------------------------- stages and accordions
 function setStage(n) {
-  S.stage = n;
+  S.stage = n; $("right").dataset.stage = n;
   $("tab1").classList.toggle("on", n === 1); $("tab2").classList.toggle("on", n === 2);
   $("pane1").style.display = n === 1 ? "block" : "none"; $("pane2").style.display = n === 2 ? "block" : "none";
   if (n === 1) setMode(null);
@@ -6637,6 +6652,18 @@ function nestDragTo(m) {
   nestChanged(d.st);
 }
 $("crrun").onclick = () => +$("crdt").value > 0 ? runOp({ op: "courant", dt: $("crdt").value, cr: $("crmax").value, coast: $("crcoast").checked, turn: $("crturn").value }, "Limiting the Courant number") : toast("Give the time step.", "err");
+
+// ---------------------------------------------------------------- the white pill that slides under the choice
+function slidingPill(box) {
+  const place = () => {                         // (writes only what changed: it watches the box it writes to)
+    const b = box.querySelector(":scope > button.on"); if (box.classList.contains("nopick") === !!b) box.classList.toggle("nopick", !b);
+    if (!b) return;
+    for (const [k, v] of [["--pl", b.offsetLeft + "px"], ["--pw", b.offsetWidth + "px"]]) if (box.style.getPropertyValue(k) !== v) box.style.setProperty(k, v);
+  };
+  place(); box.classList.add("slid"); new MutationObserver(place).observe(box, { subtree: true, attributes: true, attributeFilter: ["class", "style"] });
+  if (window.ResizeObserver) { const ro = new ResizeObserver(place); for (const b of box.querySelectorAll("button")) ro.observe(b); }
+}
+slidingPill(document.querySelector("#top .tabs")); slidingPill($("fillq").parentElement);
 
 // ---------------------------------------------------------------- where a dialog grows from (the styles do the rest)
 { const root = document.documentElement.style;
