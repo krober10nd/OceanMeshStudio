@@ -1,6 +1,7 @@
 # Open changes
 
 - `add-glass-look-and-motion`: built on `dev-glass-look` (from `main`), waiting for review; left: Safari, Firefox and Edge by hand, and new pictures.
+- `work-in-tiles`: merged by pull request #5; to be folded into the specs and archived.
 
 Add one folder per change (see ../AGENTS.md); finished ones move to archive/.
 

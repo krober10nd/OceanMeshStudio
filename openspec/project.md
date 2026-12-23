@@ -41,7 +41,7 @@ Guiding principle: everything is done in the visual viewer; the command line and
   `post()`, `busy()`, `toast()`, `logLine()`, `openBrowser()` (file dialog, `FILE_KINDS` on the server).
 
 ### Testing Strategy
-- `python -m pytest -q` (535 tests, about 12 minutes). Each feature gets library tests and a `State` (server) test.
+- `python -m pytest -q` (541 tests, about 12 minutes). Each feature gets library tests and a `State` (server) test.
 - Numerics are checked against references: Snyder's worked examples (projections), an exact copy of
   ADCIRCModules' loop (directional wind roughness), TideFac's published values (tidal factors).
 - Viewer checks: headless Chrome through Playwright (`/opt/npm-tools/node_modules/playwright`,
@@ -54,7 +54,7 @@ Guiding principle: everything is done in the visual viewer; the command line and
 
 ### Git Workflow
 - `main` is protected (ruleset: pull request with code-owner approval; Keith bypasses as admin;
-  `.github/CODEOWNERS` = @krober10nd). Work on a feature branch (`dev-v1.7` now) and merge by pull request.
+  `.github/CODEOWNERS` = @krober10nd). Work on a feature branch from `main` and merge by pull request.
 - Commits authored "Keith Roberts <krober10nd@users.noreply.github.com>". One commit per feature with tests
   and guide text. Releases are made by Keith on the GitHub release page (not possible from Claude sessions).
 - Spec-driven: changes are proposed in `openspec/changes/<id>/` before building (see `openspec/AGENTS.md`); a batch of

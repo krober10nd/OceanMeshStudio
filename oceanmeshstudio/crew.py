@@ -32,6 +32,8 @@ EACH = 300e6                                 # memory a helper may need
 _lock = threading.Lock()
 _free = []                                   # helpers without work
 _timer = None
+_here = {}                                   # what is shared, by its reference
+_old = []                                    # files that could not be removed yet
 
 
 class Failed(RuntimeError):
@@ -101,6 +103,84 @@ def main():
         _send(out, r)
 
 
+class Shared:
+    """Something large that every helper needs, once for all: `with Shared(x) as s`, tasks hold s.ref, the work calls shared(ref).  It lies
+    in one file that the helpers map into their memory, so neither time nor memory grows with their number.  what(obj): how pickle is to
+    treat an object, as Pickler.reducer_override.  When nothing is sent to helpers no file is made."""
+
+    def __init__(self, x, pieces, what=None):
+        self.path, self.ref = None, None
+        if helpers(pieces) > 1:
+            try:
+                self.path = _write_down(x, what)
+            except (OSError, pickle.PickleError, TypeError, AttributeError):     # not to be sent: the work is done here
+                self.path = None
+        self.ref = (os.getpid(), id(self), self.path)
+        _here[self.ref] = x
+
+    def each(self, name, items, done=None):
+        return each(name, items, done, here=self.path is None)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        _here.pop(self.ref, None)
+        if self.path:
+            _old[:] = [p for p in _old + [self.path] if not _gone(p)]
+
+
+def _gone(p):
+    try:
+        os.unlink(p)
+    except FileNotFoundError:
+        pass
+    except OSError:                                              # (Windows, while a helper still has it open: at the end)
+        return False
+    return True
+
+
+def _write_down(x, what):
+    import io
+    import tempfile
+
+    class Pickler(pickle.Pickler):
+        def reducer_override(self, o):
+            return what(o) if what else NotImplemented
+    head, parts = io.BytesIO(), []
+    Pickler(head, protocol=5, buffer_callback=lambda b: parts.append(b.raw())).dump(x)
+    head, at, places = head.getvalue(), 0, []
+    fd, path = tempfile.mkstemp(prefix="oceanmeshstudio-")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            for b in parts:
+                f.write(b"\0" * (-at % 64))
+                at += -at % 64
+                places.append((at, b.nbytes))
+                f.write(b)
+                at += b.nbytes
+            end = pickle.dumps((head, places))
+            f.write(end)
+            f.write(struct.pack("<Q", len(end)))
+    except BaseException:                                        # (a full disk)
+        _gone(path)
+        raise
+    return path
+
+
+def shared(ref):
+    """What a Shared holds, here or in a helper."""
+    if ref not in _here:
+        import mmap
+        _here.clear()
+        with open(ref[2], "rb") as f:
+            m = memoryview(mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ))
+        n = struct.unpack("<Q", m[-8:])[0]
+        head, places = pickle.loads(m[-8 - n:-8])
+        _here[ref] = pickle.loads(head, buffers=[m[a:a + k] for a, k in places])
+    return _here[ref]
+
+
 def close():
     """End the helpers that have no work."""
     global _timer
@@ -112,6 +192,7 @@ def close():
         _free.clear()
     for h in old:
         h.close()
+    _old[:] = [p for p in _old if not _gone(p)]
 
 
 atexit.register(close)
@@ -143,10 +224,10 @@ def helpers(n):
     return min(k, par.room([EACH] * k)) if k > 1 and sys.executable else 1
 
 
-def each(name, items, done=None):
-    """[function(x) for x in items], several at a time.  done(): called here after each.  Stop ends the helpers at once."""
+def each(name, items, done=None, here=False):
+    """[function(x) for x in items], several at a time.  done(): called here after each.  here: no helpers.  Stop ends them at once."""
     items = list(items)
-    k, fn = helpers(len(items)), _find(name)
+    k, fn = 1 if here else helpers(len(items)), _find(name)
     out, left, wrong = [None] * len(items), list(range(len(items)))[::-1], []
     ready = threading.Semaphore(0)
 
