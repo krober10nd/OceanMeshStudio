@@ -139,8 +139,8 @@ vertical grids and boundary forcing files.
 ## Learn more
 
 - The [full guide](docs/GUIDE.md) covers every feature, the command line and the Python interface.
-- [How OceanMeshStudio uses your processor cores](docs/PARALLEL.md) explains the parallelism, with pictures: tiles, threads and
-  helper programs, what to expect, and how to add parallel code.
+- [Parallel processing in OceanMeshStudio](docs/PARALLEL.md): threads, worker processes, tiles, performance, and how to add
+  parallel code.
 
 ## Test
 

@@ -1,10 +1,10 @@
 """Makes the pictures of docs/PARALLEL.md.
 
-    python docs/tools/parallel_pictures.py new_york.shp coast.shp EastCoast.nc [hero] [ways] [tiles] [company] [time] [--keep work.npz]
+    python docs/tools/parallel_pictures.py new_york.shp coast.shp EastCoast.nc [hero] [ways] [tiles] [halo] [time] [--keep work.npz]
 
 The two shorelines are made by parallel_shoreline.py; the elevation model is that of New York in the public repository
 CHLNDDEV/oceanmesh (datasets/), used for the relief only.  Needs matplotlib, Pillow and the Montserrat font (see fonts).  The mesh is made by
-the tool, with nothing touched up, and the tiles, their company and the patches are those of the program's own functions with its own
+the tool, with nothing touched up, and the tiles, their halo and the patches are those of the program's own functions with its own
 numbers.  --keep: a file for the mesh, read when it is there.
 
 Author: Keith Roberts.
@@ -340,10 +340,10 @@ def hero(M, dem):
     ax.plot(*np.array([g + d * r, centre - d * big]).T, color=EDGE, lw=1.1, zorder=7)
     for where, q, col, w in ((centre, big, EDGE, 1.6), (g, r, "white", 3.0), (g, r, EDGE, 1.4)):
         ax.add_patch(Circle(where, q, facecolor="none", edgecolor=col, lw=w, zorder=8))
-    fig.text(0.972, 0.955, "One mesh, many hands", fontsize=25, fontweight="bold", va="top", ha="right")
-    fig.text(0.972, 0.878, "New York Harbor and its rivers,\none colour for each tile", fontsize=11, color=SOFT, va="top", ha="right", linespacing=1.5)
-    fig.text(0.832, 0.180, "Two tiles meet in the East River", fontsize=12.5, fontweight="bold", ha="center", va="top")
-    fig.text(0.832, 0.143, "Roosevelt Island; white elements join nodes of both", fontsize=10, color=SOFT, ha="center", va="top")
+    fig.text(0.972, 0.955, "Mesh generation in tiles", fontsize=25, fontweight="bold", va="top", ha="right")
+    fig.text(0.972, 0.878, "New York Harbor and its rivers.\nEach colour is one tile.", fontsize=11, color=SOFT, va="top", ha="right", linespacing=1.5)
+    fig.text(0.832, 0.180, "Boundary between two tiles", fontsize=12.5, fontweight="bold", ha="center", va="top")
+    fig.text(0.832, 0.143, "East River at Roosevelt Island. White: elements\nwith nodes in more than one tile.", fontsize=10, color=SOFT, ha="center", va="top", linespacing=1.45)
     save(fig, "parallel_hero.png")
 
 
@@ -400,9 +400,9 @@ def ways():
                                               connectionstyle=f"arc3,rad={rad}"))
     ax.plot([63, 63], [4, 49], color="#d5dbe0", lw=1)
     say(4, 47.6, "Threads", 17, fontweight="bold")
-    say(4, 43.6, "numpy work on large arrays, inside one program", 10.5, SOFT)
-    say(67, 47.6, "Helper programs", 17, fontweight="bold")
-    say(67, 43.6, "many short steps in Python, on tiles or areas", 10.5, SOFT)
+    say(4, 43.6, "long numpy operations on large arrays", 10.5, SOFT)
+    say(67, 47.6, "Worker processes", 17, fontweight="bold")
+    say(67, 43.6, "many short Python operations, on tiles or areas", 10.5, SOFT)
     # ---- threads
     four = [OCEAN[q] for q in (0, 1, 4, 2)]
     use = [0, 1, 2, 3, 1, 0, 3, 2, 0, 2, 1]
@@ -410,8 +410,8 @@ def ways():
     for row, (y, name) in enumerate(((31.5, "input"), (12.0, "answer"))):
         for i, u in enumerate(use):
             ax.add_patch(Rectangle((x + i * w, y), w, 4.6, facecolor=rgb(four[u]) if row else rgb(four[u]) * 0.45 + 0.55, edgecolor=EDGE, lw=0.8))
-    say(4, 38.0, "one array, in pieces of 32,768 rows", 9.5, SOFT)
-    say(4, 9.6, "one answer; each piece writes only its own rows", 9.5, SOFT)
+    say(4, 38.0, "input array, in pieces of 32,768 rows", 9.5, SOFT)
+    say(4, 9.6, "output array; each piece writes only its own rows", 9.5, SOFT)
     tx = [7.0, 20.6, 34.2, 47.8]
     for k in range(4):
         box(tx[k], 21.7, 8.6, 4.4, four[k])
@@ -421,25 +421,25 @@ def ways():
         ax.plot([c, tx[u] + 4.3 + (c - tx[u] - 4.3) * 0.06], [31.5, 26.1], color=rgb(four[u]) * 0.8, lw=1.1)
         ax.plot([tx[u] + 4.3 + (c - tx[u] - 4.3) * 0.06, c], [21.7, 16.6], color=rgb(four[u]) * 0.8, lw=1.1)
     say(4, 5.3, "parallel.py", 10, "#2f6db5", family="DejaVu Sans Mono")
-    say(18, 5.3, "nothing copied, nothing summed across pieces", 9.5, SOFT)
+    say(18, 5.3, "memory is shared; no sums across pieces", 9.5, SOFT)
     # ---- helpers
     box(67, 19.0, 17.5, 18.6, "#eef4f8")
     say(75.75, 33.6, "OceanMeshStudio", 9.8, ha="center", fontweight="bold")
-    say(75.75, 26.6, "cuts tiles,\nhands them out,\njoins them", 9.2, SOFT, ha="center", linespacing=1.5)
+    say(75.75, 26.6, "splits the mesh,\nsends tiles,\njoins results", 9.2, SOFT, ha="center", linespacing=1.5)
     use_colour = (0, 1, 4)
     for k in range(3):
         y = 35.0 - 6.75 * k
         box(103, y - 2.6, 18.5, 5.2, OCEAN[use_colour[k]])
         c = "white" if k == 2 else INK
-        say(105, y + 0.95, f"helper {k + 1}", 9.8, c, fontweight="bold")
-        say(105, y - 1.35, "a tile, then the next", 8.4, c)
+        say(105, y + 0.95, f"worker {k + 1}", 9.8, c, fontweight="bold")
+        say(105, y - 1.35, "one tile at a time", 8.4, c)
         go((84.7, 28.3 + (1 - k) * 4.6), (102.8, y), both=True)
-    say(93.6, 37.6, "points of a tile", 8.8, SOFT, ha="center")
-    say(93.6, 35.7, "there and back", 8.8, SOFT, ha="center")
+    say(93.6, 37.6, "tile sent,", 8.8, SOFT, ha="center")
+    say(93.6, 35.7, "result returned", 8.8, SOFT, ha="center")
     box(67, 10.4, 54.5, 4.4, "#f3ead6", edge="#a58a57")
-    say(94.25, 12.6, "one file mapped into memory: the domain and its sizes", 9.4, ha="center")
+    say(94.25, 12.6, "memory-mapped file: domain and size function", 9.4, ha="center")
     say(67, 5.3, "crew.py  tiles.py", 10, "#2f6db5", family="DejaVu Sans Mono")
-    say(87, 5.3, "each helper maps the file instead of copying it", 9.5, SOFT)
+    say(87, 5.3, "all workers read the same file", 9.5, SOFT)
     save(fig, "parallel_ways.png")
 
 
@@ -475,14 +475,14 @@ def three_turns(M):
         for q in (0, 1):
             fig.add_artist(ConnectionPatch((near[q], near[2]), (q, 1), "data", "axes fraction", axesA=a, axesB=b, color=EDGE, lw=0.8))
         n = [int(m.sum()) for _, _, m in parts]
-        fig.text(x / W, 1 - 0.14 / H, ("First cut", "Ten iterations later", "Ten more")[k], fontsize=14, fontweight="bold", va="top")
+        fig.text(x / W, 1 - 0.14 / H, ("Iterations 1 to 10", "Iterations 11 to 20", "Iterations 21 to 30")[k], fontsize=14, fontweight="bold", va="top")
         fig.text(x / W, 1 - 0.44 / H, f"{len(parts)} tiles of {min(n):,} to {max(n):,} nodes", fontsize=9.8, color=SOFT, va="top")
         print("turn", turn, len(parts), n)
     save(fig, "parallel_tiles.png")
 
 
-# ----------------------------------------------------------------------------- a tile's company, and patches
-def company(M):
+# ----------------------------------------------------------------------------- a tile's halo, and patches
+def halo(M):
     P, T, h = M["P"], M["T"], M["h"]
     parts = tiles.cuts(P, MG.TILE, 1, MG.HALO * h)
     g = np.array(M["glass"])
@@ -491,7 +491,7 @@ def company(M):
     k = next(k for k, (i, box, _) in enumerate(parts) if box[0] <= g[0] < box[2] and box[1] <= g[1] < box[3])
     i, box, mine = parts[k]
     far = tiles.away(P.take(i, axis=0), box) > (MG.HALO - 1.5) * h.take(i)
-    kind = np.full(len(P), 3)                                               # 0: its own, 1: company that moves, 2: company that stays, 3: not there
+    kind = np.full(len(P), 3)                                               # 0: its own, 1: halo that moves, 2: halo that stays, 3: not there
     kind[i] = np.where(mine, 0, np.where(far, 2, 1))
     C = np.array([rgb("#8cc4e0"), rgb("#eca64b"), rgb("#b9bfc4"), rgb("#f6f7f8")])
     W, H, R = 12.6, 6.55, 5.35
@@ -532,9 +532,9 @@ def company(M):
                 s = np.flatnonzero(d & ~M["shore"] & ((val <= 5) if v == 5 else (val >= 7)))
                 ax.plot(*P[s].T, "o", ms=4.2, mew=0.9, mec=EDGE, mfc=col, zorder=4)
         ax.add_patch(Circle(c, rr * 0.995, facecolor="none", edgecolor=EDGE, lw=1.7, zorder=6, clip_on=False))
-    label(fig, 0.42 / W, 1 - 0.14 / H, "A tile and its company", "Blue: its own nodes. Orange: neighbours' nodes, moving along.\nGrey: the outermost company, held still. Red: the cut.", 15)
-    label(fig, 6.83 / W, 1 - 0.14 / H, "Patches that share no element", "Each patch tries one small change of its own at the same time.\nWhite dots: five neighbours or fewer. Dark dots: seven or more.", 15)
-    save(fig, "parallel_company.png")
+    label(fig, 0.42 / W, 1 - 0.14 / H, "One tile and its halo", "Blue: the tile's own nodes. Orange: halo nodes that move.\nGrey: halo nodes held fixed. Red line: tile boundary.", 15)
+    label(fig, 6.83 / W, 1 - 0.14 / H, "Patches changed at the same time", "Coloured patches have no elements in common.\nWhite dots: five neighbours or fewer. Dark dots: seven or more.", 15)
+    save(fig, "parallel_halo.png")
 
 
 def _patches(M):
@@ -587,18 +587,18 @@ def times(M):
         ax.add_patch(Rectangle((a, y - 0.36), b - a, 0.72, facecolor=OCEAN[0] if kind == "meshgen" else OCEAN[1], edgecolor=EDGE, lw=0.6))
     ax.set_ylim(1.62, -0.62)
     ax.set_xlim(0, at[-1] * 1.005)
-    ax.set_yticks([0, 1], ["helper 1", "helper 2"], fontsize=10.5, color=INK)
+    ax.set_yticks([0, 1], ["worker 1", "worker 2"], fontsize=10.5, color=INK)
     ax.set_xlabel("seconds since the start", fontsize=10)
     for s in ("top", "right", "left"):
         ax.spines[s].set_visible(False)
     ax.tick_params(length=0, labelsize=10)
     ax.tick_params(axis="x", length=3, labelsize=9.5)
-    for a, b, words in zip(at[:-1], at[1:], ("domain", "sizes", "iterations, then cleaning", "evening out")):
+    for a, b, words in zip(at[:-1], at[1:], ("domain", "sizes", "iterations and cleaning", "connectivity")):
         ax.plot([a + 0.25, b - 0.25], [-0.62, -0.62], color=EDGE, lw=1.4, clip_on=False)
         ax.text((a + b) / 2, -0.70, words, ha="center", va="bottom", fontsize=9.6)
     ax.add_patch(Rectangle((0, -0.36), at[2], 1.72, facecolor="#eef2f4", edgecolor="#b9c3cb", lw=0.6))
-    ax.text(at[2] / 2, 0.5, "threads in\none program", fontsize=9.6, color=SOFT, ha="center", va="center", linespacing=1.5)
-    label(fig, 0.033, 0.955, "Every tile of one run", "Each box is one tile in a helper program. The next tile goes to whichever helper is free.", 15)
+    ax.text(at[2] / 2, 0.5, "threads", fontsize=9.6, color=SOFT, ha="center", va="center", linespacing=1.5)
+    label(fig, 0.033, 0.955, "When each tile was processed", "Each box is one tile. A worker that finishes a tile takes the next one.", 15)
     bx = fig.add_axes([0.735, 0.175, 0.245, 0.545])
     for k, (name, old, new) in enumerate(BEFORE_AFTER):
         bx.barh(k - 0.19, old, 0.34, color="#cfd6db", edgecolor=EDGE, lw=0.6)
@@ -612,7 +612,7 @@ def times(M):
     for s in ("top", "right", "bottom"):
         bx.spines[s].set_visible(False)
     bx.tick_params(length=0)
-    label(fig, 0.675, 0.955, "Before and with tiles", "507,000 nodes. Grey: version 1.7. Blue: version 1.8.", 15)
+    label(fig, 0.675, 0.955, "Time to generate a mesh", "507,000 nodes. Grey: version 1.7. Blue: 1.8 (tiles).", 15)
     save(fig, "parallel_time.png")
 
 
@@ -637,6 +637,6 @@ if __name__ == "__main__":
     box = parts[int(np.argmax(np.bincount(tile[tile >= 0], np.abs(RG._area(M["P"], M["T"]))[tile >= 0])))][1]
     M["glass"] = [box[0], box[3]]
     M["bridge"] = _place(M, -73.9505, 40.7600)
-    for what in args[3:] or ("hero", "ways", "tiles", "company", "time"):
-        {"hero": lambda: hero(M, Z), "ways": ways, "tiles": lambda: three_turns(M), "company": lambda: company(M), "time": lambda: times(M)}[what]()
+    for what in args[3:] or ("hero", "ways", "tiles", "halo", "time"):
+        {"hero": lambda: hero(M, Z), "ways": ways, "tiles": lambda: three_turns(M), "halo": lambda: halo(M), "time": lambda: times(M)}[what]()
     crew.close()

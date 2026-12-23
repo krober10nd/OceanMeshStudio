@@ -921,7 +921,7 @@ same quality, angles and area wherever it lies, and a check of a part gives the 
 
 ### Using several processor cores
 
-[How OceanMeshStudio uses your processor cores](PARALLEL.md) explains the method with pictures. This section has the settings and the measurements.
+[Parallel processing in OceanMeshStudio](PARALLEL.md) explains the method with pictures. This section has the settings and the measurements.
 
 Building the domain, the size functions and the mesh, joining nests, opening, checking and saving meshes, elevation onto the mesh,
 *Fix the obvious ones* and reading or writing large grids are shared among this computer's processor cores. **File, Processor cores…** sets how many; the *Generate mesh* step shows the number and links to the same dialog. It

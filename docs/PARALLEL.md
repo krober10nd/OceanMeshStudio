@@ -1,114 +1,121 @@
-# How OceanMeshStudio uses your processor cores
+# Parallel processing in OceanMeshStudio
 
-![New York Harbor and its rivers as a lit relief of the mesh, one colour for each tile, with a close-up of two tiles meeting in the East River at Roosevelt Island](parallel_hero.png)
+![New York Harbor and its rivers as a shaded relief of the mesh, one colour for each tile, with a close-up of the boundary between two tiles in the East River at Roosevelt Island](parallel_hero.png)
 
-*One mesh of the US East Coast and Gulf of Mexico: 194,000 nodes, 348,000 elements, from 35 m in New York's harbor and rivers to 60 km in the
-open Atlantic. Here is the harbor, coloured by the tiles of one cut: the Hudson, East, Harlem, Passaic and Hackensack Rivers, both Kills and
-Jamaica Bay, all joined to the sea. Depths are drawn 34 times and land 9 times too tall.*
+*Part of a mesh of the US East Coast and Gulf of Mexico with 194,000 nodes and 348,000 elements. Element size is 35 m in New York Harbor and its
+rivers and up to 60 km in the open Atlantic. Each colour is one tile. Depths are exaggerated 34 times and land heights 9 times.*
 
-**In short**
+## Summary
 
-- All cores are used from the start, or as many as you choose. There is nothing to install or configure.
-- **The mesh does not depend on the number of cores.** On the same computer it is the same to the last bit on 1 core and on many.
-- From about 40,000 nodes a mesh is generated in tiles, several at a time.
-- It is parallel on one computer, not across several.
+- OceanMeshStudio uses all processor cores by default. You can set a smaller number.
+- The mesh is identical, to the last bit, for any number of cores on the same computer.
+- Meshes of about 40,000 nodes or more are split into tiles, which are generated in parallel.
+- It runs in parallel on one computer. It does not run across several computers.
 
-## Two ways of sharing work
+## Threads and worker processes
 
-![Threads share one array in fixed pieces; helper programs take tiles and map one shared file](parallel_ways.png)
+![Left: threads work on fixed pieces of one shared array. Right: worker processes receive tiles and read one shared file](parallel_ways.png)
 
-Python runs one thread at a time, but numpy and scipy let other threads run while they work on an array. So the kind of work decides:
+Two methods are used, because Python runs only one thread at a time except while numpy or scipy is working on an array.
 
-| | Threads | Helper programs |
+| | Threads | Worker processes |
 |---|---|---|
-| Good for | a few long numpy steps on large arrays | thousands of short steps in Python |
-| Unit of work | 32,768 rows | a tile, or an area of the mesh |
-| Memory | everything shared | the tile is sent; the domain and its sizes lie in one file mapped into memory |
+| Used for | long numpy operations on large arrays | many short Python operations |
+| Unit of work | 32,768 rows of an array | one tile, or one area of the mesh |
+| Memory | shared | each tile is copied to the worker; the domain and size function are in one memory-mapped file that all workers read |
 | Code | `parallel.py` | `crew.py`, `tiles.py` |
 
-Helpers are Python programs without a window. They start when first needed, close after 30 seconds without work, and use one core each. If
-none can be started, the work is done in the main program with the same result.
+A worker process is a separate Python program that uses one core. Workers start when first needed and close after 30 seconds without work. If they cannot
+be started, the main program does the work and the result is the same.
 
-## Where each is used
+## Method used for each step
 
-| Step | How it is shared |
+| Step | Method |
 |---|---|
-| Domain, sizes, joining nests | threads, over rows of the grids; nests side by side as far as memory allows |
-| Iterations, under 40,000 points | threads |
-| **Iterations, from 40,000 points** | **helpers, in tiles of about 20,000 points** |
-| Delaunay triangulation, from 80,000 points | threads, in tiles of about 40,000 points, then joined |
-| Evening out the connections, under 30,000 nodes | threads, in groups of 250 patches |
-| **Evening out the connections, from 30,000 nodes** | **helpers, in tiles of about 15,000 nodes** |
-| *Fix the obvious ones* | helpers, in rounds of up to 48 areas that do not touch |
-| *Improve*, when it has several parts | helpers, one part each |
-| Checks, quality, depths, `fort.14` | threads |
-| Large elevation grids | netCDF-4: threads. GeoTIFF: separate decoding programs |
+| Domain, size function, joining nests | threads; several nests at once if memory allows |
+| Mesh generation iterations, under 40,000 points | threads |
+| **Mesh generation iterations, 40,000 points or more** | **worker processes, tiles of about 20,000 points** |
+| Delaunay triangulation, 80,000 points or more | threads, tiles of about 40,000 points |
+| Improving node connectivity, under 30,000 nodes | threads |
+| **Improving node connectivity, 30,000 nodes or more** | **worker processes, tiles of about 15,000 nodes** |
+| *Fix the obvious ones* | worker processes, up to 48 separate problem areas at a time |
+| *Improve*, when the mesh is processed in several parts | worker processes, one part each |
+| Mesh checks, element quality, depths, reading and writing `fort.14` | threads |
+| Reading large elevation grids | threads for netCDF-4, separate processes for GeoTIFF |
 
-## Tiles that follow the grading
+"Improving node connectivity" is the step the viewer calls *evening out the connections*. It gives as many interior nodes as possible six neighbours.
 
-![The same mesh cut three times: the tiles lie elsewhere each time and hold similar numbers of nodes, from the whole Gulf of Mexico to part of New York Harbor](parallel_tiles.png)
+## How the mesh is split into tiles
 
-*The finished mesh, cut as generation cuts it on its first three turns. Most tiles lie around New York, where nearly three quarters of the nodes are.*
+![The same mesh split three times. The tile boundaries move each time](parallel_tiles.png)
 
-A coastal mesh puts most of its nodes in a small part of the map, so strips or squares of equal size would leave most cores waiting. The points
-are cut in two along their longer side, near the median, again and again. One tile can be the whole Gulf of Mexico and another a
-reach of the Hudson, with a similar amount of work in each. Then, until the mesh is done:
+*The finished mesh, split the way mesh generation splits it the first three times. About three quarters of the nodes are near New York, so most tiles are there.*
 
-1. **Cut.** Each tile gets its own points and eight rows of its neighbours'.
-2. **Work.** Helpers take tiles as they become free. Each triangulates its tile and does ten iterations, mending the triangulation by edge flips where it can.
-3. **Join.** Each tile gives back only its own points. Quality is added up over all tiles to decide whether to stop.
-4. **Cut elsewhere.** Each cut moves by up to a quarter of a tile, so what was at an edge is soon inside.
+Tiles are balanced by number of nodes, not by area. The points are split in two near the median along the longer direction, and each half is split again until
+tiles hold about 20,000 points. One tile can cover the whole Gulf of Mexico and another a few kilometres of the Hudson.
 
-The method grew out of [SeismicMesh](https://doi.org/10.21105/joss.02687) (Roberts, Gioria and Pringle 2021), which cut the domain into strips and
-exchanged points after every iteration.
+Mesh generation repeats these steps:
 
-## What keeps the seams invisible
+1. Split the points into tiles. Give each tile a copy of the nearby points of its neighbours (the halo, described below).
+2. Send the tiles to the workers. A worker that finishes a tile takes the next one. Each tile does ten iterations.
+3. Collect the new positions of each tile's own points and discard the halo.
+4. Compute the quality of the whole mesh and stop if it is good enough.
+5. Otherwise split again, with each boundary moved at random by up to a quarter of a tile width.
 
-![Left: a tile's own nodes, the neighbours' nodes that move with them and the outermost ones held still. Right: coloured patches scattered over a mesh, none touching another](parallel_company.png)
+This is based on the domain decomposition in [SeismicMesh](https://doi.org/10.21105/joss.02687) (Roberts, Gioria and Pringle 2021), which used strips and exchanged points
+after every iteration.
 
-**Company.** A tile's outermost points cannot know how the points beyond them move. That error comes in by about one row an
-iteration, so with eight rows of company it reaches at most the tile's own outermost points, weakened, in the last iterations. The next cut lies elsewhere.
+## Avoiding errors at tile boundaries
 
-**Patches.** Evening out makes small trials around nodes that do not have six neighbours, each in a patch four rings wide. Patches share no element, so
-all can be tried at once, and a trial is kept only if its patch comes out better. Nodes shared by two tiles stay for ten rounds; then the tiles are cut elsewhere.
+![Left: one tile, its halo and its boundary. Right: separate patches of elements changed at the same time](parallel_halo.png)
 
-**Areas.** *Fix the obvious ones* works the same way: areas in one round share no node, and what came out well goes into the mesh together, as one step of Undo.
+**Halo.** The force on a node depends on its neighbours, and at the edge of a tile some neighbours belong to another tile. Each tile therefore also gets a copy
+of the nodes just outside its boundary, eight rows deep. This copy is called the halo; other codes call these ghost nodes. The outermost one to two rows of the halo are
+held fixed and the rest move with the tile.
 
-## Why the result never changes
+**Why ten iterations.** Holding the outer rows fixed is an approximation. Its effect moves inward by about one row per iteration, so within ten iterations it can only reach the
+outermost few rows of the tile's own nodes. The boundaries then move, so those nodes are usually inside a tile for the next ten iterations.
 
-- Pieces, tiles and patches are cut by the mesh and fixed numbers, never by the number of cores.
-- Each piece writes only its own rows, and sums are always added up in the same order.
-- Every chance decision has a seed made from the turn and the tile, not from who does the work.
+**Improving connectivity.** This step makes small changes around nodes that do not have six neighbours: moving, adding or removing a node, or flipping edges. Each change is
+made in a patch of elements about four rings of nodes in radius. Patches that are changed at the same time have no elements in common, so they cannot conflict. A change is kept
+only if it improves its patch. Nodes on a tile boundary stay fixed for ten rounds, until the tiles are split again.
 
-The mesh on this page was built with the number set to 1, 2 and 3: every coordinate and every element is the same. The tests check this too. On *another*
-computer the last digits can differ, because numpy uses other processor instructions there.
+**Fix the obvious ones.** Problem areas repaired at the same time have no nodes in common.
 
-## What to expect
+## Why the mesh does not depend on the number of cores
 
-![Left: a timeline of every tile of one run on two helpers. Right: 507,000 nodes on three computers, before and with tiles](parallel_time.png)
+- The size of the pieces, tiles and patches depends only on the mesh and on fixed settings.
+- Each thread writes only its own rows of the result, and sums are always added in the same order.
+- Random numbers use fixed seeds that depend on the tile, not on the worker.
 
-*Left: the mesh on this page on 2 cores. Right: a rough coast with one nest, 60 iterations and evening out
-([details](GUIDE.md#7-speed-and-memory-measured)).*
+The mesh on this page was generated with the number of cores set to 1, 2 and 3, and the three results were identical. The automatic tests check this as well. On a different
+computer the last digits can differ, because numpy may use different processor instructions.
 
-- The mesh on this page takes about 150 s on 1 core and 105 s on 2, from shoreline to evened-out mesh (averages of two runs).
-- With 507,000 nodes, 4 cores are 2.3 times as fast as 1 on Linux and 2.1 times on Windows. Four separate programs that share nothing
-  get 2.7 and 2.6 times the work done there, so that is most of what those computers can give.
-- The gaps in the timeline are work outside the helpers: cutting, joining, the last triangulation (on threads) and cleaning. They limit the
-  gain from many cores. **More than 4 cores have not been measured yet.**
-- Allow about 2.5 GB of memory for each million nodes. Helpers are limited to what fits in 30% of the computer's memory, at 300 MB each.
+## Performance
 
-## Choosing the number of cores
+![Left: when each tile was processed in one run with two workers. Right: time to generate 507,000 nodes on three computers, versions 1.7 and 1.8](parallel_time.png)
+
+*Left: the mesh on this page, on 2 cores. Right: a test domain with one nest, 60 iterations ([details](GUIDE.md#7-speed-and-memory-measured)).*
+
+- The mesh on this page took about 150 s on 1 core and 105 s on 2 cores (averages of two runs).
+- A mesh of 507,000 nodes was 2.3 times as fast on 4 cores as on 1 on Linux, and 2.1 times on Windows. Four independent programs on the same computers did 2.7 and 2.6 times the work
+  of one, so that is close to the most they allow.
+- More than 4 cores have not been measured yet.
+- Speed is limited by the work done outside the workers (splitting, joining, the final triangulation and cleaning) and by waiting for the last tile before each new split.
+- Mesh generation needs about 2.5 GB of memory for each million nodes. The number of workers is limited so that, at 300 MB each, they use at most 30% of the computer's memory.
+
+## Setting the number of cores
 
 | Where | How |
 |---|---|
-| Viewer | **File, Processor cores…** The choice is kept, and *Compare on this computer* times 1, 2, 4, ... cores |
+| Viewer | **File, Processor cores…** The setting is saved. *Compare on this computer* times 1, 2, 4, ... cores |
 | Command line | `oceanmeshstudio --cores 8 improve fort.14 out.14`; `oceanmeshstudio cores` prints the comparison |
 | Python | `oceanmeshstudio.parallel.set_cores(8)` |
-| Environment | `OCEANMESHSTUDIO_CORES=8`; `OCEANMESHSTUDIO_WORKERS` for reading GeoTIFF only |
+| Environment variable | `OCEANMESHSTUDIO_CORES=8`; `OCEANMESHSTUDIO_WORKERS` for reading GeoTIFF only |
 
-*Stop* ends the work of all threads and helpers and leaves the mesh as it was. *Stop after this iteration* keeps the mesh so far; in tiles, it ends after the ten iterations in hand.
+*Stop* cancels the work and leaves the mesh as it was. *Stop after this iteration* keeps the mesh made so far. When tiles are used, it takes effect after the current ten iterations.
 
-The tiles serve mesh generation only and are not saved. To run a model in parallel, divide the finished mesh with the model's own tool, such as `adcprep` for
+The tiles are used only while the mesh is being made and are not saved. To run a model in parallel, partition the finished mesh with the model's own tool, such as `adcprep` for
 ADCIRC (Advanced Circulation model).
 
 ## Adding parallel code
@@ -117,29 +124,29 @@ ADCIRC (Advanced Circulation model).
 import numpy as np
 from oceanmeshstudio import crew, parallel as par
 
-# long numpy work: one row of the answer for each row of the input
+# threads: one row of output for each row of input
 length = par.rows(lambda s: np.hypot(*(P[edges[s, 0]] - P[edges[s, 1]]).T), len(edges))
 
-# any number of answers from each piece, joined in order
+# threads: any number of output rows from each piece, joined in order
 long_ones = par.pick(lambda s: s.start + np.flatnonzero(length[s] > 1000), len(length))
 
-# many short steps in Python: name a function, so that a helper can find it
+# worker processes: the function is given by name so that a worker can import it
 results = crew.each("oceanmeshstudio.regular:_tile", tasks)
 ```
 
-1. Cut the work by the data, never by `par.cores()`.
-2. Do not add up floating-point numbers across pieces: in another order they round differently.
-3. Give each piece its own random numbers, with a seed from its position.
-4. Batch short steps before using threads. Threads made *Improve* slower (20 s against 11 s); helpers made it faster.
-5. Send large things that all tasks need once, with `crew.Shared`.
-6. Test that 1 core and several give the same bits, as `tests/test_parallel.py` and `tests/test_tiles.py` do.
+1. Do not let the size of a piece of work depend on `par.cores()`.
+2. Do not add floating-point numbers across pieces. A different order gives different rounding.
+3. Give each piece its own random number seed, based on its position.
+4. Use worker processes, not threads, for many short Python operations. Threads made *Improve* slower (20 s instead of 11 s).
+5. Use `crew.Shared` for large data that every task needs.
+6. Test that 1 core and several cores give identical results, as in `tests/test_parallel.py` and `tests/test_tiles.py`.
 
 ---
 
-*Pictures: `docs/tools/parallel_pictures.py`, from the program's own functions, in the manner of the figures in
+*Pictures: `docs/tools/parallel_pictures.py`, using the program's own functions. The style follows the figures in
 [Gmsh 5](https://arxiv.org/abs/2612.27461) (Geuzaine and Remacle 2026). Shorelines, joined by `docs/tools/parallel_shoreline.py`: New York City
 Department of City Planning (the five boroughs, at mean high tide), New York State Civil Boundaries (Westchester's Sound shore and Nassau), NOAA medium
 resolution shoreline (New Jersey, Connecticut, the Hudson above the city and the rest of the US coast), and GSHHS, full resolution, for other countries
 only (Wessel and Smith 1996). Relief: the elevation model in [oceanmesh](https://github.com/CHLNDDEV/oceanmesh), smoothed over about 60 m. It is too
-coarse for the smaller rivers, so many of the depths drawn in them are those of the nearest water it has: for the picture, not for a model.
+coarse for the smaller rivers, so many depths there are copied from the nearest water it resolves. Do not use them for modelling.
 Keith Roberts.*
