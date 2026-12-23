@@ -6,7 +6,8 @@ several iterations before anything is exchanged; the cuts lie elsewhere the next
 one; and there are more tiles than cores, handed out as cores become free.  How the tiles are cut depends on the mesh alone, not on the
 number of cores, and neither does the result.
 
-    of, k = split(points, 15_000, turn)                     # the tile of each point, and how many tiles
+    for numbers, box, mine in cuts(points, 20_000, turn, margin):       # each tile's points, some of them its neighbours'
+        ...
 
 Author: Keith Roberts.
 """
@@ -28,7 +29,7 @@ def cuts(P, per, turn=0, margin=None):
     while any(q[3] > 1 for q in parts):
         def halve(part):
             i, (x0, y0, x1, y1), mine, k, no = part
-            if k == 1 or len(i) < 2:
+            if k == 1 or (len(i) if mine is None else int(mine.sum())) < 2:
                 return [(i, (x0, y0, x1, y1), mine, 1, no)]
             q = P.take(i, axis=0)
             own = q if mine is None else q[mine]
@@ -50,7 +51,7 @@ def cuts(P, per, turn=0, margin=None):
             s, t = x - w < m, x + w >= m
             return [(i[s], a, (mine & low)[s], k1, 2 * no), (i[t], b, (mine & ~low)[t], k - k1, 2 * no + 1)]
         parts = [h for two in par.over(halve, parts) for h in two]
-    return [(i, box, mine) for i, box, mine, _, _ in parts if len(i)]
+    return [(i, box, mine) for i, box, mine, _, _ in parts if (len(i) if mine is None else mine.any())]
 
 
 def away(P, box):

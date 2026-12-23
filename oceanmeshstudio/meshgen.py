@@ -538,8 +538,9 @@ def _lean(o):
 
 def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iteration, *_):
     """The same iterations for many points, by helper programs.  Each tile gets its points and HALO rows of its neighbours', triangulates
-    them and does BLOCK iterations by itself.  What it cannot know, how the points beyond move, comes in by about a row an iteration and
-    has not reached its own points by then.  So nothing marks where the tiles met, and there is only one exchange in BLOCK iterations.
+    them and does BLOCK iterations by itself.  What it cannot know, how the points beyond move, comes in by about a row an iteration, so
+    it reaches at most the outermost of its own points, in the last few iterations and weakened.  The tiles are then cut elsewhere, so nothing
+    marks where they met, and there is only one exchange in BLOCK iterations.
     The points are in no order between tiles; the first nfix stay as they are."""
     W, h, scale, it, turn, total = _Watch(itmax, qual_tol, say, on_iteration), size(p), None, 0, 0, np.zeros(3, np.int64)
     pieces = max(2, int(round(len(p) / TILE)))

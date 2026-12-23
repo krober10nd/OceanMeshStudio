@@ -270,7 +270,7 @@ def _in_tiles(P, T, held, target, h, rounds, locked, seed, low, size, own, say):
         tasks = par.over(task, range(len(parts)))
         got = crew.each("oceanmeshstudio.regular:_tile", [t for _, t in tasks])
         P, h = P.copy(), h.copy()
-        add_p, add_t, add_ts, add_h, m = [], [], [], [], n
+        add_p, add_t, add_ts, m = [], [], [], n
         for (e, _, _), (used, a), (p, t, s, ts) in zip(parts, tasks, got):
             old = s >= 0
             num = np.empty(len(p), np.int64)

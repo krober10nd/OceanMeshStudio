@@ -1,6 +1,7 @@
 """Large meshes in tiles by helper programs (change work-in-tiles): the same mesh on any number of cores, nothing to see where tiles met,
 fixed points and constraint edges kept, and what the helpers share."""
 import os
+import tempfile
 
 import numpy as np
 import pytest
@@ -54,6 +55,11 @@ def test_cuts():
     same = tiles.cuts(P, 1500, 1)
     assert all(np.array_equal(x[0], y[0]) for x, y in zip(a, same))
     assert len(tiles.cuts(np.zeros((10, 2)), 3)) >= 1                                # all on one place: no endless halving
+    Q = np.vstack([np.zeros((900, 2)), np.random.default_rng(1).random((100, 2))])   # most on one place, with company
+    for turn in range(6):
+        got = tiles.cuts(Q, 50, turn, np.full(1000, 0.1))
+        assert all(m.any() for _, _, m in got)
+        assert np.array_equal(np.sort(np.concatenate([i[m] for i, _, m in got])), np.arange(1000))
 
 
 def test_generation_in_tiles(bay, monkeypatch):
@@ -118,7 +124,9 @@ def test_evening_out_in_tiles(bay, monkeypatch):
     assert seen == [10, 20, 25] and x.info["six_after"] > x.info["six_before"] + 0.1
 
 
-def test_what_helpers_share(tmp_path):
+def test_what_helpers_share(tmp_path, monkeypatch):
+    def full(*_):
+        raise OSError(28, "No space left on device")
     big = {"a": np.arange(300_000.0), "b": np.zeros((3, 5), np.int8), "c": "text"}
     par.set_cores(3)
     with crew.Shared(big, 5) as s:
@@ -130,6 +138,11 @@ def test_what_helpers_share(tmp_path):
     assert not os.path.exists(path)
     with crew.Shared(lambda: 1, 5) as s:                                             # cannot be sent: done here
         assert s.path is None and s.each("oceanmeshstudio.crew:shared", [s.ref])[0]() == 1
+    monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
+    monkeypatch.setattr(crew.struct, "pack", full)
+    with crew.Shared(big, 5) as s:                                                   # a full disk: done here, nothing left behind
+        assert s.path is None and not list(tmp_path.iterdir())
+    monkeypatch.undo()
     par.set_cores(1)
     with crew.Shared(big, 5) as s:
         assert s.path is None                                                        # nobody to share it with

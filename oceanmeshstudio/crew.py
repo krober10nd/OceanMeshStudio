@@ -104,7 +104,7 @@ def main():
 
 
 class Shared:
-    """Something large that every helper needs, once for all: `with Shared(x) as ref`, tasks hold ref, the work calls shared(ref).  It lies
+    """Something large that every helper needs, once for all: `with Shared(x) as s`, tasks hold s.ref, the work calls shared(ref).  It lies
     in one file that the helpers map into their memory, so neither time nor memory grows with their number.  what(obj): how pickle is to
     treat an object, as Pickler.reducer_override.  When nothing is sent to helpers no file is made."""
 
@@ -151,16 +151,20 @@ def _write_down(x, what):
     Pickler(head, protocol=5, buffer_callback=lambda b: parts.append(b.raw())).dump(x)
     head, at, places = head.getvalue(), 0, []
     fd, path = tempfile.mkstemp(prefix="oceanmeshstudio-")
-    with os.fdopen(fd, "wb") as f:
-        for b in parts:
-            f.write(b"\0" * (-at % 64))
-            at += -at % 64
-            places.append((at, b.nbytes))
-            f.write(b)
-            at += b.nbytes
-        end = pickle.dumps((head, places))
-        f.write(end)
-        f.write(struct.pack("<Q", len(end)))
+    try:
+        with os.fdopen(fd, "wb") as f:
+            for b in parts:
+                f.write(b"\0" * (-at % 64))
+                at += -at % 64
+                places.append((at, b.nbytes))
+                f.write(b)
+                at += b.nbytes
+            end = pickle.dumps((head, places))
+            f.write(end)
+            f.write(struct.pack("<Q", len(end)))
+    except BaseException:                                        # (a full disk)
+        _gone(path)
+        raise
     return path
 
 
