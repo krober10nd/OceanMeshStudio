@@ -1,6 +1,8 @@
 # Open changes
 
-None. Add one folder per change (see ../AGENTS.md); finished ones move to archive/.
+- `add-glass-look-and-motion`: being built on `dev-glass-look` (from `main`), by itself.
+
+Add one folder per change (see ../AGENTS.md); finished ones move to archive/.
 
 ## Left to check from finished changes
 These need Keith's computer or data and hold nothing up:
