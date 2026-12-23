@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from . import crew, tiles
 from . import parallel as par
 from .cancel import check as _stop_check
 from .cancel import finish_requested as _finish_requested
@@ -25,6 +26,9 @@ from .cancel import finish_requested as _finish_requested
 SQ3 = np.sqrt(3.0)
 GROUP = 250                         # patches worked on together: enough for threads to pay, few enough to stay in a cache
 RING = 4                            # rings of nodes in a patch about its irregular node
+TILE = 15_000                       # nodes in a tile of a large mesh
+BLOCK = 10                          # rounds until the tiles are cut elsewhere
+CYCLES = 3                          # flips and smoothing, in turns, after each trial
 AREA_SOFT = 0.40                    # steps in area between neighbours above this count against a patch (issues flag 0.5)
 
 
@@ -208,7 +212,7 @@ def _trials(p0, t0, of0, k, kind_of, sd, free, wall, tg, lw, hh, lab, near, beyo
             break
         w = np.unique(t[bad])
         x[w] = p[w]
-    for _ in range(7):                                              # relax
+    for _ in range(CYCLES):                                              # relax
         _flip(p, t, v, tg, lw, locks, wall, rng)
         p = _relax(p, t, free, hh * per ** -0.5, own=own)
     j0, w0 = _score(p0, t0, of0, val0, tg[:n0], lab[:n0], hh[:n0], k, per)
@@ -221,17 +225,116 @@ def _trials(p0, t0, of0, k, kind_of, sd, free, wall, tg, lw, hh, lab, near, beyo
     return good, p, t, of, hh[n0:], lab[n0:]
 
 
+def _tile(a):
+    """Rounds on one tile (what a helper program does)."""
+    P, T, src, tsrc = _rounds(**a)
+    return P, T, src, tsrc
+
+
+def _in_tiles(P, T, held, target, h, rounds, locked, seed, low, size, own, say):
+    """The same in tiles: nodes that several tiles share stay for BLOCK rounds, then the tiles are cut elsewhere.  A node at the edge
+    of a tile is told how many neighbours it has outside, and may not lose any."""
+    n = len(P)
+    src, tsrc = np.arange(n), np.arange(len(T))
+    per = _density(P, T, h)
+    done = 0
+    for turn in range(-(-rounds // BLOCK)):
+        _stop_check()
+        if _finish_requested():
+            break
+        n, some = len(P), min(BLOCK, rounds - done)
+        val = _valence(T, n)
+        parts = tiles.cuts(P.take(T, axis=0).mean(axis=1), 2 * TILE, 1 + turn + 100 * seed)
+        of = np.empty(len(T), np.int64)
+        for k, (e, _, _) in enumerate(parts):
+            of[e] = k
+        most, least = np.full(n, -1), np.full(n, len(parts))
+        for c in range(3):
+            np.maximum.at(most, T[:, c], of)
+            np.minimum.at(least, T[:, c], of)
+        rim = most > least
+        home = most[locked[:, 0]] if len(locked) else np.zeros(0, np.int64)
+
+        def task(k):
+            e = parts[k][0]
+            used, t = np.unique(T[e].ravel(), return_inverse=True)
+            t = t.reshape(-1, 3)
+            v = _valence(t, len(used))
+            r = rim[used]
+            lk = np.zeros((0, 2), np.int64)
+            if len(locked):                                        # (one between two rim nodes may belong to either tile, or to both)
+                a = np.minimum(np.searchsorted(used, locked), len(used) - 1)
+                lk = a[(used[a] == locked).all(axis=1) & ((home == k) | rim[locked].all(axis=1) | (most[locked] == k).any(axis=1))]
+            return used, dict(P=P[used], T=t, held=held[used] | r, target=np.where(r, target[used] - (val[used] - v), target[used]), h=h[used],
+                              rounds=some, locked=lk, seed=seed * 1000 + turn * 100_000 + k, low=np.where(r, np.maximum(v, 1), low[used]), own=own, per=per)
+        tasks = par.over(task, range(len(parts)))
+        got = crew.each("oceanmeshstudio.regular:_tile", [t for _, t in tasks])
+        P, h = P.copy(), h.copy()
+        add_p, add_t, add_ts, add_h, m = [], [], [], [], n
+        for (e, _, _), (used, a), (p, t, s, ts) in zip(parts, tasks, got):
+            old = s >= 0
+            num = np.empty(len(p), np.int64)
+            num[old] = used[s[old]]
+            P[num[old]] = p[old]
+            num[~old] = m + np.arange(int((~old).sum()))
+            m += int((~old).sum())
+            add_p.append(p[~old])
+            add_t.append(num[t])
+            add_ts.append(np.where(ts >= 0, tsrc[e[np.maximum(ts, 0)]], -1))
+        T, tsrc = np.vstack(add_t), np.concatenate(add_ts)
+        new = m - n
+        P = np.vstack([P] + add_p)
+        if new:
+            src, target, low, held = np.r_[src, np.full(new, -1)], np.r_[target, np.full(new, 6)], np.r_[low, np.full(new, 3)], np.r_[held, np.zeros(new, bool)]
+        keep = np.zeros(len(P), bool)
+        keep[T.ravel()] = True
+        keep[held] = True
+        if size is not None:
+            h = np.asarray(size(P), float)
+        elif new:                                                   # as at the neighbours
+            h = np.r_[h, np.zeros(new)]
+            e = np.r_[T, np.roll(T, 1, axis=1), np.roll(T, 2, axis=1)]
+            e = e[e[:, 0] >= n]
+            w = np.zeros(len(P)), np.zeros(len(P))
+            for c in (1, 2):
+                ok = h[e[:, c]] > 0
+                for x, y in zip(w, (h[e[ok, c]], 1.0)):
+                    np.add.at(x, e[ok, 0], y)
+            lone = np.flatnonzero((h == 0) & (np.arange(len(P)) >= n))
+            h[lone] = np.where(w[1][lone] > 0, w[0][lone] / np.maximum(w[1][lone], 1), np.median(h[:n]))
+        m = np.cumsum(keep) - 1
+        P, T, h, held, target, low, src, locked = P[keep], m[T], h[keep], held[keep], target[keep], low[keep], src[keep], m[locked]
+        done += some
+        if say:
+            say(done, float((_valence(T, len(P)) == target)[~held].mean()), float(_quality(P, T).mean()), len(P))
+    keep = np.zeros(len(P), bool)
+    keep[T.ravel()] = True
+    m = np.cumsum(keep) - 1
+    return P[keep], m[T], src[keep], tsrc
+
+
+def _density(P, T, h):
+    """Elements there are for each that the sizes ask for."""
+    return len(T) / max(1e-300, float((np.abs(_area(P, T)) / (SQ3 / 4 * h[T].mean(axis=1) ** 2)).sum()))
+
+
 def regularize(P, T, held, target, h, rounds=100, locked=None, seed=0, low=None, size=None, own=0.4, say=None):
     """See the module.  P (n, 2) in a plane that keeps angles; T counter-clockwise; held: nodes that stay; target: wanted number of
     neighbours; h: wanted size at the nodes, in the plane; locked: (m, 2) edges that stay; low: fewest neighbours a node may be left
     with (3); size(P): the wanted size anywhere, where there is a function for it.  Returns (P, T, src, tsrc): the old number of each
-    node and element, -1 for new ones.  Only relative sizes count: the number of elements stays close to what it was."""
+    node and element, -1 for new ones.  Only relative sizes count: the number of elements stays close to what it was.  A large mesh is
+    done in tiles by helper programs (crew.py), with the same result on any number of cores."""
     P, T, h, held = np.array(P, float), np.array(T, np.int64), np.array(h, float), np.array(held, bool)
     target = np.array(target, np.int64)
     low = np.full(len(P), 3) if low is None else np.array(low, np.int64)
-    src, tsrc = np.arange(len(P)), np.arange(len(T))
     locked = np.zeros((0, 2), np.int64) if locked is None else np.array(locked, np.int64).reshape(-1, 2)
-    per = len(T) / max(1e-300, float((np.abs(_area(P, T)) / (SQ3 / 4 * h[T].mean(axis=1) ** 2)).sum()))
+    go = _in_tiles if len(P) >= 2 * TILE else _rounds
+    return go(P, T, held, target, h, rounds, locked, seed, low, size, own, say)
+
+
+def _rounds(P, T, held, target, h, rounds, locked, seed, low, size=None, own=0.4, say=None, per=None):
+    src, tsrc = np.arange(len(P)), np.arange(len(T))
+    per = _density(P, T, h) if per is None else per
     tired = np.zeros(len(P), np.int64)                              # trials about a node that led nowhere
     for rd in range(rounds):
         _stop_check()
@@ -378,14 +481,16 @@ def regularize_mesh(mesh, rounds=60, ratio=None, seed=0, say=None):
         return OpResult(mesh, "regularize", 0, {})
     ns, nw = np.full((len(X), 3), -1, np.int64), np.zeros((len(X), 3))
     ns[:, 0], nw[:, 0] = src, 1.0
+    # (just generated, a mesh has the same depth everywhere: nothing to look up)
+    level = all((v == v[:1]).all() for k, v in mesh.node_attrs.items() if k not in ("_fixed_tag", "_fixed_order"))
     if len(new):
-        e, w = _locate(mesh, X[new])
+        e, w = (np.zeros(len(new), np.int64), 1 / 3) if level else _locate(mesh, X[new])
         ns[new], nw[new] = T[e], w
     lone = np.flatnonzero(tsrc < 0)
     if len(lone):
-        tsrc[lone] = _locate(mesh, X[t[lone]].mean(axis=1))[0]
+        tsrc[lone] = _locate(mesh, X[t[lone]].mean(axis=1))[0] if mesh.elem_attrs or mesh.frozen.any() else 0
     out = mesh.derive(X, t, ns, tsrc, nw)
-    out = _resample_attrs(mesh, out, moved)
+    out = out if level else _resample_attrs(mesh, out, moved)
     free = np.ones(len(X), bool)
     free[src >= 0] = ~mesh.fixed[src[src >= 0]]
     for name, v in (("_fixed_tag", -2.0), ("_fixed_order", -1.0)):   # (labels, not fields: no mixing)
@@ -422,6 +527,9 @@ def even_edge(mesh, domain, size, passes=30, corner=40.0):
     v, a, b = v[go], a[go], b[go]
     if not len(v):
         return mesh, 0
+    go = np.zeros(n, bool)
+    go[v] = True
+    T = T[go[T].any(axis=1)]                                        # (no other element changes)
     q0 = _quality(P, T)
     for _ in range(passes):
         _stop_check()
@@ -458,7 +566,7 @@ def even_edge(mesh, domain, size, passes=30, corner=40.0):
     ll = domain.to_lonlat(P[moved])
     ll[:, 0] = mesh.xy[moved, 0] + (ll[:, 0] - mesh.xy[moved, 0] + 180.0) % 360.0 - 180.0
     xy[moved] = ll
-    return mesh.derive(xy, T, np.arange(n), np.arange(mesh.n_elems)), len(moved)
+    return mesh.derive(xy, mesh.tri, np.arange(n), np.arange(mesh.n_elems)), len(moved)
 
 
 def finish(mesh, domain, size, rounds=60, say=None):
