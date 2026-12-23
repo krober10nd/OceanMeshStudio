@@ -942,8 +942,35 @@ a computer with 2 cores (averages of two or three runs, which differed by up to 
 | 142,000 | 1.8 + 9.5 + 23.6 = 35 | 1.5 + 8.9 + 19.0 = 29 | 1.5 + 6.7 + 14.4 = 23 |
 | 351,000 | 3.2 + 14.9 + 61.9 = 80 | 2.5 + 13.5 + 44.7 = 61 | 2.0 + 8.6 + 32.6 = 43 |
 
-(Before, only searches for nearest points used all cores.) Not measured on more than 2 cores. Measured without evening out the
-connections, which adds about half the time of the iterations.
+(Before, only searches for nearest points used all cores.) These were measured with version 1.7, without evening out the connections.
+
+**Large meshes in tiles.** From 40,000 nodes the iterations of generation, and from 30,000 nodes evening out the connections, are done in
+tiles by helpers: Python programs without a window beside this one, because Python itself runs one thread at a time. The method follows
+SeismicMesh (Roberts, Gioria and Pringle 2021, https://doi.org/10.21105/joss.02687), with four differences:
+
+* The domain is cut in both directions where half of the nodes lie on each side, not into strips of equal width, so tiles hold about as many nodes each (20,000)
+  however different their sizes.
+* A tile gets eight rows of its neighbours' nodes and does ten iterations before anything is exchanged, instead of one.
+* The cuts lie elsewhere each time, so that nothing marks where tiles met.
+* The tiles are the same for any number of cores and are handed out as cores become free. So the mesh does not depend on the number.
+
+The domain and its sizes lie in one file that all helpers read as memory, so they are not copied for each. In evening out, nodes that
+tiles share stay for ten rounds; then the tiles are cut elsewhere. *Stop after this iteration* ends a mesh in tiles after the ten iterations in hand.
+
+A rough coast (one nest), 60 iterations with evening out, on GitHub's test computers with 4 cores (macOS: 3), seconds for everything (iterations + evening out),
+averages of two runs, before and after on the same computer:
+
+| Computer | Nodes | Version 1.7 | In tiles |
+|---|---|---|---|
+| Linux | 159,000 | 64 (13 + 50) | 32 (12 + 19) |
+| Linux | 507,000 | 258 (42 + 213) | 116 (35 + 78) |
+| Windows | 507,000 | 262 (43 + 217) | 108 (36 + 69) |
+| macOS | 507,000 | 273 (48 + 221) | 115 (36 + 76) |
+
+The meshes are as good as before (87% of the nodes with six neighbours, mean quality 0.988). From 1 to 4 cores the larger mesh is made 2.3 times
+as fast on Linux and 2.1 times on Windows. Four separate programs that share nothing get 2.7 and 2.6 times the work of one done there, so
+that is most of what these computers have. Not measured on more than 4 cores. On computers with other processors the last digits
+of a mesh can differ, because numpy uses other instructions there.
 
 A mesh of 4.6 million nodes and 9.2 million elements on the same computer, seconds:
 

@@ -243,9 +243,9 @@ class KeptDelaunay:
         self.rebuilds += 1
         self.touched = None                        # None: every triangle is new
 
-    def update(self, p, tol=1e-12, checked=False):
+    def update(self, p, tol=1e-12, checked=False, near=None):
         """Make the triangulation Delaunay again for the moved points p (same number of points).
-        checked=True: the caller has made sure no triangle is inverted."""
+        checked=True: the caller has made sure no triangle is inverted.  near: the triangles with a point that moved (None: any)."""
         if len(p) != self.n or (not checked and len(inverted(p, self.tri))):
             self._rebuild(p)
             return
@@ -262,7 +262,14 @@ class KeptDelaunay:
         def every(s):                              # first every interior edge once
             tt, kk = np.nonzero(nb[s] > np.arange(s.start, s.stop)[:, None])
             return wrong(tt + s.start, kk)
-        tt = None
+        def some(near):                            # every interior edge of these, once
+            mark = np.zeros(len(t), bool)
+            mark[near] = True
+            tt, kk = np.repeat(near, 3), np.tile(np.arange(3), len(near))
+            u = nb[tt, kk]
+            keep = (u >= 0) & (~mark[np.maximum(u, 0)] | (tt < u))
+            return tt[keep], kk[keep]
+        tt, kk = (None, None) if near is None else some(near)
         for _ in range(self.max_rounds):
             if tt is not None and len(tt) == 0:
                 return
@@ -320,6 +327,12 @@ class KeptDelaunay:
             tt, kk = tt[once], kk[once]
         self._rebuild(p)
 
+    def drop(self, gone):
+        """Leave out some triangles at the rim (a mask)."""
+        num = np.cumsum(~gone) - 1
+        num = np.r_[np.where(gone, -1, num), -1]    # (the last for "no neighbour", -1)
+        self.tri, self.nb = self.tri[~gone], num[self.nb[~gone]]
+
     # -- changing the point set without a rebuild (density control)
     def _incidence(self):
         t = self.tri
@@ -336,6 +349,7 @@ class KeptDelaunay:
         v, w = np.asarray(v, np.int64), np.asarray(w, np.int64)
         ok = (v >= protect) & (v != w)
         v, w = v[ok], w[ok]
+        self.kept = np.ones(self.n, bool)          # which points stay
         if len(v) == 0:
             return p
         # one candidate per point v
@@ -382,6 +396,7 @@ class KeptDelaunay:
         self.nb = neighbours(self.tri, self.n)
         self.collapsed = getattr(self, "collapsed", 0) + int(acc.sum())
         self.touched = None
+        self.kept = ~drop
         return p[~drop]
 
     def split(self, p, a, b):
