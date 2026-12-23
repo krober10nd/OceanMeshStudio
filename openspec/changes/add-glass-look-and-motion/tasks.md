@@ -31,11 +31,12 @@ One commit per part.
 - [x] D.3 Stage panels slide in from their side; contents of a section fade in (heights are not animated)
 
 ## E. A choice, tests and guide
-- [ ] E.1 *File > Look and motion...*, kept in the browser, with the computer's settings followed
-- [ ] E.2 Solid from the start where the map is drawn without a graphics processor
-- [ ] E.3 `harness.js`: reduced motion; `look_motion.js`: the scenarios of the spec with motion on, no page errors
-- [ ] E.4 Whole test suite; time of a pan step on 150,000 nodes, glass against solid
+- [x] E.1 *File > Look and motion...*, kept in the browser, with the computer's settings followed
+- [x] E.2 Solid from the start where the map is drawn without a graphics processor
+- [x] E.3 `harness.js`: reduced motion; `look_motion.js`: the scenarios of the spec with motion on, no page errors
+- [x] E.4 Whole test suite (535 passed); time of a pan step on 157,000 nodes: glass 288 ms, solid 283 ms
 - [ ] E.5 Try by hand in Safari and Firefox (Keith's Mac), and in Edge on Windows
-- [ ] E.6 Guide: a paragraph in section 2
-- [ ] E.7 Picture tools ask for glass; retake the pictures of the guide and the README (Keith's computer: GSHHS and SRTM15+)
+- [x] E.6 Guide: a paragraph in section 2
+- [x] E.7a Picture tools ask for glass
+- [ ] E.7b Retake the pictures of the guide and the README (Keith's computer: GSHHS and SRTM15+)
 - [ ] E.8 Archive: fold the delta into `specs/viewer/spec.md`

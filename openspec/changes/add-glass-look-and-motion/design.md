@@ -1,6 +1,6 @@
 # Design: a quieter look with glass and gentle motion
 
-Everything marked *measured* was tried on the viewer of `dev-v1.8` (4fb9b68) with a trial stylesheet, in Chrome 159 on Linux with 2 cores and
+Everything marked *measured* was tried before building, on the viewer of version 1.7 with a trial stylesheet, in Chrome 159 on Linux with 2 cores and
 no graphics processor. The trial is not in the repository.
 
 ## Principles
@@ -13,7 +13,7 @@ no graphics processor. The trial is not in the repository.
 ## A. Variables
 Surfaces (`--page`, `--panel`, `--glass`, `--field`), text (`--ink`, `--muted`, `--accent`, `--err`, `--warn`, `--ok`), `--line`, corners (8, 12 and
 16 px: controls, small boxes, windows), `--rim`, `--lift` (shadows) and timings. The stylesheet has 192 colour values, 94 different; those of the
-interface go through variables. Colours of the map, markers, charts and boundary types are data and stay where they are.
+interface go through variables. Near-equal greys were joined: 38 are left. Colours of the map, markers, charts and boundary types are data and stay where they are.
 
 ## B. Glass
 - `background: rgba(250,250,252,.86)`; `backdrop-filter: blur(18px) saturate(1.6)` (also with `-webkit-`); a bright line inside the edge; one soft
@@ -41,17 +41,22 @@ interface go through variables. Colours of the map, markers, charts and boundary
   | 157,487 | 258 ms | 263 ms | 297 ms |
 
   This is the slow case, drawing on the processor. It has not been measured with a graphics processor.
+  As built, 7 runs each on 157,487 nodes: glass 288 ms, solid 283 ms, runs from 264 to 299 ms: no difference that can be told from the spread.
 
 ## C. Opening and closing, in styles only
 Boxes are opened and closed by setting `style.display` (or the class `open` on menus), and the page, its shortcuts and the tests read that value back
 as "is it open". That must stay true at once, so no closing timers are added. Instead:
 
 ```css
-.modal { opacity:0; transition:opacity .18s, display .18s allow-discrete; }
-.modal[style*="block"] { opacity:1; }
-@starting-style { .modal[style*="block"] { opacity:0; } }
+.modal { transition:background-color .18s, display .18s allow-discrete; }
+.modal[style*="none"] .mbox { opacity:0; scale:.92; }
+@starting-style { .modal .mbox { opacity:0; scale:.92; } }
 ```
 
+- The styles name the closed state (`style*="none"`), so a box that is shown in any other way is simply there.
+- The shade behind a dialog fades by its colour, not by `opacity`: an opacity on the parent would keep the blur from the glass until the end.
+
+- The File menu is now kept inside the window by its real width; it ran 64 px over the right edge of a 1500 px window.
 - *Measured:* after closing, `style.display` reads "none" in the same instant while the box fades for its 0.2 s; a click during the fade went to the
   map (3 of 3). `pointer-events: none` is set on closing boxes as well, so as not to rely on it.
 - **Browsers:** Chrome and Edge 117, Firefox 129, Safari 17.5 (web.dev, "Now in Baseline: animating entry effects"). Older ones open and close at
@@ -59,7 +64,7 @@ as "is it open". That must stay true at once, so no closing timers are added. In
 - **Where it grows from.** A `pointerdown` listener keeps the place of the last press outside a dialog in `--px`, `--py`; a key press puts them back in
   the middle. `transform-origin: calc(50% + var(--px) - 50vw) calc(50% + var(--py) - 50vh)` does the rest.
 - **Trap (measured):** `scale` on a box centred with `transform: translate(-50%,-50%)` moves it 22 px off centre at 0.92. Centred with
-  `translate: -50% -50%` it stays. Boxes that keep `transform` (shape card, messages) rise with `translate` and are not scaled.
+  `translate: -50% -50%` it stays. Boxes that keep `transform` (shape card, messages) rise with `translate` and are not scaled. The Stop box and the drawing hint come and go often: they only fade.
 - Labels of the latitude and longitude lines keep clear of the legends by measuring them (`gratBoxes`), so the legends and the mesh quality box are
   not scaled.
 - A box that is already open and gets new contents (another element, another message) does not play again: its `display` has not changed.
@@ -67,11 +72,11 @@ as "is it open". That must stay true at once, so no closing timers are added. In
 ## D. Presses, tabs and panels
 - Buttons go to 0.96 of their size in 60 ms and spring back in 280 ms.
 - **Trap (measured):** a button that shrinks under the pointer loses clicks within a few pixels of its edge: the release lands outside. 0 of 4 such
-  clicks arrived on a 250 px button; with an invisible border (`::after { inset: -5% -3% }`) 4 of 4 did. Buttons that touch each other, 24 px and
+  clicks arrived on a 250 px button; with an invisible border (`::after`, 3% and 1 px all round) 4 of 4 did. Buttons that touch each other, 24 px and
   smaller, or in lists are darkened instead of shrunk.
-- The sliding highlight is one element behind the buttons, placed by a small function called from `setStage` and `setFill`.
+- The sliding highlight is a `::before` behind the buttons, placed by `slidingPill()`, which watches the buttons' classes and sizes.
 - Stage panels come 24 px from their own side (Build from the left, Improve from the right) while fading in. The panel that leaves is gone at once:
-  two panels at a time would double the scroll height. `#right` gets `overflow-x: hidden`.
+  two panels at a time would double the scroll height. `#right` hides sideways overflow for that moment only, so that no scroll bar shows.
 - **Heights are not animated.** `stepToTop` measures where a step is in the frame after it opens; a section still growing would scroll to the wrong
   place. Its contents fade in and drop 6 px instead.
 
@@ -85,7 +90,7 @@ as "is it open". That must stay true at once, so no closing timers are added. In
 | tab highlight, stage panel, section contents | 220 ms | at once |
 
 The spring is one `linear()` curve in a variable; browsers without it use an ease-out. Only `opacity`, `scale` and `translate` move, which need no new
-layout. Not animated: the inspect read-out (it follows the pointer), legends, numbers, lists, progress (as today) and everything on the map.
+layout (and the width of the sliding highlight, which nothing else depends on). Not animated: the inspect read-out (it follows the pointer), legends, numbers, lists, progress (as today) and everything on the map.
 
 ## E. The choice
 - `<html data-look="glass|solid" data-motion="on|off">`, set by a few lines in the head so that nothing flashes. Kept in `localStorage`, guarded, as

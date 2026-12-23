@@ -14,7 +14,7 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
   viewer work, a headless-browser check with no page errors.
 
 ## Working on it
-- Tests: `python -m pytest -q` (534 tests, about 12 minutes on 2 cores). `tests/test_gui_browser.py` runs one
+- Tests: `python -m pytest -q` (535 tests, about 12 minutes on 2 cores). `tests/test_gui_browser.py` runs one
   headless-browser script per feature from `tests/browser/` (skipped without node, Playwright and Chrome).
 - Run: `python -m oceanmeshstudio gui [mesh] --port 8765 --no-browser`, then open http://127.0.0.1:8765/.
 - Browser checks: Playwright with Chrome (`--use-gl=angle --use-angle=swiftshader`); wait for
@@ -27,6 +27,11 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
   `workarea.py` + `gui/localedit.py` (edits of large meshes on their surroundings only; set `State.local_from = 0` to test them on a small one),
   `h5lite.py`, `tiff.py` (GeoTIFF, overviews, LZW, fast copy), `constraints.py` (constraint sets, Build step 4),
   `globe.py` (whole-globe domain and sizes; `make_domain`; the plane of large domains: `own_plane`, `as_drawn`), `cones.py` (joining the sizes of nests), `transitions.py` (their preview), `channels.py` (channels one element wide: refine or delete), `weirs.py` (weir geometry, checks, repair), `rivers.py` (discharge, fort.20), `regular.py` (evening out the connections: `regularize`, `even_edge`, `finish`), `parallel.py` (work on several cores, the same result for any number: `rows`, `pick`, `over`, `cores`), `crew.py` (helper programs for work that is all Python: `each`), `gui/batch.py` (*Fix the obvious ones*, several areas at once; the review rules, the same as `reviewNeed` in the page), `numtext.py` (large text files of numbers), `speed.py` (time estimates, `compare` of core counts), `progress.py` (progress box), `cancel.py` (Stop; `unbroken`: what must not be stopped half done), `debuglog.py` (session log, debug reports).
+
+- Look and motion: colours, corners and timings are variables at the top of the stylesheet in `gui/index.html`; `LOOK` (in the head) sets `data-look` and
+  `data-motion`. Open and close boxes with `style.display = "block"` / `"none"` only; the styles do the motion. No `filter`, `backdrop-filter` or
+  `transform` on `#top` or another parent of `.menu` or `.modal` (the menu would be cut off). Buttons that shrink need the unseen border of
+  `button:active::after`, or presses at their edge are lost. Browser checks run with reduced motion and solid boxes, but for `look_motion.js`.
 
 - After a push, look at the tests on GitHub (Windows, macOS, Linux; no browser): `gh api repos/krober10nd/OceanMeshStudio/commits/<sha>/check-runs`.
 

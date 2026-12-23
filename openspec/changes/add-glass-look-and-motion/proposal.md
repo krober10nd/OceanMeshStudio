@@ -1,6 +1,6 @@
 # Change: A quieter look with glass and gentle motion
 
-Status: agreed 2026-12-23, being built on `dev-glass-look`, from `main`.
+Status: agreed and built 2026-12-23 on `dev-glass-look`, from `main`; waiting for review.
 
 ## Why
 Keith asked for "a minimalist theme and subtle animations to the windows and clicks", inspired by Liquid Glass on the iPhone and Mac, with

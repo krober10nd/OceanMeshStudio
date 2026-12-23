@@ -7,6 +7,30 @@
 <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<script>
+// Look and motion, set before anything is drawn.  "look": glass or solid; "motion": auto (as the computer is set), on or off; kept in this browser.
+const LOOK = (() => {
+  const root = document.documentElement, asks = (q) => window.matchMedia(q);
+  const less = asks("(prefers-reduced-motion: reduce)"), solid = [asks("(prefers-reduced-transparency: reduce)"), asks("(prefers-contrast: more)"), asks("(forced-colors: active)")];
+  const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const own = { look: get("look"), motion: get("motion") }; let soft = null;
+  function software() {                         // the map drawn by the processor: blurring what is behind the boxes would cost it time
+    if (soft === null) try {
+      const g = document.createElement("canvas").getContext("webgl2"), x = g && !/Firefox/.test(navigator.userAgent) && g.getExtension("WEBGL_debug_renderer_info");
+      soft = !!g && /swiftshader|llvmpipe|softpipe|basic render|software/i.test(String(g.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : g.RENDERER)));
+      const l = g && g.getExtension("WEBGL_lose_context"); if (l) l.loseContext();
+    } catch (e) { soft = false; }
+    return soft;
+  }
+  const why = () => solid.some(m => m.matches) ? "the computer asks for less transparency or more contrast" : software() ? "this browser draws the map without a graphics processor" : "";
+  const now = () => ({ look: own.look || (why() ? "solid" : "glass"), motion: own.motion || "auto", moving: own.motion === "on" || (own.motion !== "off" && !less.matches) });
+  function apply() { const n = now(); root.dataset.look = n.look; root.dataset.motion = n.moving ? "on" : "off"; }
+  function set(k, v) { own[k] = v; try { localStorage.setItem(k, v); } catch (e) {} apply(); }
+  for (const m of [less, ...solid]) if (m.addEventListener) m.addEventListener("change", apply);
+  apply();
+  return { now, set, why: () => own.look ? "" : why(), less: () => less.matches };
+})();
+</script>
 <style>
   /* The interface's colours. Those of the map, markers, charts and boundary types are data and are written where they are used. */
   :root { --bg:#f5f5f7; --panel:#fafafb; --field:#fff; --band:#f0f0f3; --hover:#eef3f8; --pick:#dde9f4; --track:#e4e4e8; --step:#dcdce1;
@@ -350,7 +374,7 @@
   /* the pill under the choice, placed by slidingPill() */
   .slid::before { content:""; position:absolute; left:0; top:2px; bottom:2px; width:var(--pw, 0); translate:var(--pl, 0) 0; border-radius:var(--r1); background:var(--field);
     box-shadow:0 1px 3px rgba(20,30,45,.18); transition:translate var(--t-slide) ease-out, width var(--t-slide) ease-out, opacity var(--t-slide); }
-  .slid.nopick::before { opacity:0; } #top .slid > button.on { background:none; box-shadow:none; }
+  .slid.nopick::before { opacity:0; } :is(#top, .modal) .slid > button.on { background:none; box-shadow:none; }
   /* the panel of a stage comes from its own side; what a section holds settles in (its height is not animated: stepToTop() measures it at once) */
   #pane1, #pane2 { transition:translate var(--t-slide) ease-out, opacity var(--t-slide); }
   @starting-style { #pane1 { opacity:0; translate:calc(-1 * var(--side)) 0; } #pane2 { opacity:0; translate:var(--side) 0; } }
@@ -392,6 +416,7 @@
         <button id="pjdomains">Save domains (nest outlines, meshing boundary)&hellip;</button>
         <div class="msep"></div>
         <button id="pjcores" title="How many of this computer's processor cores the work uses">Processor cores&hellip;</button>
+        <button id="pjlook" title="Glass or solid boxes over the map; motion on or off">Look and motion&hellip;</button>
         <div class="msep"></div>
         <button id="pjecgc" title="OceanMesh2D Example 3: the US East Coast and Gulf of Mexico with GSHHS full-resolution shorelines and SRTM15+">Example region: ECGC (US East and Gulf coasts)&hellip;</button>
         <div class="msep"></div>
@@ -841,6 +866,14 @@
   <div class="row"><button id="corecmp" title="Builds the same small mesh of about 120,000 nodes with 1, 2, 4, ... cores">Compare on this computer</button> <span class="small">takes about 10 seconds for each number</span></div>
   <div id="coreres"></div>
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="corecancel">Cancel</button><button id="coreok" class="primary">Use this number</button></div>
+</div></div>
+<div id="lookdlg" class="modal"><div class="mbox" style="width:430px">
+  <div class="mh"><b>Look and motion</b><button class="ic" id="lookclose">&#10005;</button></div>
+  <div class="row"><span style="width:60px">Boxes</span><span class="seg" id="looksel"><button data-v="glass" title="What is behind a box shows through, blurred">Glass</button><button data-v="solid" title="The same boxes, opaque: less work for a slow computer">Solid</button></span></div>
+  <div class="row"><span style="width:60px">Motion</span><span class="seg" id="motionsel"><button data-v="auto" title="On, unless the computer's settings ask for less motion">As the computer</button><button data-v="on">On</button><button data-v="off" title="Boxes only fade">Off</button></span></div>
+  <div class="small" id="looknote"></div>
+  <div class="small">The map, its colours and the legends are the same in every choice. Kept in this browser.</div>
+  <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="lookok" class="primary">Done</button></div>
 </div></div>
 <div id="fdlg" class="modal"><div class="mbox">
   <div id="fstrip"><span class="stxt"></span><div class="sbar"><div></div></div></div>
@@ -6058,6 +6091,15 @@ async function coresDialog() {
   $("corenum").dataset.all = r.all ? "1" : ""; $("corenum").oninput = () => { $("corenum").dataset.all = ""; };
   $("coreres").innerHTML = ""; $("coredlg").style.display = "block";
 }
+function renderLook() {
+  const n = LOOK.now(), why = LOOK.why();
+  for (const [id, v] of [["looksel", n.look], ["motionsel", n.motion]]) for (const b of $(id).querySelectorAll("button")) { b.classList.toggle("on", b.dataset.v === v); b.setAttribute("aria-pressed", b.dataset.v === v); }
+  $("looknote").textContent = [why && `Solid for now, because ${why}.`, n.motion === "auto" && LOOK.less() && "The computer asks for less motion, so boxes only fade."].filter(Boolean).join(" ");
+}
+function lookDialog(show) { closeMenus(); if (show) renderLook(); $("lookdlg").style.display = show ? "block" : "none"; if (show) $("lookok").focus(); }
+$("pjlook").onclick = () => lookDialog(true); $("lookclose").onclick = $("lookok").onclick = () => lookDialog(false);
+$("lookdlg").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); lookDialog(false); } });
+for (const [id, k] of [["looksel", "look"], ["motionsel", "motion"]]) for (const b of $(id).querySelectorAll("button")) b.onclick = () => { LOOK.set(k, b.dataset.v); renderLook(); };
 $("pjcores").onclick = coresDialog; $("coreclose").onclick = $("corecancel").onclick = () => { $("coredlg").style.display = "none"; };
 $("coreok").onclick = async () => {
   const el = $("corenum"), n = +el.value; if (!(n >= 1 && Number.isInteger(n))) { toast("The number of cores must be a whole number, 1 or more.", "err"); return; }
@@ -6663,7 +6705,7 @@ function slidingPill(box) {
   place(); box.classList.add("slid"); new MutationObserver(place).observe(box, { subtree: true, attributes: true, attributeFilter: ["class", "style"] });
   if (window.ResizeObserver) { const ro = new ResizeObserver(place); for (const b of box.querySelectorAll("button")) ro.observe(b); }
 }
-slidingPill(document.querySelector("#top .tabs")); slidingPill($("fillq").parentElement);
+slidingPill(document.querySelector("#top .tabs")); slidingPill($("fillq").parentElement); slidingPill($("looksel")); slidingPill($("motionsel"));
 
 // ---------------------------------------------------------------- where a dialog grows from (the styles do the rest)
 { const root = document.documentElement.style;

@@ -6,7 +6,7 @@ const CHROME = process.env.CHROME || '/usr/bin/google-chrome';
 (async () => {
   const [url, script] = process.argv.slice(2);
   const browser = await chromium.launch({ executablePath: CHROME, args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 1500, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1500, height: 900 }, reducedMotion: 'reduce' });   // (look_motion.js turns motion on)
   const errs = [];
   page.on('pageerror', e => errs.push('PAGEERROR ' + e.stack));
   page.on('dialog', d => { errs.push('DIALOG ' + d.message().slice(0, 100)); d.accept(); });
