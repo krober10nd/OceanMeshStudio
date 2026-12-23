@@ -12,11 +12,11 @@ One commit per part.
 - [x] A.3 Pictures of 14 states before and after: the same to the eye (near-equal greys were joined: 94 colours became 38)
 
 ## B. Glass and a quieter page
-- [ ] B.1 `data-look` and `data-motion` on `<html>`, set before the first drawing
-- [ ] B.2 Glass on the floating boxes listed in `design.md`, solid as the fallback
-- [ ] B.3 Darker secondary, error and warning text on glass; opaque backing for colour bars and charts
-- [ ] B.4 Task bar, side panels, sections, buttons and fields: fewer lines, one corner scale, a visible keyboard focus
-- [ ] B.5 Check that the File menu opens whole and that every box can be read over the basemaps, a dark fill and a white one
+- [x] B.1 `data-look` on `<html>` (set before the first drawing by part E)
+- [x] B.2 Glass on the floating boxes listed in `design.md`, solid as the fallback
+- [x] B.3 Darker secondary, error and warning text on glass; opaque backing for colour bars and charts
+- [x] B.4 Task bar, side panels, sections, buttons and fields: fewer lines, one corner scale, a visible keyboard focus
+- [x] B.5 Check that the File menu opens whole and that every box can be read over the basemaps, a dark fill and a white one
 
 ## C. Windows that move
 - [ ] C.1 Centre `.mbox` and `#empty` with `translate` instead of `transform`
