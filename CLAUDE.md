@@ -14,13 +14,13 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
   viewer work, a headless-browser check with no page errors.
 
 ## Working on it
-- Tests: `python -m pytest -q` (534 tests, about 12 minutes on 2 cores). `tests/test_gui_browser.py` runs one
+- Tests: `python -m pytest -q` (538 tests, about 12 minutes on 2 cores). `tests/test_gui_browser.py` runs one
   headless-browser script per feature from `tests/browser/` (skipped without node, Playwright and Chrome).
 - Run: `python -m oceanmeshstudio gui [mesh] --port 8765 --no-browser`, then open http://127.0.0.1:8765/.
 - Browser checks: Playwright with Chrome (`--use-gl=angle --use-angle=swiftshader`); wait for
   `window.__ready === true`; the page exposes `S` (state), `$` (getElementById), `post`, `openSection`,
   `setStage`, `fitTo`, `llToMerc`, `toScreen`. Map positions are kept in Web Mercator; `PROJ` (null: web map) is applied when
-  drawing: use `toScreen`/`toMerc`, `scale(place)` and `trace(points)`, never `S.cx`, `S.zoom` arithmetic of your own. Example: `docs/tools/ecgc_screenshots.js`. The front page's pictures: `docs/tools/feature_pictures.py` and `front_page.js`; those of `docs/PARALLEL.md`: `parallel_shoreline.py`, then `parallel_pictures.py` (never edited by hand; no picture of a mesh with errors).
+  drawing: use `toScreen`/`toMerc`, `scale(place)` and `trace(points)`, never `S.cx`, `S.zoom` arithmetic of your own. Example: `docs/tools/ecgc_screenshots.js`. The front page's pictures: `docs/tools/feature_pictures.py` and `front_page.js`; those of `docs/PARALLEL.md`: `parallel_shoreline.py`, then `parallel_pictures.py` (never edited by hand; no picture of a mesh with errors). The scaling test: `docs/tools/parallel_scaling.py` (its shorelines: `scaling_shoreline.py`).
 - Code map: `gui/server.py` (State, all `/api/...` routes), `gui/index.html` (viewer), `mesh.py`, `io.py`,
   `crs.py`, `geodata.py` (layers, elevation model stacks), `domain.py`, `edgefx.py`, `meshgen.py`, `operators.py`,
   `issues.py`, `vectors.py`, `nodal.py`, `tides.py`, `fort15.py`, `wind.py`, `boundary.py`, `meshops.py` (merge, nests),

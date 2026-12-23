@@ -104,6 +104,21 @@ computer the last digits can differ, because numpy may use different processor i
 - Speed is limited by the work done outside the workers (splitting, joining, the final triangulation and cleaning) and by waiting for the last tile before each new split.
 - Mesh generation needs about 2.5 GB of memory for each million nodes. The number of workers is limited so that, at 300 MB each, they use at most 30% of the computer's memory.
 
+### Scaling test
+
+`docs/tools/parallel_scaling.py` measures how the speed changes with the number of cores on your computer. It makes one mesh of the world ocean with a refinement zone around New York:
+1.24 million nodes and 2.37 million elements, about 25 km in the open ocean, 1 km at the coast from Virginia to Massachusetts, 100 m around New York and 35 m in its harbor and rivers. The shorelines are included.
+
+```
+python docs/tools/parallel_scaling.py --quick      # a small mesh first, to see that everything works
+python docs/tools/parallel_scaling.py              # the test: every number of cores, twice
+```
+
+- It needs numpy, scipy and 10 GB of free disk space. On 2 cores, 8 GB of memory were enough. On a laptop, plug it in, close other programs and keep the lid open.
+- Results are saved after every run in `scaling_full.json`. If the test is stopped, the same command continues it.
+- For each number of cores it also measures the work of that many independent programs. This is the most the computer allows: slower cores, shared memory and heat keep it below the number of cores.
+- The runs go from most cores to fewest and back, with pauses to cool down.
+
 ## Setting the number of cores
 
 | Where | How |
