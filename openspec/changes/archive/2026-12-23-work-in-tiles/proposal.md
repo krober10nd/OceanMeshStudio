@@ -1,6 +1,6 @@
 # Change: Generate and even out large meshes in tiles
 
-Status: built 2026-12-22 on `dev-v1.8`, at Keith's request ("if you think seismicmeshes parallelization can be made more efficient and scale
+Status: built 2026-12-22 on `dev-v1.8` and merged by pull request #5 on 2026-12-23, at Keith's request ("if you think seismicmeshes parallelization can be made more efficient and scale
 better please pursue that").
 
 ## Why
