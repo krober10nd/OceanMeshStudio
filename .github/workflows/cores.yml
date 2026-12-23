@@ -9,7 +9,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        part: ["after 400000 60 1 2 3 4", "after 1500000 60 1 4"]
+        nodes: [400000, 1500000]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     steps:
@@ -22,4 +22,7 @@ jobs:
       - name: run
         shell: bash
         run: |
-          case "${{ matrix.part }}" in before*) cd old; PYTHONPATH=. python ../bench/cores.py ${{ matrix.part }};; *) PYTHONPATH=. python bench/cores.py ${{ matrix.part }};; esac
+          (cd old; PYTHONPATH=. python ../bench/cores.py before ${{ matrix.nodes }} 60 4)
+          PYTHONPATH=. python bench/cores.py after4 ${{ matrix.nodes }} 60 4
+          (cd old; PYTHONPATH=. python ../bench/cores.py before ${{ matrix.nodes }} 60 4)
+          PYTHONPATH=. python bench/cores.py after4 ${{ matrix.nodes }} 60 4
