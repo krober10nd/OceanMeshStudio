@@ -3,7 +3,7 @@
 ![New York Harbor and its rivers as a shaded relief of the mesh, one colour for each tile, with a close-up of the boundary between two tiles in the East River at Roosevelt Island](parallel_hero.png)
 
 *Part of a mesh of the US East Coast and Gulf of Mexico with 194,000 nodes and 348,000 elements. Element size is 35 m in New York Harbor and its
-rivers and up to 60 km in the open Atlantic. Each colour is one tile. Depths are exaggerated 34 times and land heights 9 times.*
+rivers and up to 60 km in the open Atlantic. Each colour is one tile.*
 
 ## Summary
 
@@ -143,10 +143,4 @@ results = crew.each("oceanmeshstudio.regular:_tile", tasks)
 
 ---
 
-*Pictures: `docs/tools/parallel_pictures.py`, using the program's own functions. The style follows the figures in
-[Gmsh 5](https://arxiv.org/abs/2612.27461) (Geuzaine and Remacle 2026). Shorelines, joined by `docs/tools/parallel_shoreline.py`: New York City
-Department of City Planning (the five boroughs, at mean high tide), New York State Civil Boundaries (Westchester's Sound shore and Nassau), NOAA medium
-resolution shoreline (New Jersey, Connecticut, the Hudson above the city and the rest of the US coast), and GSHHS, full resolution, for other countries
-only (Wessel and Smith 1996). Relief: the elevation model in [oceanmesh](https://github.com/CHLNDDEV/oceanmesh), smoothed over about 60 m. It is too
-coarse for the smaller rivers, so many depths there are copied from the nearest water it resolves. Do not use them for modelling.
-Keith Roberts.*
+*Keith Roberts*

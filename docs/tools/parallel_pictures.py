@@ -3,7 +3,8 @@
     python docs/tools/parallel_pictures.py new_york.shp coast.shp EastCoast.nc [hero] [ways] [tiles] [halo] [time] [--keep work.npz]
 
 The two shorelines are made by parallel_shoreline.py; the elevation model is that of New York in the public repository
-CHLNDDEV/oceanmesh (datasets/), used for the relief only.  Needs matplotlib, Pillow and the Montserrat font (see fonts).  The mesh is made by
+CHLNDDEV/oceanmesh (datasets/), used for the relief only (too coarse for
+the smaller rivers: many depths there are copied from the nearest water it resolves, so they are not for modelling).  Needs matplotlib, Pillow and the Montserrat font (see fonts).  The mesh is made by
 the tool, with nothing touched up, and the tiles, their halo and the patches are those of the program's own functions with its own
 numbers.  --keep: a file for the mesh, read when it is there.
 
