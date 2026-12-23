@@ -19,3 +19,17 @@ if __name__=='__main__':
         x,i=RG.finish(m,D,S,60); T.append(time.perf_counter())
         d=np.diff(T); base=d if base is None else base; tot=lambda a:np.r_[a,a.sum()]
         print(f"{label} {c} cores {m.n_nodes} nodes | domain %.1f sizes %.1f generate %.1f evening %.1f total %.1f"%tuple(tot(d)),"| speed-up "+" ".join("%.2f"%v for v in tot(base)/tot(d)),zlib.crc32(m.xy.tobytes()),zlib.crc32(x.xy.tobytes()),"six %.4f q %.4f"%(i['six_after'],i['quality_after']),flush=True)
+    if label=='after' and nodes<1e6:                       # what the computer itself gives: the same tile k times, each by its own program
+        from oceanmeshstudio import crew
+        P=D.from_lonlat(m.xy); i=np.flatnonzero((P[m.tri].mean(1)[:,0]<np.median(P[:,0]))&(P[m.tri].mean(1)[:,1]<np.median(P[:,1])))[:30000]
+        u,t=np.unique(m.tri[i].ravel(),return_inverse=True); t=t.reshape(-1,3); n=len(u); v=RG._valence(t,n); rim=v!=m.valence[u]
+        a=dict(P=P[u],T=t,held=rim|m.boundary_nodes[u]|m.fixed[u],target=np.where(rim,v,6),h=np.asarray(S(P[u])),rounds=10,locked=np.zeros((0,2),np.int64),seed=1,low=np.full(n,1))
+        one=None
+        for c in (1,2,3,4):
+            par.set_cores(max(c,2)); crew.each("oceanmeshstudio.regular:_tile",[dict(a,rounds=1)]*max(c,2))
+            q=time.perf_counter()
+            if c==1:
+                h=crew._take(); h.do("oceanmeshstudio.regular:_tile",a); crew._give_back(h)
+            else: crew.each("oceanmeshstudio.regular:_tile",[a]*c)
+            q=time.perf_counter()-q; one=one or q
+            print("ceiling cores here %d programs at once do %.2f times the work of one"%(c,c*one/q),flush=True)
