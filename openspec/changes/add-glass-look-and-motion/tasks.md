@@ -19,11 +19,11 @@ One commit per part.
 - [x] B.5 Check that the File menu opens whole and that every box can be read over the basemaps, a dark fill and a white one
 
 ## C. Windows that move
-- [ ] C.1 Centre `.mbox` and `#empty` with `translate` instead of `transform`
-- [ ] C.2 Opening and closing of dialogs, menus, the shortcuts panel, the element box, the elevation model window, the shape card and
+- [x] C.1 Centre `.mbox` and `#empty` with `translate` instead of `transform`
+- [x] C.2 Opening and closing of dialogs, menus, the shortcuts panel, the element box, the elevation model window, the shape card and
       messages, in styles only
-- [ ] C.3 Dialogs grow from the last press outside a dialog, or from the middle when opened by a key
-- [ ] C.4 A box that is closing takes no clicks
+- [x] C.3 Dialogs grow from the last press outside a dialog, or from the middle when opened by a key
+- [x] C.4 A box that is closing takes no clicks
 
 ## D. Clicks that answer
 - [ ] D.1 Press and release of buttons

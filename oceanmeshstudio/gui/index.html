@@ -308,7 +308,7 @@
   #hist2 { display:block; width:100%; height:38px; margin-top:4px; }
   /* file browser */
   .modal { position:fixed; inset:0; background:rgba(25,30,40,.24); display:none; z-index:20; }
-  .mbox { position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); width:min(640px, 94vw); max-height:86vh; display:flex; flex-direction:column; padding:12px 14px; gap:6px; }
+  .mbox { position:absolute; left:50%; top:50%; translate:-50% -50%; width:min(640px, 94vw); max-height:86vh; display:flex; flex-direction:column; padding:12px 14px; gap:6px; }
   .mbox .mh { display:flex; align-items:center; } .mbox .mh b { flex:1; font-size:14px; }
   #fdir { width:100%; font-family:Consolas, monospace; }
   #flist { border:1px solid var(--edge); border-radius:var(--r1); background:var(--field); min-height:220px; max-height:46vh; overflow:auto; }
@@ -318,6 +318,29 @@
   #fname { flex:1; font-family:Consolas, monospace; }
   #issues { font-size:12px; } #issues td { padding:1px 2px; } #issues button { padding:0 4px; margin:0; font-size:10px; line-height:14px; }
   #hist { width:100%; height:70px; display:block; margin-top:4px; }
+  /* ---- motion. Boxes are opened and closed by style.display (menus by the class open), which is also how the page and its tests ask whether one is open: it
+     stays true at once, and the browser keeps a closing box on the screen while it fades (display ... allow-discrete). No timers; older browsers open and
+     close at once. The map, its labels and the read-out under the pointer never move. */
+  :root { --spring:cubic-bezier(.2,.9,.3,1.04); --t-win:.34s; --t-menu:.26s; --t-box:.24s; --t-out:.18s; --t-press:.28s; --t-slide:.22s;
+          --small:.92; --rise:10px; --side:24px; --drop:-6px; --give:.96; }
+  @supports (transition-timing-function: linear(0, 1)) { :root { --spring:linear(0, .32 12%, .72 26%, .98 40%, 1.045 52%, 1.03 64%, 1.005 80%, 1); } }
+  html[data-motion="off"] { --t-win:.08s; --t-menu:.08s; --t-box:.08s; --t-out:.08s; --t-press:0s; --t-slide:0s; --small:1; --rise:0px; --side:0px; --drop:0px; --give:1; }
+  /* dialogs: the box grows from the last press outside a dialog (--px, --py; the middle after a key). The shade behind it fades by its colour: an opacity
+     there would take the blur from the glass until the end */
+  .modal { transition:background-color var(--t-out), display var(--t-out) allow-discrete; }
+  .modal .mbox { transform-origin:calc(50% + var(--px, 50vw) - 50vw) calc(50% + var(--py, 50vh) - 50vh); transition:opacity var(--t-out), scale var(--t-win) var(--spring); }
+  .modal[style*="none"] { pointer-events:none; background-color:transparent; }
+  .modal[style*="none"] .mbox { opacity:0; scale:var(--small); transition:opacity var(--t-out), scale var(--t-out) ease-in; }
+  @starting-style { .modal { background-color:transparent; } .modal .mbox { opacity:0; scale:var(--small); } }
+  /* menus unfold from their button */
+  .menu { pointer-events:none; opacity:0; scale:var(--small); transform-origin:var(--ox, 20px) 0; transition:opacity .14s, scale .14s ease-in, display .14s allow-discrete; }
+  .menu.open { pointer-events:auto; opacity:1; scale:1; transition:opacity .14s, scale var(--t-menu) var(--spring), display .14s allow-discrete; }
+  @starting-style { .menu.open { opacity:0; scale:var(--small); } }
+  /* boxes and messages over the map rise into place (not scaled: some are centred with a transform) */
+  :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
+  :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
+  @starting-style { :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
+  #busy, #drawhint { --rise:0px; }                       /* these come and go often: they only fade */
 </style>
 </head>
 <body>
@@ -6614,6 +6637,11 @@ function nestDragTo(m) {
   nestChanged(d.st);
 }
 $("crrun").onclick = () => +$("crdt").value > 0 ? runOp({ op: "courant", dt: $("crdt").value, cr: $("crmax").value, coast: $("crcoast").checked, turn: $("crturn").value }, "Limiting the Courant number") : toast("Give the time step.", "err");
+
+// ---------------------------------------------------------------- where a dialog grows from (the styles do the rest)
+{ const root = document.documentElement.style;
+  window.addEventListener("pointerdown", (e) => { if (!e.target.closest(".modal")) { root.setProperty("--px", e.clientX + "px"); root.setProperty("--py", e.clientY + "px"); } }, true);
+  window.addEventListener("keydown", (e) => { if (!e.target.closest || !e.target.closest(".modal")) { root.removeProperty("--px"); root.removeProperty("--py"); } }, true); }
 
 // ---------------------------------------------------------------- resizable side panes
 (function grips() {
