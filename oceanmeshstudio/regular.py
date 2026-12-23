@@ -28,6 +28,7 @@ GROUP = 250                         # patches worked on together: enough for thr
 RING = 4                            # rings of nodes in a patch about its irregular node
 TILE = 15_000                       # nodes in a tile of a large mesh
 BLOCK = 10                          # rounds until the tiles are cut elsewhere
+CYCLES = 3                          # flips and smoothing, in turns, after each trial
 AREA_SOFT = 0.40                    # steps in area between neighbours above this count against a patch (issues flag 0.5)
 
 
@@ -211,7 +212,7 @@ def _trials(p0, t0, of0, k, kind_of, sd, free, wall, tg, lw, hh, lab, near, beyo
             break
         w = np.unique(t[bad])
         x[w] = p[w]
-    for _ in range(7):                                              # relax
+    for _ in range(CYCLES):                                              # relax
         _flip(p, t, v, tg, lw, locks, wall, rng)
         p = _relax(p, t, free, hh * per ** -0.5, own=own)
     j0, w0 = _score(p0, t0, of0, val0, tg[:n0], lab[:n0], hh[:n0], k, per)
@@ -480,14 +481,16 @@ def regularize_mesh(mesh, rounds=60, ratio=None, seed=0, say=None):
         return OpResult(mesh, "regularize", 0, {})
     ns, nw = np.full((len(X), 3), -1, np.int64), np.zeros((len(X), 3))
     ns[:, 0], nw[:, 0] = src, 1.0
+    # (just generated, a mesh has the same depth everywhere: nothing to look up)
+    level = all((v == v[:1]).all() for k, v in mesh.node_attrs.items() if k not in ("_fixed_tag", "_fixed_order"))
     if len(new):
-        e, w = _locate(mesh, X[new])
+        e, w = (np.zeros(len(new), np.int64), 1 / 3) if level else _locate(mesh, X[new])
         ns[new], nw[new] = T[e], w
     lone = np.flatnonzero(tsrc < 0)
     if len(lone):
-        tsrc[lone] = _locate(mesh, X[t[lone]].mean(axis=1))[0]
+        tsrc[lone] = _locate(mesh, X[t[lone]].mean(axis=1))[0] if mesh.elem_attrs or mesh.frozen.any() else 0
     out = mesh.derive(X, t, ns, tsrc, nw)
-    out = _resample_attrs(mesh, out, moved)
+    out = out if level else _resample_attrs(mesh, out, moved)
     free = np.ones(len(X), bool)
     free[src >= 0] = ~mesh.fixed[src[src >= 0]]
     for name, v in (("_fixed_tag", -2.0), ("_fixed_order", -1.0)):   # (labels, not fields: no mixing)
