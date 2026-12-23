@@ -17,9 +17,9 @@ def test_build_info_sources(tmp_path, monkeypatch):
     import oceanmeshstudio as O
     monkeypatch.setattr(O, "_BUILD", None)
     b = O.build_info()
-    assert b["version"] == O.__version__ == "1.7.0"
+    assert b["version"] == O.__version__ == "1.8.0"
     assert b["commit"] == "unknown" or len(b["commit"]) >= 7
-    assert O.version_text().startswith("1.7.0 \u00b7 ")
+    assert O.version_text().startswith("1.8.0 \u00b7 ")
     # a stamped _commit.txt (as git archive writes it) wins over git
     from pathlib import Path
     stamp = Path(O.__file__).with_name("_commit.txt")
@@ -28,7 +28,7 @@ def test_build_info_sources(tmp_path, monkeypatch):
         stamp.write_text("abc1234\n")
         monkeypatch.setattr(O, "_BUILD", None)
         assert O.build_info()["commit"] == "abc1234"
-        assert O.version_text() == "1.7.0 \u00b7 abc1234"
+        assert O.version_text() == "1.8.0 \u00b7 abc1234"
     finally:
         stamp.write_text(old)
         monkeypatch.setattr(O, "_BUILD", None)
@@ -39,10 +39,10 @@ def test_meta_and_project_carry_the_build(small, tmp_path):
     from oceanmeshstudio.gui.server import State
     st = State(small, None)
     b = st.meta()["build"]
-    assert b["version"] == "1.7.0" and "text" in b
+    assert b["version"] == "1.8.0" and "text" in b
     r = st.save_project({"path": str(tmp_path / "p.om2c"), "state": {}})
     doc = json.loads((tmp_path / "p.om2c").read_text())
-    assert doc["software"] == "OceanMeshStudio 1.7.0" and doc["commit"] == b["commit"]
+    assert doc["software"] == "OceanMeshStudio 1.8.0" and doc["commit"] == b["commit"]
 
 
 def test_icon_files_exist():
@@ -59,7 +59,7 @@ def test_version_flag(capsys):
     from oceanmeshstudio.cli import main
     with pytest.raises(SystemExit):
         main(["--version"])
-    assert capsys.readouterr().out.startswith("OceanMeshStudio 1.7.0 \u00b7 ")
+    assert capsys.readouterr().out.startswith("OceanMeshStudio 1.8.0 \u00b7 ")
 
 
 # ----------------------------------------------------------------------------- B: layer resolution, mesh name

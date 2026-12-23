@@ -4,6 +4,11 @@
 triangular meshes with the OceanMesh2D sizing functions, then walks you through every problem area and
 fixes the obvious ones for you. It runs on your own computer and needs only Python, numpy and scipy.
 
+## New in version 1.8
+
+- **Large meshes built in less than half the time**: 507,000 nodes in about 2 minutes instead of more than 4, on 4 processor
+  cores. The mesh is worked on in tiles, a method that grew out of [SeismicMesh](https://doi.org/10.21105/joss.02687)
+
 ## New in version 1.7
 
 - **The whole globe in one mesh**, shown on a sphere you can turn, with nests that join as smoothly as you choose
@@ -57,6 +62,7 @@ an element can be left out, with the shoreline exact everywhere else.
 - **Mend narrow channels**: where a channel is one element wide, refine it so that it can carry flow, or delete it; or leave out
   water too narrow for an element from the start.
 - **Work on large meshes**: an edit touches only its surroundings, so a mesh of millions of nodes stays quick to work on.
+  From about 40,000 nodes a mesh is generated in tiles, several at a time.
   All your processor cores are used, or as many as you choose, and the mesh is the same whatever the number.
 - **Estimate it first**: how many nodes a design will have, in seconds, before building it.
 - **Check your data**: shorelines and outlines checked for meshing (crossings, gaps, spikes, specks), fixed

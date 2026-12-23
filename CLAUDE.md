@@ -31,7 +31,7 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
 - After a push, look at the tests on GitHub (Windows, macOS, Linux; no browser): `gh api repos/krober10nd/OceanMeshStudio/commits/<sha>/check-runs`.
 
 ## Git
-- `main` holds version 1.7.0 (pull request #3; `dev-v1.7` is merged and deleted). New work goes on a new branch from `main`. `main` needs a pull
+- `main` holds version 1.8.0, not released yet (1.7.0 is the latest release). New work goes on a new branch from `main`. `main` needs a pull
   request approved by @krober10nd (ruleset; he bypasses as admin).
 - The README lists every feature of a release: check it against the release notes before a pull request is ready.
 - Commit as `Keith Roberts <krober10nd@users.noreply.github.com>`; push with `git -c push.negotiate=true push`.

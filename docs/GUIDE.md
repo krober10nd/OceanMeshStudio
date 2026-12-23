@@ -67,7 +67,7 @@ The import name is `oceanmeshstudio`, so it installs alongside the CGAL-based `o
 ## 2. The viewer
 
 The **version and the commit** the copy was made from are shown in small text under the name in the title bar
-(*1.7.0 &middot; 94bbc80*; *modified* when a git checkout has uncommitted edits); `oceanmeshstudio --version` prints
+(*1.8.0 &middot; 94bbc80*; *modified* when a git checkout has uncommitted edits); `oceanmeshstudio --version` prints
 the same. The commit comes from git in a checkout, or is written into the package by `git archive` and GitHub's zip
 downloads; otherwise it reads *commit unknown*. The browser tab and bookmarks show the OceanMeshStudio icon.
 
@@ -960,7 +960,7 @@ tiles share stay for ten rounds; then the tiles are cut elsewhere. *Stop after t
 A rough coast (one nest), 60 iterations with evening out, on GitHub's test computers with 4 cores (macOS: 3), seconds for everything (iterations + evening out),
 averages of two runs, before and after on the same computer:
 
-| Computer | Nodes | Version 1.7 | In tiles |
+| Computer | Nodes | Version 1.7 | Version 1.8, in tiles |
 |---|---|---|---|
 | Linux | 159,000 | 64 (13 + 50) | 32 (12 + 19) |
 | Linux | 507,000 | 258 (42 + 213) | 116 (35 + 78) |
