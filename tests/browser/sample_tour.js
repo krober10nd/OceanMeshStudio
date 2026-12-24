@@ -3,7 +3,7 @@ module.exports = async (page, h) => {
   const step = () => page.evaluate(() => S.tour ? S.tour.k : -1), shot = async (n) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tour${n}.png` }); };
   await shot('start');
   await page.click('#startsample'); await page.waitForFunction(() => S.tour, null, { timeout: 60000 });
-  h.ok(await page.evaluate(() => S.nests.length === 2 && S.nests[0].h0 === 200 && S.nests[1].h0 === 50 && S.nests.every(n => n.dems.length === 1 && n.shorelines.length === 1)), 'two nests with their shoreline and elevation model');
+  h.ok(await page.evaluate(() => S.nests.length === 2 && S.nests[0].h0 === 200 && S.nests[1].h0 === 50 && S.nests.every(n => n.dems.length === 1 && n.shorelines.length === 1 && n.constraints.length === 1 && n.floodplain === 5)), 'two nests with their shoreline, waterline, elevation model and floodplain');
   h.ok(await page.evaluate(() => S.basemap === "none" && $("empty").style.display === "none"), 'no basemap under a made-up place');
   h.ok(await page.evaluate(() => /made up/.test($("tour").textContent) && $("roles").classList.contains("tourmark")), 'the first step says the place is made up and marks the inputs'); await page.waitForTimeout(400); await shot(1);
   await page.click('#tournext'); await shot(2); await page.click('#tournext');
@@ -12,8 +12,10 @@ module.exports = async (page, h) => {
   h.ok(true, 'pressed by hand in the panel, the tour goes on'); await shot(4);
   await page.click('#tourback'); h.ok(await page.evaluate(() => S.tour.k === 2 && /Done/.test($("tour").textContent)), 'Back shows a finished step as done'); await page.waitForTimeout(600); h.ok(await step() === 2, 'and stays there'); await page.click('#tournext');
   await page.click('#tourpress'); await page.waitForFunction(() => S.tour.k === 4, null, { timeout: 60000 }); await shot(5);
-  await page.click('#tourpress'); await page.waitForFunction(() => S.tour.k === 4 && !!$("tournext"), null, { timeout: 240000 }); await page.waitForTimeout(500); await shot('5b');
-  h.ok(await page.evaluate((f) => S.meta.has_mesh && S.meta.nodes > 3000 && S.meta.nodes < 12000 && S.meta.path.endsWith("harbor.14"), 0), 'a mesh of ' + await page.evaluate(() => S.meta.nodes) + ' nodes, saved as harbor.14');
+  await page.click('#tourpress'); await page.waitForFunction(() => S.tour.k === 4 && !!$("tournext"), null, { timeout: 60000 }); await page.waitForTimeout(400); await shot('5a');
+  h.ok(await page.evaluate(() => S.hf.sets.length === 2 && S.genSets.on.size === 2), 'a constraint set for each nest, both to be used'); await page.click('#tournext');
+  await page.click('#tourpress'); await page.waitForFunction(() => S.tour.k === 5 && !!$("tournext"), null, { timeout: 240000 }); await page.waitForTimeout(500); await shot('5b');
+  h.ok(await page.evaluate((f) => S.meta.has_mesh && S.meta.nodes > 9000 && S.meta.nodes < 18000 && S.meta.n_constraints > 500 && S.meta.path.endsWith("harbor.14"), 0), 'a mesh of ' + await page.evaluate(() => S.meta.nodes) + ' nodes, saved as harbor.14');
   await page.click('#tournext'); await page.waitForTimeout(200); await shot(6);
   await page.click('#tourpress'); await page.waitForFunction(() => S.meta.real_depth && !!$("tournext"), null, { timeout: 60000 }); await page.waitForTimeout(500); await shot('6b');
   await page.click('#tournext'); await page.click('#tourpress'); await page.waitForFunction(() => S.meta.has_boundaries && !!$("tournext"), null, { timeout: 60000 }); await page.waitForTimeout(400); await shot(7);

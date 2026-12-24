@@ -12,6 +12,8 @@ def test_elevation_is_zero_along_the_shoreline(tmp_path):
     f = sample.write(tmp_path / "s")
     shore, dem = load_layer(f["shoreline"]), load_layer(f["elevation"])
     assert len(shore.parts) == 3 and all(shore.closed)
+    line = load_layer(f["waterline"])                            # the same coast, without the far sides that close the mainland
+    assert len(line.parts) == 3 and set(map(tuple, line.parts[0].tolist())) <= set(map(tuple, shore.parts[0].tolist())) and line.parts[0][:, 1].max() < shore.parts[0][:, 1].max()
     p = np.vstack(shore.parts)
     lo, hi = np.array(sample._to_lonlat([sample.BOX[:2]])[0]), np.array(sample._to_lonlat([sample.BOX[2:]])[0])
     p = p[((p > lo + 0.001) & (p < hi - 0.001)).all(axis=1)]
@@ -44,7 +46,14 @@ def test_meshes_from_python(tmp_path):
     D = oms.Domain(n)
     m = oms.generate(D, oms.build_size(D))
     m = getattr(m, "mesh", m)
-    assert 3000 < m.n_nodes < 12000 and oms.find_issues(m).counts()["inverted"] == 0
+    assert 9000 < m.n_nodes < 18000 and oms.find_issues(m).counts()["inverted"] == 0
+    # over the land up to the contour, with every piece of the shoreline an element edge
+    m, _ = oms.interp_depth(m, n[0].dems[0], n[0].dems[0].crs)
+    land = m.depth < 0
+    assert 0.2 < land.mean() < 0.8 and -1.35 * sample.FLOODPLAIN < m.depth.min() < -0.8 * sample.FLOODPLAIN
+    assert len(m.constraints) > 500 and m.constraint_edges_present().all()
+    z = m.depth[np.unique(m.constraints)]
+    assert np.abs(z).max() < 1.0 and np.sqrt(np.mean(z ** 2)) < 0.25
 
 
 def test_route_and_command_line(tmp_path, capsys):

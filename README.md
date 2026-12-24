@@ -49,7 +49,8 @@ an element can be left out, with the shoreline exact everywhere else.
 
 ## What it does
 
-- **Try it in a minute**: a small made-up harbor comes with it, with a tour from the data to a finished mesh. Nothing to download.
+- **Try it in a minute**: a small made-up harbor comes with it, with a tour from the data to a mesh that runs over the land to the
+  5 m contour and keeps the shoreline as element edges. Nothing to download.
 - **Lose nothing to a crash**: unsaved work is copied every few minutes and offered again at the next start.
 - **Mesh the whole globe**: one mesh joined across 180&deg; and the North Pole, 4 km and up as usual, with finer nests on top.
 - **See it on a sphere**, or on a map laid out in the mesh's own coordinate system.

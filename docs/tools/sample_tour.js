@@ -11,9 +11,12 @@ const { chromium } = require(process.env.PLAYWRIGHT || '/opt/npm-tools/node_modu
   await page.click('#startsample'); await until(() => S.tour);
   await wait(6000); await page.evaluate(() => { $("bmnote").style.display = "none"; }); await page.mouse.move(700, 20);
   await page.screenshot({ path: `${dir}/sample_start.png` });
-  for (const k of [2, 3]) { await page.evaluate((k) => showTour(k), k); await page.click('#tourpress'); await page.waitForFunction((k) => S.tour.k > k, k, { timeout: 60000 }); }
+  for (const k of [2, 3, 4]) { await page.evaluate((k) => showTour(k), k); await page.click('#tourpress'); await page.waitForFunction((k) => S.tour.k > k || !!$("tournext"), k, { timeout: 60000 }); if (k === 4) await page.click('#tournext'); }
   for (const f of ["S.meta.has_mesh", "S.meta.real_depth"]) { await page.click('#tourpress'); await page.waitForFunction((f) => (0, eval)(f) && !!$("tournext"), f, { timeout: 120000 }); if (/mesh/.test(f)) await page.click('#tournext'); }
-  await page.evaluate(async () => { $("islandmin").click(); const f = $("field"); f.value = "elevation"; await f.onchange(); $("showmarks").checked = false; redraw(); });
+  await page.evaluate(() => TOUR_PRESS.walkbatch()); await until(() => S.tour.ran && !S.batch);      // no picture of a mesh that is not mended
+  await page.evaluate(async () => { $("islandmin").click(); const f = $("field"); f.value = "elevation"; await f.onchange(); $("showmarks").checked = false;
+    endTour(); $("tip").style.display = "none"; fitTo([...llToMerc(-60.052, 35.088), ...llToMerc(-59.945, 35.005)]);
+    const L = [...S.layerGL.values()].find(l => l.info.name.startsWith("harbor_waterline")); L.visible = true; L.colour = "#c4161c"; L.width = 2; renderLayerList(); redraw(); });
   await wait(6000); await page.screenshot({ path: `${dir}/sample_mesh.png` });
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

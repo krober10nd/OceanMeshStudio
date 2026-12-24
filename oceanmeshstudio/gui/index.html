@@ -6079,15 +6079,16 @@ async function startSample() {
   busy(true, "Making the sample harbor...");
   let r; try { r = await post("/api/sample", {}); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
   if (!r.ok) { toast(r.message, "err"); return; }
-  if (!(await addLayerPath(r.shoreline, null, "shoreline")) || !(await addLayerPath(r.elevation, null, "auto"))) return;
+  const line = await addLayerPath(r.waterline, null, "constraint"); if (!line || !(await addLayerPath(r.shoreline, null, "shoreline")) || !(await addLayerPath(r.elevation, null, "auto"))) return;
   const basemap = S.basemap; $("basemap").value = "none"; $("basemap").onchange();       // a made-up place: no map of the real one under it
   for (const p of r.nests) {
     const pts = p.outline.map(([lo, la]) => llToMerc(lo, la)), id = await nestFromPolygon(pts, { smooth: false, name: p.name + " outline" });
     if (id === undefined) return;
     S.shapes[id] = { box: false, pts, bulge: new Array(pts.length).fill(0) };
-    Object.assign(S.nests[S.nests.length - 1], { name: p.name, h0: p.h0, source: "vector",
+    Object.assign(S.nests[S.nests.length - 1], { name: p.name, h0: p.h0, source: "vector", floodplain: p.floodplain,
       size: { ...defaultSize(p.h0), use_dis: false, use_fs: true, fs: p.size.fs, use_wl: true, wl: p.size.wl, g: p.size.g, max_el: p.max_el, dt: "auto" } });
   }
+  S.nests.forEach(n => { n.constraints = [+line.id]; }); S.consSeen.add(+line.id);      // the waterline runs through both nests
   S.sample = { folder: r.folder, basemap, gen: formValues(["gclean", "geven", "walkautokeep", "walkbatchskip"]), layers: S.layerGL.size }; setFormValues({ gclean: false, geven: false }); S.genDir = r.folder; $("gname").value = "harbor";
   staleDomain(); renderNests(); afterLayersChanged(); setStage(1);
   const L = S.layerGL.get(+S.nests[0].outline); if (L && L.info.merc_bbox) fitTo(L.info.merc_bbox);
@@ -6101,27 +6102,30 @@ function leaveSample() {
 const nIssues = () => Object.values((S.meta || {}).counts || {}).reduce((a, b) => a + b, 0);
 const TOUR = [
   { title: "The data", stage: 1, open: "b-inputs", mark: "roles",
-    text: () => `<p>This harbor is made up, so you can try anything. Two files are loaded: the <b>shoreline</b> (closed land polygons) and an <b>elevation model</b>.</p><p>Drag the map to move it and scroll to zoom.</p>` },
+    text: () => `<p>This harbor is made up, so you can try anything. Three files are loaded: the <b>shoreline</b> (closed land polygons), the same shoreline as a <b>line</b> to keep in the mesh, and an <b>elevation model</b>.</p><p>Drag the map to move it and scroll to zoom.</p>` },
   { title: "Two nests", stage: 1, open: "b-nests", mark: "nestlist",
-    text: () => `<p>A nest is an area with its own resolution. The <b>coast</b> goes down to 200 m, and the <b>harbor</b> inside it to 50 m.</p><p>That smallest size is <b>h0</b> on each card.</p>` },
+    text: () => `<p>A nest is an area with its own resolution. The <b>coast</b> goes down to 200 m, and the <b>harbor</b> inside it to 50 m.</p><p>That smallest size is <b>h0</b> on each card. <b>Floodplain</b>, 5 m here, takes the mesh up the land to that contour, so that a surge can flood it.</p>` },
   { title: "Build the domain", stage: 1, open: "b-nests", mark: "bbuild", press: "Build domain", done: () => S.build.domain && S.built.domain,
-    text: () => `<p>This cuts the shoreline to the nests, leaves out islands too small for the elements, and works out what is water.</p>` },
+    text: () => `<p>This works out where the mesh goes: the water, and the land up to the 5 m contour. Look at the blue and orange afterwards: they reach past the shoreline.</p>` },
   { title: "Decide the sizes", stage: 1, open: "b-efx", mark: "bedgefx", press: "Build size function", done: () => S.build.efx,
     text: () => `<p>How large should an element be at each place? Here: three across any channel or cape, 30 to a tidal wavelength, growing by at most 20% of the distance.</p><p>The smallest answer wins.</p>` },
+  { title: "Keep the shoreline", stage: 1, open: "b-con", mark: "hfprev", press: "Build constraint sets", done: () => !!(S.hf && S.hf.sets && S.hf.sets.length), stay: true,
+    after: () => `<p>The shoreline is cut into pieces as long as the elements there. Every piece will be an edge of the mesh.</p>`,
+    text: () => `<p>The mesh now runs over the shoreline. Water starts to flood the land there, so the elements should not straddle it.</p><p>A <b>constraint</b> is a line whose pieces must be element edges. Levees, roads and channel banks are kept the same way.</p>` },
   { title: "Generate the mesh", stage: 1, open: "b-gen", mark: "bgen", press: "Generate mesh", done: () => S.meta.has_mesh && !S.build.running, stay: true,
-    after: () => `<p><b>${S.meta.nodes.toLocaleString()} nodes</b>, saved as you see in the strip on the right. The panel on the left shows how good the elements are.</p><p>Click any element to look at it.</p>`,
+    after: () => `<p><b>${S.meta.nodes.toLocaleString()} nodes</b>, saved as you see in the strip on the right. The panel on the left shows how good the elements are.</p><p>Zoom in on the shoreline: the element edges follow it.</p>`,
     text: () => `<p>Points are spread by the sizes and pushed apart until the triangles are nearly equal-sided. This one takes a few seconds.</p><p>The two finishing touches above the button are off here, so that the last step has something to fix.</p>` },
   { title: "Put depths on it", stage: 2, open: "i-bathy", mark: "irun", press: "Interpolate", done: () => S.meta.real_depth, stay: true,
-    after: () => `<p>Every node has a depth now. <b>Topobathy</b> in the task bar colours the mesh by it: look for the dredged channel that runs in from the sea.</p>`,
+    after: () => `<p>Every node has a depth now. <b>Topobathy</b> in the task bar colours the mesh by it: the dredged channel that runs in from the sea, the beach, and the ground up to 5 m.</p>`,
     text: () => `<p>${S.meta.has_mesh ? `Your mesh has <b>${S.meta.nodes.toLocaleString()} nodes</b>. ` : ""}Each node now takes its depth from the elevation model.</p>` },
   { title: "Mark the boundaries", stage: 2, open: "i-bc", mark: "bcrun", press: "Make boundaries", done: () => S.meta.has_boundaries, stay: true,
     after: () => `<p>The open ocean and the land are drawn along the mesh's edge now, and listed under <b>Labelled boundaries</b>. A click on the map can change any stretch.</p>`,
-    text: () => `<p>A model needs to know which edges are open ocean and which are land or islands. The rule here goes by depth and by the nests' outlines.</p>` },
+    text: () => `<p>A model needs to know which edges are open ocean and which are land. Land begins where the mesh ends, at the 5 m contour. The shoreline inside is no boundary: water can cross it.</p>` },
   { title: "Fix what is left", stage: 2, open: "i-walk", mark: "walkbatch", press: "Fix the obvious ones", done: (t) => t.ran && !S.batch, stay: true,
     after: () => { const n = nIssues(); return `<p>${n ? `<b>${n.toLocaleString()}</b> left. <b>Next &#9654;</b> in the panel goes through them one at a time.` : "Nothing is left to fix."}</p>`; },
     text: () => { const n = nIssues(); return `<p>${n ? `The checks flag <b>${n.toLocaleString()}</b> item${n === 1 ? "" : "s"}, shown by the markers. ` : "The checks find nothing to fix. "}This goes through the problem areas, worst first, and keeps a change only where every measure is as good or better.</p><p>Ctrl+Z takes anything back.</p>`; } },
 ];
-const TOUR_PRESS = { bbuild: () => buildDomain(), bedgefx: () => $("bedgefx").click(), bgen: () => $("bgen").click(), irun: () => $("irun").click(), bcrun: () => $("bcrun").click(),
+const TOUR_PRESS = { bbuild: () => buildDomain(), bedgefx: () => $("bedgefx").click(), hfprev: () => $("hfprev").click(), bgen: () => $("bgen").click(), irun: () => $("irun").click(), bcrun: () => $("bcrun").click(),
   walkbatch: () => { setFormValues({ walkbatchskip: true, walkautokeep: "0.3" }); walkBatch(); } };
 function tourMark(id) {
   document.querySelectorAll(".tourmark").forEach(e => e.classList.remove("tourmark"));

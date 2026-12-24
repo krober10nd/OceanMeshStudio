@@ -5,8 +5,10 @@ Nothing here is a real place.  The coast is drawn from a few curves and the elev
 the elevation model is 0 m along the shoreline and the files are the same on every computer.  The harbor is placed in the open
 Atlantic (35 N, 60 W), where nobody will take it for a chart of somewhere.
 
+Its mesh goes over the land up to a contour (FLOODPLAIN), so that a surge can flood it, and the shoreline is kept as element edges on the way.
+
     from oceanmeshstudio import sample
-    files = sample.write("sample harbor")          # shoreline (GeoJSON), elevation (GeoTIFF)
+    files = sample.write("sample harbor")          # shoreline and waterline (GeoJSON), elevation (GeoTIFF)
     nests = sample.nests(files)                    # the two nests the viewer sets up
     D = oceanmeshstudio.Domain(nests); F = oceanmeshstudio.build_size(D); mesh = oceanmeshstudio.generate(D, F)
 
@@ -29,7 +31,9 @@ from scipy.spatial import cKDTree
 LON0, LAT0 = -60.0, 35.0                                    # the middle, in the open Atlantic
 _M = math.pi * 6371000.0 / 180.0                            # metres in a degree of latitude
 FOLDER = "OceanMeshStudio sample"
-SHORELINE, ELEVATION = "harbor_shoreline.geojson", "harbor_elevation.tif"
+SHORELINE, WATERLINE, ELEVATION = "harbor_shoreline.geojson", "harbor_waterline.geojson", "harbor_elevation.tif"
+FILES = {"shoreline": SHORELINE, "waterline": WATERLINE, "elevation": ELEVATION}
+FLOODPLAIN = 5.0                                            # the mesh goes up the land to this contour, metres
 CELL = 25.0                                                 # metres between elevations
 BOX = (-14000.0, -13000.0, 14000.0, 12000.0)                # what the elevation model covers, metres from the middle
 
@@ -137,6 +141,8 @@ def _write_files(folder):
     rings = _coast()
     names = ["mainland", "harbor island", "outer island"]
     write_features(folder / SHORELINE, [([_to_lonlat(r).round(7)], {"name": n}) for r, n in zip(rings, names)], polygons=True, overwrite=True)
+    lines = [rings[0][:-3]] + rings[1:]                     # the coast itself, without the far sides that close the mainland
+    write_features(folder / WATERLINE, [([_to_lonlat(r).round(7)], {"name": n}) for r, n in zip(lines, names)], polygons=False, overwrite=True)
     nx, ny = int((BOX[2] - BOX[0]) / CELL), int((BOX[3] - BOX[1]) / CELL)
     z = _elevation(rings, BOX[0] + (np.arange(nx) + 0.5) * CELL, BOX[3] - (np.arange(ny) + 0.5) * CELL).round(2).astype(np.float32)
     x0, y0 = _to_lonlat([(BOX[0], BOX[3])])[0]
@@ -144,7 +150,7 @@ def _write_files(folder):
 
 
 def write(folder=None):
-    """Write the sample's files and return {"folder", "shoreline", "elevation"}.  Files that are there already and the same are used as they
+    """Write the sample's files and return {"folder", "shoreline", "waterline", "elevation"}.  Files that are there already and the same are used as they
     are; if one was changed, the files go to the next free folder, so that nobody's edits are lost."""
     want = Path(folder).expanduser() if folder else Path.home() / FOLDER
     with tempfile.TemporaryDirectory(prefix="oms_sample_") as tmp:
@@ -152,15 +158,15 @@ def write(folder=None):
         _write_files(tmp)
         for k in range(1, 1000):
             d = want if k == 1 else want.with_name(f"{want.name} {k}")
-            if all(not (d / f).exists() or _same(d / f, tmp / f) for f in (SHORELINE, ELEVATION)):
+            if all(not (d / f).exists() or _same(d / f, tmp / f) for f in FILES.values()):
                 break
         d.mkdir(parents=True, exist_ok=True)
-        for f in (SHORELINE, ELEVATION):
+        for f in FILES.values():
             if not (d / f).exists():
                 part = d / (f + ".part")
                 part.write_bytes((tmp / f).read_bytes())
                 os.replace(part, d / f)
-    return {"folder": str(d), "shoreline": str(d / SHORELINE), "elevation": str(d / ELEVATION)}
+    return {"folder": str(d), **{k: str(d / f) for k, f in FILES.items()}}
 
 
 def _same(a, b):
@@ -178,8 +184,8 @@ def _same(a, b):
 
 
 def plan():
-    """The nests for the viewer: name, h0, largest size, outline in longitude and latitude, and the sizing they share."""
-    return [{"name": n["name"], "h0": n["h0"], "max_el": n["max_el"], "outline": _to_lonlat(n["outline"]).round(7).tolist(), "size": dict(SIZE)}
+    """The nests for the viewer: name, h0, largest size, floodplain level, outline in longitude and latitude, and the sizing they share."""
+    return [{"name": n["name"], "h0": n["h0"], "max_el": n["max_el"], "floodplain": FLOODPLAIN, "outline": _to_lonlat(n["outline"]).round(7).tolist(), "size": dict(SIZE)}
             for n in (OUTER, HARBOR)]
 
 
@@ -188,6 +194,6 @@ def nests(files):
     from .domain import Nest
     from .edgefx import SizeOptions
     from .geodata import load_layer
-    shore, dem = load_layer(files["shoreline"]), load_layer(files["elevation"])
-    return [Nest(p["name"], outline=[np.array(p["outline"])], shorelines=[shore], dems=[dem], h0=p["h0"],
+    shore, line, dem = (load_layer(files[k]) for k in ("shoreline", "waterline", "elevation"))
+    return [Nest(p["name"], outline=[np.array(p["outline"])], shorelines=[shore], dems=[dem], constraints=[line], floodplain=p["floodplain"], h0=p["h0"],
                  size=SizeOptions(dis=0.0, fs=SIZE["fs"], wl=SIZE["wl"], g=SIZE["g"], max_el=p["max_el"], dt=0.0)) for p in plan()]

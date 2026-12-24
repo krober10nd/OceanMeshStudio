@@ -13,20 +13,24 @@ at several growth rates side by side.
 ## ADDED Requirements
 
 ### Requirement: Sample harbor
-The system SHALL set up a small made-up harbor (shoreline, elevation model, two nests) without a download or an internet connection, from the
+The system SHALL set up a small made-up harbor (shoreline, elevation model, two nests, land up to a contour, the shoreline kept as element edges) without a download or an internet connection, from the
 start dialog, the File menu and the command line. It SHALL say that the place is made up. Its files SHALL go to a folder of the user's, and a
 file there that differs SHALL never be replaced. The elevation model SHALL be 0 m along the shoreline to within half a metre.
 
 #### Scenario: First start
 - **WHEN** "Try the sample harbor" is pressed in an empty viewer
-- **THEN** the shoreline, the elevation model and two nests are in place and the tour is at its first step
+- **THEN** the shoreline, the waterline as a constraint, the elevation model and two nests are in place and the tour is at its first step
 
 #### Scenario: Edited copy
 - **WHEN** the sample's shoreline was changed and saved over, and the sample is asked for again
 - **THEN** the changed file stays as it is and the sample is written to the next free folder
 
+#### Scenario: Floodplain
+- **WHEN** the sample is generated
+- **THEN** the mesh covers the land up to the 5 m contour and every piece of the shoreline kept in the constraint sets is an element edge
+
 ### Requirement: Guided tour
-The system SHALL offer a tour of the sample from its data to a finished mesh in eight steps. Each step SHALL say in a few sentences what it
+The system SHALL offer a tour of the sample from its data to a finished mesh in nine steps. Each step SHALL say in a few sentences what it
 does and why, mark the control it is about, and offer to press it. A step SHALL go on by itself when what it asks for is done, however
 that was done. The tour SHALL not block the viewer and SHALL end with its close button.
 
