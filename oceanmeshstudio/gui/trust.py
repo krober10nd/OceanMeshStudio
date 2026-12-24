@@ -145,9 +145,10 @@ class Trust:
         for n in req.get("nests") or []:
             if not n.get("enabled", True):
                 continue
-            nests.append({"name": n.get("name"), "h0": n.get("h0"), "floodplain": n.get("floodplain"), "size": {k: v for k, v in (n.get("size") or {}).items() if isinstance(v, (int, float, str, bool))}})
+            nests.append({"name": n.get("name"), "h0": n.get("h0"), "floodplain": n.get("floodplain"), "flood": n.get("flood"), "size": {k: v for k, v in (n.get("size") or {}).items() if isinstance(v, (int, float, str, bool))}})
             use([n.get("outline")], "outline")
             use(n.get("shorelines"), "shoreline")
+            use([n["flood"]] if n.get("flood") not in (None, "") else [], "floodplain")
             use(n.get("dems"), "elevation")
             use(n.get("constraints"), "kept as edges")
         for key, role in (("features", "refinement"), ("weirs", "weir")):

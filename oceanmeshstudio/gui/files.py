@@ -19,6 +19,7 @@ from .. import debuglog as DEBUG
 FOLDER = "OceanMeshStudio files"                 # in the home folder: copies of dropped files that were not found
 KEEP = 8
 PROJECTS = (".om2c",)
+POINTS = (".xyz",)                              # heights for crests and ridges
 MESHES = (".14", ".grd", ".gr3", ".2dm", ".msh")
 SHAPE = (".shx", ".dbf", ".prj")                # what belongs to a .shp
 SIDE = SHAPE + (".cpg", ".sbn", ".sbx", ".qpj", ".ovr", ".xml", ".tfw")
@@ -111,7 +112,7 @@ class Files:
         from .server import FILE_KINDS
         files = [{**f, "name": Path(str(f.get("name", "")).replace("\\", "/")).name} for f in (req.get("files") or [])[:200]]
         ext = lambda n: Path(n).suffix.lower()
-        kind = lambda n: "project" if ext(n) in PROJECTS else "mesh" if ext(n) in MESHES else "data" if ext(n) in FILE_KINDS["data"] else "side" if ext(n) in SIDE else None
+        kind = lambda n: "project" if ext(n) in PROJECTS else "mesh" if ext(n) in MESHES else "points" if ext(n) in POINTS else "data" if ext(n) in FILE_KINDS["data"] else "side" if ext(n) in SIDE else None
         problems = [f"{f['name']}: this kind of file is not opened by dropping it" for f in files if kind(f["name"]) is None]
         files = [f for f in files if kind(f["name"])]
         for k in ("project", "mesh"):

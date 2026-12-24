@@ -67,13 +67,14 @@ The import name is `oceanmeshstudio`, so it installs alongside the CGAL-based `o
 ### Try it: the sample harbor
 
 **Try the sample harbor** in the start dialog (later: *File &#9662; Sample harbor*) opens a small harbor with everything a mesh needs and starts
-a tour of nine steps, from the data to a finished mesh of about 13,300 nodes. Each step takes a second or a few. Nothing is downloaded.
+a tour of nine steps, from the data to a finished mesh of about 10,900 nodes. Each step takes a second or a few. Nothing is downloaded.
 
 ![The sample harbor at the first step of the tour](sample_start.png)
 
-![The finished mesh: over the land up to the 5 m contour, with the shoreline (red) kept as element edges and a levee (pink) as a weir](sample_mesh.png)
+![The finished mesh: over the land up to 5 m, finest at the shoreline (red), which is kept as element edges, and a levee (pink) as a weir](sample_mesh.png)
 
-* **Over the land, with the shoreline kept.** The mesh goes up to the 5 m contour (*floodplain up to* on each nest's card), as a mesh for storm surge does, and the shoreline is a *constraint*: all of its pieces are element edges, so
+* **Over the land, with the shoreline kept.** The mesh goes up to 5 m (*over land* on each nest's card), as a mesh for storm surge does, wherever water can get to: a hollow in the hills north-east of the harbor is just as low, but nothing
+  leads there, so it stays out. Sizes grow away from the shoreline to at most 150 m over land; the edge of the mesh up there is not refined. And the shoreline is a *constraint*: all of its pieces are element edges, so
   no element is half beach and half water. Any contour works the same way: change the 5 on both cards and build again.
 * **A levee, as on the Gulf coast.** Between the harbor and the river lies low ground, about 1 m high, behind a hurricane levee. The levee is a *weir* (pink): pairs of nodes on its two faces, 25 m
   apart, with a crest at 4.5 m, about 2 m above the ground it stands on. Its two ends run up to ground as high as the crest, so water reaches the low ground only over the top. That is worth checking on
@@ -83,7 +84,7 @@ a tour of nine steps, from the data to a finished mesh of about 13,300 nodes. Ea
 * **The tour** says what a step does and why, puts an orange ring round the button it is about and can press it for you. Press the button yourself
   and the tour goes on just the same. The viewer stays free to use; &#10005; ends the tour and leaves everything built.
 * **Something to fix.** *Even out the connections* and *clean afterwards* are switched off for the sample, so that the last step, the issue walkthrough, has
-  problems to work on (89 of them; 71 are fixed and 18 are left for you to look at). They come back on when you start over.
+  problems to work on (40 of them; 14 are fixed and 26, at the edges and on kept lines, are left for you to look at). They come back on when you start over.
 * **The files** are in `OceanMeshStudio sample` in your home folder: `harbor_shoreline.geojson` (land polygons), `harbor_waterline.geojson` (the same shoreline as lines, for the
   constraint), `harbor_levee.geojson` (the crest line of the levee), `harbor_elevation.tif` (25 m cells) and the meshes you make. A file you changed is never replaced: the sample then goes to `OceanMeshStudio sample 2`.
 
@@ -394,7 +395,7 @@ all the numbers, with the change by the last edit and since the start, fold out 
 | Step | What it does |
 |---|---|
 | 1 Inputs | Give each line layer a role: **shoreline** (closed land polygons), **outline** (of a nest), **feature** (refinement toward the line: size h and growth rate), **channel** (thalweg for the channel function), **constraint** (kept as mesh edges), **weir** (a barrier drawn as its crest line: crest elevation, width between its two faces, and spacing of the nodes along them; see *Weirs* below) or not used. Elevation models are listed too. |
-| 2 Nests and domain | **Nest 1** is the outer domain; each later nest is a finer region inside it. Add one by drawing a box or polygon on the map, or from an outline layer. A drawn box or polygon opens in the **shape editor** first: drag a corner to move it (a box stays a rectangle at its tilt, with the opposite corner still; with **Alt**, that corner alone moves and the box becomes a polygon); drag a side to move the whole outline; click the handle in the middle of an edge to bow it outwards as a **circular arc** and drag it (or use the slider) to set the curvature, from straight to a half circle, inwards too, while the other edges stay straight; a box has a **rotation handle** above it, and a **dial** at its centre shows the tilt in degrees (anticlockwise from east) as you turn it (Shift: 15&deg; steps; or type the angle). **Enter** creates the nest, **Esc** cancels; **reshape** on the nest card opens it again later (the shape is kept in the project). More on this under *Shaping an outline* below. Each nest has its own h0, shoreline source (its shoreline layers, or an **elevation contour**), **floodplain** level (also mesh ground below that elevation), shoreline smoothing, minimum polygon area and elevation models. **Each nest uses only the shoreline layers ticked in its card**, as each nest in OceanMesh2D has its own geodata: inside a nest, its outline and its own shorelines alone decide what is meshed (the finest nest containing a point decides it), so the meshing boundary there follows them, and other shoreline layers are not drawn inside it. By default the outer nest uses every shoreline layer; a shoreline layer that lies inside a later nest's outline becomes that nest's shoreline (in place of the one it had from the nest before it), and the Inputs list says which nests use each shoreline. (Before 1.5 every nest took every shoreline layer; where a coarse and a detailed shoreline overlapped, the land between them came out as water.) **Shoreline smoothing** is a moving average over that many points (OceanMesh2D's window): **0 or 1 turns it off**. It is **off by default in every nest**, the outer one included, because a moving average pulls the meshing boundary off the shoreline (most on detailed shorelines); projects keep the value they were saved with. (Before 1.5 the outer nest smoothed over 5 points.) A drawn outline (or any outline) can be **smoothed and resampled** from its nest card: a smooth curve through the clicked corners (periodic cubic spline), or corner cutting for dense jagged outlines (Chaikin), with a point every so many metres; a dashed preview shows the result first and the original layer is kept. Choose how sizes pass between nests: **grade** them (OceanMesh2D smooth_outer) or **blend** over a width (oceanmesh; left empty, the width is set at each place to cover the size difference at the nest's gradation rate, with smooth weights, and the rate is enforced afterwards). **Invert** meshes the land instead. **Build domain** picks the shoreline polygons near each nest by their bounding boxes (kept with the layer, so a
+| 2 Nests and domain | **Nest 1** is the outer domain; each later nest is a finer region inside it. Add one by drawing a box or polygon on the map, or from an outline layer. A drawn box or polygon opens in the **shape editor** first: drag a corner to move it (a box stays a rectangle at its tilt, with the opposite corner still; with **Alt**, that corner alone moves and the box becomes a polygon); drag a side to move the whole outline; click the handle in the middle of an edge to bow it outwards as a **circular arc** and drag it (or use the slider) to set the curvature, from straight to a half circle, inwards too, while the other edges stay straight; a box has a **rotation handle** above it, and a **dial** at its centre shows the tilt in degrees (anticlockwise from east) as you turn it (Shift: 15&deg; steps; or type the angle). **Enter** creates the nest, **Esc** cancels; **reshape** on the nest card opens it again later (the shape is kept in the project). More on this under *Shaping an outline* below. Each nest has its own h0, shoreline source (its shoreline layers, or an **elevation contour**), **over land** choice (see *Over land* below), shoreline smoothing, minimum polygon area and elevation models. **Each nest uses only the shoreline layers ticked in its card**, as each nest in OceanMesh2D has its own geodata: inside a nest, its outline and its own shorelines alone decide what is meshed (the finest nest containing a point decides it), so the meshing boundary there follows them, and other shoreline layers are not drawn inside it. By default the outer nest uses every shoreline layer; a shoreline layer that lies inside a later nest's outline becomes that nest's shoreline (in place of the one it had from the nest before it), and the Inputs list says which nests use each shoreline. (Before 1.5 every nest took every shoreline layer; where a coarse and a detailed shoreline overlapped, the land between them came out as water.) **Shoreline smoothing** is a moving average over that many points (OceanMesh2D's window): **0 or 1 turns it off**. It is **off by default in every nest**, the outer one included, because a moving average pulls the meshing boundary off the shoreline (most on detailed shorelines); projects keep the value they were saved with. (Before 1.5 the outer nest smoothed over 5 points.) A drawn outline (or any outline) can be **smoothed and resampled** from its nest card: a smooth curve through the clicked corners (periodic cubic spline), or corner cutting for dense jagged outlines (Chaikin), with a point every so many metres; a dashed preview shows the result first and the original layer is kept. Choose how sizes pass between nests: **grade** them (OceanMesh2D smooth_outer) or **blend** over a width (oceanmesh; left empty, the width is set at each place to cover the size difference at the nest's gradation rate, with smooth weights, and the rate is enforced afterwards). **Invert** meshes the land instead. **Build domain** picks the shoreline polygons near each nest by their bounding boxes (kept with the layer, so a
 global file such as GSHHS full resolution is not scanned point by point), cuts polygons that reach far beyond the
 nest (a continent) to its surroundings in longitude/latitude before projecting them (they stay closed rings; the
 cut runs outside the nest), then clips, filters, smooths and resamples them, combines the nests (the finest containing a point decides) and computes the signed distance. |
@@ -687,20 +688,41 @@ oceanmeshstudio cores                     # time a small job with 1, 2, 4, ... p
 oceanmeshstudio --cores 8 improve fort.14 out.14      # so many cores, for any command
 ```
 
+### Crests and heights from points
+
+A weir's row under *Inputs* takes one crest for its whole length. **Crests and heights from points** (under *Improve mesh*) takes them from a survey: a text file (.xyz, .txt, .csv) with x, y and height on every line along a
+levee, road, dune or wall. Choose it there, or drop an .xyz file on the map.
+
+- **Give them to** the **weir crests** (each node pair, and ADCIRC's external barriers), the **nodes on kept lines** (a ridge or road kept by a constraint), or **every node near the points** (for a mesh you opened; keep the
+  distance small, so that only the nodes along the feature take them). The ground beside a weir never takes its crest.
+- **The points may come in any order and any spacing.** They are joined to a line by themselves; points much farther apart than usual are not joined, and pairs beside such a gap keep the crest they had, and are counted.
+- **Each takes** the height of the line beside it, or the mean, highest or lowest of the points along its own stretch, half way to the next nodes. A survey is much denser than the nodes: choose the lowest so as not to
+  miss a dip where water would come over first, or the mean for the volume.
+- **Coordinates, feet or metres, up or down, and a change of datum** are set there. The file has none of these in it, so check them: **Look first** draws the points, the places and the heights they would take, and changes nothing.
+- **Hold crests above the ground**: a model such as ADCIRC expects a crest above the ground on both sides. This needs the depths.
+- **Set them again** (ticked) keeps the file with the project: a new mesh, or new depths, take the heights again by themselves, also with `oceanmeshstudio build`.
+
+```
+oceanmeshstudio heights fort.14 levee.xyz out.14 [--to weirs|lines|nodes] [--within 30] [--take at|mean|highest|lowest]
+                        [--crs EPSG:26915] [--units m|ft|usft] [--down] [--add 0.12] [--clear 0.1] [--dry]
+```
+
+In Python: `heights.set_heights(mesh, heights.read_xyz("levee.xyz"), to="weirs")`.
+
 ### Can the mesh be relied on?
 
-Three things under *Improve mesh* and *File* answer that. All three are in the command line and in Python too.
+Three things under the heading of that name in *Improve mesh* answer that. All three are in the command line and in Python too.
 
 **What the channels carry** (under *Improve mesh*) compares every channel of the mesh with the elevation models.
 
-![The channels of the sample harbor: the creek's entrance is too narrow for the elements and loses two thirds of its conveyance](channels.png)
+![The channels of the sample harbor: the creek's entrance is too narrow for the elements and loses up to half of its conveyance](channels.png)
 
 - **Cross-sections are placed by themselves**, from bank to bank, wherever the water has two opposite banks no farther apart than the width you give (2 km), the narrowest places first. Or choose lines you
   have, such as thalwegs, and the sections go square across them; that is the way for a dredged channel in open water, which has no banks of its own.
 - **Conveyance** is what the flow is proportional to for a given slope and roughness: the depth to the power 5/3, summed over the width (Manning). It drops faster than the area when a channel becomes
   shallower and wider, which is what elements too coarse for it do. Red sections lose more than the limit (20%), orange ones more than half of it, violet ones gain.
 - **The list** starts with the worst. A click goes there and draws the transect, so you see what is missing. The number of elements across is usually the reason: with fewer than about three, a channel cannot keep its shape.
-- **In the sample harbor** the creek in the east is some 80 m wide and the smallest element 50 m, so little more than one element fits across. With 25 m on the harbor nest's card three fit, and no section loses more than 20% (29,500 nodes instead of 13,300).
+- **In the sample harbor** the creek in the east is some 80 m wide and the smallest element 50 m, so little more than one element fits across. With 25 m on the harbor nest's card three fit, and no section loses more than 20% (21,600 nodes instead of 10,900).
 - The banks are looked for on a grid of at most 4 million cells, no finer than the elevation model. Channels narrower than about three cells are not seen: for a large mesh, look in the part in view or a drawn area.
 - **Save table&hellip;** writes the numbers (.csv) or the sections as lines with the numbers (.geojson, .shp).
 
@@ -712,7 +734,7 @@ Three things under *Improve mesh* and *File* answer that. All three are in the c
 - **Remove nodes to reach it** takes nodes off the short edges, a few rounds of it, because the smoothing after one can shorten an edge again. Shorelines, weirs and other kept lines stay. It says what is left, and Ctrl+Z takes it back.
 - Depths under 1 m count as 1 m, as in the Courant check. What a model really allows depends on its scheme as well: treat the number as a guide.
 
-**Quality report&hellip;** (under *File*) writes one page to keep with the mesh, or to send to someone who has to rely on it.
+**Quality report** (there too, and under *File*) writes one page to keep with the mesh, or to send to someone who has to rely on it.
 
 ![The top of a quality report](report.png)
 
@@ -744,7 +766,7 @@ oceanmeshstudio build harbor.om2c --scale 0.5 --estimate       # only: about how
 ```
 
 * **It is the viewer's mesh.** The same nodes and elements as *Generate mesh* gives with the same settings, on any number of processor cores.
-* **`--set nest.key=value`** changes a setting without touching the project, as often as you like. The nest is its name, its number or `all`. Keys are the names on the page: `h0`, `max_el`, `max_el_ns`, `g`, `dis`, `fs`, `wl`,
+* **`--set nest.key=value`** changes a setting without touching the project, as often as you like. The nest is its name, its number or `all`. Keys are the names on the page: `h0`, `max_el`, `max_el_land`, `max_el_ns`, `g`, `dis`, `fs`, `wl`,
   `slp`, `ch`, `dt`, `cr_max`, `bounds`, `narrow`, `min_area`, `enabled` and so on; giving `fs`, `wl`, `slp`, `ch` or `dis` a value switches that function on, 0 switches it off. For the generation: `itmax`,
   `quality`, `clean` and `even`. A wrong name is answered with the right ones.
 * **What is wrong is said first:** a data file that is not found, a setting that does not exist, an output that is there already (`--overwrite` replaces it).
@@ -784,6 +806,20 @@ constraint segment that is not an edge is recovered by edge flips (Sloan's algor
 makes the result a constrained Delaunay-like triangulation with every kept segment as an edge. Improvement never
 flips an edge between two fixed nodes, so the constraints stay through cleaning (the log reports how many
 constraint edges are in the final mesh). Thousands of constraints are fine: 3,000 lines clean in 0.4 s.
+
+**Over land.** *Over land* on a nest's card says how far the mesh goes up the land:
+
+- **Up to an elevation.** Ground below it is meshed where water can reach it, as if filling a bathtub: from the open water (the largest water of the shoreline) and from both sides of every weir the flood spreads from
+  one grid cell (h0/2) to the next over water and ground below that elevation. Low ground behind higher ground stays out, and so do lakes it does not reach; the log gives their area. A finer nest is filled from
+  the coarser one along its edge. Where water also gets in by a way the elevation model does not show (a culvert, a gate, ground behind a levee that is in the model), click **Add a seed for the flood&hellip;**
+  and then the map. A levee in the elevation model as high as the floodplain keeps the ground behind it out, unless it is given as a weir or has a seed behind it.
+- **Inside a boundary you have drawn already.** Load it with *Add data&hellip;*, leave its role at *not used*, and choose it here (it becomes a **floodplain**). It is a closed area; what lies in it is meshed besides the
+  water, holes in it stay out, and its seaward side can lie anywhere in the water. An open line is closed straight across when that stays on the water. It needs no elevation model.
+
+**Sizes go by the shoreline either way**, not by the edge of the mesh on land: distance and feature size are measured from the shoreline, so elements grow inland too. (Before version 1.8 the contour counted as a shoreline
+and was refined; to refine along it all the same, give it as a *feature*.) **Largest over land** (on the card and under *Mesh size*, `max_el_land`) holds them there: 150 m to begin with, much finer than at sea, so that roads,
+ridges and channels that guide a flood are seen. Land is what lies inside the shoreline or above 0 m; give *land starts at elevation* (`land_from`) to start it higher. For more bands of elevation use *size bounds by elevation*.
+To keep the shoreline as element edges, make it a constraint too.
 
 **Weirs.** As OceanMesh2D, a weir is an internal boundary, a thin artificial island: nodes in pairs on its two faces, the
 weir's *width* apart (h0/2 unless given), and one node at each tip (a knife edge), *spacing* apart along the crest line

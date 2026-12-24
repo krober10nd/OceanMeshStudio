@@ -119,6 +119,7 @@ const LOOK = (() => {
   .menu .vrow { display:flex; align-items:center; } .menu .vrow button:first-child { flex:1; } .menu .vrow .vx { width:auto; color:var(--muted); }
   @media (max-width: 1700px) { #top { gap:8px; } #tbkeys .keep { display:none; } }      /* room for File and Add data */
   @media (max-width: 1580px) { #top { gap:4px; padding:0 6px; } #top .tb { gap:2px; } #top .tb button { padding-left:6px; padding-right:6px; } #top .tab { padding:6px 8px; } #top .sep { margin:0 1px; } }
+  .sechead { padding:14px 12px 5px; font-size:11.5px; font-weight:bold; letter-spacing:.04em; color:var(--accent); border-bottom:1px solid var(--line); }
   /* lists of places: worst channels, tightest places for the time step */
   .tlist { max-height:236px; overflow:auto; border:1px solid var(--line); border-radius:var(--r1); margin:4px 0 6px; }
   .trow { display:grid; grid-template-columns:9px 52px 1fr; gap:7px; align-items:baseline; padding:4px 7px; cursor:pointer; font-size:12px; } .trow + .trow { border-top:1px solid var(--line); } .trow:hover, .trow:focus-visible { background:rgba(31,95,139,.09); }
@@ -420,7 +421,7 @@ const LOOK = (() => {
  <button id="tbinspect" title="Inspect: the value of the colouring under the cursor (X); click to pin it">&#128269;<span class="lbl"> Inspect</span></button>
     <span class="menuwrap"><button id="tbviews" title="Saved views: name this place and come back to it">&#9733;<span class="lbl"> Views</span></button><div class="menu" id="viewmenu"></div></span>
     <button id="tbmeasure" title="Measure distances: click points on the map, snapping to nodes (M); Esc clears">&#128207;<span class="lbl"> Measure</span></button>
-    <button id="tbsection" title="Transect: draw a line to see the elevation model against the mesh along it, the element sizes, and how much of the flow area the mesh keeps (T)">&#9968;&#65038;<span class="lbl"> Transect</span></button>
+    <button id="tbsection" title="Transect: draw a line to see the elevation model against the mesh along it, the element sizes, and how much of the flow area the mesh keeps (T)"><svg width="17" height="17" viewBox="0 0 17 17" style="vertical-align:-3px" aria-hidden="true"><path d="M3.2 13.8L13.8 3.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="2.9" cy="14.1" r="2" fill="currentColor"/><circle cx="14.1" cy="2.9" r="2" fill="currentColor"/></svg><span class="lbl"> Transect</span></button>
     <span class="sep"></span>
     <button id="tblen" title="Edge lengths along the edges when zoomed in (E)">&#128208;<span class="lbl"> Lengths</span></button>
     <span class="seg" title="What the mesh is shaded by"><span class="segl">Fill</span><button id="fillq" title="Shade by element quality">Quality</button><button id="fills" title="Shade by element size (equivalent edge length, logarithmic colours); edge length labels take the same colours">Size</button><button id="fillz" title="Shade by elevation: blue water below the vertical datum (0 m), green and brown land above it; from the mesh's depths, or the elevation models where the mesh has none" style="display:none">Topobathy</button><button id="fillr" title="Shade by mesh size divided by the size function (blue finer, white as intended, red coarser); needs a size function" style="display:none">vs size</button><button id="fill0" title="No shading: element edges only">Off</button></span>
@@ -575,6 +576,7 @@ const LOOK = (() => {
     <details class="acc" id="b-nests"><summary><span class="step" id="st2">2</span>Nests and domain<span class="state" id="st2s"></span></summary><div class="body">
       <div class="hint">Nest 1 is the outer domain; later nests are finer regions inside it. Inside a nest only its own settings and shorelines apply.</div>
       <div id="nestlist"></div>
+      <div id="seedrow" style="display:none"><div class="row"><button id="seedpick" title="Water spreads over low ground from the open water and from both sides of every weir. Add a seed where it also gets in, such as behind a levee or through a culvert the elevation model does not show">Add a seed for the flood&hellip;</button><button id="seedclear" style="display:none">Remove the seeds</button></div><div class="small" id="seedinfo"></div></div>
       <div class="row"><button id="nestbox" title="Drag a box on the map (B)">+ Nest: draw box</button><button id="nestpoly" title="Click corners; double-click to finish (P)">+ Nest: draw polygon</button><button id="nestlayer" title="Use a line layer with role outline">+ Nest from an outline layer</button><button id="nestglobe" title="One mesh of the world ocean with no seam at 180 degrees or the North Pole. It becomes nest 1; nests you have already become finer nests on top of it">+ Nest: whole globe</button></div>
         <div class="row"><button id="nestsave" title="Write the nests' outlines (and, once built, the meshing boundary) to a shapefile or GeoJSON file, to use again or in other software">Save domains&hellip;</button></div>
       <div class="opts">
@@ -750,6 +752,22 @@ const LOOK = (() => {
       <label>Apply to <select id="iwhere"><option value="all">the whole mesh</option><option value="selection">the drawn selection</option></select></label>
       <button id="irun" class="primary">Interpolate</button>
     </div></details>
+    <details class="acc" id="i-xyz"><summary>Crests and heights from points<span class="state" id="xyzstate"></span></summary><div class="body">
+      <div class="hint">Surveyed heights along a levee, road, dune or wall (x, y, height on every line of an .xyz file) set the <b>crest of a weir</b> at each node pair, or the <b>elevation of nodes</b> along the feature. The points may be in any order.</div>
+      <div class="row"><input type="text" id="xyzpath" placeholder="levee.xyz" style="flex:1" autocomplete="off"><button id="xyzpick">Choose&hellip;</button></div>
+      <div class="row">Coordinates <input type="text" id="xyzcrs" list="crslist" placeholder="longitude, latitude" style="width:148px" title="The points' coordinate system: EPSG:26915, utm 15N, ... Empty: longitude and latitude"></div>
+      <div class="row">Heights in <select id="xyzunits"><option value="m">metres</option><option value="ft">feet</option><option value="usft">US survey feet</option></select><select id="xyzdown"><option value="">up</option><option value="1">down (depths)</option></select></div>
+      <div class="row">add <input type="number" id="xyzadd" value="0" step="0.01" style="width:64px" title="Metres added to every height, such as the difference between two vertical datums"> m (change of datum)</div>
+      <div class="row">Give them to <select id="xyzto"><option value="weirs">weir crests</option><option value="lines">nodes on kept lines</option><option value="nodes">every node near the points</option></select></div>
+      <div class="row">within <input type="number" id="xyzwithin" value="30" min="0.1" step="5" style="width:56px"> m of the line through the points</div>
+      <div class="row">Each takes <select id="xyztake"><option value="at">the height beside it</option><option value="mean">the mean of its stretch</option><option value="highest">the highest of its stretch</option><option value="lowest">the lowest of its stretch</option></select></div>
+      <label class="row" id="xyzclearrow" title="A model such as ADCIRC expects the crest of a weir above the ground on both sides"><input type="checkbox" id="xyzclear" checked> hold crests at least <input type="number" id="xyzclearby" value="0.1" min="0" step="0.05" style="width:52px"> m above the ground</label>
+      <label class="row"><input type="checkbox" id="xyzarea"> only in the drawn area</label>
+      <label class="row" title="Kept in the project too, and used by oceanmeshstudio build"><input type="checkbox" id="xyzkeep" checked> set them again when the mesh is generated or takes its depths</label>
+      <div class="row"><button id="xyzlook">Look first</button><button id="xyzrun" class="primary">Set the heights</button><button id="xyzhide" style="display:none">Clear the map</button></div>
+      <div id="xyzout" class="small"></div><div id="xyzkept" class="small"></div>
+    </div></details>
+    <div class="sechead" id="trusthead">Can the mesh be relied on?</div>
     <details class="acc" id="i-flow"><summary>What the channels carry<span class="state" id="flowstate"></span></summary><div class="body">
       <div class="hint">Cross-sections from bank to bank, the mesh against the elevation models. <b>Conveyance</b> is what the flow is proportional to: depth to the power 5/3, summed over the width. It drops faster than the area where elements are too coarse for a channel.</div>
       <div class="row">Look in <select id="flowwhere"><option value="all">the whole mesh</option><option value="view">the part in view</option><option value="area">the drawn area</option></select></div>
@@ -764,6 +782,11 @@ const LOOK = (() => {
       <div class="row">Largest Courant number <input type="number" id="stepcr" value="0.5" min="0.01" step="0.05" style="width:56px"></div>
       <div id="stepout"></div>
     </div></details>
+    <details class="acc" id="i-report"><summary>Quality report</summary><div class="body">
+      <div class="hint">One page to keep with the mesh, or to send to someone who has to rely on it: numbers, pictures, checks, channels, time step, settings and data sources. It opens in any browser and prints to PDF.</div>
+      <div class="row"><button id="qropen" class="primary">Write a report&hellip;</button></div>
+    </div></details>
+    <div class="sechead">Model input</div>
     <details class="acc" id="i-f13"><summary>Nodal attributes (fort.13)</summary><div class="body">
       <div class="hint">ADCIRC nodal attributes, as OceanMesh2D makes them: set an attribute everywhere, inside polygons, from a raster, by calculation (tau0) or from land cover (Manning's n, canopy, directional wind roughness). Values follow the mesh through every edit; each step can be undone. Colour the mesh by an attribute from <i>Colour by</i> or <i>show</i> below.</div>
       <div id="f13list" class="small"></div>
@@ -1686,7 +1709,7 @@ function lineRGB(L) {                       // named colours or #rrggbb
   return LINE_COLOURS[c] || LINE_COLOURS.magenta;
 }
 function rgbHex(a) { return "#" + a.map(v => Math.round(255 * v).toString(16).padStart(2, "0")).join(""); }
-const ROLE_LABEL = { shoreline: "shoreline", domain: "outline", feature: "feature", channel: "channel", constraint: "constraint", weir: "weir", ignore: "not used", contour: "contours", prepared: "meshing boundary", region: "meshing region", edgefx: "size function", dem: "elevation", bc: "boundary" };
+const ROLE_LABEL = { shoreline: "shoreline", domain: "outline", feature: "feature", channel: "channel", constraint: "constraint", weir: "weir", floodplain: "floodplain", ignore: "not used", contour: "contours", prepared: "meshing boundary", region: "meshing region", edgefx: "size function", dem: "elevation", bc: "boundary" };
 const VPTS = compile(`#version 300 es
 precision highp float;
 layout(location=0) in vec2 a_pos; layout(location=1) in float a_val;
@@ -1802,6 +1825,7 @@ function dropLayer(id) {
 function cleanNests(id) {
   const k0 = S.nests.length, cur = S.nests[S.curNest];
   S.nests = S.nests.filter(n => String(n.outline) !== String(id));
+  for (const n of S.nests) if (+n.flood === +id) n.flood = null;
   const dropped = k0 - S.nests.length;
   for (const n of S.nests) {
     for (const k of ["shorelines", "dems", "constraints", "channels"]) if (Array.isArray(n[k])) n[k] = n[k].filter(i => String(i) !== String(id));
@@ -1812,7 +1836,7 @@ function cleanNests(id) {
 }
 function layerFeedsBuild(id) {
   const n2 = S.nests.filter(n => n.enabled);
-  return n2.some(n => String(n.outline) === String(id) || (n.dems || []).map(Number).includes(+id) || nestShorelines(n).includes(+id) || nestConstraints(n).includes(+id))
+  return n2.some(n => String(n.outline) === String(id) || (n.dems || []).map(Number).includes(+id) || nestShorelines(n).includes(+id) || nestConstraints(n).includes(+id) || +n.flood === +id)
     || inputLines().some(L => +L.info.id === +id && ["feature", "channel", "constraint", "weir"].includes(L.role));
 }
 async function removeLayer(id, ask = true) {
@@ -2652,7 +2676,7 @@ function drawOverlay() {
   drawPointLayers();
   drawWalk();
   drawWeirs(); drawHf();
-  drawFlow(path); drawStepPlaces(); drawSection(path); drawMeasure(path);
+  drawFlow(path); drawStepPlaces(); drawHeights(); drawSeeds(); drawSection(path); drawMeasure(path);
   // scale bar
   if (S.meta && S.meta.georeferenced && !S.noScaleBar) {
     const lat = mercToLonLat(S.cx, S.cy)[1], mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / scale();
@@ -2968,7 +2992,7 @@ function startBcPick() {
   $("bcpick").classList.add("on"); mapEl.style.cursor = "crosshair"; bcHint(); redraw();
 }
 // labelled boundaries: the list, the one highlighted, deleting one, a type or all
-S.bcRows = null; S.bcSel = null; S.bcDel = null;
+S.bcRows = null; S.bcSel = null; S.bcDel = null; S.seedPick = false;
 const BC_ROW = { open: ["Open", "ocean"], mainland: ["Mainland", "mainland"], island: ["Island", "island"], river: ["River", "river"], weir: ["Weir", "weir"], "node string": ["Node string", "none"] };
 // ---- river discharge: a card per river (name, constant or series, plot, problems) and matching a table's columns
 S.rivers = null; S.rvEdit = null; S.rvTable = null; S.rvSel = null; let rvSeq = 0;
@@ -3388,6 +3412,7 @@ window.addEventListener("mouseup", (e) => {
     if (S.drawing && S.drawing.kind === "poly") { S.drawing.pts.push(m); updateDrawHint(); redraw(); }
     else if (S.measure) measureClick(m, e);
     else if (S.trans && S.trans.r && S.stage === 1 && !S.shape && !S.vedit && !S.cedit) { S.trans.at = m; scheduleTrans(0); }
+    else if (S.seedPick) seedClick(m);
     else if (S.bcDel) bcDelClick(m);
     else if (S.bcPick) bcClick(m, e);
     else if (S.flipMode) doFlip();
@@ -3407,7 +3432,7 @@ mapEl.addEventListener("dblclick", (e) => {
   if (S.vedit && S.vedit.tool === "add") { e.preventDefault(); return; }
   if (S.vedit && !S.drawing) { const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top;
     const h = vSegHit(sx, sy); if (h && !vHit(sx, sy, 4)) { e.preventDefault(); const m = toMerc(sx, sy); vectorEdit({ op: "insert", part: h.part, index: h.index, x: m[0], y: m[1] }); return; } }
-  if (!S.drawing && !S.measure && !S.bcPick && !S.bcDel && !S.createMode && !S.addMode && !S.deleteMode && !S.flipMode && !S.moveMode) {   // zoom in (Alt/Option: out)
+  if (!S.drawing && !S.measure && !S.bcPick && !S.bcDel && !S.seedPick && !S.createMode && !S.addMode && !S.deleteMode && !S.flipMode && !S.moveMode) {   // zoom in (Alt/Option: out)
     const r = mapEl.getBoundingClientRect(); zoomAt(e.clientX - r.left, e.clientY - r.top, e.altKey ? -1 : 1); return;
   }
   if (S.drawing && S.drawing.kind === "poly") { e.preventDefault(); finishPoly(); }
@@ -3482,6 +3507,7 @@ window.addEventListener("keydown", (e) => {
   if (!mod && key === "f" && !S.drawing) { fitAll(); return; }
   if (S.measure && e.key === "Escape") { setMeasure(false); return; }
   if (!mod && key === "t" && !e.altKey && !S.drawing) { $("tbsection").click(); return; }
+  if (S.seedPick && e.key === "Escape") { seedMode(false); return; }
   if (S.bcDel && e.key === "Escape") { stopBcDelete(); return; }
   if (S.bcPick && e.key === "Escape") { if (S.bcPick.start) { S.bcPick.start = null; S.bcPick.preview = null; bcHint(); redraw(); } else stopBcPick(); return; }
   if (S.measure && e.key === "Backspace") { e.preventDefault(); S.measure.pts.pop(); S.measure.done = false; measureHint(); redraw(); return; }
@@ -3721,7 +3747,7 @@ async function doFlip() {
   scheduleLabels(); redraw();
 }
 function setMode(mode) {
-  if (mode) { if (S.measure) setMeasure(false); stopBcPick(); stopBcDelete(); }
+  if (mode) { if (S.measure) setMeasure(false); stopBcPick(); stopBcDelete(); if (S.seedPick) seedMode(false); }
   S.moveMode = mode === "move"; S.flipMode = mode === "flip"; S.createMode = mode === "create"; S.addMode = mode === "addnode"; S.deleteMode = mode === "delete";
   $("movemode").classList.toggle("on", S.moveMode); $("flipmode").classList.toggle("on", S.flipMode);
   $("createmode").classList.toggle("on", S.createMode); $("delmode").classList.toggle("on", S.deleteMode);
@@ -4136,8 +4162,8 @@ function sizeNeedsDem(s) { return !!(s.use_wl || s.use_slp || (s.use_ch && +s.ch
 function buildSigs() {
   if (!S.nests.length) return { domain: "", efx: "", con: "" };
   const R = buildRequest(), nests = R.nests.filter(n => n.enabled), at = (ids) => ids.map(geomStamp);
-  const domain = canon({ invert: R.invert, weirs: R.weirs.map(w => ({ ...w, id: geomStamp(w.id) })), nests: nests.map(n => ({ outline: n.globe ? "globe " + (n.south ?? "") : geomStamp(n.outline), h0: n.h0, source: n.source,
-    level: n.source === "dem" ? n.level : null, floodplain: n.floodplain, window: n.window, ...(n.narrow ? { narrow: n.narrow } : {}), min_area: n.min_area, shorelines: at(n.shorelines), dems: n.source === "dem" || (n.floodplain !== "" && n.floodplain != null) ? n.dems : null })) });
+  const domain = canon({ invert: R.invert, ...(R.seeds.length && nests.some(n => n.floodplain !== "" && n.floodplain != null) ? { seeds: R.seeds } : {}), weirs: R.weirs.map(w => ({ ...w, id: geomStamp(w.id) })), nests: nests.map(n => ({ outline: n.globe ? "globe " + (n.south ?? "") : geomStamp(n.outline), h0: n.h0, source: n.source,
+    level: n.source === "dem" ? n.level : null, floodplain: n.floodplain, ...(n.flood ? { flood: geomStamp(n.flood) } : {}), window: n.window, ...(n.narrow ? { narrow: n.narrow } : {}), min_area: n.min_area, shorelines: at(n.shorelines), dems: n.source === "dem" || (n.floodplain !== "" && n.floodplain != null) ? n.dems : null })) });
   const efx = canon({ domain, sizes: nests.map(n => ({ ...n.size, dems: sizeNeedsDem(n.size) ? n.dems : null })), features: R.features.map(f => ({ ...f, id: geomStamp(f.id) })), channels: at(R.channels),
     between: nests.slice(1).map(n => n.transition) });
   const cons = nests.map(n => at(n.constraints));
@@ -4425,7 +4451,7 @@ function setStage(n) {
   S.stage = n; $("right").dataset.stage = n;
   $("tab1").classList.toggle("on", n === 1); $("tab2").classList.toggle("on", n === 2);
   $("pane1").style.display = n === 1 ? "block" : "none"; $("pane2").style.display = n === 2 ? "block" : "none";
-  if (n === 1) setMode(null);
+  if (n === 1) setMode(null); else if (S.seedPick) seedMode(false);
   if (typeof syncMesh === "function" && S.meta) syncMesh();
   if (typeof renderMarkLegend === "function") renderMarkLegend();
 }
@@ -4451,7 +4477,7 @@ $("showbase").onchange = redraw;
 S.build = { domain: false, efx: false, running: false };
 S.nests = [];
 S.curNest = 0;
-const ROLES = { shoreline: "shoreline", domain: "outline", feature: "feature", channel: "channel", constraint: "constraint", weir: "weir", contour: "contours (display)", ignore: "not used" };
+const ROLES = { shoreline: "shoreline", domain: "outline", feature: "feature", channel: "channel", constraint: "constraint", weir: "weir", floodplain: "floodplain", contour: "contours (display)", ignore: "not used" };
 Object.assign(ROLE_COLOUR, { channel: "red", constraint: "white", weir: "magenta" });
 // When a Build step finishes, show only what that step made (and the mesh only after generation);
 // every other layer is switched off. The user can tick layers back on in the Layers panel.
@@ -4554,7 +4580,7 @@ function drawDemFootprints() {
 }
 function defaultSize(h0) {
   return { use_dis: true, dis: 0.15, use_fs: false, fs: 3, fs_auto: false, use_wl: false, wl: 30, period: 12.42, use_slp: false, slp: 15,
-           fl: "none", flarg: "", use_ch: false, ch: 0.5, angle: 60, min_el_ch: 100, max_el: "", max_el_ns: "", g: 0.2, bounds: "",
+           fl: "none", flarg: "", use_ch: false, ch: 0.5, angle: 60, min_el_ch: 100, max_el: "", max_el_ns: "", max_el_land: "", land_from: "", g: 0.2, bounds: "",
            dt: "", cr_max: 0.5, cr_min: "" };
 }
 function makeGlobe(n) {                       // the first nest covers the whole globe
@@ -4691,7 +4717,7 @@ function renderRoles() {
     const att = `<div class="row small">min <input type="number" class="fh" value="${L.fh ?? ""}" placeholder="h0" style="width:52px"> max <input type="number" class="fx" value="${L.fmax ?? ""}" placeholder="none" style="width:56px"> rate <input type="number" class="fr" value="${L.fr ?? 0.15}" step="0.01" style="width:46px"></div>`;
     const extra = L.role === "feature" ? att + `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also keep it as mesh edges (constraint)</label>`
       : L.role === "constraint" ? `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also refine toward it (attractor)</label>` + (L.both ? att : "")
-      : L.role === "weir" ? `<div class="row small">crest <input type="number" class="wc" value="${L.crest ?? 1}" step="0.1" style="width:48px"> m, width <input type="number" class="ww" value="${L.weirWidth ?? ""}" placeholder="h0/2" style="width:52px" title="Distance between the two faces"> m, spacing <input type="number" class="wsp" value="${L.weirSpacing ?? ""}" placeholder="h0" style="width:52px" title="Distance between the nodes along the faces"> m</div>` : "";
+      : L.role === "weir" ? `<div class="row small">crest <input type="number" class="wc" title="One height for the whole weir. For a surveyed crest: Improve mesh, Crests and heights from points" value="${L.crest ?? 1}" step="0.1" style="width:48px"> m, width <input type="number" class="ww" value="${L.weirWidth ?? ""}" placeholder="h0/2" style="width:52px" title="Distance between the two faces"> m, spacing <input type="number" class="wsp" value="${L.weirSpacing ?? ""}" placeholder="h0" style="width:52px" title="Distance between the nodes along the faces"> m</div>` : "";
     tr.innerHTML = `<td title="${escHtml(L.info.path || "")}">${escHtml(L.info.name)}<div class="small">${(L.info.vertices || 0).toLocaleString()} vertices${(L.role === "constraint" || (L.role === "feature" && L.both)) && S.nests.length > 1 ? " &middot; enforced in " + (constraintNestsOf(L.info.id).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}${L.role === "shoreline" && S.nests.length > 1 ? " &middot; used by " + (S.nests.map((n, k) => nestShorelines(n).includes(+L.info.id) && n.source !== "dem" ? k + 1 : 0).filter(Boolean).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}</div>${crsRes(L.info)}${extra}</td>
       <td><select>${Object.entries(ROLES).map(([r, lab]) => `<option value="${r}" ${r === L.role ? "selected" : ""}>${lab}</option>`).join("")}</select></td>`;
     tr.querySelector("select").onchange = (e) => setRole(L, e.target.value);
@@ -4706,7 +4732,7 @@ function renderRoles() {
 }
 function renderNests() {
   $("nestglobe").style.display = S.nests.length && S.nests[0].globe ? "none" : "";
-  const box = $("nestlist"); box.innerHTML = ""; renderSpacing(); renderTrans();
+  const box = $("nestlist"); box.innerHTML = ""; renderSpacing(); renderTrans(); renderSeeds();
   const outlines = inputLines().filter(L => L.role === "domain");
   const dems = demLayers();
   S.nests.forEach((n, k) => {
@@ -4721,7 +4747,9 @@ function renderNests() {
         ${n.globe ? `<label title="Nothing is meshed south of this latitude. The land of Antarctica covers it when the shoreline has it">southern limit (degrees)</label><input type="number" class="gs" value="${n.south ?? ""}" placeholder="-89" min="-89" max="-10" step="any">` : ""}
         <label>h0, smallest element (m)</label><input type="number" class="h0" value="${n.h0}" min="0.1" step="any">
         <label>shoreline from</label><select class="src"><option value="vector" ${n.source === "vector" ? "selected" : ""}>shoreline layers</option><option value="dem" ${n.source === "dem" ? "selected" : ""}>elevation contour</option></select>
-        <label class="lvl">${n.source === "dem" ? "contour level (m)" : "floodplain up to (m)"}</label><input type="number" class="lv" step="any" value="${n.source === "dem" ? n.level : n.floodplain}" placeholder="${n.source === "dem" ? "0" : "off"}">
+        ${n.source === "dem" ? "" : `<label title="Mesh the land that can flood as well. Up to an elevation: only ground that water can reach. Inside a boundary: a floodplain you have drawn already, as a closed area. Sizes go by the shoreline either way, not by the edge of the mesh on land">over land</label><select class="ov"><option value="">not meshed</option><option value="z" ${overLand(n) === "z" ? "selected" : ""}>up to an elevation</option>${floodLayers(n).map(L => `<option value="${L.info.id}" ${+n.flood === +L.info.id ? "selected" : ""}>inside ${escHtml(L.info.name)}</option>`).join("")}</select>`}
+        ${n.source === "dem" || overLand(n) === "z" ? `<label class="lvl">${n.source === "dem" ? "contour level (m)" : "floodplain up to (m)"}</label><input type="number" class="lv" step="any" value="${n.source === "dem" ? n.level : n.floodplain}" placeholder="0">` : ""}
+        ${overLand(n) ? `<label title="Larger elements than this are not used on land, so that what guides a flood is resolved. Also under Sizes">largest over land (m)</label><input type="number" class="ovh" step="any" min="0" value="${(n.size || {}).max_el_land ?? ""}" placeholder="as at sea">` : ""}
         <label title="Moving average over this many shoreline points (OceanMesh2D window). 0 or 1 turns it off. Off by default: smoothing moves the meshing boundary off the shoreline.">shoreline smoothing (points; 0 = off)</label><input type="number" class="win" value="${n.window}" min="0" max="25">
         ${n.source === "dem" ? "" : `<label title="Inlets, creeks and gaps between islands narrower than this many times h0 are left out: one element could not cross them, and they leave ragged edges and dead ends one element wide. Everywhere else the shoreline stays exactly where it is. 1 to 1.5 is a good choice for coarse nests; 0 keeps every inlet.">leave out water narrower than (&times; h0)</label><input type="number" class="nw" value="${n.narrow || 0}" min="0" max="10" step="0.1">`}
         <label>drop polygons under (km&sup2;)</label><input type="number" class="ma" value="${n.min_area}" placeholder="(4 h0)&sup2;" step="any">
@@ -4746,7 +4774,9 @@ function renderNests() {
     if (q(".gs")) q(".gs").onchange = (e) => { n.south = e.target.value; staleDomain(); };
     q(".h0").onchange = (e) => { n.h0 = +e.target.value; staleDomain(); };
     q(".src").onchange = (e) => { n.source = e.target.value; staleDomain(); renderNests(); };
-    q(".lv").onchange = (e) => { if (n.source === "dem") n.level = e.target.value === "" ? 0 : +e.target.value; else n.floodplain = e.target.value; staleDomain(); };
+    if (q(".lv")) q(".lv").onchange = (e) => { if (n.source === "dem") n.level = e.target.value === "" ? 0 : +e.target.value; else n.floodplain = e.target.value; staleDomain(); if (n.source !== "dem" && e.target.value === "") renderNests(); };
+    if (q(".ov")) q(".ov").onchange = (e) => { setOverLand(n, e.target.value); };
+    if (q(".ovh")) q(".ovh").onchange = (e) => { (n.size = n.size || defaultSize(n.h0)).max_el_land = e.target.value; staleDomain(); renderEfxForm(); };
     q(".win").onchange = (e) => { n.window = +e.target.value; staleDomain(); };
     if (q(".nw")) q(".nw").onchange = (e) => { n.narrow = Math.max(0, +e.target.value || 0); staleDomain(); };
     q(".ma").onchange = (e) => { n.min_area = e.target.value; staleDomain(); };
@@ -5461,11 +5491,12 @@ function snapshotInputs() {
   for (const n of S.nests) if (n.enabled) {
     if (n.outline !== "extent" && S.layerGL.has(+n.outline)) used.set(+n.outline, S.layerGL.get(+n.outline));
     for (const d of n.dems || []) if (S.layerGL.has(+d)) used.set(+d, S.layerGL.get(+d));
+    if (n.flood && S.layerGL.has(+n.flood)) used.set(+n.flood, S.layerGL.get(+n.flood));
   }
   const inputs = [...used.values()].map(L => ({ id: +L.info.id, name: L.info.name, kind: L.info.kind, role: L.info.kind === "raster" ? "dem" : L.role,
     params: inputParams(L), sig: inputSig(L), nests: L.info.kind === "raster" ? demNests(L) : undefined,
     outlineOf: S.nests.map((n, k) => String(n.outline) === String(L.info.id) ? k + 1 : 0).filter(Boolean) }));
-  const order = ["domain", "shoreline", "dem", "feature", "channel", "constraint", "weir"];
+  const order = ["domain", "shoreline", "dem", "feature", "channel", "constraint", "weir", "floodplain"];
   inputs.sort((a, b) => order.indexOf(a.role) - order.indexOf(b.role));
   return { inputs, nests: JSON.parse(JSON.stringify(S.nests)), nestsSig: nestSig(S.nests), stack: stackNow(),
            options: { invert: $("ninvert").checked } };
@@ -5529,7 +5560,7 @@ $("recipeback").onclick = () => {
   }
   const used = new Set(R.inputs.map(x => +x.id));          // layers added for later builds go back to not used
   for (const L of inputLines()) if (!used.has(+L.info.id) && ["feature", "channel", "constraint", "weir"].includes(L.role)) L.role = "ignore";
-  S.nests = JSON.parse(JSON.stringify(R.nests)).map(n => ({ ...n, outline: n.outline === "extent" || have(n.outline) ? n.outline : "extent", dems: (n.dems || []).filter(have), ...(n.shorelines ? { shorelines: n.shorelines.filter(have) } : {}), ...(n.constraints ? { constraints: n.constraints.filter(have) } : {}) }));
+  S.nests = JSON.parse(JSON.stringify(R.nests)).map(n => ({ ...n, outline: n.outline === "extent" || have(n.outline) ? n.outline : "extent", dems: (n.dems || []).filter(have), ...(n.shorelines ? { shorelines: n.shorelines.filter(have) } : {}), ...(n.constraints ? { constraints: n.constraints.filter(have) } : {}), ...(n.flood ? { flood: have(n.flood) ? n.flood : null } : {}) }));
   S.curNest = Math.min(S.curNest, Math.max(0, S.nests.length - 1));
   staleDomain(); renderNests(); afterLayersChanged(); renderEfxNestSelect && renderEfxNestSelect();
   const gone = R.inputs.filter(x => !have(x.id)).length;
@@ -5577,7 +5608,7 @@ function renderWeirs() {
   if (!W || !W.weirs.length || !S.build.domain) { box.innerHTML = ""; return; }
   $("hfweirs").innerHTML = `<span class="sw" style="background:#d91abf"></span> ${W.weirs.length} weir${W.weirs.length > 1 ? "s" : ""}, ${W.weirs.reduce((a, w) => a + w.pairs, 0).toLocaleString()} node pairs: both faces are always kept as mesh edges. To change one, edit its line (Edit points) and build the domain again.`;
   const issues = (i) => W.weir_issues.map((p, k) => [p, k]).filter(([p]) => p.weir === i);
-  box.innerHTML = `<div class="opts"><b>Weirs</b>` + W.weirs.map((w, i) => `<div class="weirrow" data-w="${i}"><a href="#" class="wgo">${escHtml(w.name)}</a> <span class="small">crest ${w.crest} m, width ${+w.width.toFixed(1)} m, ${w.pairs} node pairs ${+w.spacing.toFixed(1)} m apart, nest ${w.nest}</span>` +
+  box.innerHTML = `<div class="opts"><b>Weirs</b>` + W.weirs.map((w, i) => `<div class="weirrow" data-w="${i}"><a href="#" class="wgo">${escHtml(w.name)}</a> <span class="small">crest ${((S.meta.heights_kept || []).find(k => k.to === "weirs") || {}).name ? "from " + escHtml(S.meta.heights_kept.find(k => k.to === "weirs").name) + " where it has points, else " : ""}${w.crest} m, width ${+w.width.toFixed(1)} m, ${w.pairs} node pairs ${+w.spacing.toFixed(1)} m apart, nest ${w.nest}</span>` +
     issues(i).map(([p, k]) => `<div class="small ${p.severity === "error" ? "sev-error" : "sev-warning"}">&#9888; <a href="#" class="wat" data-k="${k}">${escHtml(p.message)}</a>${p.repair ? (S.weirFix && S.weirFix.k === k ? ` <button class="wapply">Cut it back as shown</button><button class="wcancel">Cancel</button>` : ` <button class="wfix" data-k="${k}" title="Show on the map how the weir would be cut back so that it is clear by one spacing">Suggested fix&hellip;</button>`) : ""}</div>`).join("") + `</div>`).join("") + `</div>`;
   const go = (pts) => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); const px = 0.3 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-7); fitTo([Math.min(...xs) - px, Math.min(...ys) - px, Math.max(...xs) + px, Math.max(...ys) + px]); };
   box.querySelectorAll(".wgo").forEach(a => a.onclick = (e) => { e.preventDefault(); go(W.weirs[+a.closest(".weirrow").dataset.w].line); });
@@ -5620,7 +5651,7 @@ const EFX_FIELDS = [
   ["Wavelength (wl)", "use_wl", [["elements per wavelength &#8597;", "wl", "text"], ["period (hours)", "period", 0.01]]],
   ["Slope (slp)", "use_slp", [["nodes per slope length &#8597;", "slp", "text"], ["filter first", "fl", "filter"], ["filter value", "flarg", "text"]]],
   ["Channels (ch)", "use_ch", [["ch (depth / h)", "ch", 0.05], ["bank angle (&deg;)", "angle", 1], ["smallest channel h (m)", "min_el_ch", 1]]],
-  ["Bounds and gradation", null, [["max_el, largest h (m) &#8597;", "max_el", "text"], ["max_el_ns, nearshore (m)", "max_el_ns", 1], ["gradation g &#8597;", "g", "text"], ["size bounds by elevation: min max zmin zmax; &hellip;", "bounds", "text"]]],
+  ["Bounds and gradation", null, [["max_el, largest h (m) &#8597;", "max_el", "text"], ["max_el_ns, nearshore (m)", "max_el_ns", 1], ["largest over land (m)", "max_el_land", 1], ["land starts at elevation (m; empty: the shoreline)", "land_from", 1], ["gradation g &#8597;", "g", "text"], ["size bounds by elevation: min max zmin zmax; &hellip;", "bounds", "text"]]],
   ["Courant number (dt)", null, [["time step dt (s, or auto)", "dt", "text"], ["largest Courant number", "cr_max", 0.05], ["smallest Courant number", "cr_min", 0.05]]],
 ];
 function renderEfxNestSelect() {
@@ -5720,13 +5751,13 @@ function buildRequest() {
   const lines = inputLines();
   const ids = (r) => lines.filter(L => L.role === r).map(L => L.info.id);
   return {
-    nests: S.nests.map(n => ({ name: n.name, outline: n.outline, globe: !!n.globe, south: n.globe ? n.south ?? "" : "", h0: n.h0, source: n.source, level: n.level, floodplain: n.source === "dem" ? "" : n.floodplain,
+    nests: S.nests.map(n => ({ name: n.name, outline: n.outline, globe: !!n.globe, south: n.globe ? n.south ?? "" : "", h0: n.h0, source: n.source, level: n.level, floodplain: n.source === "dem" ? "" : n.floodplain, flood: n.source !== "dem" && n.flood && S.layerGL.has(+n.flood) ? +n.flood : null,
       window: n.window, narrow: n.narrow || 0, min_area: n.min_area, dems: stackOrder(n.dems.filter(i => S.layerGL.has(i))), shorelines: n.source === "dem" ? [] : nestShorelines(n), constraints: nestConstraints(n),
       enabled: n.enabled, size: sizePayload(n.size, nestHasDem(n)), transition: transPayload(n) })),
     features: lines.filter(L => L.role === "feature" || (L.role === "constraint" && L.both)).map(L => ({ id: L.info.id, h: L.fh || null, rate: L.fr ?? 0.15, max: L.fmax || null })),
     channels: ids("channel"), constraints: lines.filter(L => L.role === "constraint" || (L.role === "feature" && L.both)).map(L => L.info.id),
     weirs: lines.filter(L => L.role === "weir").map(L => ({ id: L.info.id, crest: L.crest ?? 1, width: L.weirWidth || null, spacing: L.weirSpacing || null })),
-    invert: $("ninvert").checked, 
+    invert: $("ninvert").checked, seeds: S.seeds.slice(),
   };
 }
 // what a page reload needs to know which results are still those of the settings: sent with every build
@@ -6354,7 +6385,7 @@ async function startSample() {
     if (id === undefined) return;
     S.shapes[id] = { box: false, pts, bulge: new Array(pts.length).fill(0) };
     Object.assign(S.nests[S.nests.length - 1], { name: p.name, h0: p.h0, source: "vector", floodplain: p.floodplain,
-      size: { ...defaultSize(p.h0), use_dis: false, use_fs: true, fs: p.size.fs, use_wl: true, wl: p.size.wl, g: p.size.g, max_el: p.max_el, dt: "auto" } });
+      size: { ...defaultSize(p.h0), use_dis: false, use_fs: true, fs: p.size.fs, use_wl: true, wl: p.size.wl, g: p.size.g, max_el: p.max_el, max_el_land: p.max_el_land, dt: "auto" } });
   }
   S.nests.forEach(n => { n.constraints = [+line.id]; }); S.consSeen.add(+line.id);      // the waterline runs through both nests
   S.sample = { folder: r.folder, basemap, gen: formValues(["gclean", "geven", "walkautokeep", "walkbatchskip"]), layers: S.layerGL.size }; setFormValues({ gclean: false, geven: false }); S.genDir = r.folder; $("gname").value = "harbor";
@@ -6372,9 +6403,9 @@ const TOUR = [
   { title: "The data", stage: 1, open: "b-inputs", mark: "roles",
     text: () => `<p>This harbor is made up, so you can try anything. Four files are loaded: the <b>shoreline</b> (closed land polygons), the same shoreline as a <b>line</b> to keep in the mesh, a hurricane <b>levee</b> (pink) like those along the Gulf coast, and an <b>elevation model</b>.</p><p>Drag the map to move it and scroll to zoom.</p>` },
   { title: "Two nests", stage: 1, open: "b-nests", mark: "nestlist",
-    text: () => `<p>A nest is an area with its own resolution. The <b>coast</b> goes down to 200 m, and the <b>harbor</b> inside it to 50 m.</p><p>That smallest size is <b>h0</b> on each card. <b>Floodplain</b>, 5 m here, takes the mesh up the land to that contour, so that a surge can flood it.</p>` },
+    text: () => `<p>A nest is an area with its own resolution. The <b>coast</b> goes down to 150 m, and the <b>harbor</b> inside it to 50 m.</p><p>That smallest size is <b>h0</b> on each card. <b>Over land</b>, the mesh goes up to 5 m so that a surge can flood it, with elements of at most 150 m: finer than at sea, to follow what guides a flood.</p>` },
   { title: "Build the domain", stage: 1, open: "b-nests", mark: "bbuild", press: "Build domain", done: () => S.build.domain && S.built.domain,
-    text: () => `<p>This works out where the mesh goes: the water, and the land up to the 5 m contour. Look at the blue and orange afterwards: they reach past the shoreline.</p><p>The levee is a <b>weir</b>: a barrier too thin for elements, with a crest at 4.5 m. It is cut out of the domain and checked here.</p>` },
+    text: () => `<p>This works out where the mesh goes: the water, and the land up to 5 m that water can reach, as if filling a bathtub from the sea. A hollow in the hills north-east of the harbor is just as low, but nothing leads there: it stays out.</p><p>The levee is a <b>weir</b>: a barrier too thin for elements, with a crest at 4.5 m. It is cut out of the domain and checked here.</p>` },
   { title: "Decide the sizes", stage: 1, open: "b-efx", mark: "bedgefx", press: "Build size function", done: () => S.build.efx,
     text: () => `<p>How large should an element be at each place? Here: three across any channel or cape, 30 to a tidal wavelength, growing by at most 20% of the distance.</p><p>The smallest answer wins.</p>` },
   { title: "Keep the shoreline", stage: 1, open: "b-con", mark: "hfprev", press: "Build constraint sets", done: () => !!(S.hf && S.hf.sets && S.hf.sets.length), stay: true,
@@ -7051,7 +7082,7 @@ function fbPath() {
 function openBrowser({ kind, mode, title, okLabel, extra, name, dir, onOk }) {
   Object.assign(FB, { kind, mode, onOk });
   $("ftitle").textContent = title; $("fok").textContent = okLabel; $("fextra").innerHTML = extra || ""; $("fname").value = name || "";
-  $("ffilter").textContent = { mesh: "mesh files: .14 .grd .gr3 .2dm", project: "OceanMeshStudio projects: .om2c", vector: "shapefile .shp or GeoJSON .geojson", report: "debug reports: .zip", page: "pages: .html" }[kind] || "data: .shp .geojson .kml .wkt .txt .csv .tif .asc .nc";
+  $("ffilter").textContent = { mesh: "mesh files: .14 .grd .gr3 .2dm", project: "OceanMeshStudio projects: .om2c", vector: "shapefile .shp or GeoJSON .geojson", report: "debug reports: .zip", page: "pages: .html", points: "points: .xyz .txt .csv .dat .pts" }[kind] || "data: .shp .geojson .kml .wkt .txt .csv .tif .asc .nc";
   $("fdlg").style.display = "block";
   fbList(dir || lastDir(kind) || S.meta.start_dir);
   setTimeout(() => $("fname").focus(), 50);
@@ -7134,6 +7165,7 @@ async function dropFiles(files) {
   let n = 0;
   for (const o of r.open) {
     if (o.kind === "project") { await openProject(o.path); return; }           // a project brings its own data
+    if (o.kind === "points") { useHeightsFile(o.path); n++; continue; }
     if (o.kind === "mesh") await openMeshFile(o.path); else if (!(await addLayerPath(o.path, null, "auto"))) return;
     n++;
   }
@@ -7202,6 +7234,81 @@ async function savePicture(copy) {
 $("pjpicture").onclick = pictureDialog; $("picok").onclick = () => savePicture(false); $("piccopy").onclick = () => savePicture(true);
 $("picclose").onclick = $("piccancel").onclick = () => { $("picdlg").style.display = "none"; };
 $("picdlg").addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") $("picdlg").style.display = "none"; if (e.key === "Enter" && e.target.id === "pictitle") savePicture(false); });
+
+// ---------------------------------------------------------------- over land: an elevation or a drawn floodplain, and seeds for the flood
+S.seeds = [];                // [[x, y]] in map coordinates: where water gets in besides the open water
+const overLand = (n) => n.source === "dem" ? "" : n.flood && S.layerGL.has(+n.flood) ? String(n.flood) : n.floodplain !== "" && n.floodplain != null ? "z" : "";
+function floodLayers(n) { return inputLines().filter(L => ["floodplain", "ignore"].includes(L.role) || +n.flood === +L.info.id); }
+function setOverLand(n, v) {
+  n.flood = v && v !== "z" ? +v : null; n.floodplain = v === "z" ? (n.floodplain === "" || n.floodplain == null ? 5 : n.floodplain) : "";
+  if (n.flood) S.layerGL.get(n.flood).role = "floodplain";
+  if (v) { const z = n.size = n.size || defaultSize(n.h0); if (z.max_el_land === "" || z.max_el_land == null) z.max_el_land = Math.max(150, +n.h0 || 0); }      // finer than at sea, to begin with
+  staleDomain(); renderNests(); renderEfxForm(); renderRoles(); redraw();
+}
+function renderSeeds() {
+  const on = S.nests.some(n => overLand(n) === "z"); $("seedrow").style.display = on || S.seeds.length ? "" : "none"; $("seedclear").style.display = S.seeds.length ? "" : "none";
+  $("seedinfo").textContent = S.seeds.length ? `${S.seeds.length} seed${S.seeds.length === 1 ? "" : "s"} besides the open water` : "Low ground is meshed only where water can reach it from the open water.";
+}
+function seedMode(on) { S.seedPick = on; $("seedpick").classList.toggle("on", on); mapEl.style.cursor = on ? "crosshair" : "default"; const h = $("drawhint"); h.style.display = on ? "block" : "none";
+  if (on) h.innerHTML = "<b>Seeds for the flood</b> &middot; click low ground that water gets to &middot; click a seed to remove it &middot; Esc stops"; redraw(); }
+function seedClick(m) { const k = S.seeds.findIndex(s => { const a = toScreen(s[0], s[1]), b = toScreen(m[0], m[1]); return Math.hypot(a[0] - b[0], a[1] - b[1]) < 11; }); if (k >= 0) S.seeds.splice(k, 1); else S.seeds.push([m[0], m[1]]); staleDomain(); renderSeeds(); redraw(); }
+function drawSeeds() { if (S.stage !== 1 || !S.seeds.length) return; ov.save(); for (const s of S.seeds) { const [x, y] = toScreen(s[0], s[1]); ov.beginPath(); ov.moveTo(x, y - 9); ov.bezierCurveTo(x + 7, y - 1, x + 6, y + 7, x, y + 7); ov.bezierCurveTo(x - 6, y + 7, x - 7, y - 1, x, y - 9); ov.fillStyle = "#1c7ed6"; ov.fill(); ov.lineWidth = 2; ov.strokeStyle = "#fff"; ov.stroke(); } ov.restore(); }
+$("seedpick").onclick = () => { if (!S.seedPick) { stopBcPick(); stopBcDelete(); if (S.measure) setMeasure(false); S.drawing = null; setDrawButtons(); } seedMode(!S.seedPick); };
+$("seedclear").onclick = () => { S.seeds = []; staleDomain(); renderSeeds(); redraw(); };
+
+// ---------------------------------------------------------------- crests and node heights from surveyed points (.xyz)
+S.xyz = null;                // what "Look first" found: points, places and the height each would take
+function heightsRequest() {
+  const area = $("xyzarea").checked; if (area && !S.sel) { toast("Draw an area first (Select an area).", "err"); return null; }
+  if (!$("xyzpath").value.trim()) { toast("Choose the file with the points first.", "err"); return null; }
+  if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return null; }
+  const w = $("xyzto").value === "weirs";
+  return { path: $("xyzpath").value.trim(), to: $("xyzto").value, crs: $("xyzcrs").value.trim(), within: $("xyzwithin").value, take: $("xyztake").value, units: $("xyzunits").value, down: !!$("xyzdown").value, add: $("xyzadd").value,
+    clear: w && $("xyzclear").checked ? $("xyzclearby").value : null, region: area ? S.sel : null, keep: $("xyzkeep").checked && !area };
+}
+async function askHeights(dry) {
+  const q = heightsRequest(); if (!q) return null;
+  busy(true, dry ? "Reading the points..." : "Setting the heights...");
+  let r; try { r = await post("/api/heights", { ...q, dry }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  $("xyzout").innerHTML = r.ok ? `${dry ? "Would set: " : `<b style="color:var(--ok)">&#10003;</b> `}${escHtml(r.message)}${r.low && r.set ? `<div class="sev-warning">A model such as ADCIRC expects a crest above the ground on both sides.</div>` : ""}` : `<span class="sev-error">${escHtml(r.message)}</span>`;
+  if (!r.ok) toast(r.message, "err");
+  return r;
+}
+async function lookHeights() {
+  const r = await askHeights(true); S.xyz = r && r.ok ? { ...r, version: S.meta.version } : null; $("xyzhide").style.display = S.xyz ? "" : "none";
+  if (S.xyz) { const P = r.places.filter((p, i) => r.values[i] !== null); if (P.length) { const x = P.map(p => p[0]), y = P.map(p => p[1]), a = Math.min(...x), b = Math.max(...x), c = Math.min(...y), d = Math.max(...y), h = Math.max(b - a, d - c, 1e-9) * 0.12; fitTo([a - h, c - h, b + h, d + h]); } }
+  redrawOverlay();
+}
+async function setHeights() {
+  const r = await askHeights(false); if (!r || !r.ok) return;
+  logLine(r.message); toast(r.message, "ok");
+  if (r.layers) { S.bcEdited = true; await afterBcEdit(r); S.meta = await (await fetch("/api/meta")).json(); updateMeta(); }
+  else { S.meta = await (await fetch("/api/meta")).json(); updateMeta(); await Promise.all([loadAllChunks(null, false), loadIssues(r.changed_categories), updateIsland()]); if (S.field === "depth") await setRangeDefault(); }
+  if (S.xyz) S.xyz.version = S.meta.version;
+  renderHeightsKept(); redrawOverlay();
+}
+function renderHeightsKept() {
+  const K = (S.meta && S.meta.heights_kept) || []; $("xyzstate").textContent = K.length ? `${K.length} kept` : "";
+  $("xyzkept").innerHTML = K.map(k => `<div class="row">Set again each time: ${escHtml(k.what)} from ${escHtml(k.name)} <button class="ic" data-to="${k.to}" title="Do not set them again; the mesh keeps what it has" aria-label="Do not set ${escHtml(k.what)} again">&#10005;</button></div>`).join("");
+  for (const b of $("xyzkept").querySelectorAll("button")) b.onclick = async () => { const r = await post("/api/heights/forget", { to: b.dataset.to }); S.meta.heights_kept = r.kept; renderHeightsKept(); };
+}
+function drawHeights() {       // the points as small dots; each place in the colour of what it takes, a ring where it takes none
+  const r = S.xyz; if (!r || S.stage !== 2) return; ov.save();
+  const inside = ([x, y]) => x > -6 && y > -6 && x < S.W + 6 && y < S.H + 6;
+  ov.fillStyle = "rgba(20,20,20,.75)"; for (const p of r.points) { const q = toScreen(p[0], p[1]); if (inside(q)) ov.fillRect(q[0] - 1.2, q[1] - 1.2, 2.4, 2.4); }
+  const labels = []; let last = null;
+  r.places.forEach((p, i) => { const q = toScreen(p[0], p[1]); if (!inside(q)) return; const v = r.values[i];
+    ov.beginPath(); ov.arc(q[0], q[1], v === null ? 4 : 4.5, 0, 7); if (v === null) { ov.lineWidth = 2; ov.strokeStyle = "#c62828"; ov.stroke(); return; }
+    ov.fillStyle = "#1f7a3d"; ov.fill(); ov.lineWidth = 1.5; ov.strokeStyle = "#fff"; ov.stroke();
+    if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 74) { labels.push([q, v]); last = q; } });
+  ov.font = "bold 12px Arial"; ov.textAlign = "center"; ov.textBaseline = "middle"; ov.lineJoin = "round";
+  for (const [q, v] of labels) { const t = v.toFixed(2) + " m"; ov.lineWidth = 4; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.strokeText(t, q[0], q[1] - 14); ov.fillStyle = "#14532d"; ov.fillText(t, q[0], q[1] - 14); }
+  ov.restore();
+}
+function useHeightsFile(path) { $("xyzpath").value = path; setStage(2); openSection("i-xyz"); }
+$("xyzpick").onclick = () => openBrowser({ kind: "points", mode: "open", title: "Choose the points", okLabel: "Choose", extra: `<div class="small">Text with x, y and height on every line. A header line and further columns are skipped.</div>`, onOk: async (p) => { $("xyzpath").value = p; $("xyzout").innerHTML = ""; } });
+$("xyzlook").onclick = lookHeights; $("xyzrun").onclick = setHeights; $("xyzhide").onclick = () => { S.xyz = null; $("xyzhide").style.display = "none"; redrawOverlay(); };
+$("xyzto").onchange = () => { $("xyzclearrow").style.display = $("xyzto").value === "weirs" ? "" : "none"; };
 
 // ---------------------------------------------------------------- can the mesh be relied on: channels, time step, report
 S.flow = null;               // the last check of the channels: the server's answer
@@ -7317,7 +7424,7 @@ async function saveReport(path) {
   toast(r.message, r.ok ? "ok" : "err"); logLine(r.message);
   $("qrdone").innerHTML = r.ok ? `<b style="color:var(--ok)">&#10003;</b> ${escHtml(r.message)}. <a href="/report" target="_blank" rel="noopener">Open it</a>` : `<span class="sev-error">${escHtml(r.message)}</span>`;
 }
-$("pjreport").onclick = reportDialog; $("qrclose").onclick = $("qrcancel").onclick = () => { $("qrdlg").style.display = "none"; };
+$("pjreport").onclick = $("qropen").onclick = reportDialog; $("qrclose").onclick = $("qrcancel").onclick = () => { $("qrdlg").style.display = "none"; };
 $("qrdlg").addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") $("qrdlg").style.display = "none"; });
 $("qrok").onclick = () => openBrowser({ kind: "page", mode: "save", title: "Save the quality report", okLabel: "Save", name: ($("qrtitle").value || "mesh").replace(/[<>:"\/\\|?*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) + " report.html",
   extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label>`, onOk: saveReport });
@@ -7442,7 +7549,7 @@ function projectPayload() {
     ui_layers: ui,
     state: { build_request: S.nests.length ? { ...buildRequest(), generate: generationRequest() } : null,      // what `oceanmeshstudio build` builds
              nest_plan: S.nestPlan.map(st => ({ path: st.path, name: st.name, settings: st.settings })), nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest, dem_order: demLayers().map(L => +L.info.id), dem_off: [...S.demOff],
-             built: { domain: !!S.build.domain, efx: !!S.build.efx },
+             seeds: S.seeds, built: { domain: !!S.build.domain, efx: !!S.build.efx },
              forms: { build: formValues(FORM_IDS.build), improve: formValues(FORM_IDS.improve), display: formValues(FORM_IDS.display) },
              bc_type: S.bcType, views: S.views, view: { cx: S.cx, cy: S.cy, zoom: S.zoom, projection: S.projChoice || "auto", basemap: S.basemap, stage: S.stage, field: S.field, fill_off: !!S.fillOff },
              mesh_save: S.save, recipe: S.recipe || null, shapes: Object.fromEntries(Object.keys(S.shapes).filter(shapeOf).map(k => [k, { ...S.shapes[k], geom: undefined }])), locked: [...S.locked] },
@@ -7487,7 +7594,8 @@ async function openProject(path, recover) {            // recover: the id of a c
       const L = await installLayer(info);
       for (const k of ["both", "fh", "fr", "fmax", "crest", "weirWidth", "weirSpacing", "width", "visible", "alpha", "colour"]) if (l.ui[k] !== undefined && l.ui[k] !== null) L[k] = l.ui[k];
     }
-    S.nests = (st.nests || []).map(n => ({ ...n, outline: map(n.outline) ?? "extent", dems: (n.dems || []).map(map).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(map).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.constraints ? { constraints: n.constraints.map(map).filter(v => v !== null && v !== "extent").map(Number) } : {}) }));
+    S.nests = (st.nests || []).map(n => ({ ...n, outline: map(n.outline) ?? "extent", dems: (n.dems || []).map(map).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(map).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.constraints ? { constraints: n.constraints.map(map).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.flood ? { flood: +map(n.flood) || null } : {}) }));
+    S.seeds = Array.isArray(st.seeds) ? st.seeds : [];
     S.nestPlan = []; S.nestZone = null; S.nestPreview = null; S.nestActive = null;
     if (st.nest_plan && st.nest_plan.length && S.meta.has_mesh) for (const n of st.nest_plan) { const x = await addNestMesh(n.path); if (x) { x.settings = { ...NEST_DEFAULTS, ...(n.settings || {}) }; } }
     renderNestPlan();
@@ -7507,7 +7615,7 @@ async function openProject(path, recover) {            // recover: the id of a c
     S.recipe = null; S.recipeOnly = false; keepRecipe();
     if (st.recipe && S.meta.has_mesh) {          // the inputs the mesh was made from, with this session's layer ids
       const R = st.recipe, mp = (id) => map(id);
-      const nests = (R.nests || []).map(n => ({ ...n, outline: mp(n.outline) ?? "extent", dems: (n.dems || []).map(mp).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.constraints ? { constraints: n.constraints.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}) }));
+      const nests = (R.nests || []).map(n => ({ ...n, outline: mp(n.outline) ?? "extent", dems: (n.dems || []).map(mp).filter(v => v !== null && v !== "extent"), ...(n.shorelines ? { shorelines: n.shorelines.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.constraints ? { constraints: n.constraints.map(mp).filter(v => v !== null && v !== "extent").map(Number) } : {}), ...(n.flood ? { flood: +mp(n.flood) || null } : {}) }));
       const inputs = (R.inputs || []).map(x => { const id = mp(x.id); return { ...x, id: id === null || id === "extent" ? -1 - Math.abs(+x.id) : +id }; });
       const stack = R.stack === undefined ? undefined : R.stack.map(mp).filter(v => v !== null && v !== "extent").map(Number);
       oldBlend(nests, (st.forms || {}).build);
@@ -7575,7 +7683,7 @@ async function clearMesh(everything, sure) {
   dropGenerated(["bc"]); S.recipe = null; S.recipeOnly = false; keepRecipe();
   if (everything) {
     dropGenerated(["prepared", "region", "edgefx"]); for (const id of [...S.layerGL.keys()]) dropLayer(id);
-    S.built = { domain: null, efx: null, con: null }; S.nests = []; S.curNest = 0; S.build.domain = false; S.build.efx = false; S.hf = null; S.smoothPreview = null; S.shapes = {}; S.shapePrev = {}; S.locked = new Set(); S.shape = null; renderShapeCard();
+    S.built = { domain: null, efx: null, con: null }; S.nests = []; S.seeds = []; S.curNest = 0; S.build.domain = false; S.build.efx = false; S.hf = null; S.smoothPreview = null; S.shapes = {}; S.shapePrev = {}; S.locked = new Set(); S.shape = null; renderShapeCard();
     ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
     S.project = null; S.views = []; showProjectName(); renderNests();
   }
@@ -7668,7 +7776,7 @@ function fitAll() {
 }
 function markUnsaved() {
   if (S.sec && S.sec.r && S.sec.asked !== S.meta.version) loadSection();      // the mesh changed under the transect
-  trustStale();
+  trustStale(); renderHeightsKept();
   const on = !!(S.meta && S.meta.has_mesh && (S.meta.can_undo || S.recovered) && S.savedVersion !== S.meta.version);
   $("unsaved").classList.toggle("on", on);
   $("tbsave").title = on ? "Save (Ctrl+S): there are unsaved changes" : "Save (Ctrl+S): to the file last saved, or choose one";

@@ -182,6 +182,8 @@ def size_words(z):
         out.append(f"channels: depth / size of {z['ch']}, {z.get('min_el_ch') or 100} m or more")
     if on("max_el"):
         out.append(f"at most {z['max_el']} m")
+    if on("max_el_land"):
+        out.append(f"over land at most {z['max_el_land']} m" + (f", from {z['land_from']} m up" if z.get("land_from") not in (None, "") else ""))
     if on("max_el_ns"):
         out.append(f"near the shore at most {z['max_el_ns']} m")
     if on("g"):
@@ -197,7 +199,7 @@ def _settings(made):
     """Tables of what a mesh was made with, as recorded when it was generated."""
     L = {str(k): v for k, v in (made.get("layers") or {}).items()}
     name = lambda ids: ", ".join(L.get(str(i), {}).get("name", f"layer {i}") for i in ids or []) or "–"
-    rows = [(k + 1, n.get("name") or f"nest {k + 1}", metres(float(n.get("h0") or 1000)), "–" if n.get("floodplain") in (None, "") else f"{n['floodplain']} m", size_words(n.get("size") or {}))
+    rows = [(k + 1, n.get("name") or f"nest {k + 1}", metres(float(n.get("h0") or 1000)), "inside " + name([n["flood"]]) if n.get("flood") not in (None, "") else "–" if n.get("floodplain") in (None, "") else f"{n['floodplain']} m, where water reaches", size_words(n.get("size") or {}))
             for k, n in enumerate(made.get("nests") or [])]
     out = "<h3>Nests</h3>" + _table(["", "Nest", "Smallest size", "Over land up to", "Sizes"], rows)
     if L:

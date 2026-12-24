@@ -591,3 +591,15 @@ def test_everyday_additions(tmp_path, monkeypatch):
 def test_channels_time_step_and_report(tmp_path):
     from oceanmeshstudio.gui.server import State
     run_part("trust", State(None, None), {"CSV": str(tmp_path / "c.csv"), "REPORT": str(tmp_path / "r.html")})
+
+
+def test_heights_from_points(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from tests.test_heights import survey
+    survey(tmp_path / "crest.xyz", 5.1, 0.7)
+    run_part("heights", State(None, None), {"XYZ": str(tmp_path / "crest.xyz")})
+
+
+def test_over_land():
+    from oceanmeshstudio.gui.server import State
+    run_part("floodplain", State(None, None))

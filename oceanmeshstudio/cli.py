@@ -188,6 +188,14 @@ def _main(argv=None):
     p.add_argument("--line", required=True, help='the points of the line in the mesh\'s coordinates, in quotes: "-60.02,35.01 -59.98,35.01"')
     p.add_argument("--dem", action="append", default=[], help="elevation model (more than one: later ones win)")
     p.add_argument("--level", type=float, default=0.0, help="water level for the flow area, metres"); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("heights", help="give weir crests, or nodes along a ridge, the heights of surveyed points (an xyz file)")
+    p.add_argument("mesh"); p.add_argument("points", help="x, y and height on every line (.xyz, .txt, .csv)"); p.add_argument("out", help="mesh file to write")
+    p.add_argument("--to", choices=["weirs", "lines", "nodes"], default="weirs", help="weir crests (default), nodes on kept lines, or every node near the points")
+    p.add_argument("--within", type=float, default=30.0, help="farthest from the line of the points, metres"); p.add_argument("--take", choices=["at", "mean", "highest", "lowest"], default="at", help="the height at each node, or of its stretch")
+    p.add_argument("--crs", help="the points' coordinate system, e.g. EPSG:26915 (default longitude and latitude)"); p.add_argument("--units", choices=["m", "ft", "usft"], default="m", help="metres, feet, US survey feet")
+    p.add_argument("--down", action="store_true", help="the values are depths"); p.add_argument("--add", type=float, default=0.0, help="metres to add, such as a change of datum")
+    p.add_argument("--clear", type=float, help="hold crests at least this far above the ground, metres"); p.add_argument("--gap", type=float, help="do not join points farther apart than this, metres")
+    p.add_argument("--dry", action="store_true", help="only say what it would do"); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("conveyance", help="cross-sections of the channels: how much of their flow the mesh keeps, against an elevation model")
     p.add_argument("mesh"); p.add_argument("out", nargs="?", help="table (.csv) or lines (.geojson, .shp) to write")
     p.add_argument("--dem", action="append", required=True, help="elevation model (more than one: later ones win)")
@@ -242,6 +250,18 @@ def _main(argv=None):
         print(f"flow area below {a.level:g} m: mesh {T.area_mesh:,.0f} m2" + (f", elevation model {T.area_model:,.0f} m2" if a.dem else "")
               + (f" ({T.change:+.1f}%)" if T.change is not None and a.dem else "") + (f"; {T.area_outside:,.0f} m2 of the model's lie outside the mesh" if T.area_outside else ""))
         print(f"wrote {a.out}")
+        return 0
+    if a.cmd == "heights":
+        from .heights import read_xyz, set_heights
+        try:
+            r = set_heights(read_mesh(a.mesh).oriented(), read_xyz(a.points), a.to, crs=a.crs, within=a.within, take=a.take, gap=a.gap, units=a.units, down=a.down, add=a.add, clear=a.clear, dry=a.dry)
+            print(r.info["message"])
+            if not a.dry:
+                write_mesh(a.out, r.mesh, overwrite=a.overwrite, constraints=True)
+                print(f"wrote {a.out}")
+        except (OSError, ValueError) as e:
+            print(f"not set: {e}", file=sys.stderr)
+            return 1
         return 0
     if a.cmd == "conveyance":
         from . import conveyance as CV

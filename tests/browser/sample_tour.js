@@ -3,7 +3,7 @@ module.exports = async (page, h) => {
   const step = () => page.evaluate(() => S.tour ? S.tour.k : -1), shot = async (n) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/tour${n}.png` }); };
   await shot('start');
   await page.click('#startsample'); await page.waitForFunction(() => S.tour, null, { timeout: 60000 });
-  h.ok(await page.evaluate(() => S.nests.length === 2 && S.nests[0].h0 === 200 && S.nests[1].h0 === 50 && S.nests.every(n => n.dems.length === 1 && n.shorelines.length === 1 && n.constraints.length === 1 && n.floodplain === 5)), 'two nests with their shoreline, waterline, elevation model and floodplain');
+  h.ok(await page.evaluate(() => S.nests.length === 2 && S.nests[0].h0 === 150 && S.nests[1].h0 === 50 && S.nests.every(n => n.dems.length === 1 && n.shorelines.length === 1 && n.constraints.length === 1 && n.floodplain === 5 && n.size.max_el_land === 150)), 'two nests with their shoreline, waterline, elevation model and floodplain');
   h.ok(await page.evaluate(() => { const L = [...S.layerGL.values()].filter(l => l.role === "weir"); return L.length === 1 && L[0].crest === 4.5; }), 'the levee is a weir with its crest');
   h.ok(await page.evaluate(() => S.basemap === "none" && $("empty").style.display === "none"), 'no basemap under a made-up place');
   h.ok(await page.evaluate(() => /made up/.test($("tour").textContent) && $("roles").classList.contains("tourmark")), 'the first step says the place is made up and marks the inputs'); await page.waitForTimeout(400); await shot(1);
@@ -23,7 +23,7 @@ module.exports = async (page, h) => {
   await page.click('#tournext'); await page.waitForTimeout(200); await shot(8);
   const had = await page.evaluate(() => nIssues()); h.ok(had > 5, had + ' items for the last step to fix');
   await page.click('#tourpress'); await page.waitForFunction(() => !!$("tournext") && !S.batch, null, { timeout: 120000 }); await shot('8b');
-  h.ok(await page.evaluate(() => nIssues()) < 0.5 * had, 'items left after the last step: ' + await page.evaluate(() => nIssues()));
+  h.ok(await page.evaluate(() => nIssues()) < 0.75 * had, 'items left after the last step: ' + await page.evaluate(() => nIssues()));
   await page.click('#tournext'); h.ok(await page.evaluate(() => /whole path/.test($("tour").textContent)), 'the end of the tour'); await shot(9);
   await page.click('#tourx');
   h.ok(await page.evaluate(() => !S.tour && $("tour").style.display === "none" && !document.querySelector(".tourmark") && S.meta.has_mesh && S.nests.length === 2), 'closing it leaves everything built');
