@@ -197,6 +197,12 @@ def _courant_field(mesh, p):
     return courant_number(mesh, p.get("dt", 1.0), p.get("velocity", "om2d"))[mesh.tri].max(axis=1)
 
 
+def _timestep_field(mesh, p):
+    """The largest time step at which every corner of an element keeps the Courant number at p["cr"] or below, seconds."""
+    with np.errstate(divide="ignore"):
+        return p.get("cr", 0.5) / courant_number(mesh, 1.0, p.get("velocity", "om2d"))[mesh.tri].max(axis=1)
+
+
 ELEMENT_FIELDS = {
     "quality": ("Element quality (1 = equilateral)", lambda m, p: element_quality(m)),
     "min_angle": ("Minimum angle (degrees)", lambda m, p: element_angles(m).min(axis=1)),
@@ -206,6 +212,7 @@ ELEMENT_FIELDS = {
     "size": ("Element size (equivalent edge, metres)", lambda m, p: element_size(m)),
     "depth": ("Depth (metres, positive down)", lambda m, p: (m.depth[m.tri].mean(axis=1) if m.depth is not None else np.zeros(m.n_elems))),
     "courant": ("Courant number", _courant_field),
+    "timestep": ("Largest time step (seconds)", _timestep_field),
     "slope": ("Depth slope (metres per metre)", lambda m, p: depth_slope(m)),
 }
 
