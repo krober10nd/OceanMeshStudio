@@ -168,6 +168,23 @@ setting, the view, and the mesh, written next to the project as *name*_mesh.14 w
 strings, and its nodal attributes as *name*_mesh.13 (with each attribute's units and any default you set). *Open project* restores all of it, rebuilds the domain and size function if they had been built, and
 lists any file it cannot find. Ctrl+Alt+S saves the project again.
 
+**Autosave, and restoring unsaved work.** While there is work that is not saved, a copy of it is kept every 3 minutes (*File &rsaquo; Autosave*: every 1, 3,
+5 or 10 minutes, or off; the menu shows the time of the last one). If the viewer ends without the work being saved (the terminal closed, the computer
+restarted, the program crashed), the next start shows what was kept and when, with **Restore**, **Discard** and **Not now**. *File &rsaquo; Restore unsaved
+work&hellip;* shows it again.
+- **What is kept:** the mesh with its depths, attributes, boundaries, weirs, constraint edges and discharge, every number exactly; the nests, sizes and other settings; lines drawn
+  on the map and edits of shorelines that were not saved. Data files stay where they are and are found again by their path.
+- **What counts as unsaved:** nests, drawn or edited lines, constraint sets, nodal attributes, discharge, or a mesh, that differ from what you last opened or saved. Looking
+  at a mesh, adding a data layer or changing colours is not work, nor is the sample harbor until you add something to it. Saving the mesh saves only the mesh: for the nests, save the project.
+- **When it goes away:** when everything is saved, or when you start over or open something else. The five newest copies of ended viewers are kept.
+- **It does not get in the way.** It waits while something runs, and a mesh of 5 million nodes is held for less than a tenth of a second (then written while you work, about 250 MB).
+  If the disk is full you are told once, and the copy before stays whole.
+- **After Restore** nothing of yours has been written over. *Save project* writes to the project's own file again, if it had one.
+- **If the viewer will not start:** `oceanmeshstudio recover` lists the copies, and `oceanmeshstudio recover 1 mesh.14` writes the mesh of the newest to a file.
+
+It is no replacement for saving: the copies are in the cache folder (`~/.cache/oceanmeshstudio/recovery`), not beside your work, and hold at most the last few minutes.
+Reloading the page while the viewer runs is another matter: the mesh and layers are still there, with the settings of the last build.
+
 **Running generation.** Before you press *Generate mesh*, step 5 shows the expected number of nodes and the time it can take
 at most on this computer. The time comes from the last runs here (kept in the cache folder), or from a trial of about a
 second until there has been one; it is usually shorter, because generation ends when the quality target is reached. While it
@@ -615,6 +632,7 @@ oceanmeshstudio patch    fort.14 out.14 --polygon area.csv --mode fill|remesh|bo
 oceanmeshstudio renumber fort.14 out.14
 oceanmeshstudio project  fort.14 out.14 --to EPSG:5070 [--from "utm 18N"]
 oceanmeshstudio fastcopy dem.tif          # a fast copy of a slow GeoTIFF in the cache, used from then on
+oceanmeshstudio recover [1 mesh.14]       # list the copies of unsaved work; write the mesh of the newest
 oceanmeshstudio report [--note "what I was doing"] [--out report.zip]    # a debug report from the recent sessions
 oceanmeshstudio sample [folder]           # the sample harbor's shoreline and elevation model
 oceanmeshstudio list

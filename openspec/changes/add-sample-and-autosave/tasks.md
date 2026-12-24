@@ -6,9 +6,9 @@
 - [x] Card, pointer, steps that go on by themselves; end, back, close
 - [x] Browser check from the start dialog to a finished mesh; guide text and picture
 ## Part C: autosave
-- [ ] `recovery.py`: exact mesh files, session folders, lock, prune, list, discard
-- [ ] Server: project document in one place; `gui/autosave.py`; routes
-- [ ] Page: timer, setting, status, restore dialog, *Restore unsaved work* in File; command line `recover`
-- [ ] Tests (library, `State`, a killed viewer), browser check `autosave.js`; guide text
+- [x] `recovery.py`: exact mesh files, session folders, lock, prune, list, discard
+- [x] Server: project document in one place; `gui/autosave.py`; routes
+- [x] Page: timer, setting, status, restore dialog, *Restore unsaved work* in File; command line `recover`
+- [x] Tests (library, `State`, a killed viewer), browser check `autosave.js`; guide text
 ## After
 - [ ] Fold into the specifications and archive when merged

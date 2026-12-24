@@ -11,8 +11,8 @@
 - **Generation's two finishing touches are off for it**, so that the walkthrough, the last step, has something to fix (37 items, all mended).
 
 ## Autosave
-- **What is kept** is a project file plus arrays. The mesh and hand-edited lines go into `.npz` files (exact, and about 50 times faster to
-  write than fort.14); layers from files are kept by path, as in projects. Restoring is opening a project.
+- **What is kept** is a project file plus arrays. The mesh and hand-edited lines go into `.npz` files: exact, and quick (5.3 million
+  nodes: 0.07 s under the lock and 0.1 s to write, against 3.1 s for fort.14; measured on 2 cores); layers from files are kept by path, as in projects. Restoring is opening a project.
 - **The mesh's tables are copied under the state lock and written after it is released**, because large meshes are edited in place.
 - **It never makes anyone wait**: when the state is busy the autosave is skipped and tried again soon.
 - **Unsaved work** is decided from the content (nests, drawn or edited lines, constraint sets, nodal attributes, discharge, the mesh), not from

@@ -333,6 +333,9 @@
         <button id="pjopen">Open project&hellip; <span class="kbd">Ctrl+O</span></button>
         <button id="pjsave">Save project <span class="kbd">Ctrl+Alt+S</span></button>
         <button id="pjsaveas">Save project as&hellip;</button>
+        <button id="pjrecover" title="Copies of unsaved work from viewers that ended without saving it">Restore unsaved work&hellip;</button>
+        <div class="row small" style="padding:2px 8px;margin:0;gap:4px" title="A copy of unsaved work in the cache folder, for when the program ends unexpectedly. It is no replacement for saving"><label for="autoevery">Autosave</label>
+          <select id="autoevery"><option value="1">every minute</option><option value="3" selected>every 3 minutes</option><option value="5">every 5 minutes</option><option value="10">every 10 minutes</option><option value="0">off</option></select><span id="autoat"></span></div>
         <div class="msep"></div>
         <button id="pjdomains">Save domains (nest outlines, meshing boundary)&hellip;</button>
         <div class="msep"></div>
@@ -779,6 +782,12 @@
   <div class="small" id="exnyn" style="display:none;margin-left:20px">Example 3 meshes the inset with the PostSandyNCEI 1/9 arc-second elevation model and shoreline, which are not included;
     with SRTM15+ (about 450 m cells) and GSHHS it will mesh, but the 30 m detail is not in the data.</div>
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="excancel">Cancel</button><button id="exok" class="primary">Set up the region</button></div>
+</div></div>
+<div id="recdlg" class="modal"><div class="mbox" style="width:560px">
+  <div class="mh"><b>Unsaved work was found</b><button class="ic" id="recclose">&#10005;</button></div>
+  <div class="small" id="rechint">The viewer ended before this was saved. Restoring it brings back the mesh, the nests, the sizes and the layers. Your own files are not changed.</div>
+  <div id="reclist"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:8px"><button id="reclater" title="The copies stay: File, Restore unsaved work">Not now</button></div>
 </div></div>
 <div id="coredlg" class="modal"><div class="mbox" style="width:460px">
   <div class="mh"><b>Processor cores</b><button class="ic" id="coreclose">&#10005;</button></div>
@@ -5550,6 +5559,7 @@ async function pollJob() {
   if (S.builtInputs) S.recipe = { ...S.builtInputs, sig: S.genSig, when: new Date().toISOString(), nodes: S.meta.nodes, elements: S.meta.elements, version: S.meta.version }; keepRecipe();
   S.recipeOnly = false;
   if (res.saved) { S.save = { path: res.path, renumber: true, format: null, constraints: true }; S.savedVersion = S.meta.version; rememberDir("mesh", res.path.replace(/[\\/][^\\/]*$/, "")); markUnsaved(); }
+  if (res.saved) autosave({ mark: "mesh" });
   await loadBcLayers();
   focusBuildStep("mesh");
   $("st4").classList.add("done"); $("st4s").textContent = `${S.meta.nodes.toLocaleString()} nodes`;
@@ -6793,7 +6803,7 @@ $("openmesh").onclick = () => openBrowser({ kind: "mesh", mode: "open", title: "
     let r; try { r = await post("/api/open", { path: p }); } catch (e) { r = { ok: false, message: String(e) }; }
     if (!r.ok) { busy(false); toast("Could not open the mesh: " + r.message, "err"); return; }
     S.recipe = null; S.recipeOnly = false; keepRecipe();
-    await reloadMesh(true); S.save = null; S.savedVersion = S.meta.version; markUnsaved(); renderLayerList();
+    await reloadMesh(true); S.save = null; S.savedVersion = S.meta.version; markUnsaved(); renderLayerList(); autosave({ mark: "mesh" });
     busy(false); logLine(r.message); toast(r.message, "ok"); setStage(2);
   } });
 // ---------------------------------------------------------------- shortcuts
@@ -6905,7 +6915,7 @@ async function saveProjectTo(path, overwrite) {
   let r; try { r = await post("/api/project/save", { path, overwrite, include_mesh: includeMesh, ...projectPayload() }); }
   catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
   logLine(r.message); toast(r.message, r.ok ? "ok" : "err");
-  if (r.ok) { S.project = r.path; S.projectVersion = S.meta.version; showProjectName(); }
+  if (r.ok) { S.project = r.path; S.projectVersion = S.meta.version; showProjectName(); await autosave({ mark: "saved" }); }
   return r;
 }
 function showProjectName() { $("pjname").textContent = S.project ? "Project: " + S.project : "No project file yet."; document.title = (S.project ? S.project.split(/[\\/]/).pop().replace(/\.om2c$/, "") + " \u2013 " : "") + "OceanMeshStudio"; }
@@ -6923,10 +6933,10 @@ function openProjectDialog() {
   closeMenus();
   openBrowser({ kind: "project", mode: "open", title: "Open a project (.om2c)", okLabel: "Open", onOk: openProject });
 }
-async function openProject(path) {
+async function openProject(path, recover) {            // recover: the id of a copy of unsaved work instead of a project file
   if ((S.meta.has_mesh && S.meta.can_undo) || S.layerGL.size) { if (!confirm("Open the project? The layers and mesh in the viewer are replaced (unsaved edits are lost).")) return; }
   busy(true, "Opening the project...");
-  let r; try { r = await post("/api/project/open", { path }); } catch (e) { r = { ok: false, message: String(e) }; }
+  let r; try { r = await post("/api/project/open", recover ? { recover } : { path }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (!r.ok) { busy(false); toast("Could not open the project: " + r.message, "err"); logLine(r.message); return; }
   try {
     setMode(null); if (S.measure) setMeasure(false); stopBcPick();
@@ -6950,8 +6960,9 @@ async function openProject(path) {
     S.built = { domain: null, efx: null, con: null }; S.build.domain = false; S.build.efx = false; S.build.restored = false; S.mstale = { hid: null, shownFor: null };
     ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
     renderNests(); afterLayersChanged(); updateButtons();
-    S.project = path; showProjectName();
-    S.save = st.mesh_save || null; S.savedVersion = S.meta.version; S.projectVersion = S.meta.version; markUnsaved();
+    S.sample = null; endTour();
+    S.project = recover ? r.project || null : path; showProjectName();
+    S.save = st.mesh_save || null; S.recovered = !!recover; S.savedVersion = recover ? -1 : S.meta.version; S.projectVersion = S.meta.version; markUnsaved();
     S.shapes = {}; S.shapePrev = {}; S.locked = new Set((st.locked || []).map(map).filter(v => v !== null && v !== "extent" && S.layerGL.has(+v)).map(Number));
     for (const [k, v] of Object.entries(st.shapes || {})) { const id = map(k); if (id !== null && id !== "extent" && S.layerGL.has(+id)) S.shapes[+id] = v; }
     S.recipe = null; S.recipeOnly = false; keepRecipe();
@@ -6980,6 +6991,7 @@ async function openProject(path) {
     redraw(); scheduleLabels();
     toast(r.message, r.missing && r.missing.length ? "err" : "ok"); logLine(r.message);
     S.hf = null; if (r.constraint_sets) await refreshConstraintSets(); else { renderHfInfo(); renderCsets(); renderGenSets(); }
+    await autosave(recover ? { replaces: recover } : { mark: "saved" });
   } catch (e) { busy(false); toast("Opening the project stopped: " + e, "err"); logLine(String(e)); }
 }
 function saveDomainsDialog() {
@@ -7001,7 +7013,7 @@ function saveDomainsDialog() {
 function closeMenus() { document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); }
 $("tbproject").onclick = (e) => {
   e.stopPropagation(); const m = $("projmenu"), open = !m.classList.contains("open"); closeMenus();
-  if (open) { const r = $("tbproject").getBoundingClientRect(); m.style.left = Math.min(r.left, innerWidth - 270) + "px"; m.style.top = (r.bottom + 4) + "px"; m.classList.add("open"); }
+  if (open) { const r = $("tbproject").getBoundingClientRect(); m.style.top = (r.bottom + 4) + "px"; m.classList.add("open"); m.style.left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px"; }
 };
 document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) closeMenus(); });
 $("pjmesh").onclick = () => { closeMenus(); $("openmesh").click(); };
@@ -7034,11 +7046,51 @@ async function clearMesh(everything, sure) {
   const left = [...S.layerGL.values()].filter(L => L.visible && L.info.merc_bbox);
   if (left.length) fitAll(); else { S.cx = 0.5; S.cy = 0.5; S.zoom = 1.5; }
   setStage(1); redraw(); scheduleLabels();
-  if (everything) leaveSample();
+  if (everything) { leaveSample(); await autosave({ mark: "saved" }); }
   logLine(r.message); toast(r.message + (left.length ? "; the view fits what is left." : "."), "ok");
 }
 $("pjclear").onclick = () => clearMesh(false); $("pjnew").onclick = () => clearMesh(true);
 $("nestsave").onclick = saveDomainsDialog;
+
+// ---------------------------------------------------------------- autosave: a copy of unsaved work, and restoring it
+S.auto = { every: 3, tried: performance.now(), failed: false };
+try { const v = localStorage.getItem("autosaveMinutes"); if (v !== null && [0, 1, 3, 5, 10].includes(+v)) S.auto.every = +v; } catch (e) { }
+const onlySample = () => !!S.sample && !S.project && S.layerGL.size - [...S.layerGL.values()].filter(L => L.info.generated).length <= S.sample.layers;
+async function autosave(opts = {}) {      // asked for by the timer, or with a mark when something was opened, saved or given up (see gui/autosave.py)
+  if (!S.auto.every || onlySample()) opts = { ...opts, off: true };          // the sample alone is nobody's work
+  S.auto.tried = performance.now();
+  let r; try { r = await post("/api/autosave", { ...projectPayload(), ...opts }); } catch (e) { return null; }      // the server is gone: nothing to tell it
+  if (r.busy) { S.auto.tried -= S.auto.every * 60000; return r; }                              // something else runs: soon again
+  if (!r.ok) { if (!S.auto.failed) toast(r.message, "err"); S.auto.failed = true; return r; }
+  S.auto.failed = false; S.auto.at = r.at; showAutosave(); return r;
+}
+function showAutosave() { $("autoat").textContent = S.auto.at ? "last " + new Date(S.auto.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""; }
+function autosaveTick() {
+  if (!window.__ready || !S.auto.every || performance.now() - S.auto.tried < S.auto.every * 60000) return;
+  if ($("busy").style.display === "block" || S.build.running || S.batch || S.dragNode || S.vdrag || S.walkPreview) return;       // in the middle of something
+  autosave();
+}
+setInterval(autosaveTick, 5000);
+$("autoevery").value = String(S.auto.every);
+$("autoevery").onchange = () => { S.auto.every = +$("autoevery").value; S.auto.tried = performance.now(); try { localStorage.setItem("autosaveMinutes", S.auto.every); } catch (e) { }
+  if (!S.auto.every) autosave(); logLine(S.auto.every ? `Autosave every ${S.auto.every === 1 ? "minute" : S.auto.every + " minutes"}.` : "Autosave is off: unsaved work is lost if the program ends."); };
+async function recoveryDialog(ask) {      // ask: at the start, and only when there is something
+  closeMenus();
+  let r; try { r = await post("/api/recovery", ask ? { ask: true } : {}); } catch (e) { return; }
+  if (!r.ok || !r.work.length) { if (!ask) toast("There is no unsaved work to restore.", "ok"); return; }
+  const show = (work) => {
+    if (!work.length) { $("recdlg").style.display = "none"; return; }
+    $("reclist").innerHTML = work.map((w, k) => `<div class="opts" style="margin-top:8px"><div class="row" style="margin:0"><b style="flex:1">${new Date(w.saved * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</b>
+        <button data-k="${k}" class="recgo ${k ? "" : "primary"}">Restore</button><button data-k="${k}" class="recno">Discard</button></div>
+      <div class="small">${[w.nodes ? `mesh <b>${escHtml(w.title)}</b>, ${w.nodes.toLocaleString()} nodes` : "", w.nests ? `${w.nests} nest${w.nests === 1 ? "" : "s"}` : "", w.layers ? `${w.layers} data layer${w.layers === 1 ? "" : "s"}` : ""].filter(Boolean).join(" &middot; ")}${w.project ? `<br>project ${escHtml(w.project)}` : ""}</div></div>`).join("");
+    for (const b of $("reclist").querySelectorAll(".recgo")) b.onclick = async () => { $("recdlg").style.display = "none"; await openProject(null, work[+b.dataset.k].id); };
+    for (const b of $("reclist").querySelectorAll(".recno")) b.onclick = async () => {
+      if (!confirm("Discard this copy? It cannot be brought back.")) return;
+      const q = await post("/api/recovery", { discard: work[+b.dataset.k].id }); if (!q.ok) toast(q.message, "err"); show((q.work || work.filter((w, i) => i !== +b.dataset.k))); };
+  };
+  show(r.work); $("recdlg").style.display = "block";
+}
+$("pjrecover").onclick = () => recoveryDialog(false); $("recclose").onclick = $("reclater").onclick = () => { $("recdlg").style.display = "none"; };
 
 S.save = null;            // {path, renumber} of the last save
 async function saveTo(path, overwrite, renumber, format, constraints) {
@@ -7048,6 +7100,7 @@ async function saveTo(path, overwrite, renumber, format, constraints) {
   busy(false); logLine(r.message); toast(r.message, r.ok === false ? "err" : "ok");
   if (r.ok !== false) { S.save = { path, renumber, format, constraints }; S.savedVersion = S.meta.version; markUnsaved(); }
   if (r.renumbered) { await refresh(null); S.savedVersion = S.meta.version; markUnsaved(); }
+  if (r.ok !== false) await autosave({ mark: "mesh" });
   return r;
 }
 async function saveAs() {
@@ -7075,7 +7128,7 @@ function fitAll() {
   if (boxes.length) fitTo([Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))]);
 }
 function markUnsaved() {
-  const on = !!(S.meta && S.meta.has_mesh && S.meta.can_undo && S.savedVersion !== S.meta.version);
+  const on = !!(S.meta && S.meta.has_mesh && (S.meta.can_undo || S.recovered) && S.savedVersion !== S.meta.version);
   $("unsaved").classList.toggle("on", on);
   $("tbsave").title = on ? "Save (Ctrl+S): there are unsaved changes" : "Save (Ctrl+S): to the file last saved, or choose one";
 }
@@ -7234,7 +7287,9 @@ async function init() {
     logLine("No mesh loaded: add a shoreline and a domain outline to build one, or open a mesh.");
   }
   renderWalkReq(); updateReady();
+  await autosave({ mark: "start" });
   window.__ready = true;
+  recoveryDialog(true);
 }
 init().catch(e => { console.error(e); logLine("Error: " + e); });
 </script>

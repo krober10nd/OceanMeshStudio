@@ -525,3 +525,24 @@ def test_fix_the_obvious_ones_together(tmp_path):
 def test_sample_harbor_and_tour(tmp_path):
     from oceanmeshstudio.gui.server import State
     run_part("sample_tour", State(None, None))
+
+
+def test_autosave_and_restore(tmp_path, monkeypatch):
+    from oceanmeshstudio import recovery as RC
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.synthetic import coastal_mesh
+    monkeypatch.setenv("OCEANMESHSTUDIO_CACHE", str(tmp_path / "cache"))
+    nest = {"name": "a", "outline": "extent", "h0": 123, "source": "vector", "dems": [], "shorelines": [], "constraints": [], "enabled": True,
+            "level": 0, "floodplain": "", "window": 0, "narrow": 0, "min_area": "",
+            "size": {"use_dis": True, "dis": 0.15, "fs": 3, "wl": 30, "period": 12.42, "slp": 15, "fl": "none", "flarg": "", "ch": 0.5, "angle": 60, "min_el_ch": 100,
+                     "max_el": "", "max_el_ns": "", "g": 0.2, "bounds": "", "dt": "", "cr_max": 0.5, "cr_min": ""}}
+    for title in ("another", "before the crash"):                       # two viewers that ended with unsaved work
+        st = State(coastal_mesh(1500, seed=2, defects=False), None)
+        page = {"ui_layers": {}, "state": {"nests": [], "view": {"stage": 2}}}
+        st.autosave({**page, "mark": "start"})
+        st.set_title({"title": title})
+        page["state"]["nests"] = [nest]
+        assert st.autosave(page)["written"]
+        RC._let_go(st._session._lock)
+        RC._mine.discard(str(st._session.dir))
+    run_part("autosave", State(None, None), {"PROJ": str(tmp_path / "p.om2c")})
