@@ -64,6 +64,24 @@ chosen with the page's file browser (**File &#9662; Open mesh&hellip;**, **Add d
 
 The import name is `oceanmeshstudio`, so it installs alongside the CGAL-based `oceanmesh` package.
 
+### Try it: the sample harbor
+
+**Try the sample harbor** in the start dialog (later: *File &#9662; Sample harbor*) opens a small harbor with everything a mesh needs and starts
+a tour of eight steps, from the data to a finished mesh of about 5,300 nodes. Each step takes a second or a few. Nothing is downloaded.
+
+![The sample harbor at the first step of the tour](sample_start.png)
+
+* **The harbor is made up.** Its coast is drawn from a few curves and its elevations are worked out from the distance to the coast, so the two
+  agree. It lies in the open Atlantic at 35&deg;N 60&deg;W, where there is no harbor, and the basemap is switched off for it. Do not use its depths for anything.
+* **The tour** says what a step does and why, puts an orange ring round the button it is about and can press it for you. Press the button yourself
+  and the tour goes on just the same. The viewer stays free to use; &#10005; ends the tour and leaves everything built.
+* **Something to fix.** *Even out the connections* and *clean afterwards* are switched off for the sample, so that the last step, the issue walkthrough, has
+  problems to work on (37 of them, all fixed). They come back on when you start over.
+* **The files** are in `OceanMeshStudio sample` in your home folder: `harbor_shoreline.geojson`, `harbor_elevation.tif` (25 m cells) and the meshes you
+  make. A file you changed is never replaced: the sample then goes to `OceanMeshStudio sample 2`.
+
+`oceanmeshstudio sample [folder]` writes the two files. In Python, `sample.nests(sample.write())` gives the two nests, ready for `Domain`.
+
 ## 2. The viewer
 
 The **version and the commit** the copy was made from are shown in small text under the name in the title bar
@@ -598,6 +616,7 @@ oceanmeshstudio renumber fort.14 out.14
 oceanmeshstudio project  fort.14 out.14 --to EPSG:5070 [--from "utm 18N"]
 oceanmeshstudio fastcopy dem.tif          # a fast copy of a slow GeoTIFF in the cache, used from then on
 oceanmeshstudio report [--note "what I was doing"] [--out report.zip]    # a debug report from the recent sessions
+oceanmeshstudio sample [folder]           # the sample harbor's shoreline and elevation model
 oceanmeshstudio list
 oceanmeshstudio cores                     # time a small job with 1, 2, 4, ... processor cores
 oceanmeshstudio --cores 8 improve fort.14 out.14      # so many cores, for any command

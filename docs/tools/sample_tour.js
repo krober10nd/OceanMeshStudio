@@ -1,0 +1,19 @@
+// The guide's picture of the sample harbor: the tour's first step, and the mesh with its depths at the sixth.
+//   python -m oceanmeshstudio gui --port 8799 --no-browser &   node docs/tools/sample_tour.js http://127.0.0.1:8799/ out_dir
+const { chromium } = require(process.env.PLAYWRIGHT || '/opt/npm-tools/node_modules/playwright');
+(async () => {
+  const [url, dir] = process.argv.slice(2);
+  const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
+  const page = await browser.newPage({ viewport: { width: 1400, height: 800 }, deviceScaleFactor: 1.25 });
+  const until = (f) => page.waitForFunction(f, null, { timeout: 120000 }), wait = (ms) => page.waitForTimeout(ms);
+  await page.goto(url); await until(() => window.__ready === true);
+  await page.evaluate(() => { $("basemap").value = "none"; $("basemap").onchange(); });
+  await page.click('#startsample'); await until(() => S.tour);
+  await wait(6000); await page.evaluate(() => { $("bmnote").style.display = "none"; }); await page.mouse.move(700, 20);
+  await page.screenshot({ path: `${dir}/sample_start.png` });
+  for (const k of [2, 3]) { await page.evaluate((k) => showTour(k), k); await page.click('#tourpress'); await page.waitForFunction((k) => S.tour.k > k, k, { timeout: 60000 }); }
+  for (const f of ["S.meta.has_mesh", "S.meta.real_depth"]) { await page.click('#tourpress'); await page.waitForFunction((f) => (0, eval)(f) && !!$("tournext"), f, { timeout: 120000 }); if (/mesh/.test(f)) await page.click('#tournext'); }
+  await page.evaluate(async () => { $("islandmin").click(); const f = $("field"); f.value = "elevation"; await f.onchange(); $("showmarks").checked = false; redraw(); });
+  await wait(6000); await page.screenshot({ path: `${dir}/sample_mesh.png` });
+  await browser.close();
+})().catch(e => { console.error(e); process.exit(1); });

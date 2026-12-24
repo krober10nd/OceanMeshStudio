@@ -228,6 +228,13 @@
   body:has(#shapecard[style*="block"]) #toast { z-index:31; bottom:auto; top:52px; }
   #toast.err { background:#b3261e; } #toast.ok { background:#1a7f37; }
   #attrib { position:absolute; left:6px; bottom:4px; font-size:10px; color:#333; background:rgba(255,255,255,.7); padding:1px 4px; }
+  /* the tour of the sample: a card on the map, and a ring round the control the step is about */
+  #tour { position:absolute; right:12px; bottom:92px; width:322px; max-width:calc(100% - 24px); background:rgba(255,255,255,.97); border:1px solid var(--line); border-top:3px solid var(--accent); border-radius:4px;
+          box-shadow:0 3px 14px rgba(0,0,0,.22); padding:9px 12px 10px; display:none; z-index:6; font-size:13px; line-height:1.45; }
+  #tour .th { display:flex; align-items:center; gap:8px; } #tour .th b { flex:1; font-size:14px; } #tour .th span { color:var(--muted); font-size:11px; }
+  #tour .tt { margin:5px 0 8px; } #tour .tt p { margin:0 0 6px; } #tour .row { justify-content:flex-end; margin:0; } #tour .row .grow { flex:1; }
+  #tour .tdone { color:var(--ok); font-weight:bold; }
+  .tourmark { outline:3px solid #f0a020 !important; outline-offset:2px; border-radius:3px; }
   #empty .ways { margin-top:10px; } #empty .ways .small { margin:3px 0 9px; }
   #empty { position:absolute; left:50%; top:40%; transform:translate(-50%,-50%); background:rgba(255,255,255,.92); border:1px solid var(--line); padding:14px 18px; display:none; text-align:center; z-index:2; }
   /* floating quality panel */
@@ -331,6 +338,7 @@
         <div class="msep"></div>
         <button id="pjcores" title="How many of this computer's processor cores the work uses">Processor cores&hellip;</button>
         <div class="msep"></div>
+        <button id="pjsample" title="A small made-up harbor with its shoreline, elevations and two nests, and a tour of the steps. Nothing to download">Sample harbor, with a short tour</button>
         <button id="pjecgc" title="OceanMesh2D Example 3: the US East Coast and Gulf of Mexico with GSHHS full-resolution shorelines and SRTM15+">Example region: ECGC (US East and Gulf coasts)&hellip;</button>
         <div class="msep"></div>
         <button id="pjclear" title="Remove the mesh; the data layers, nests and size function stay, and the view fits what is left">Clear the mesh</button>
@@ -435,7 +443,9 @@
   <div id="toast"></div>
   <div id="empty"><b>No mesh yet.</b>
     <div class="ways"><button id="startdata" class="primary">Add data&hellip;</button><div class="small">Shorelines, domain outlines and elevation models, to build a mesh.</div>
-      <button id="startmesh">Open mesh&hellip;</button><div class="small">Check and improve a mesh you have.</div></div></div>
+      <button id="startmesh">Open mesh&hellip;</button><div class="small">Check and improve a mesh you have.</div>
+      <button id="startsample">Try the sample harbor</button><div class="small">A small made-up harbor and a short tour. Nothing to download.</div></div></div>
+  <div id="tour" role="region" aria-label="Tour of the sample harbor" aria-live="polite"></div>
   <div id="attrib"></div>
 </div>
 
@@ -5079,7 +5089,7 @@ async function walkBatch() {
       (B.aside.length ? `<br>Set aside for your review: ` + B.aside.map((a2, i) => `<a href="#" data-i="${i}">area ${i + 1} (${Math.round(100 * a2.p)}%: ${escHtml(a2.why)})</a>`).join(", ") : "");
     for (const el of $("walkbatchinfo").querySelectorAll("a[data-i]")) el.onclick = (e) => { e.preventDefault(); const a2 = B.aside[+el.dataset.i]; const w = a2.box[2] - a2.box[0], h = a2.box[3] - a2.box[1], pad = Math.max(w, h) * 2.5 + 1e-9; fitTo([a2.box[0] - pad, a2.box[1] - pad, a2.box[2] + pad, a2.box[3] + pad]); };
     logLine(`Fix the obvious ones: ${B.kept} kept automatically, ${B.none} nothing to gain, ${B.aside.length} set aside; ${ended}.`);
-    updateReady();
+    updateReady(); if (S.tour) S.tour.ran = true;
   }
 }
 $("walkbatch").onclick = walkBatch;
@@ -6048,6 +6058,99 @@ async function setupECGC(coast, dem, withNY) {
   logLine("ECGC (OceanMesh2D Example 3): h0 1 km, max 50 km, feature size 3, wavelength 30, gradation 0.35, automatic time step");
 }
 
+// ---------------------------------------------------------------- the sample harbor and its tour
+S.sample = null;             // {folder, basemap}: the sample is what is open
+async function startSample() {
+  closeMenus();
+  if (S.meta.has_mesh || S.layerGL.size || S.nests.length) {
+    if (!confirm("Open the sample harbor? The mesh, the layers and the nests in the viewer are removed first (files on disk are not touched).")) return;
+    await clearMesh(true, true);
+  }
+  busy(true, "Making the sample harbor...");
+  let r; try { r = await post("/api/sample", {}); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { toast(r.message, "err"); return; }
+  if (!(await addLayerPath(r.shoreline, null, "shoreline")) || !(await addLayerPath(r.elevation, null, "auto"))) return;
+  const basemap = S.basemap; $("basemap").value = "none"; $("basemap").onchange();       // a made-up place: no map of the real one under it
+  for (const p of r.nests) {
+    const pts = p.outline.map(([lo, la]) => llToMerc(lo, la)), id = await nestFromPolygon(pts, { smooth: false, name: p.name + " outline" });
+    if (id === undefined) return;
+    S.shapes[id] = { box: false, pts, bulge: new Array(pts.length).fill(0) };
+    Object.assign(S.nests[S.nests.length - 1], { name: p.name, h0: p.h0, source: "vector",
+      size: { ...defaultSize(p.h0), use_dis: false, use_fs: true, fs: p.size.fs, use_wl: true, wl: p.size.wl, g: p.size.g, max_el: p.max_el, dt: "auto" } });
+  }
+  S.sample = { folder: r.folder, basemap, gen: formValues(["gclean", "geven", "walkautokeep", "walkbatchskip"]), layers: S.layerGL.size }; setFormValues({ gclean: false, geven: false }); S.genDir = r.folder; $("gname").value = "harbor";
+  staleDomain(); renderNests(); afterLayersChanged(); setStage(1);
+  const L = S.layerGL.get(+S.nests[0].outline); if (L && L.info.merc_bbox) fitTo(L.info.merc_bbox);
+  toast("The sample harbor is ready.", "ok"); logLine(`Sample harbor (a made-up place): files in ${r.folder}`);
+  startTour();
+}
+function leaveSample() {
+  if (!S.sample) return;
+  $("basemap").value = S.sample.basemap; $("basemap").onchange(); setFormValues(S.sample.gen); S.genDir = null; $("gname").value = ""; S.sample = null; endTour();
+}
+const nIssues = () => Object.values((S.meta || {}).counts || {}).reduce((a, b) => a + b, 0);
+const TOUR = [
+  { title: "The data", stage: 1, open: "b-inputs", mark: "roles",
+    text: () => `<p>This harbor is made up, so you can try anything. Two files are loaded: the <b>shoreline</b> (closed land polygons) and an <b>elevation model</b>.</p><p>Drag the map to move it and scroll to zoom.</p>` },
+  { title: "Two nests", stage: 1, open: "b-nests", mark: "nestlist",
+    text: () => `<p>A nest is an area with its own resolution. The <b>coast</b> goes down to 200 m, and the <b>harbor</b> inside it to 50 m.</p><p>That smallest size is <b>h0</b> on each card.</p>` },
+  { title: "Build the domain", stage: 1, open: "b-nests", mark: "bbuild", press: "Build domain", done: () => S.build.domain && S.built.domain,
+    text: () => `<p>This cuts the shoreline to the nests, leaves out islands too small for the elements, and works out what is water.</p>` },
+  { title: "Decide the sizes", stage: 1, open: "b-efx", mark: "bedgefx", press: "Build size function", done: () => S.build.efx,
+    text: () => `<p>How large should an element be at each place? Here: three across any channel or cape, 30 to a tidal wavelength, growing by at most 20% of the distance.</p><p>The smallest answer wins.</p>` },
+  { title: "Generate the mesh", stage: 1, open: "b-gen", mark: "bgen", press: "Generate mesh", done: () => S.meta.has_mesh && !S.build.running, stay: true,
+    after: () => `<p><b>${S.meta.nodes.toLocaleString()} nodes</b>, saved as you see in the strip on the right. The panel on the left shows how good the elements are.</p><p>Click any element to look at it.</p>`,
+    text: () => `<p>Points are spread by the sizes and pushed apart until the triangles are nearly equal-sided. This one takes a few seconds.</p><p>The two finishing touches above the button are off here, so that the last step has something to fix.</p>` },
+  { title: "Put depths on it", stage: 2, open: "i-bathy", mark: "irun", press: "Interpolate", done: () => S.meta.real_depth, stay: true,
+    after: () => `<p>Every node has a depth now. <b>Topobathy</b> in the task bar colours the mesh by it: look for the dredged channel that runs in from the sea.</p>`,
+    text: () => `<p>${S.meta.has_mesh ? `Your mesh has <b>${S.meta.nodes.toLocaleString()} nodes</b>. ` : ""}Each node now takes its depth from the elevation model.</p>` },
+  { title: "Mark the boundaries", stage: 2, open: "i-bc", mark: "bcrun", press: "Make boundaries", done: () => S.meta.has_boundaries, stay: true,
+    after: () => `<p>The open ocean and the land are drawn along the mesh's edge now, and listed under <b>Labelled boundaries</b>. A click on the map can change any stretch.</p>`,
+    text: () => `<p>A model needs to know which edges are open ocean and which are land or islands. The rule here goes by depth and by the nests' outlines.</p>` },
+  { title: "Fix what is left", stage: 2, open: "i-walk", mark: "walkbatch", press: "Fix the obvious ones", done: (t) => t.ran && !S.batch, stay: true,
+    after: () => { const n = nIssues(); return `<p>${n ? `<b>${n.toLocaleString()}</b> left. <b>Next &#9654;</b> in the panel goes through them one at a time.` : "Nothing is left to fix."}</p>`; },
+    text: () => { const n = nIssues(); return `<p>${n ? `The checks flag <b>${n.toLocaleString()}</b> item${n === 1 ? "" : "s"}, shown by the markers. ` : "The checks find nothing to fix. "}This goes through the problem areas, worst first, and keeps a change only where every measure is as good or better.</p><p>Ctrl+Z takes anything back.</p>`; } },
+];
+const TOUR_PRESS = { bbuild: () => buildDomain(), bedgefx: () => $("bedgefx").click(), bgen: () => $("bgen").click(), irun: () => $("irun").click(), bcrun: () => $("bcrun").click(),
+  walkbatch: () => { setFormValues({ walkbatchskip: true, walkautokeep: "0.3" }); walkBatch(); } };
+function tourMark(id) {
+  document.querySelectorAll(".tourmark").forEach(e => e.classList.remove("tourmark"));
+  if (id) { $(id).classList.add("tourmark"); setTimeout(() => { if ($(id).classList.contains("tourmark")) $(id).scrollIntoView({ block: "nearest" }); }, 60); }
+}
+function startTour() { endTour(); S.tour = { k: 0, was: false, ran: false }; showTour(0); S.tour.timer = setInterval(watchTour, 250); }
+function endTour() { if (S.tour) clearInterval(S.tour.timer); S.tour = null; tourMark(null); $("tour").style.display = "none"; }
+function showTour(k) {
+  const T = S.tour, end = k >= TOUR.length, t = TOUR[k]; if (!T) return;
+  T.k = k; T.ran = false;
+  if (!end) { setStage(t.stage); openSection(t.open); }
+  T.was = !end && t.done ? !!t.done(T) : false; renderTour(T.was);
+}
+function renderTour(done) {
+  const T = S.tour, k = T.k, end = k >= TOUR.length, t = TOUR[k];
+  tourMark(end || done ? null : t.mark);
+  $("tour").innerHTML = end
+    ? `<div class="th"><b>That is the whole path</b><button class="ic" id="tourx" title="Close" aria-label="Close the tour">&#10005;</button></div><div class="tt"><p>The mesh was saved as you made it, in <b>${escHtml(S.sample ? S.sample.folder : "")}</b>. <b>Save</b> writes it again with its depths and boundaries.</p>
+       <p>For your own coast, start over and add a shoreline and an elevation model. The sample stays under <b>File</b>.</p></div><div class="row"><button id="tourback">Back</button><span class="grow"></span><button id="toursave">Save the mesh&hellip;</button><button id="tournew" class="primary">Start over with my data</button></div>`
+    : `<div class="th"><b>${t.title}</b><span>${k + 1} of ${TOUR.length}</span><button class="ic" id="tourx" title="End the tour" aria-label="End the tour">&#10005;</button></div><div class="tt">${done && t.after ? t.after() : t.text()}${done ? `<span class="tdone">&#10003; Done</span>` : ""}</div>
+       <div class="row">${k ? `<button id="tourback">Back</button>` : ""}<span class="grow"></span>${t.press && !done ? `<button id="tourpress" class="primary">${t.press}</button>` : `<button id="tournext" class="primary">${k === TOUR.length - 1 ? "Finish" : "Next"}</button>`}</div>`;
+  $("tour").style.display = "block"; T.shown = done;
+  $("tourx").onclick = endTour;
+  if ($("tourback")) $("tourback").onclick = () => showTour(k - 1);
+  if ($("tournext")) $("tournext").onclick = () => showTour(k + 1);
+  if ($("tourpress")) $("tourpress").onclick = () => { $("tourpress").disabled = true; TOUR_PRESS[t.mark](); };
+  if ($("toursave")) $("toursave").onclick = saveAs;
+  if ($("tournew")) $("tournew").onclick = () => clearMesh(true);
+}
+// a step goes on by itself when what it asks for has been done, by the card's button or by hand; `stay`: the result is worth a look first
+function watchTour() {
+  const T = S.tour; if (!T || T.k >= TOUR.length) return;
+  const t = TOUR[T.k], b = $("tourpress"), working = $("busy").style.display === "block" || S.build.running || !!S.batch;
+  if (!t.done || working || T.shown) return;
+  if (t.done(T)) { if (t.stay) renderTour(true); else showTour(T.k + 1); } else if (b && b.disabled) b.disabled = false;
+}
+for (const id of ["startsample", "pjsample"]) $(id).onclick = startSample;
+for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("tour").addEventListener(ev, (e) => e.stopPropagation());
+
 async function nestFromPolygon(pts, opts = {}) {
   const k = S.nests.length;
   const r = await post("/api/layer/from_polygon", { coords: pts, role: "domain", name: opts.name || (k === 0 ? "outer domain outline" : `nest ${k + 1} outline`) });
@@ -6903,10 +7006,10 @@ $("tbproject").onclick = (e) => {
 document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) closeMenus(); });
 $("pjmesh").onclick = () => { closeMenus(); $("openmesh").click(); };
 $("pjopen").onclick = openProjectDialog; $("pjsave").onclick = saveProject; $("pjsaveas").onclick = saveProjectAs; $("pjdomains").onclick = saveDomainsDialog;
-async function clearMesh(everything) {
+async function clearMesh(everything, sure) {
   closeMenus();
   const unsaved = $("unsaved").classList.contains("on");
-  if (everything) {
+  if (sure) { /* asked already */ } else if (everything) {
     if (!confirm("Start over? The mesh, every layer, the nests and everything built are removed from the viewer (files on disk are not touched)." + (unsaved ? "\n\nThe mesh has unsaved changes." : ""))) return;
   } else {
     if (!S.meta.has_mesh) { toast("There is no mesh to clear.", ""); return; }
@@ -6931,6 +7034,7 @@ async function clearMesh(everything) {
   const left = [...S.layerGL.values()].filter(L => L.visible && L.info.merc_bbox);
   if (left.length) fitAll(); else { S.cx = 0.5; S.cy = 0.5; S.zoom = 1.5; }
   setStage(1); redraw(); scheduleLabels();
+  if (everything) leaveSample();
   logLine(r.message); toast(r.message + (left.length ? "; the view fits what is left." : "."), "ok");
 }
 $("pjclear").onclick = () => clearMesh(false); $("pjnew").onclick = () => clearMesh(true);

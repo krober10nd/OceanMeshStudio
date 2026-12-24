@@ -175,6 +175,8 @@ def _main(argv=None):
     p.add_argument("--out", help="where to write the zip (default: the cache folder's reports/)")
     p.add_argument("--sessions", type=int, default=3, help="how many recent sessions to include")
     p.add_argument("--note", default="", help="what you were doing when it went wrong")
+    p = sub.add_parser("sample", help="write the sample harbor's shoreline and elevation model (a small made-up place) to a folder")
+    p.add_argument("folder", nargs="?", help="where (default: 'OceanMeshStudio sample' in your home folder); a changed file there is never replaced")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)
     from . import parallel
@@ -182,6 +184,12 @@ def _main(argv=None):
         if a.cores < 0:
             ap.error("--cores must be 1 or more (0: all)")
         parallel.set_cores(a.cores)
+    if a.cmd == "sample":
+        from .sample import plan, write
+        r = write(a.folder)
+        print(f"Sample harbor (a made-up place) in {r['folder']}:\n  {r['shoreline']}\n  {r['elevation']}")
+        print("Nests: " + "; ".join(f"{n['name']}, h0 {n['h0']:g} m, largest {n['max_el']:g} m" for n in plan()))
+        return 0
     if a.cmd == "cores":
         from .speed import compare
         print(f"{parallel.cores()} of {parallel.available()} cores are used (--cores N, the viewer's File menu or OCEANMESHSTUDIO_CORES change it)")

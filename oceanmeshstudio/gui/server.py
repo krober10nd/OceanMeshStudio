@@ -564,7 +564,7 @@ class State(LocalEdits, Batch):
         }
         if m is None:
             return {**base, "title": "no mesh yet", "path": "", "nodes": 0, "elements": 0, "chunks": [], "counts": {},
-                    "bbox": None, "has_depth": False, "geographic": True, "utm": self.utm, "summary": None}
+                    "bbox": None, "has_depth": False, "real_depth": False, "geographic": True, "utm": self.utm, "summary": None}
         lo, hi = self.merc.min(0), self.merc.max(0)
         crs = self.view.crs
         plane = crs is not None and crs.kind not in ("geographic", "webmercator")
@@ -575,7 +575,7 @@ class State(LocalEdits, Batch):
             "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries),
             "geographic": bool(m.geographic), "georeferenced": bool(self.view.georef), "utm": self.view.utm,
             "crs_label": ("geographic longitude/latitude" if m.geographic else (self.view.crs.label if self.view.crs else None)),
-            "has_depth": m.depth is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
+            "has_depth": m.depth is not None, "real_depth": self._real_depth(m) is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
             "chunks": [{"id": i, "count": int(len(e)), "box": self.chunk_box[i], "version": self.chunk_version[i],
                         "origin": self.chunk_box[i][:2]} for i, e in enumerate(self.chunk_elems)],
             "fields": {k: v[0] for k, v in Q.ELEMENT_FIELDS.items()} | {"issues": "Worst issue (category)"}
@@ -3600,6 +3600,16 @@ class State(LocalEdits, Batch):
             T = self._tri_merc(self.mesh.tri[c["idx"][sel]])
             return {"ok": True, "tris": T.round(10).tolist(), "flag": c["flag"][sel].astype(int).tolist()}
 
+    def sample(self, req):
+        """Write the sample harbor's files (sample.py) and say where they are and which nests go with them.  The page adds them as any data."""
+        from .. import sample as SM
+        try:
+            files = SM.write(req.get("folder"))
+        except OSError as e:                               # the home folder cannot be written: the cache folder
+            self.log.append(f"sample: {e}")
+            files = SM.write(DEBUG.cache_dir() / "sample harbor")
+        return {"ok": True, **files, "nests": SM.plan()}
+
     def find_example_data(self, req):
         """Look for an example's data files (by name pattern) near where the viewer was started: the current
         folder, its parent and grandparent, down to a few levels."""
@@ -5671,6 +5681,8 @@ def make_handler(state: State):
                     return self._json(state.smooth_layer(req))
                 if path == "/api/issues/clusters":
                     return self._json(state.issue_clusters(req))
+                if path == "/api/sample":
+                    return self._json(state.sample(req))
                 if path == "/api/examples/find":
                     return self._json(state.find_example_data(req))
                 if path == "/api/mesh/patch":

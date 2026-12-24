@@ -520,3 +520,8 @@ def test_fix_the_obvious_ones_together(tmp_path):
     (tmp_path / "cases.json").write_text(json.dumps(cases))
     with par.using(2):
         run_part("fix_together", State(spoiled(), "a.14", leaf=900), {"REVIEWS": str(tmp_path / "cases.json")})
+
+
+def test_sample_harbor_and_tour(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    run_part("sample_tour", State(None, None))
