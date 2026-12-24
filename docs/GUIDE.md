@@ -666,6 +666,7 @@ in about 12 s on 2 cores: 241 changes were kept, 6 areas had nothing to gain and
 oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918 [--crs "utm 18N"]
 oceanmeshstudio build    project.om2c [out.14] [--set harbor.h0=30] [--scale 0.5] [--estimate]
 oceanmeshstudio transect fort.14 section.csv --line "x,y x,y" [--dem dem.tif] [--level 0]
+oceanmeshstudio conveyance, timestep, quality          # see "Can the mesh be relied on?" below
 oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
 oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
 oceanmeshstudio fix      fort.14 out.14 --keep 30          # Fix the obvious ones: keep changes at most 30% likely to need review
@@ -685,6 +686,50 @@ oceanmeshstudio list
 oceanmeshstudio cores                     # time a small job with 1, 2, 4, ... processor cores
 oceanmeshstudio --cores 8 improve fort.14 out.14      # so many cores, for any command
 ```
+
+### Can the mesh be relied on?
+
+Three things under *Improve mesh* and *File* answer that. All three are in the command line and in Python too.
+
+**What the channels carry** (under *Improve mesh*) compares every channel of the mesh with the elevation models.
+
+![The channels of the sample harbor: the creek's entrance is too narrow for the elements and loses two thirds of its conveyance](channels.png)
+
+- **Cross-sections are placed by themselves**, from bank to bank, wherever the water has two opposite banks no farther apart than the width you give (2 km), the narrowest places first. Or choose lines you
+  have, such as thalwegs, and the sections go square across them; that is the way for a dredged channel in open water, which has no banks of its own.
+- **Conveyance** is what the flow is proportional to for a given slope and roughness: the depth to the power 5/3, summed over the width (Manning). It drops faster than the area when a channel becomes
+  shallower and wider, which is what elements too coarse for it do. Red sections lose more than the limit (20%), orange ones more than half of it, violet ones gain.
+- **The list** starts with the worst. A click goes there and draws the transect, so you see what is missing. The number of elements across is usually the reason: with fewer than about three, a channel cannot keep its shape.
+- **In the sample harbor** the creek in the east is some 80 m wide and the smallest element 50 m, so little more than one element fits across. With 25 m on the harbor nest's card three fit, and no section loses more than 20% (29,500 nodes instead of 13,300).
+- The banks are looked for on a grid of at most 4 million cells, no finer than the elevation model. Channels narrower than about three cells are not seen: for a large mesh, look in the part in view or a drawn area.
+- **Save table&hellip;** writes the numbers (.csv) or the sections as lines with the numbers (.geojson, .shp).
+
+**Time step** (under *Improve mesh*) shows the largest time step the mesh allows for a Courant number (0.5), and which places hold it down: a short edge in deep water, often only a handful of them.
+
+- **The curve** is the time step the mesh would allow without its tightest nodes: 1, 10, 100 and so on. Where it climbs steeply, a little work gains a lot.
+- **Aim for** a time step, and the list shows every place in its way, with the edge there and the length that would do. Rings mark them on the map; a click goes there.
+- **Colour the mesh by it** shows it everywhere: red is below what you aim for, yellow just that, green twice that.
+- **Remove nodes to reach it** takes nodes off the short edges, a few rounds of it, because the smoothing after one can shorten an edge again. Shorelines, weirs and other kept lines stay. It says what is left, and Ctrl+Z takes it back.
+- Depths under 1 m count as 1 m, as in the Courant check. What a model really allows depends on its scheme as well: treat the number as a guide.
+
+**Quality report&hellip;** (under *File*) writes one page to keep with the mesh, or to send to someone who has to rely on it.
+
+![The top of a quality report](report.png)
+
+- It holds the numbers, pictures of the depths, sizes and quality, histograms, every check with its limit, the boundaries, the time step, the channels, and how the mesh was made: nests, sizes, data files with their resolution, and
+  the steps since. The settings are those the mesh was generated with, even if the form has changed since. A mesh opened from a file, or generated before this version, has none recorded, and the report says so.
+- Title, *prepared by* and a note are yours to fill in. *Mark it as a draft* is off unless you tick it.
+- It is a single .html file with everything in it: it opens in any browser, needs no connection, and prints to PDF from there.
+
+```
+oceanmeshstudio conveyance fort.14 channels.csv --dem dem.tif [--lines thalwegs.shp] [--box W S E N] [--level 0] [--widest 2000] [--limit 20]
+oceanmeshstudio timestep   fort.14 [--cr 0.5] [--target 2] [--mend better.14]
+oceanmeshstudio quality    fort.14 report.html [--dem dem.tif] [--title "..."] [--by "..."] [--note "..."] [--draft] [--dt 2]
+```
+
+On a mesh of 2.4 million nodes the channels take 6 seconds, the time step 2 and the report 27 (2 cores).
+
+In Python: `conveyance.check(mesh, [dem])`, `timestep.steps(mesh)` and `timestep.mend(mesh, dt)`, and `quality_report.write(mesh, "report.html", dems=[dem])`.
 
 ### Building a project without the viewer
 

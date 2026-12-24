@@ -126,6 +126,7 @@ from .autosave import Autosave
 from .batch import Batch
 from . import files as FILES
 from .files import Files
+from .trust import Trust
 from .localedit import LocalEdits
 
 
@@ -144,7 +145,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/recent", "/api/dropped"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/channels/check", "/api/timestep", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -191,7 +192,7 @@ def _whole_box(bbox):
     return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
 
 
-class State(LocalEdits, Batch, Autosave, Files):
+class State(LocalEdits, Batch, Autosave, Files, Trust):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -522,7 +523,7 @@ class State(LocalEdits, Batch, Autosave, Files):
             return self._size_ratio(mesh)
         if name == "elevation":
             return self._elevation(mesh).astype(np.float32)
-        return Q.element_field(mesh, name, dt=self.thresholds.dt or 1.0, velocity=self.thresholds.velocity).astype(np.float32)
+        return Q.element_field(mesh, name, dt=self.thresholds.dt or 1.0, velocity=self.thresholds.velocity, cr=self.step_cr).astype(np.float32)
 
     def field(self, name):
         if name not in self.fields:
@@ -1532,7 +1533,7 @@ class State(LocalEdits, Batch, Autosave, Files):
             before = self.report.counts()
             self._push_undo()
             self.mesh = new
-            for k in ("depth", "courant", "slope", "issues", "elevation"):
+            for k in ("depth", "courant", "timestep", "slope", "issues", "elevation"):
                 self.fields.pop(k, None)
             th = Thresholds(**{**asdict(self.thresholds), "checks": ("courant", "steep_slope")})
             self.report.issues.update(find_issues(new, th).issues)
@@ -3482,6 +3483,7 @@ class State(LocalEdits, Batch, Autosave, Files):
                         d.z = None
             S = EF.build_size(D)
             self.build["efx"] = S
+            self.build["made"] = self.made_with(req)         # what the mesh will have been made with (its report)
             self.build["page"] = req.get("page") or self.build.get("page")
             self.build.pop("constraints", None)           # constraint sets stay, marked out of date
             self.fields.pop("size_ratio", None)
@@ -4450,7 +4452,7 @@ class State(LocalEdits, Batch, Autosave, Files):
                          "inputs": sorted({j for i, L in self.layers.items() if L.info.get("generated") and L.info.get("role") in ("prepared", "region", "edgefx")
                                            for j in L.info.get("made_from", [])} | {i for d in D.data for L2 in d.nest.constraints
                                                                                     for i, L in self.layers.items() if L is L2}),
-                         "names": {str(i): L.name for i, L in self.layers.items()},
+                         "names": {str(i): L.name for i, L in self.layers.items()}, "settings": self.build.get("made"),
                          "sets": [int(k) for k in (req.get("sets") if req.get("sets") is not None else
                                                    [r["nest"] for r in (self.build.get("csets") or {}).get("sets", []) if not self._cset_stale(r)])]}]
                 path, saved = (self.path.parent if self.path else Path.home()) / "generated.14", False
@@ -5028,6 +5030,11 @@ class State(LocalEdits, Batch, Autosave, Files):
                     return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first."}
                 r = MO.bound_courant(m, dt=float(req["dt"]), cr_max=float(req.get("cr") or 0.5),
                                      coast=bool(req.get("coast", True)), max_turn=float(req.get("turn") or 25))
+            elif op == "timestep":
+                if self._real_depth(m) is None:
+                    return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first."}
+                from .. import timestep as TS
+                r = TS.mend(m, float(req["dt"]), float(req.get("cr") or TS.LIMIT), self.thresholds.velocity, coast=bool(req.get("coast", True)), max_turn=float(req.get("turn") or 25))
             else:
                 return {"ok": False, "message": f"unknown operation {op}"}
             if not r.changed:
@@ -5453,6 +5460,7 @@ class State(LocalEdits, Batch, Autosave, Files):
             self.report = find_issues(self.mesh, self.thresholds)
             self.fields.pop("issues", None)
             self.fields.pop("courant", None)
+            self.fields.pop("timestep", None)
             self.version += 1
             return {"ok": True}
 
@@ -5572,7 +5580,7 @@ def clean_path(path):
 
 
 FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".ll", ".2dm", ".msh"), "project": (".om2c",), "report": (".zip",), "vector": (".shp", ".geojson", ".json"),
-              "f13": (".13",), "table": (".txt", ".csv", ".table"), "f15": (".15",), "tides": (".nc",),
+              "f13": (".13",), "table": (".txt", ".csv", ".table"), "page": (".html", ".htm"), "f15": (".15",), "tides": (".nc",),
               "track": (".dat", ".txt", ".csv", ".22", ".atcf"), "owi": (".win", ".pre", ".221", ".222", ".txt", ".dat"),
               "data": (".shp", ".geojson", ".json", ".kml", ".wkt", ".txt", ".csv", ".xy", ".dat", ".tif", ".tiff", ".asc", ".nc")}
 
@@ -5646,6 +5654,8 @@ def make_handler(state: State):
                     return self._send(200, (HERE / "icons" / parts[0]).read_bytes(), ICON_FILES[parts[0]])
                 if not parts or parts[0] == "index.html":
                     return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+                if parts == ["report"]:                          # the last quality report, as written
+                    return self._send(200, (state.report_page or "No report has been written yet.").encode("utf-8"), "text/html; charset=utf-8")
                 if parts[:2] == ["api", "meta"]:
                     with state.lock:
                         return self._json(state.meta())
@@ -5842,6 +5852,12 @@ def make_handler(state: State):
                     return self._json(state.build_domain(req))
                 if path == "/api/layer/from_polygon":
                     return self._json(state.layer_from_polygon(req))
+                if path == "/api/channels/check":
+                    return self._json(state.check_channels(req))
+                if path == "/api/timestep":
+                    return self._json(state.time_steps(req))
+                if path == "/api/report/file":
+                    return self._json(state.report_file(req))
                 if path == "/api/transect":
                     return self._json(state.transect(req))
                 if path == "/api/build/size_at":

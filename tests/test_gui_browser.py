@@ -586,3 +586,8 @@ def test_everyday_additions(tmp_path, monkeypatch):
     assert struct.unpack(">II", (tmp_path / "pic.png").read_bytes()[16:24]) == (1804, 1672)
     if os.environ.get("SHOTS"):
         shutil.copy(tmp_path / "pic.png", os.environ["SHOTS"])
+
+
+def test_channels_time_step_and_report(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    run_part("trust", State(None, None), {"CSV": str(tmp_path / "c.csv"), "REPORT": str(tmp_path / "r.html")})
