@@ -45,13 +45,13 @@ const LOOK = (() => {
           --top:42px; --left:262px; --right:336px; --status:22px; }
   /* glass: the boxes that float over the map, and the dialogs. Its text is darker, to be read over anything (4.5 to 1 over black). Never on #top or any
      other parent of .menu or .modal: a filter there makes it their frame of reference, and #top would cut the menu off. */
-  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, .menu, .mbox) {
+  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, .menu, .mbox) {
     --muted:#55544f; --faint:#55544f; --err:#a1251b; --warn:#7a5000; --ok:#176b30; --line:var(--glassline); --hair:var(--glassline);
     background:var(--glass); -webkit-backdrop-filter:blur(18px) saturate(1.6); backdrop-filter:blur(18px) saturate(1.6);
     border:1px solid var(--glassedge); border-radius:var(--r3); box-shadow:var(--rim), var(--lift); }
   :is(#marklegend, #legend, #efxlegend, #tip) { border-radius:var(--r2); }
   html[data-look="solid"] { --glass:#fcfcfd; --glassedge:var(--edge); --rim:0 0 0 0 transparent; }
-  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, .menu, .mbox) {
+  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, .menu, .mbox) {
     -webkit-backdrop-filter:none; backdrop-filter:none; }
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { :root { --glass:#fcfcfd; --glassedge:var(--edge); } }
   @media (prefers-contrast: more), (forced-colors: active) { :root { --line:#8a8a90; --hair:#a0a0a6; --edge:#55555a; --glassedge:#33333a; --glassline:#8a8a90; --muted:#444448; --faint:#444448; } }
@@ -112,12 +112,11 @@ const LOOK = (() => {
   #left { position:absolute; left:0; top:var(--top); bottom:var(--status); width:var(--left); overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
   #right { position:absolute; right:0; top:var(--top); bottom:var(--status); width:var(--right); overflow-y:auto; border-left:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
   /* the tour of the sample: a card on the map, and a ring round the control the step is about */
-  #tour { position:absolute; right:12px; bottom:92px; width:322px; max-width:calc(100% - 24px); background:rgba(255,255,255,.97); border:1px solid var(--line); border-top:3px solid var(--accent); border-radius:4px;
-          box-shadow:0 3px 14px rgba(0,0,0,.22); padding:9px 12px 10px; display:none; z-index:6; font-size:13px; line-height:1.45; }
+  #tour { position:absolute; right:12px; bottom:92px; width:322px; max-width:calc(100% - 24px); padding:11px 14px 12px; display:none; z-index:6; font-size:13px; line-height:1.45; }
   #tour .th { display:flex; align-items:center; gap:8px; } #tour .th b { flex:1; font-size:14px; } #tour .th span { color:var(--muted); font-size:11px; }
   #tour .tt { margin:5px 0 8px; } #tour .tt p { margin:0 0 6px; } #tour .row { justify-content:flex-end; margin:0; } #tour .row .grow { flex:1; }
   #tour .tdone { color:var(--ok); font-weight:bold; }
-  .tourmark { outline:3px solid #f0a020 !important; outline-offset:2px; border-radius:3px; }
+  .tourmark { outline:3px solid #f0a020 !important; outline-offset:2px; border-radius:var(--r1); }
   #map { position:absolute; left:var(--left); right:var(--right); top:var(--top); bottom:var(--status); }
   #map.inspecting, #map.inspecting canvas { cursor:crosshair; }
   #map.spacepan, #map.spacepan canvas { cursor:grab !important; } #map.grabbing, #map.grabbing canvas { cursor:grabbing !important; }
@@ -368,9 +367,9 @@ const LOOK = (() => {
   .menu.open { pointer-events:auto; opacity:1; scale:1; transition:opacity .14s, scale var(--t-menu) var(--spring), display .14s allow-discrete; }
   @starting-style { .menu.open { opacity:0; scale:var(--small); } }
   /* boxes and messages over the map rise into place (not scaled: some are centred with a transform) */
-  :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
-  :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
-  @starting-style { :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
+  :is(#info, #demwin, #shapecard, #tour, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
+  :is(#info, #demwin, #shapecard, #tour, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
+  @starting-style { :is(#info, #demwin, #shapecard, #tour, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
   #busy, #drawhint { --rise:0px; }                       /* these come and go often: they only fade */
   /* presses: a button gives under the pointer. While it is small an unseen border keeps its edges, or a release there would miss it and the click be lost.
      Buttons that touch others, in lists and small ones darken instead */
