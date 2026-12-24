@@ -624,6 +624,7 @@ in about 12 s on 2 cores: 241 changes were kept, 6 areas had nothing to gain and
 
 ```
 oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918 [--crs "utm 18N"]
+oceanmeshstudio build    project.om2c [out.14] [--set harbor.h0=30] [--scale 0.5] [--estimate]
 oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
 oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
 oceanmeshstudio fix      fort.14 out.14 --keep 30          # Fix the obvious ones: keep changes at most 30% likely to need review
@@ -643,6 +644,29 @@ oceanmeshstudio list
 oceanmeshstudio cores                     # time a small job with 1, 2, 4, ... processor cores
 oceanmeshstudio --cores 8 improve fort.14 out.14      # so many cores, for any command
 ```
+
+### Building a project without the viewer
+
+`oceanmeshstudio build harbor.om2c` makes the mesh a saved project describes: domain, sizes, constraint sets, mesh, then depths from its elevation models and
+ocean, land and island boundaries. For resolution studies, long runs overnight, and builds that anyone can repeat.
+
+```
+oceanmeshstudio build harbor.om2c                              # writes the mesh beside the project; an earlier one is never replaced
+oceanmeshstudio build harbor.om2c fine.14 --set harbor.h0=30   # one nest finer, for this run only
+oceanmeshstudio build harbor.om2c half.14 --scale 0.5          # every element size halved
+oceanmeshstudio build harbor.om2c --scale 0.5 --estimate       # only: about how many nodes?
+```
+
+* **It is the viewer's mesh.** The same nodes and elements as *Generate mesh* gives with the same settings, on any number of processor cores.
+* **`--set nest.key=value`** changes a setting without touching the project, as often as you like. The nest is its name, its number or `all`. Keys are the names on the page: `h0`, `max_el`, `max_el_ns`, `g`, `dis`, `fs`, `wl`,
+  `slp`, `ch`, `dt`, `cr_max`, `bounds`, `narrow`, `min_area`, `enabled` and so on; giving `fs`, `wl`, `slp`, `ch` or `dis` a value switches that function on, 0 switches it off. For the generation: `itmax`,
+  `quality`, `clean` and `even`. A wrong name is answered with the right ones.
+* **What is wrong is said first:** a data file that is not found, a setting that does not exist, an output that is there already (`--overwrite` replaces it).
+* **Left out:** `--no-depths`, `--no-boundaries`. Nodal attributes, river discharge and hand edits of a mesh are not made again.
+* **Constraint sets edited by hand** are used as they are, unless sizes are changed: then they are made again without the edits, and it says so.
+* **A project saved before this version** has to be opened and saved once. The command ends with code 1 when no mesh was written.
+
+In Python: `build_project("harbor.om2c", "fine.14", {"harbor.h0": 30})` gives the path, the number of nodes, the mean quality, the issues and the mesh.
 
 ## 4. Python, and how generation works
 

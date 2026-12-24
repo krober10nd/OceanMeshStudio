@@ -5534,8 +5534,7 @@ async function generateMesh() {
   if (S.meta.has_mesh && S.meta.can_undo && !confirm("Replace the mesh in the viewer (and its undo history) with a newly generated one?")) return;
   const sets = S.hf && S.hf.sets && S.hf.sets.length && S.genSets ? [...S.genSets.on] : undefined;
   S.genSig = buildSigs().con;
-  const r = await post("/api/build/generate", { nests: buildRequest().nests, page: pageState(S.built), itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, even: $("geven").checked, bc: $("gbc").checked ? "domain" : "none",
-    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, sets, name: genName(), folder: genFolder() });
+  const r = await post("/api/build/generate", { nests: buildRequest().nests, page: pageState(S.built), ...generationRequest(), sets, folder: genFolder() });
   if (!r.ok) { toast(r.message, "err"); return; }
   S.build.running = true; S.build.stopping = null; S.build.job = null; updateButtons(); $("genlog").innerHTML = ""; genStrip({}); $("st4s").textContent = "running";
   for (const b of [$("genstop"), $("genafter")]) { b.style.display = "inline-block"; b.disabled = false; }
@@ -6901,12 +6900,17 @@ const FORM_IDS = { build: ["ninvert", "gitmax", "gqual", "geven", "gclean", "gbc
                    display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
 function formValues(ids) { const o = {}; for (const id of ids) { const el = $(id); if (el) o[id] = el.type === "checkbox" ? el.checked : el.value; } return o; }
 function setFormValues(o) { for (const [id, v] of Object.entries(o || {})) { const el = $(id); if (!el) continue; if (el.type === "checkbox") el.checked = !!v; else el.value = v; } }
+function generationRequest() {      // step 5's settings
+  return { itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, even: $("geven").checked, bc: $("gbc").checked ? "domain" : "none",
+    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, name: genName() };
+}
 function projectPayload() {
   const ui = {};
   for (const [id, L] of S.layerGL) if (!L.info.generated) ui[id] = { role: L.role, both: L.both, fh: L.fh, fr: L.fr, fmax: L.fmax, crest: L.crest, weirWidth: L.weirWidth, weirSpacing: L.weirSpacing, width: L.width, visible: L.visible, alpha: L.alpha, colour: L.colour };
   return {
     ui_layers: ui,
-    state: { nest_plan: S.nestPlan.map(st => ({ path: st.path, name: st.name, settings: st.settings })), nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest, dem_order: demLayers().map(L => +L.info.id), dem_off: [...S.demOff],
+    state: { build_request: S.nests.length ? { ...buildRequest(), generate: generationRequest() } : null,      // what `oceanmeshstudio build` builds
+             nest_plan: S.nestPlan.map(st => ({ path: st.path, name: st.name, settings: st.settings })), nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest, dem_order: demLayers().map(L => +L.info.id), dem_off: [...S.demOff],
              built: { domain: !!S.build.domain, efx: !!S.build.efx },
              forms: { build: formValues(FORM_IDS.build), improve: formValues(FORM_IDS.improve), display: formValues(FORM_IDS.display) },
              bc_type: S.bcType, view: { cx: S.cx, cy: S.cy, zoom: S.zoom, projection: S.projChoice || "auto", basemap: S.basemap, stage: S.stage, field: S.field, fill_off: !!S.fillOff },

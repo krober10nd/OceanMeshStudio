@@ -176,6 +176,13 @@ def _main(argv=None):
     p.add_argument("--out", help="where to write the zip (default: the cache folder's reports/)")
     p.add_argument("--sessions", type=int, default=3, help="how many recent sessions to include")
     p.add_argument("--note", default="", help="what you were doing when it went wrong")
+    p = sub.add_parser("build", help="make the mesh of a saved project (.om2c) without the viewer: domain, sizes, mesh, depths and boundaries")
+    p.add_argument("project"); p.add_argument("out", nargs="?", help="mesh file (default: the mesh's name, beside the project)")
+    p.add_argument("--set", action="append", default=[], metavar="NEST.KEY=VALUE", dest="settings",
+                   help="change a setting for this run: harbor.h0=30, 2.max_el=500, all.g=0.15; for the generation itmax=60, quality=0.9, clean=no, even=no")
+    p.add_argument("--scale", type=float, help="multiply every element size (0.5: twice as fine)")
+    p.add_argument("--estimate", action="store_true", help="only say about how many nodes it will have")
+    p.add_argument("--no-depths", action="store_true"); p.add_argument("--no-boundaries", action="store_true"); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("recover", help="list the copies of unsaved work, or write the mesh of one to a file (for when the viewer will not start)")
     p.add_argument("number", nargs="?", type=int, help="which one, as listed (1: the newest)"); p.add_argument("out", nargs="?", help="mesh file to write")
     p.add_argument("--overwrite", action="store_true")
@@ -188,6 +195,18 @@ def _main(argv=None):
         if a.cores < 0:
             ap.error("--cores must be 1 or more (0: all)")
         parallel.set_cores(a.cores)
+    if a.cmd == "build":
+        from .headless import ProjectError, build_project
+        bad = [s for s in a.settings if "=" not in s]
+        if bad:
+            ap.error(f"--set {bad[0]}: write it as harbor.h0=30")
+        try:
+            build_project(a.project, a.out, dict(s.split("=", 1) for s in a.settings), scale=a.scale, depths=not a.no_depths, boundaries=not a.no_boundaries,
+                          overwrite=a.overwrite, estimate=a.estimate, say=lambda m: print(m, flush=True))
+        except (ProjectError, OSError, ValueError) as e:
+            print(f"not built: {e}", file=sys.stderr)
+            return 1
+        return 0
     if a.cmd == "recover":
         from pathlib import Path
         from . import recovery as RC

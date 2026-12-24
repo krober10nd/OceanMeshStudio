@@ -68,6 +68,8 @@ an element can be left out, with the shoreline exact everywhere else.
   From about 40,000 nodes a mesh is generated in tiles, several at a time.
   All your processor cores are used, or as many as you choose, and the mesh is the same whatever the number.
 - **Estimate it first**: how many nodes a design will have, in seconds, before building it.
+- **Build it again without the viewer**: `oceanmeshstudio build project.om2c --set harbor.h0=30` makes the same mesh as the viewer, for resolution
+  studies and runs overnight.
 - **Check your data**: shorelines and outlines checked for meshing (crossings, gaps, spikes, specks), fixed
   copies, editing points one by one or as a group, and saving as shapefile or GeoJSON.
 - **Finish it**: interpolate topography and bathymetry from a stack of elevation models (coarsest to

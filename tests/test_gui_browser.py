@@ -546,3 +546,12 @@ def test_autosave_and_restore(tmp_path, monkeypatch):
         RC._let_go(st._session._lock)
         RC._mine.discard(str(st._session.dir))
     run_part("autosave", State(None, None), {"PROJ": str(tmp_path / "p.om2c")})
+
+
+def test_command_line_builds_the_viewers_mesh(tmp_path):
+    from oceanmeshstudio import build_project, read_mesh
+    from oceanmeshstudio.gui.server import State
+    run_part("build_project", State(None, None), {"PROJ": str(tmp_path / "p.om2c"), "DIR": str(tmp_path)})
+    r = build_project(tmp_path / "p.om2c", tmp_path / "line.14", depths=False, boundaries=False)
+    a, b = read_mesh(tmp_path / "viewer.14"), read_mesh(tmp_path / "line.14")
+    assert r["nodes"] == a.n_nodes and np.array_equal(a.xy, b.xy) and np.array_equal(a.tri, b.tri)

@@ -1718,7 +1718,7 @@ class State(LocalEdits, Batch, Autosave):
         that has no file, or whose edits are not in one (in the entry itself, unless given)."""
         if keep is None:
             def keep(e, L):
-                e["parts"] = [np.asarray(q, float).round(10).tolist() for q in L.parts]
+                e["parts"] = [np.asarray(q, float).tolist() for q in L.parts]     # exactly: the mesh depends on the last digit
         layers, embedded = [], 0
         for lid, L in self.layers.items():
             if getattr(L, "generated", None):
@@ -1764,8 +1764,8 @@ class State(LocalEdits, Batch, Autosave):
         """The project file's contents."""
         from .. import __version__, build_info
         C = self.build.get("csets") or {}
-        csets = [{"nest": r["nest"], "ll": np.asarray(r["ll"], float).round(10).tolist(),
-                  "segs": np.asarray(r["segs"], np.int64).tolist(), "h": np.asarray(r["h"], float).round(3).tolist(),
+        csets = [{"nest": r["nest"], "ll": np.asarray(r["ll"], float).tolist(),
+                  "segs": np.asarray(r["segs"], np.int64).tolist(), "h": np.asarray(r["h"], float).tolist(),
                   "edited": int(r.get("edited", 0))} for r in C.get("sets", [])]
         return {"format": self.PROJECT_FORMAT, "version": 1, "software": f"OceanMeshStudio {__version__}",
                 "commit": build_info()["commit"],
@@ -1837,7 +1837,7 @@ class State(LocalEdits, Batch, Autosave):
             missing, notes = [], []
             # the mesh first: layers are placed relative to it
             self.utm = doc.get("utm") or self.utm
-            m = doc.get("mesh")
+            m = None if req.get("without_mesh") else doc.get("mesh")
             if m:
                 mp = find(m)
                 if mp:
