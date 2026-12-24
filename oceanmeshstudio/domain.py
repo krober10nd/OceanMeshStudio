@@ -25,6 +25,7 @@ import time
 from dataclasses import dataclass, field
 
 import numpy as np
+from scipy import ndimage
 from scipy.spatial import cKDTree
 
 from .contour import contour_segments, link_segments
@@ -339,7 +340,9 @@ class Nest:
     narrow: float = 0.0                    # water narrower than this many times h0 is left out (0: every inlet is kept)
     source: str = "vector"                 # 'vector' | 'dem' (shoreline = contour of the elevation model)
     level: float = 0.0                     # contour level for source='dem' (metres, positive up)
-    floodplain: float | None = None        # also mesh ground below this elevation (vector source)
+    floodplain: float | None = None        # also mesh ground below this elevation (vector source) that water can reach: see seeds
+    seeds: list | None = None              # (lon, lat) more places water comes from, besides the open water and both sides of every weir
+    flood_area: list = field(default_factory=list)     # LineLayers with closed areas over land that are meshed too: a floodplain drawn already
     size: object = None                    # SizeOptions (oceanmeshstudio.edgefx); None: defaults
     features: list = field(default_factory=list)       # (LineLayer, h, rate, max) lines that attract refinement
     channels: list = field(default_factory=list)       # LineLayers of thalwegs (channel sizing)
@@ -362,6 +365,11 @@ class _NestData:  # noqa: D101
     outline_edges: np.ndarray
     land_edges: np.ndarray
     region: np.ndarray | None = None      # grid cells inside the outline
+    flood: list = field(default_factory=list)          # projected rings of the drawn floodplain
+    flood_edges: np.ndarray | None = None
+    zw: np.ndarray | None = None          # z for telling water from land: low ground that water does not reach is raised
+    wet: np.ndarray | None = None         # cells the water reaches (with a floodplain level)
+    shut: np.ndarray | None = None        # water inside the land that it does not reach (lakes)
     sdf: np.ndarray | None = None
     notes: list = field(default_factory=list)
 
@@ -399,6 +407,7 @@ class Domain:
             say(f"nest {k + 1}/{len(nests)} '{n.name}': preparing shoreline and grid")
             _stop_check()
             self.data.append(self._prepare(n, max_cells, need_dem))
+        self._flood()
         # each nest's own region and combined water mask, then its signed distance grid
         def distances(kD):
             k, D = kD
@@ -565,7 +574,123 @@ class Domain:
         D.weirs, D.weir_rings, D.coast = weirs, weir_rings, land
         D.weir_edges = ring_edges(weir_rings) if weir_rings else None
         D.times = {"shorelines": t_shore, "elevation": t_dem}
+        if n.flood_area and n.source != "dem":
+            self._drawn_floodplain(D, sp)
         return D
+
+    def _drawn_floodplain(self, D, sp):
+        """The closed areas of a floodplain drawn already.  An open line is closed straight across when that stays on the water."""
+        rings = []
+        for L in D.nest.flood_area:
+            parts = getattr(L, "parts", [L])
+            closed = list(getattr(L, "closed", None) or [True] * len(parts))
+            for p, shut in zip(parts, closed):
+                if len(p) < 3:
+                    continue
+                q = self.from_lonlat(np.asarray(p, float)[:, :2])
+                if not shut and np.hypot(*(q[0] - q[-1])) > 2 * sp:
+                    t = np.linspace(0, 1, 200)[1:-1, None]
+                    P = q[-1] + t * (q[0] - q[-1])
+                    if (inpoly(P, D.land_edges) & inpoly(P, D.outline_edges)).any():
+                        raise ValueError(f"nest '{D.nest.name}': the floodplain '{getattr(L, 'name', 'line')}' is an open line, and joining its ends crosses land. Draw it as a closed area round "
+                                         "the land that may flood; its seaward side can lie anywhere in the water")
+                rings.append(resample(q, sp, True))
+        if rings:
+            D.flood, D.flood_edges = rings, ring_edges(rings)
+            D.notes.append(f"over land: {len(rings)} area{'s' if len(rings) != 1 else ''} of the drawn floodplain")
+
+    # -- the floodplain by elevation: only what water can reach
+    def _flood(self):
+        """Like water let into a bathtub: from the open water, both sides of every weir and any seeds given, the flood spreads from cell to neighbouring cell over water and ground below the floodplain level.  Low ground behind
+        higher ground stays out, and so do lakes it does not reach.  A finer nest is filled from the coarser ones along its edge, and from the seeds in it."""
+        for k, D in enumerate(self.data):
+            n, G = D.nest, D.grid
+            if n.floodplain is None or D.z is None or n.source == "dem":
+                continue
+            _stop_check()
+            region = rasterize_rings(G, D.outline, D.outline_edges)
+            sea = ~rasterize_rings(G, D.land, D.land_edges) if D.land else np.zeros(G.shape, bool)
+            low = np.isfinite(D.z) & (D.z < n.floodplain)
+            can = (low | sea) & region
+            lab, count = ndimage.label(can)
+            start = np.zeros(G.shape, bool)
+            seeds = [s for m in self.data for s in (m.nest.seeds or [])]
+            if seeds:
+                P = self.from_lonlat(np.asarray(seeds, float).reshape(-1, 2))
+                ok, i, j = self._cells(G, P)
+                start[i[ok], j[ok]] = True
+                dry = int((~can[i[ok], j[ok]] & region[i[ok], j[ok]]).sum())
+                if dry:
+                    D.notes.append(f"{dry} seed{'s' if dry != 1 else ''} of the flood on ground above {n.floodplain:g} m: nothing starts there")
+            for w in D.weirs:                              # both sides of a weir are wanted
+                if w.ok:
+                    out = w.front - w.back
+                    out *= 1.5 * G.dx / np.maximum(np.hypot(*out.T), 1e-9)[:, None]
+                    ok, i, j = self._cells(G, np.vstack([w.front + out, w.back - out]))
+                    start[i[ok], j[ok]] = True
+            if k == 0:
+                if (sea & region).any():                   # the largest water of the shoreline
+                    ls, _ = ndimage.label(sea & region)
+                    size = np.bincount(ls.ravel())
+                    size[0] = 0
+                    start |= ls == int(size.argmax())
+                elif can.any():
+                    start[np.unravel_index(int(np.where(can, D.z, np.inf).argmin()), G.shape)] = True
+            if k > 0:                                          # along its edge, where the coarser nests are wet
+                rim = np.flatnonzero((region & ~ndimage.binary_erosion(region, iterations=2) & can).ravel())
+                P = np.c_[G.xs[rim % G.nx], G.ys[rim // G.nx]]
+                wet, open_ = np.zeros(len(P), bool), np.ones(len(P), bool)
+                for E in self.data[k - 1::-1] if k else []:
+                    q = np.flatnonzero(open_)
+                    q = q[inpoly(P[q], E.outline_edges)]
+                    if not len(q):
+                        continue
+                    if E.wet is not None:
+                        ok, i, j = self._cells(E.grid, P[q])
+                        wet[q[ok]] = E.wet[i[ok], j[ok]]
+                    else:
+                        wet[q] = self._water_at(E, P[q], weirs=False)
+                    open_[q] = False
+                start.ravel()[rim[wet]] = True
+            hit = np.zeros(count + 1, bool)
+            hit[lab[start & can]] = True
+            hit[0] = False
+            D.wet = hit[lab]
+            left = low & region & ~sea & ~D.wet
+            D.zw = np.where(low & ~D.wet & ~sea, np.float32(n.floodplain + 0.1), D.z)
+            lakes = sea & region & ~D.wet
+            D.shut = (ndimage.binary_dilation(lakes, np.ones((3, 3), bool)) & ~D.wet) if lakes.any() else None
+            km2 = lambda m: float(m.sum()) * G.dx ** 2 / 1e6
+            D.notes.append(f"over land up to {n.floodplain:g} m: {km2(D.wet & ~sea):,.2f} km2 that water reaches from "
+                           + "the open water" + (f" and {len(seeds)} seed{'s' if len(seeds) != 1 else ''}" if seeds else "") + (f"; {km2(left):,.2f} km2 as low but not connected to it left out" if left.any() else "")
+                           + (f"; {km2(lakes):,.2f} km2 of water inside the land left out" if lakes.any() else ""))
+
+    @staticmethod
+    def _cells(G, P):
+        """The cells points lie in: (on the grid, rows, columns)."""
+        fx, fy = G.fractional(P)
+        j, i = np.round(fx).astype(np.int64), np.round(fy).astype(np.int64)
+        ok = (i >= 0) & (j >= 0) & (i < G.ny) & (j < G.nx)
+        return ok, i, j
+
+    def _over_land(self, D, water, G=None, P=None):
+        """What is water by the shoreline, without what the flood does not reach, and with the ground it does and the drawn floodplain."""
+        n = D.nest
+        if D.shut is not None:
+            if P is None and G is D.grid:
+                water &= ~D.shut
+            else:
+                Q = G.points() if P is None else P
+                ok, i, j = self._cells(D.grid, Q)
+                off = np.zeros(len(Q), bool)
+                off[ok] = D.shut[i[ok], j[ok]]
+                water &= ~off.reshape(water.shape)
+        if n.floodplain is not None and D.z is not None:
+            z = (D.z if D.zw is None else D.zw) if P is None and G is D.grid else self._z_at(D, G.points() if P is None else P).reshape(water.shape)
+            water |= np.isfinite(z) & (z < n.floodplain)
+        if D.flood_edges is not None:
+            water |= rasterize_rings(G, D.flood, D.flood_edges) if P is None else inpoly(P, D.flood_edges)
+        return water
 
     # -- water tests
     def _water_on_grid(self, D: _NestData, G: Grid):
@@ -573,10 +698,7 @@ class Domain:
         if n.source == "dem":
             z = D.z if G is D.grid else self._z_at(D, G.points()).reshape(G.shape)
             return self._cut_weirs(D, np.isfinite(z) & (z < n.level), G=G)
-        water = ~rasterize_rings(G, D.land, D.land_edges)
-        if n.floodplain is not None and D.z is not None:
-            z = D.z if G is D.grid else self._z_at(D, G.points()).reshape(G.shape)
-            water |= np.isfinite(z) & (z < n.floodplain)
+        water = self._over_land(D, ~rasterize_rings(G, D.land, D.land_edges), G=G)
         return self._cut_weirs(D, water, G=G)
 
     @staticmethod
@@ -587,7 +709,8 @@ class Domain:
         return water & ~(rasterize_rings(G, D.weir_rings, D.weir_edges) if P is None else inpoly(P, D.weir_edges))
 
     def _z_at(self, D, P):
-        return D.grid.interp(np.where(np.isfinite(D.z), D.z, np.nan), P, outside=np.nan)
+        z = D.z if D.zw is None else D.zw
+        return D.grid.interp(np.where(np.isfinite(z), z, np.nan), P, outside=np.nan)
 
     def _water_at(self, D: _NestData, P, weirs=True):
         n = D.nest
@@ -595,10 +718,7 @@ class Domain:
             z = self._z_at(D, P)
             water = np.isfinite(z) & (z < n.level)
             return self._cut_weirs(D, water, P=P) if weirs else water
-        water = ~inpoly(P, D.land_edges)
-        if n.floodplain is not None and D.z is not None:
-            z = self._z_at(D, P)
-            water |= np.isfinite(z) & (z < n.floodplain)
+        water = self._over_land(D, ~inpoly(P, D.land_edges), P=P)
         return self._cut_weirs(D, water, P=P) if weirs else water
 
     # -- weirs
@@ -698,8 +818,12 @@ class Domain:
                 levels.append(D.nest.level)
             if D.nest.floodplain is not None and D.z is not None:
                 levels.append(D.nest.floodplain)
+            for r in D.flood:
+                A.append(r)
+                B.append(np.roll(r, -1, axis=0))
+                F.append(np.zeros(len(r), bool))
             for lv in levels:
-                s = contour_segments(D.z, lv, D.grid.x0, D.grid.y0, D.grid.dx)
+                s = contour_segments(D.z if D.zw is None else D.zw, lv, D.grid.x0, D.grid.y0, D.grid.dx)
                 if len(s):
                     A.append(s[:, 0])
                     B.append(s[:, 1])

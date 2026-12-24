@@ -86,7 +86,7 @@ def test_route_and_command_line(tmp_path, capsys):
     from oceanmeshstudio.cli import main
     from oceanmeshstudio.gui.server import State
     r = State(None, None).sample({})
-    assert r["ok"] and Path(r["folder"]) == Path.home() / sample.FOLDER and [x["h0"] for x in r["nests"]] == [200, 50]
+    assert r["ok"] and Path(r["folder"]) == Path.home() / sample.FOLDER and [x["h0"] for x in r["nests"]] == [150, 50]
     assert all(len(x["outline"]) == 4 for x in r["nests"])
     assert main(["sample", str(tmp_path / "c")]) == 0
     assert all((tmp_path / "c" / f).exists() for f in sample.FILES.values()) and "made-up" in capsys.readouterr().out
