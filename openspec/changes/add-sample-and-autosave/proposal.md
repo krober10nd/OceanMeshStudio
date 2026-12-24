@@ -11,7 +11,7 @@ Status: agreed 2026-12-23 (Keith picked both from a list of ideas); built on `sa
 ## What changes
 **A. Sample harbor.** *Try the sample harbor* in the start dialog (and *File, Sample harbor*) writes a small made-up harbor to a folder
 of the user's, sets up two nests and starts a tour. The mesh runs over the land to the 5 m contour, with the shoreline
-kept as element edges (Keith's request, 2026-12-23). No download, no internet connection. `oceanmeshstudio sample` writes the same files.
+kept as element edges, and round a hurricane levee, a weir (Keith's requests, 2026-12-23). No download, no internet connection. `oceanmeshstudio sample` writes the same files.
 
 **B. Tour.** A card on the map leads through the nine steps from data to a finished mesh. It points at the button each step needs,
 can press it, and goes on by itself when the step is done. It never blocks the viewer.

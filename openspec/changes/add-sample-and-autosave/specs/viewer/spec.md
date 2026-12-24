@@ -13,13 +13,13 @@ at several growth rates side by side.
 ## ADDED Requirements
 
 ### Requirement: Sample harbor
-The system SHALL set up a small made-up harbor (shoreline, elevation model, two nests, land up to a contour, the shoreline kept as element edges) without a download or an internet connection, from the
+The system SHALL set up a small made-up harbor (shoreline, elevation model, two nests, land up to a contour, the shoreline kept as element edges, a levee as a weir) without a download or an internet connection, from the
 start dialog, the File menu and the command line. It SHALL say that the place is made up. Its files SHALL go to a folder of the user's, and a
 file there that differs SHALL never be replaced. The elevation model SHALL be 0 m along the shoreline to within half a metre.
 
 #### Scenario: First start
 - **WHEN** "Try the sample harbor" is pressed in an empty viewer
-- **THEN** the shoreline, the waterline as a constraint, the elevation model and two nests are in place and the tour is at its first step
+- **THEN** the shoreline, the waterline as a constraint, the levee as a weir with its crest, the elevation model and two nests are in place and the tour is at its first step
 
 #### Scenario: Edited copy
 - **WHEN** the sample's shoreline was changed and saved over, and the sample is asked for again
@@ -28,6 +28,10 @@ file there that differs SHALL never be replaced. The elevation model SHALL be 0 
 #### Scenario: Floodplain
 - **WHEN** the sample is generated
 - **THEN** the mesh covers the land up to the 5 m contour and every piece of the shoreline kept in the constraint sets is an element edge
+
+#### Scenario: Levee
+- **WHEN** the sample is generated and takes its depths
+- **THEN** the levee is one weir boundary with its crest above the ground on both faces, and water over the elements reaches the low ground behind it only at a level above the crest
 
 ### Requirement: Guided tour
 The system SHALL offer a tour of the sample from its data to a finished mesh in nine steps. Each step SHALL say in a few sentences what it

@@ -2,6 +2,7 @@
 - [x] `sample.py`: shoreline, elevation, nest outlines; `write(folder)`; `nests(paths)` for Python
 - [x] Server route; page set-up; start dialog and File menu; command line `sample`
 - [x] Tests (library, `State`, command line), browser check `sample_tour.js`; guide text
+- [x] A hurricane levee as a weir round low ground, tied into higher ground at both ends
 ## Part B: tour
 - [x] Card, pointer, steps that go on by themselves; end, back, close
 - [x] Browser check from the start dialog to a finished mesh; guide text and picture

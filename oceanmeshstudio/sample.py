@@ -6,9 +6,11 @@ the elevation model is 0 m along the shoreline and the files are the same on eve
 Atlantic (35 N, 60 W), where nobody will take it for a chart of somewhere.
 
 Its mesh goes over the land up to a contour (FLOODPLAIN), so that a surge can flood it, and the shoreline is kept as element edges on the way.
+Between the harbor and the river lies low ground behind a hurricane levee, as along the coast of the Gulf: a weir in the mesh, whose two ends run
+into ground as high as its crest (CREST), so that water gets in only over the top.
 
     from oceanmeshstudio import sample
-    files = sample.write("sample harbor")          # shoreline and waterline (GeoJSON), elevation (GeoTIFF)
+    files = sample.write("sample harbor")          # shoreline, waterline and levee (GeoJSON), elevation (GeoTIFF)
     nests = sample.nests(files)                    # the two nests the viewer sets up
     D = oceanmeshstudio.Domain(nests); F = oceanmeshstudio.build_size(D); mesh = oceanmeshstudio.generate(D, F)
 
@@ -25,15 +27,16 @@ from pathlib import Path
 
 import numpy as np
 from scipy.interpolate import CubicSpline
-from scipy.ndimage import distance_transform_edt
+from scipy.ndimage import distance_transform_edt, gaussian_filter, map_coordinates
 from scipy.spatial import cKDTree
 
 LON0, LAT0 = -60.0, 35.0                                    # the middle, in the open Atlantic
 _M = math.pi * 6371000.0 / 180.0                            # metres in a degree of latitude
 FOLDER = "OceanMeshStudio sample"
-SHORELINE, WATERLINE, ELEVATION = "harbor_shoreline.geojson", "harbor_waterline.geojson", "harbor_elevation.tif"
-FILES = {"shoreline": SHORELINE, "waterline": WATERLINE, "elevation": ELEVATION}
+SHORELINE, WATERLINE, LEVEE, ELEVATION = "harbor_shoreline.geojson", "harbor_waterline.geojson", "harbor_levee.geojson", "harbor_elevation.tif"
+FILES = {"shoreline": SHORELINE, "waterline": WATERLINE, "levee": LEVEE, "elevation": ELEVATION}
 FLOODPLAIN = 5.0                                            # the mesh goes up the land to this contour, metres
+CREST = 4.5                                                 # the top of the levee, metres: below the contour, so that a surge in the mesh can go over it
 CELL = 25.0                                                 # metres between elevations
 BOX = (-14000.0, -13000.0, 14000.0, 12000.0)                # what the elevation model covers, metres from the middle
 
@@ -51,6 +54,8 @@ _COAST = [(-18000, 1500), (-14000, 2100), (-10000, 1500), (-6500, 2300), (-3500,
           (4320, 5300), (3780, 5250), (3500, 4300), (2100, 3500), (950, 3200), (520, 2600), (560, 1900), (1300, 1600), (3500, 1900),
           (7000, 1300), (10500, 2000), (14000, 1400), (18000, 1800)]
 _CHANNEL = [(400, -6000), (150, -2500), (0, 700), (0, 2600), (200, 4000), (900, 5200)]        # dredged, to the quay
+_LEVEE = [(-4350, 7500), (-4000, 7050), (-3300, 6850), (-2300, 6950), (-1300, 7000), (-850, 7300), (-800, 7900), (-930, 8450), (-1150, 8900), (-1500, 9600)]
+_LOW = [(-3300, 7350), (-2200, 7300), (-1150, 7450), (-1050, 8000), (-1500, 8500), (-2600, 8450), (-3300, 8000)]        # the low ground behind it
 
 
 def _curve(points, step=20.0, closed=False):
@@ -123,6 +128,9 @@ def _elevation(rings, xs, ys):
     d = _near(land, rings, X, Y, 200.0)
     bumps = np.sin(X / 1900 + 0.5) * np.cos(Y / 1500) + 0.5 * np.sin(X / 700 + Y / 900)
     up = np.minimum(0.03 * d, 2 + 0.004 * d) * (1 + 0.25 * bumps)                                          # a beach, then low hills
+    up = np.minimum(up, 0.8 + 0.006 * CELL * distance_transform_edt(~_inside(_curve(_LOW, closed=True), xs, ys)))      # low ground behind the levee
+    away = np.clip((d - 200) / 200, 0, 1)
+    up = up * (1 - away) + gaussian_filter(up, 125.0 / CELL) * away                                        # no sharp ridges, but the beach stays as it is
     sheltered = np.clip((Y - 1500) / 1200, 0, 1)                                                             # inside the inlet
     shelf = np.minimum(0.03 * d, 3.0 + 0.0016 * d) * (1 + 0.12 * bumps)
     inside = np.minimum(0.04 * d, 2.5 + 0.0022 * d) * (1 + 0.10 * bumps)
@@ -135,6 +143,15 @@ def _elevation(rings, xs, ys):
     return np.where(land, up, -np.maximum(down, dredged))
 
 
+def _levee(z, xs, ys):
+    """The crest line of the levee, metres from the middle: each end runs up the ground to just above its crest, so that nothing
+    gets round it, and stays clear of the edge of the mesh."""
+    q = _curve(_LEVEE, 25.0)
+    ground = map_coordinates(z, [(q[:, 1] - ys[0]) / (ys[1] - ys[0]), (q[:, 0] - xs[0]) / (xs[1] - xs[0])], order=1)
+    low = np.flatnonzero(ground < CREST + 0.1)
+    return q[low[0]:low[-1] + 1]
+
+
 def _write_files(folder):
     from .geodata import write_features
     from .tiff import write_tiff
@@ -144,14 +161,16 @@ def _write_files(folder):
     lines = [rings[0][:-3]] + rings[1:]                     # the coast itself, without the far sides that close the mainland
     write_features(folder / WATERLINE, [([_to_lonlat(r).round(7)], {"name": n}) for r, n in zip(lines, names)], polygons=False, overwrite=True)
     nx, ny = int((BOX[2] - BOX[0]) / CELL), int((BOX[3] - BOX[1]) / CELL)
-    z = _elevation(rings, BOX[0] + (np.arange(nx) + 0.5) * CELL, BOX[3] - (np.arange(ny) + 0.5) * CELL).round(2).astype(np.float32)
+    xs, ys = BOX[0] + (np.arange(nx) + 0.5) * CELL, BOX[3] - (np.arange(ny) + 0.5) * CELL
+    z = _elevation(rings, xs, ys).round(2).astype(np.float32)
+    write_features(folder / LEVEE, [([_to_lonlat(_levee(z, xs, ys)).round(7)], {"name": "harbor levee", "crest_m": CREST})], polygons=False, overwrite=True)
     x0, y0 = _to_lonlat([(BOX[0], BOX[3])])[0]
     write_tiff(folder / ELEVATION, z, x0, y0, CELL / (_M * math.cos(math.radians(LAT0))), CELL / _M, epsg=4326, geographic=True)
 
 
 def write(folder=None):
-    """Write the sample's files and return {"folder", "shoreline", "waterline", "elevation"}.  Files that are there already and the same are used as they
-    are; if one was changed, the files go to the next free folder, so that nobody's edits are lost."""
+    """Write the sample's files and return {"folder", "shoreline", "waterline", "levee", "elevation"}.  Files that are there already and the same are
+    used as they are; if one was changed, the files go to the next free folder, so that nobody's edits are lost."""
     want = Path(folder).expanduser() if folder else Path.home() / FOLDER
     with tempfile.TemporaryDirectory(prefix="oms_sample_") as tmp:
         tmp = Path(tmp)
@@ -194,6 +213,6 @@ def nests(files):
     from .domain import Nest
     from .edgefx import SizeOptions
     from .geodata import load_layer
-    shore, line, dem = (load_layer(files[k]) for k in ("shoreline", "waterline", "elevation"))
-    return [Nest(p["name"], outline=[np.array(p["outline"])], shorelines=[shore], dems=[dem], constraints=[line], floodplain=p["floodplain"], h0=p["h0"],
-                 size=SizeOptions(dis=0.0, fs=SIZE["fs"], wl=SIZE["wl"], g=SIZE["g"], max_el=p["max_el"], dt=0.0)) for p in plan()]
+    shore, line, levee, dem = (load_layer(files[k]) for k in ("shoreline", "waterline", "levee", "elevation"))
+    return [Nest(p["name"], outline=[np.array(p["outline"])], shorelines=[shore], dems=[dem], constraints=[line], floodplain=p["floodplain"], weirs=[(levee, CREST, None, None)] if k else [], h0=p["h0"],
+                 size=SizeOptions(dis=0.0, fs=SIZE["fs"], wl=SIZE["wl"], g=SIZE["g"], max_el=p["max_el"], dt=0.0)) for k, p in enumerate(plan())]
