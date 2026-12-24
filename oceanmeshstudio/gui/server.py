@@ -117,10 +117,12 @@ from .. import cancel as CANCEL
 from .. import progress as PROGRESS
 from .. import debuglog as DEBUG
 from .. import wind as W
+from .. import recovery as RC
 from .. import rivers as RV
 from .. import parallel as PAR
 from .. import speed as SPEED
 from .. import workarea as A
+from .autosave import Autosave
 from .batch import Batch
 from .localedit import LocalEdits
 
@@ -140,7 +142,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -187,7 +189,7 @@ def _whole_box(bbox):
     return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
 
 
-class State(LocalEdits, Batch):
+class State(LocalEdits, Batch, Autosave):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -564,7 +566,7 @@ class State(LocalEdits, Batch):
         }
         if m is None:
             return {**base, "title": "no mesh yet", "path": "", "nodes": 0, "elements": 0, "chunks": [], "counts": {},
-                    "bbox": None, "has_depth": False, "geographic": True, "utm": self.utm, "summary": None}
+                    "bbox": None, "has_depth": False, "real_depth": False, "geographic": True, "utm": self.utm, "summary": None}
         lo, hi = self.merc.min(0), self.merc.max(0)
         crs = self.view.crs
         plane = crs is not None and crs.kind not in ("geographic", "webmercator")
@@ -572,10 +574,10 @@ class State(LocalEdits, Batch):
             "map_key": f"mesh:{self.view.utm}" if plane else None, "map_label": crs.label if plane else None,
             "whole_globe": bool(m.geographic and m.crosses and hi[0] - lo[0] > 0.95),
             "title": m.title, "path": str(self.path), "nodes": m.n_nodes, "elements": m.n_elems, "version": self.version,
-            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries),
+            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries), "edge_marked": any(b.back is None and b.kind != "nodestring" for b in m.boundaries),
             "geographic": bool(m.geographic), "georeferenced": bool(self.view.georef), "utm": self.view.utm,
             "crs_label": ("geographic longitude/latitude" if m.geographic else (self.view.crs.label if self.view.crs else None)),
-            "has_depth": m.depth is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
+            "has_depth": m.depth is not None, "real_depth": self._real_depth(m) is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
             "chunks": [{"id": i, "count": int(len(e)), "box": self.chunk_box[i], "version": self.chunk_version[i],
                         "origin": self.chunk_box[i][:2]} for i, e in enumerate(self.chunk_elems)],
             "fields": {k: v[0] for k, v in Q.ELEMENT_FIELDS.items()} | {"issues": "Worst issue (category)"}
@@ -1711,11 +1713,71 @@ class State(LocalEdits, Batch):
     # -- projects: everything needed to come back to the work later
     PROJECT_FORMAT = "OceanMeshStudio project"
 
+    def _project_layers(self, pdir, ui, keep=None):
+        """The data layers for a project file: ([entry, ...], how many hold their own lines).  keep(entry, layer) stores the points of a layer
+        that has no file, or whose edits are not in one (in the entry itself, unless given)."""
+        if keep is None:
+            def keep(e, L):
+                e["parts"] = [np.asarray(q, float).round(10).tolist() for q in L.parts]
+        layers, embedded = [], 0
+        for lid, L in self.layers.items():
+            if getattr(L, "generated", None):
+                continue
+            info = L.info
+            e = {"id": lid, "kind": info["kind"], "name": info["name"], "ui": ui.get(str(lid), {})}
+            src = info.get("path") or ""
+            if L.kind == "lines" and getattr(L, "edited", False):    # edits not saved to a file: kept in the project
+                keep(e, L)
+                e["closed"] = [bool(c) for c in L.closed]
+                e["notes"] = ["edited, not saved to a file"]
+                e["edited_from"] = info.get("edited_from") or src
+                if L.records is not None and L.rec_of is not None:
+                    e["records"], e["rec_of"], e["fields"] = L.records, list(L.rec_of), L.fields
+                try:
+                    e["crs_spec"] = L.crs.spec() if L.crs is not None else None
+                except ValueError:
+                    e["crs_spec"] = None
+                embedded += 1
+            elif src and Path(src).exists():
+                e["path"] = str(Path(src).resolve())
+                try:
+                    e["path_rel"] = Path(os.path.relpath(Path(src).resolve(), pdir.resolve())).as_posix()   # opens on any system
+                except ValueError:                      # another drive on Windows
+                    pass
+                if getattr(L, "_crs_arg", None):
+                    e["crs"] = L._crs_arg
+            elif L.kind == "lines":                     # drawn on the map, or its file is gone: keep the lines
+                keep(e, L)
+                e["closed"] = [bool(c) for c in L.closed]
+                e["notes"] = [n for n in info.get("notes", []) if "drawn" in n] or ["kept in the project file"]
+                if getattr(L, "contour_labels", None):
+                    e["contour_labels"] = L.contour_labels
+                if info.get("levels"):
+                    e["levels"] = info["levels"]
+                embedded += 1
+            else:
+                continue
+            layers.append(e)
+        return layers, embedded
+
+    def _project_doc(self, req, layers, mesh):
+        """The project file's contents."""
+        from .. import __version__, build_info
+        C = self.build.get("csets") or {}
+        csets = [{"nest": r["nest"], "ll": np.asarray(r["ll"], float).round(10).tolist(),
+                  "segs": np.asarray(r["segs"], np.int64).tolist(), "h": np.asarray(r["h"], float).round(3).tolist(),
+                  "edited": int(r.get("edited", 0))} for r in C.get("sets", [])]
+        return {"format": self.PROJECT_FORMAT, "version": 1, "software": f"OceanMeshStudio {__version__}",
+                "commit": build_info()["commit"],
+                "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh,
+                "state": req.get("state") or {}, "constraint_sets": csets,
+                "mesh_history": self.mesh_history if self.mesh is not None else [], "earlier_meshes": self.earlier_meshes,
+                "constraint_settings": {k: C.get(k) for k in ("collar", "clean", "none")}}
+
     def save_project(self, req):
         """Write a project file (JSON): the data layers (by path, relative to the project as well; drawn and
         derived lines are kept in the file), the page's settings (nests, sizes, generation and boundary options, view), and
         the mesh, written next to the project as <name>_mesh.14 so that it keeps its edits and boundaries."""
-        from .. import __version__, build_info
         with self.lock:
             p = Path(clean_path(req["path"]))
             if p.suffix.lower() != ".om2c":
@@ -1723,47 +1785,7 @@ class State(LocalEdits, Batch):
             if p.exists() and not req.get("overwrite"):
                 return {"ok": False, "message": f"{p} exists; tick overwrite to replace it."}
             p.parent.mkdir(parents=True, exist_ok=True)
-            pdir = p.parent
-            ui = req.get("ui_layers") or {}
-            layers, embedded = [], 0
-            for lid, L in self.layers.items():
-                if getattr(L, "generated", None):
-                    continue
-                info = L.info
-                e = {"id": lid, "kind": info["kind"], "name": info["name"], "ui": ui.get(str(lid), {})}
-                src = info.get("path") or ""
-                if L.kind == "lines" and getattr(L, "edited", False):    # edits not saved to a file: kept in the project
-                    e["parts"] = [np.asarray(q, float).round(10).tolist() for q in L.parts]
-                    e["closed"] = [bool(c) for c in L.closed]
-                    e["notes"] = ["edited, not saved to a file"]
-                    e["edited_from"] = info.get("edited_from") or src
-                    if L.records is not None and L.rec_of is not None:
-                        e["records"], e["rec_of"], e["fields"] = L.records, list(L.rec_of), L.fields
-                    try:
-                        e["crs_spec"] = L.crs.spec() if L.crs is not None else None
-                    except ValueError:
-                        e["crs_spec"] = None
-                    embedded += 1
-                elif src and Path(src).exists():
-                    e["path"] = str(Path(src).resolve())
-                    try:
-                        e["path_rel"] = Path(os.path.relpath(Path(src).resolve(), pdir.resolve())).as_posix()   # opens on any system
-                    except ValueError:                      # another drive on Windows
-                        pass
-                    if getattr(L, "_crs_arg", None):
-                        e["crs"] = L._crs_arg
-                elif L.kind == "lines":                     # drawn on the map, or its file is gone: keep the lines
-                    e["parts"] = [np.asarray(q, float).round(10).tolist() for q in L.parts]
-                    e["closed"] = [bool(c) for c in L.closed]
-                    e["notes"] = [n for n in info.get("notes", []) if "drawn" in n] or ["kept in the project file"]
-                    if getattr(L, "contour_labels", None):
-                        e["contour_labels"] = L.contour_labels
-                    if info.get("levels"):
-                        e["levels"] = info["levels"]
-                    embedded += 1
-                else:
-                    continue
-                layers.append(e)
+            layers, embedded = self._project_layers(p.parent, req.get("ui_layers") or {})
             mesh = None
             msg_mesh = ""
             if self.mesh is not None:
@@ -1783,15 +1805,7 @@ class State(LocalEdits, Batch):
                     except ValueError:
                         pass
                     msg_mesh = f"; mesh referenced from {mp}"
-            csets = [{"nest": r["nest"], "ll": np.asarray(r["ll"], float).round(10).tolist(),
-                      "segs": np.asarray(r["segs"], np.int64).tolist(), "h": np.asarray(r["h"], float).round(3).tolist(),
-                      "edited": int(r.get("edited", 0))} for r in (self.build.get("csets") or {}).get("sets", [])]
-            doc = {"format": self.PROJECT_FORMAT, "version": 1, "software": f"OceanMeshStudio {__version__}",
-                   "commit": build_info()["commit"],
-                   "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh,
-                   "state": req.get("state") or {}, "constraint_sets": csets,
-                   "mesh_history": self.mesh_history if self.mesh is not None else [], "earlier_meshes": self.earlier_meshes,
-                   "constraint_settings": {k: (self.build.get("csets") or {}).get(k) for k in ("collar", "clean", "none")}}
+            doc = self._project_doc(req, layers, mesh)
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(json.dumps(doc, indent=1))
             os.replace(tmp, p)
@@ -1805,8 +1819,9 @@ class State(LocalEdits, Batch):
         """Read a project file: reopen its mesh and data layers (each file is looked for where it was, then
         relative to the project) and return the page's settings with the new layer ids."""
         with self.lock:
-            p = Path(clean_path(req["path"]))
-            doc = json.loads(p.read_text())
+            kept = RC.find(req["recover"]) if req.get("recover") else None     # unsaved work of a viewer that ended
+            p = Path(kept["path"] if kept else clean_path(req["path"]))
+            doc = json.loads(p.read_text(encoding="utf-8") if kept else p.read_text())
             if doc.get("format") != self.PROJECT_FORMAT:
                 return {"ok": False, "message": f"{p.name} is not an OceanMeshStudio project."}
             pdir = p.parent
@@ -1826,12 +1841,12 @@ class State(LocalEdits, Batch):
             if m:
                 mp = find(m)
                 if mp:
-                    self.set_mesh(RV.flows_from_json(read_mesh(mp), m.get("rivers")), mp)
+                    self.set_mesh(RC.read_mesh_copy(mp) if kept else RV.flows_from_json(read_mesh(mp), m.get("rivers")), None if kept else mp)
                     notes += self._load_nodal(m, pdir)
                     if doc.get("mesh_history"):
                         self.mesh_history = list(doc["mesh_history"])
                     self.earlier_meshes = list(doc.get("earlier_meshes") or [])
-                    self.path = Path(m["source"]) if m.get("source") else Path(mp)
+                    self.path = Path(m["source"]) if m.get("source") else None if kept else Path(mp)
                     self.save_target = mp
                 else:
                     missing.append(m.get("file") or m.get("path") or "mesh")
@@ -1858,6 +1873,8 @@ class State(LocalEdits, Batch):
             out_layers, idmap = [], {}
             for e in doc.get("layers", []):
                 try:
+                    if e.get("lines"):                     # unsaved work: its points are in a file of their own
+                        e["parts"] = RC.read_lines(pdir / e["lines"])
                     src = find(e)
                     if src:
                         L = G.load_layer(src, e.get("crs"))
@@ -1915,15 +1932,17 @@ class State(LocalEdits, Batch):
             remap(self.mesh_history)
             for e in self.earlier_meshes:
                 remap(e.get("history"))
-            self.project_path = p
-            msg = f"Opened project {p.name}: {len(out_layers)} layer{'s' if len(out_layers) != 1 else ''}" + \
+            self.project_path = Path(kept["project"]) if kept and kept["project"] else None if kept else p
+            if kept:
+                self._base = {"mesh": None, "rest": None}
+            msg = (f"Restored the work of {time.strftime('%Y-%m-%d %H:%M', time.localtime(kept['saved']))}: " if kept else f"Opened project {p.name}: ") + f"{len(out_layers)} layer{'s' if len(out_layers) != 1 else ''}" + \
                   (f", mesh of {self.mesh.n_nodes:,} nodes" if self.mesh is not None else "") + \
                   (f"; not found: {', '.join(missing)}" if missing else "")
             self.log.append(msg)
             return {"ok": True, "message": msg, "layers": out_layers, "idmap": idmap, "state": doc.get("state") or {},
                     "constraint_sets": len((self.build.get("csets") or {}).get("sets", [])),
                     "has_mesh": self.mesh is not None, "missing": missing, "saved": doc.get("saved"),
-                    "mesh_file": str(self.save_target) if self.mesh is not None and m else None}
+                    "project": str(self.project_path or ""), "mesh_file": str(self.save_target) if self.mesh is not None and m else None}
 
     def export_domains(self, req):
         """Write the nests' outlines (polygons with name, h0 and order) and, once the domain is built, the
@@ -2499,8 +2518,10 @@ class State(LocalEdits, Batch):
             return {}
         defaults = {nm: self.f13_meta[nm].default for nm in names if nm in self.f13_default_set and nm in self.f13_meta}
         N.write_fort13(path, self.mesh, names, defaults=defaults, meta=self.f13_meta, overwrite=True, fmt="%.10g")
-        meta = {nm: [a.units, a.n, list(a.default), a.label, a.note] for nm, a in self.f13_meta.items()}
-        return {"nodal": {"file": path.name, "names": names, "meta": meta, "default_set": sorted(self.f13_default_set)}}
+        return {"nodal": {"file": path.name, "names": names, **self._nodal_meta()}}
+
+    def _nodal_meta(self):
+        return {"meta": {nm: [a.units, a.n, list(a.default), a.label, a.note] for nm, a in self.f13_meta.items()}, "default_set": sorted(self.f13_default_set)}
 
     def _load_nodal(self, m, pdir):
         """Put a project's nodal attributes back on its mesh (see _save_nodal)."""
@@ -2509,13 +2530,14 @@ class State(LocalEdits, Batch):
         self.f13_meta, self.f13_default_set = {}, set()
         if not nd:
             return []
-        f = pdir / nd.get("file", "")
-        if not f.exists():
-            return [f"nodal attributes not found: {f.name}"]
-        try:
-            N.read_fort13(f, self.mesh)
-        except (ValueError, OSError, IndexError) as e:
-            return [f"nodal attributes not read ({e})"]
+        if not nd.get("within"):                       # beside the mesh; in the copy of unsaved work they are with it
+            f = pdir / nd.get("file", "")
+            if not f.exists():
+                return [f"nodal attributes not found: {f.name}"]
+            try:
+                N.read_fort13(f, self.mesh)
+            except (ValueError, OSError, IndexError) as e:
+                return [f"nodal attributes not read ({e})"]
         self.f13_meta = {nm: N.Attribute(u, int(n), tuple(d), lab, note) for nm, (u, n, d, lab, note) in (nd.get("meta") or {}).items()}
         self.f13_default_set = set(nd.get("default_set") or [])
         return []
@@ -3599,6 +3621,16 @@ class State(LocalEdits, Batch):
             sel = np.flatnonzero(c["lab"] == c["order"][k])[:6000]
             T = self._tri_merc(self.mesh.tri[c["idx"][sel]])
             return {"ok": True, "tris": T.round(10).tolist(), "flag": c["flag"][sel].astype(int).tolist()}
+
+    def sample(self, req):
+        """Write the sample harbor's files (sample.py) and say where they are and which nests go with them.  The page adds them as any data."""
+        from .. import sample as SM
+        try:
+            files = SM.write(req.get("folder"))
+        except OSError as e:                               # the home folder cannot be written: the cache folder
+            self.log.append(f"sample: {e}")
+            files = SM.write(DEBUG.cache_dir() / "sample harbor")
+        return {"ok": True, **files, "crest": SM.CREST, "nests": SM.plan()}
 
     def find_example_data(self, req):
         """Look for an example's data files (by name pattern) near where the viewer was started: the current
@@ -5671,6 +5703,8 @@ def make_handler(state: State):
                     return self._json(state.smooth_layer(req))
                 if path == "/api/issues/clusters":
                     return self._json(state.issue_clusters(req))
+                if path == "/api/sample":
+                    return self._json(state.sample(req))
                 if path == "/api/examples/find":
                     return self._json(state.find_example_data(req))
                 if path == "/api/mesh/patch":
@@ -5708,6 +5742,10 @@ def make_handler(state: State):
                     return self._json(state.clear_mesh(bool(req.get("everything"))))
                 if path == "/api/project/save":
                     return self._json(state.save_project(req))
+                if path == "/api/autosave":
+                    return self._json(state.autosave(req))
+                if path == "/api/recovery":
+                    return self._json(state.recovery(req))
                 if path == "/api/mesh/title":
                     return self._json(state.set_title(req))
                 if path == "/api/project/open":

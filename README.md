@@ -50,6 +50,9 @@ an element can be left out, with the shoreline exact everywhere else.
 
 ## What it does
 
+- **Try it in a minute**: a small made-up harbor comes with it, with a tour from the data to a mesh that runs over the land to the
+  5 m contour, keeps the shoreline as element edges and has a hurricane levee as a weir. Nothing to download.
+- **Lose nothing to a crash**: unsaved work is copied every few minutes and offered again at the next start.
 - **Mesh the whole globe**: one mesh joined across 180&deg; and the North Pole, 4 km and up as usual, with finer nests on top.
 - **See it on a sphere**, or on a map laid out in the mesh's own coordinate system.
 - **Build a mesh**: shorelines, a domain you draw (boxes you can rotate, edges you can bow into arcs) and
@@ -117,8 +120,8 @@ oceanmeshstudio
 
 Or, in a copy of this repository, `pip install .` in place of the first line.
 
-Your browser opens the viewer. Open a mesh from **File**, or start one with **Add data** or
-**File ▾ Example region: ECGC**. Press **?** for the keyboard shortcuts. To start with a mesh:
+Your browser opens the viewer. Press **Try the sample harbor** for a short tour, open a mesh from **File**, or start one with
+**Add data** or **File ▾ Example region: ECGC**. Press **?** for the keyboard shortcuts. To start with a mesh:
 `oceanmeshstudio gui fort.14`.
 
 ## The example in these pictures

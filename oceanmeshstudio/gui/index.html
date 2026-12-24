@@ -45,13 +45,13 @@ const LOOK = (() => {
           --top:42px; --left:262px; --right:336px; --status:22px; }
   /* glass: the boxes that float over the map, and the dialogs. Its text is darker, to be read over anything (4.5 to 1 over black). Never on #top or any
      other parent of .menu or .modal: a filter there makes it their frame of reference, and #top would cut the menu off. */
-  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, .menu, .mbox) {
+  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, .menu, .mbox) {
     --muted:#55544f; --faint:#55544f; --err:#a1251b; --warn:#7a5000; --ok:#176b30; --line:var(--glassline); --hair:var(--glassline);
     background:var(--glass); -webkit-backdrop-filter:blur(18px) saturate(1.6); backdrop-filter:blur(18px) saturate(1.6);
     border:1px solid var(--glassedge); border-radius:var(--r3); box-shadow:var(--rim), var(--lift); }
   :is(#marklegend, #legend, #efxlegend, #tip) { border-radius:var(--r2); }
   html[data-look="solid"] { --glass:#fcfcfd; --glassedge:var(--edge); --rim:0 0 0 0 transparent; }
-  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, .menu, .mbox) {
+  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, .menu, .mbox) {
     -webkit-backdrop-filter:none; backdrop-filter:none; }
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { :root { --glass:#fcfcfd; --glassedge:var(--edge); } }
   @media (prefers-contrast: more), (forced-colors: active) { :root { --line:#8a8a90; --hair:#a0a0a6; --edge:#55555a; --glassedge:#33333a; --glassline:#8a8a90; --muted:#444448; --faint:#444448; } }
@@ -111,6 +111,12 @@ const LOOK = (() => {
   /* side panels */
   #left { position:absolute; left:0; top:var(--top); bottom:var(--status); width:var(--left); overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
   #right { position:absolute; right:0; top:var(--top); bottom:var(--status); width:var(--right); overflow-y:auto; border-left:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
+  /* the tour of the sample: a card on the map, and a ring round the control the step is about */
+  #tour { position:absolute; right:12px; bottom:92px; width:322px; max-width:calc(100% - 24px); padding:11px 14px 12px; display:none; z-index:6; font-size:13px; line-height:1.45; }
+  #tour .th { display:flex; align-items:center; gap:8px; } #tour .th b { flex:1; font-size:14px; } #tour .th span { color:var(--muted); font-size:11px; }
+  #tour .tt { margin:5px 0 8px; } #tour .tt p { margin:0 0 6px; } #tour .row { justify-content:flex-end; margin:0; } #tour .row .grow { flex:1; }
+  #tour .tdone { color:var(--ok); font-weight:bold; }
+  .tourmark { outline:3px solid #f0a020 !important; outline-offset:2px; border-radius:var(--r1); }
   #map { position:absolute; left:var(--left); right:var(--right); top:var(--top); bottom:var(--status); }
   #map.inspecting, #map.inspecting canvas { cursor:crosshair; }
   #map.spacepan, #map.spacepan canvas { cursor:grab !important; } #map.grabbing, #map.grabbing canvas { cursor:grabbing !important; }
@@ -361,9 +367,9 @@ const LOOK = (() => {
   .menu.open { pointer-events:auto; opacity:1; scale:1; transition:opacity .14s, scale var(--t-menu) var(--spring), display .14s allow-discrete; }
   @starting-style { .menu.open { opacity:0; scale:var(--small); } }
   /* boxes and messages over the map rise into place (not scaled: some are centred with a transform) */
-  :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
-  :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
-  @starting-style { :is(#info, #demwin, #shapecard, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
+  :is(#info, #demwin, #shapecard, #tour, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
+  :is(#info, #demwin, #shapecard, #tour, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
+  @starting-style { :is(#info, #demwin, #shapecard, #tour, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
   #busy, #drawhint { --rise:0px; }                       /* these come and go often: they only fade */
   /* presses: a button gives under the pointer. While it is small an unseen border keeps its edges, or a release there would miss it and the click be lost.
      Buttons that touch others, in lists and small ones darken instead */
@@ -412,12 +418,16 @@ const LOOK = (() => {
         <button id="pjopen">Open project&hellip; <span class="kbd">Ctrl+O</span></button>
         <button id="pjsave">Save project <span class="kbd">Ctrl+Alt+S</span></button>
         <button id="pjsaveas">Save project as&hellip;</button>
+        <button id="pjrecover" title="Copies of unsaved work from viewers that ended without saving it">Restore unsaved work&hellip;</button>
+        <div class="row small" style="padding:2px 8px;margin:0;gap:4px" title="A copy of unsaved work in the cache folder, for when the program ends unexpectedly. It is no replacement for saving"><label for="autoevery">Autosave</label>
+          <select id="autoevery"><option value="1">every minute</option><option value="3" selected>every 3 minutes</option><option value="5">every 5 minutes</option><option value="10">every 10 minutes</option><option value="0">off</option></select><span id="autoat"></span></div>
         <div class="msep"></div>
         <button id="pjdomains">Save domains (nest outlines, meshing boundary)&hellip;</button>
         <div class="msep"></div>
         <button id="pjcores" title="How many of this computer's processor cores the work uses">Processor cores&hellip;</button>
         <button id="pjlook" title="Glass or solid boxes over the map; motion on or off">Look and motion&hellip;</button>
         <div class="msep"></div>
+        <button id="pjsample" title="A small made-up harbor with its shoreline, elevations and two nests, and a tour of the steps. Nothing to download">Sample harbor, with a short tour</button>
         <button id="pjecgc" title="OceanMesh2D Example 3: the US East Coast and Gulf of Mexico with GSHHS full-resolution shorelines and SRTM15+">Example region: ECGC (US East and Gulf coasts)&hellip;</button>
         <div class="msep"></div>
         <button id="pjclear" title="Remove the mesh; the data layers, nests and size function stay, and the view fits what is left">Clear the mesh</button>
@@ -522,7 +532,9 @@ const LOOK = (() => {
   <div id="toast"></div>
   <div id="empty"><b>No mesh yet.</b>
     <div class="ways"><button id="startdata" class="primary">Add data&hellip;</button><div class="small">Shorelines, domain outlines and elevation models, to build a mesh.</div>
-      <button id="startmesh">Open mesh&hellip;</button><div class="small">Check and improve a mesh you have.</div></div></div>
+      <button id="startmesh">Open mesh&hellip;</button><div class="small">Check and improve a mesh you have.</div>
+      <button id="startsample">Try the sample harbor</button><div class="small">A small made-up harbor and a short tour. Nothing to download.</div></div></div>
+  <div id="tour" role="region" aria-label="Tour of the sample harbor" aria-live="polite"></div>
   <div id="attrib"></div>
 </div>
 
@@ -856,6 +868,12 @@ const LOOK = (() => {
   <div class="small" id="exnyn" style="display:none;margin-left:20px">Example 3 meshes the inset with the PostSandyNCEI 1/9 arc-second elevation model and shoreline, which are not included;
     with SRTM15+ (about 450 m cells) and GSHHS it will mesh, but the 30 m detail is not in the data.</div>
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="excancel">Cancel</button><button id="exok" class="primary">Set up the region</button></div>
+</div></div>
+<div id="recdlg" class="modal"><div class="mbox" style="width:560px">
+  <div class="mh"><b>Unsaved work was found</b><button class="ic" id="recclose">&#10005;</button></div>
+  <div class="small" id="rechint">The viewer ended before this was saved. Restoring it brings back the mesh, the nests, the sizes and the layers. Your own files are not changed.</div>
+  <div id="reclist"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:8px"><button id="reclater" title="The copies stay: File, Restore unsaved work">Not now</button></div>
 </div></div>
 <div id="coredlg" class="modal"><div class="mbox" style="width:460px">
   <div class="mh"><b>Processor cores</b><button class="ic" id="coreclose">&#10005;</button></div>
@@ -5174,7 +5192,7 @@ async function walkBatch() {
       (B.aside.length ? `<br>Set aside for your review: ` + B.aside.map((a2, i) => `<a href="#" data-i="${i}">area ${i + 1} (${Math.round(100 * a2.p)}%: ${escHtml(a2.why)})</a>`).join(", ") : "");
     for (const el of $("walkbatchinfo").querySelectorAll("a[data-i]")) el.onclick = (e) => { e.preventDefault(); const a2 = B.aside[+el.dataset.i]; const w = a2.box[2] - a2.box[0], h = a2.box[3] - a2.box[1], pad = Math.max(w, h) * 2.5 + 1e-9; fitTo([a2.box[0] - pad, a2.box[1] - pad, a2.box[2] + pad, a2.box[3] + pad]); };
     logLine(`Fix the obvious ones: ${B.kept} kept automatically, ${B.none} nothing to gain, ${B.aside.length} set aside; ${ended}.`);
-    updateReady();
+    updateReady(); if (S.tour) S.tour.ran = true;
   }
 }
 $("walkbatch").onclick = walkBatch;
@@ -5635,6 +5653,7 @@ async function pollJob() {
   if (S.builtInputs) S.recipe = { ...S.builtInputs, sig: S.genSig, when: new Date().toISOString(), nodes: S.meta.nodes, elements: S.meta.elements, version: S.meta.version }; keepRecipe();
   S.recipeOnly = false;
   if (res.saved) { S.save = { path: res.path, renumber: true, format: null, constraints: true }; S.savedVersion = S.meta.version; rememberDir("mesh", res.path.replace(/[\\/][^\\/]*$/, "")); markUnsaved(); }
+  if (res.saved) autosave({ mark: "mesh" });
   await loadBcLayers();
   focusBuildStep("mesh");
   $("st4").classList.add("done"); $("st4s").textContent = `${S.meta.nodes.toLocaleString()} nodes`;
@@ -6151,6 +6170,104 @@ async function setupECGC(coast, dem, withNY) {
   toast(`ECGC set up: ${S.nests.length} nest${S.nests.length > 1 ? "s" : ""}${C ? ", GSHHS shoreline" : ", no shoreline yet"}${D ? ", " + D.info.name : ", no elevation model yet (add it, then tick it in the nest's card)"}. Next: Build domain.`, C && D ? "ok" : "err");
   logLine("ECGC (OceanMesh2D Example 3): h0 1 km, max 50 km, feature size 3, wavelength 30, gradation 0.35, automatic time step");
 }
+
+// ---------------------------------------------------------------- the sample harbor and its tour
+S.sample = null;             // {folder, basemap}: the sample is what is open
+async function startSample() {
+  closeMenus();
+  if (S.meta.has_mesh || S.layerGL.size || S.nests.length) {
+    if (!confirm("Open the sample harbor? The mesh, the layers and the nests in the viewer are removed first (files on disk are not touched).")) return;
+    await clearMesh(true, true);
+  }
+  busy(true, "Making the sample harbor...");
+  let r; try { r = await post("/api/sample", {}); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { toast(r.message, "err"); return; }
+  const line = await addLayerPath(r.waterline, null, "constraint"), levee = line && await addLayerPath(r.levee, null, "weir"); if (!levee || !(await addLayerPath(r.shoreline, null, "shoreline")) || !(await addLayerPath(r.elevation, null, "auto"))) return;
+  Object.assign(S.layerGL.get(levee.id), { crest: r.crest, width: 3 });
+  const basemap = S.basemap; $("basemap").value = "none"; $("basemap").onchange();       // a made-up place: no map of the real one under it
+  for (const p of r.nests) {
+    const pts = p.outline.map(([lo, la]) => llToMerc(lo, la)), id = await nestFromPolygon(pts, { smooth: false, name: p.name + " outline" });
+    if (id === undefined) return;
+    S.shapes[id] = { box: false, pts, bulge: new Array(pts.length).fill(0) };
+    Object.assign(S.nests[S.nests.length - 1], { name: p.name, h0: p.h0, source: "vector", floodplain: p.floodplain,
+      size: { ...defaultSize(p.h0), use_dis: false, use_fs: true, fs: p.size.fs, use_wl: true, wl: p.size.wl, g: p.size.g, max_el: p.max_el, dt: "auto" } });
+  }
+  S.nests.forEach(n => { n.constraints = [+line.id]; }); S.consSeen.add(+line.id);      // the waterline runs through both nests
+  S.sample = { folder: r.folder, basemap, gen: formValues(["gclean", "geven", "walkautokeep", "walkbatchskip"]), layers: S.layerGL.size }; setFormValues({ gclean: false, geven: false }); S.genDir = r.folder; $("gname").value = "harbor";
+  staleDomain(); renderNests(); afterLayersChanged(); setStage(1);
+  const L = S.layerGL.get(+S.nests[0].outline); if (L && L.info.merc_bbox) fitTo(L.info.merc_bbox);
+  toast("The sample harbor is ready.", "ok"); logLine(`Sample harbor (a made-up place): files in ${r.folder}`);
+  startTour();
+}
+function leaveSample() {
+  if (!S.sample) return;
+  $("basemap").value = S.sample.basemap; $("basemap").onchange(); setFormValues(S.sample.gen); S.genDir = null; $("gname").value = ""; S.sample = null; endTour();
+}
+const nIssues = () => Object.values((S.meta || {}).counts || {}).reduce((a, b) => a + b, 0);
+const TOUR = [
+  { title: "The data", stage: 1, open: "b-inputs", mark: "roles",
+    text: () => `<p>This harbor is made up, so you can try anything. Four files are loaded: the <b>shoreline</b> (closed land polygons), the same shoreline as a <b>line</b> to keep in the mesh, a hurricane <b>levee</b> (pink) like those along the Gulf coast, and an <b>elevation model</b>.</p><p>Drag the map to move it and scroll to zoom.</p>` },
+  { title: "Two nests", stage: 1, open: "b-nests", mark: "nestlist",
+    text: () => `<p>A nest is an area with its own resolution. The <b>coast</b> goes down to 200 m, and the <b>harbor</b> inside it to 50 m.</p><p>That smallest size is <b>h0</b> on each card. <b>Floodplain</b>, 5 m here, takes the mesh up the land to that contour, so that a surge can flood it.</p>` },
+  { title: "Build the domain", stage: 1, open: "b-nests", mark: "bbuild", press: "Build domain", done: () => S.build.domain && S.built.domain,
+    text: () => `<p>This works out where the mesh goes: the water, and the land up to the 5 m contour. Look at the blue and orange afterwards: they reach past the shoreline.</p><p>The levee is a <b>weir</b>: a barrier too thin for elements, with a crest at 4.5 m. It is cut out of the domain and checked here.</p>` },
+  { title: "Decide the sizes", stage: 1, open: "b-efx", mark: "bedgefx", press: "Build size function", done: () => S.build.efx,
+    text: () => `<p>How large should an element be at each place? Here: three across any channel or cape, 30 to a tidal wavelength, growing by at most 20% of the distance.</p><p>The smallest answer wins.</p>` },
+  { title: "Keep the shoreline", stage: 1, open: "b-con", mark: "hfprev", press: "Build constraint sets", done: () => !!(S.hf && S.hf.sets && S.hf.sets.length), stay: true,
+    after: () => `<p>The shoreline is cut into pieces as long as the elements there. Every piece will be an edge of the mesh.</p>`,
+    text: () => `<p>The mesh now runs over the shoreline. Water starts to flood the land there, so the elements should not straddle it.</p><p>A <b>constraint</b> is a line whose pieces must be element edges. Roads and channel banks are kept the same way. The levee needs nothing more: both faces of a weir are always kept.</p>` },
+  { title: "Generate the mesh", stage: 1, open: "b-gen", mark: "bgen", press: "Generate mesh", done: () => S.meta.has_mesh && !S.build.running, stay: true,
+    after: () => `<p><b>${S.meta.nodes.toLocaleString()} nodes</b>, saved as you see in the strip on the right. The panel on the left shows how good the elements are.</p><p>Zoom in on the shoreline: the element edges follow it. Along the levee the nodes stand in pairs, one on each side.</p>`,
+    text: () => `<p>Points are spread by the sizes and pushed apart until the triangles are nearly equal-sided. This one takes a few seconds.</p><p>The two finishing touches above the button are off here, so that the last step has something to fix.</p>` },
+  { title: "Put depths on it", stage: 2, open: "i-bathy", mark: "irun", press: "Interpolate", done: () => S.meta.real_depth, stay: true,
+    after: () => `<p>Every node has a depth now. <b>Topobathy</b> in the task bar colours the mesh by it: the dredged channel that runs in from the sea, the beach, the ground up to 5 m, and the low ground behind the levee.</p>`,
+    text: () => `<p>${S.meta.has_mesh ? `Your mesh has <b>${S.meta.nodes.toLocaleString()} nodes</b>. ` : ""}Each node now takes its depth from the elevation model.</p>` },
+  { title: "Mark the boundaries", stage: 2, open: "i-bc", mark: "bcrun", press: "Make boundaries", done: () => S.meta.edge_marked, stay: true,
+    after: () => `<p>The open ocean and the land are drawn along the mesh's edge now, and listed under <b>Labelled boundaries</b>. A click on the map can change any stretch.</p><p>The levee is there as a <b>weir</b>. Its ends run into ground as high as its crest, so a surge reaches the low ground only by going over the top.</p>`,
+    text: () => `<p>A model needs to know which edges are open ocean and which are land. Land begins where the mesh ends, at the 5 m contour. The shoreline inside is no boundary: water can cross it.</p>` },
+  { title: "Fix what is left", stage: 2, open: "i-walk", mark: "walkbatch", press: "Fix the obvious ones", done: (t) => t.ran && !S.batch, stay: true,
+    after: () => { const n = nIssues(); return `<p>${n ? `<b>${n.toLocaleString()}</b> left. <b>Next &#9654;</b> in the panel goes through them one at a time.` : "Nothing is left to fix."}</p>`; },
+    text: () => { const n = nIssues(); return `<p>${n ? `The checks flag <b>${n.toLocaleString()}</b> item${n === 1 ? "" : "s"}, shown by the markers. ` : "The checks find nothing to fix. "}This goes through the problem areas, worst first, and keeps a change only where every measure is as good or better.</p><p>Ctrl+Z takes anything back.</p>`; } },
+];
+const TOUR_PRESS = { bbuild: () => buildDomain(), bedgefx: () => $("bedgefx").click(), hfprev: () => $("hfprev").click(), bgen: () => $("bgen").click(), irun: () => $("irun").click(), bcrun: () => $("bcrun").click(),
+  walkbatch: () => { setFormValues({ walkbatchskip: true, walkautokeep: "0.3" }); walkBatch(); } };
+function tourMark(id) {
+  document.querySelectorAll(".tourmark").forEach(e => e.classList.remove("tourmark"));
+  if (id) { $(id).classList.add("tourmark"); setTimeout(() => { if ($(id).classList.contains("tourmark")) $(id).scrollIntoView({ block: "nearest" }); }, 60); }
+}
+function startTour() { endTour(); S.tour = { k: 0, was: false, ran: false }; showTour(0); S.tour.timer = setInterval(watchTour, 250); }
+function endTour() { if (S.tour) clearInterval(S.tour.timer); S.tour = null; tourMark(null); $("tour").style.display = "none"; }
+function showTour(k) {
+  const T = S.tour, end = k >= TOUR.length, t = TOUR[k]; if (!T) return;
+  T.k = k; T.ran = false;
+  if (!end) { setStage(t.stage); openSection(t.open); }
+  T.was = !end && t.done ? !!t.done(T) : false; renderTour(T.was);
+}
+function renderTour(done) {
+  const T = S.tour, k = T.k, end = k >= TOUR.length, t = TOUR[k];
+  tourMark(end || done ? null : t.mark);
+  $("tour").innerHTML = end
+    ? `<div class="th"><b>That is the whole path</b><button class="ic" id="tourx" title="Close" aria-label="Close the tour">&#10005;</button></div><div class="tt"><p>The mesh was saved as you made it, in <b>${escHtml(S.sample ? S.sample.folder : "")}</b>. <b>Save</b> writes it again with its depths and boundaries.</p>
+       <p>For your own coast, start over and add a shoreline and an elevation model. The sample stays under <b>File</b>.</p></div><div class="row"><button id="tourback">Back</button><span class="grow"></span><button id="toursave">Save the mesh&hellip;</button><button id="tournew" class="primary">Start over with my data</button></div>`
+    : `<div class="th"><b>${t.title}</b><span>${k + 1} of ${TOUR.length}</span><button class="ic" id="tourx" title="End the tour" aria-label="End the tour">&#10005;</button></div><div class="tt">${done && t.after ? t.after() : t.text()}${done ? `<span class="tdone">&#10003; Done</span>` : ""}</div>
+       <div class="row">${k ? `<button id="tourback">Back</button>` : ""}<span class="grow"></span>${t.press && !done ? `<button id="tourpress" class="primary">${t.press}</button>` : `<button id="tournext" class="primary">${k === TOUR.length - 1 ? "Finish" : "Next"}</button>`}</div>`;
+  $("tour").style.display = "block"; T.shown = done;
+  $("tourx").onclick = endTour;
+  if ($("tourback")) $("tourback").onclick = () => showTour(k - 1);
+  if ($("tournext")) $("tournext").onclick = () => showTour(k + 1);
+  if ($("tourpress")) $("tourpress").onclick = () => { $("tourpress").disabled = true; TOUR_PRESS[t.mark](); };
+  if ($("toursave")) $("toursave").onclick = saveAs;
+  if ($("tournew")) $("tournew").onclick = () => clearMesh(true);
+}
+// a step goes on by itself when what it asks for has been done, by the card's button or by hand; `stay`: the result is worth a look first
+function watchTour() {
+  const T = S.tour; if (!T || T.k >= TOUR.length) return;
+  const t = TOUR[T.k], b = $("tourpress"), working = $("busy").style.display === "block" || S.build.running || !!S.batch;
+  if (!t.done || working || T.shown) return;
+  if (t.done(T)) { if (t.stay) renderTour(true); else showTour(T.k + 1); } else if (b && b.disabled) b.disabled = false;
+}
+for (const id of ["startsample", "pjsample"]) $(id).onclick = startSample;
+for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("tour").addEventListener(ev, (e) => e.stopPropagation());
 
 async function nestFromPolygon(pts, opts = {}) {
   const k = S.nests.length;
@@ -6811,7 +6928,7 @@ $("openmesh").onclick = () => openBrowser({ kind: "mesh", mode: "open", title: "
     let r; try { r = await post("/api/open", { path: p }); } catch (e) { r = { ok: false, message: String(e) }; }
     if (!r.ok) { busy(false); toast("Could not open the mesh: " + r.message, "err"); return; }
     S.recipe = null; S.recipeOnly = false; keepRecipe();
-    await reloadMesh(true); S.save = null; S.savedVersion = S.meta.version; markUnsaved(); renderLayerList();
+    await reloadMesh(true); S.save = null; S.savedVersion = S.meta.version; markUnsaved(); renderLayerList(); autosave({ mark: "mesh" });
     busy(false); logLine(r.message); toast(r.message, "ok"); setStage(2);
   } });
 // ---------------------------------------------------------------- shortcuts
@@ -6923,7 +7040,7 @@ async function saveProjectTo(path, overwrite) {
   let r; try { r = await post("/api/project/save", { path, overwrite, include_mesh: includeMesh, ...projectPayload() }); }
   catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
   logLine(r.message); toast(r.message, r.ok ? "ok" : "err");
-  if (r.ok) { S.project = r.path; S.projectVersion = S.meta.version; showProjectName(); }
+  if (r.ok) { S.project = r.path; S.projectVersion = S.meta.version; showProjectName(); await autosave({ mark: "saved" }); }
   return r;
 }
 function showProjectName() { $("pjname").textContent = S.project ? "Project: " + S.project : "No project file yet."; document.title = (S.project ? S.project.split(/[\\/]/).pop().replace(/\.om2c$/, "") + " \u2013 " : "") + "OceanMeshStudio"; }
@@ -6941,10 +7058,10 @@ function openProjectDialog() {
   closeMenus();
   openBrowser({ kind: "project", mode: "open", title: "Open a project (.om2c)", okLabel: "Open", onOk: openProject });
 }
-async function openProject(path) {
+async function openProject(path, recover) {            // recover: the id of a copy of unsaved work instead of a project file
   if ((S.meta.has_mesh && S.meta.can_undo) || S.layerGL.size) { if (!confirm("Open the project? The layers and mesh in the viewer are replaced (unsaved edits are lost).")) return; }
   busy(true, "Opening the project...");
-  let r; try { r = await post("/api/project/open", { path }); } catch (e) { r = { ok: false, message: String(e) }; }
+  let r; try { r = await post("/api/project/open", recover ? { recover } : { path }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (!r.ok) { busy(false); toast("Could not open the project: " + r.message, "err"); logLine(r.message); return; }
   try {
     setMode(null); if (S.measure) setMeasure(false); stopBcPick();
@@ -6968,8 +7085,9 @@ async function openProject(path) {
     S.built = { domain: null, efx: null, con: null }; S.build.domain = false; S.build.efx = false; S.build.restored = false; S.mstale = { hid: null, shownFor: null };
     ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
     renderNests(); afterLayersChanged(); updateButtons();
-    S.project = path; showProjectName();
-    S.save = st.mesh_save || null; S.savedVersion = S.meta.version; S.projectVersion = S.meta.version; markUnsaved();
+    S.sample = null; endTour();
+    S.project = recover ? r.project || null : path; showProjectName();
+    S.save = st.mesh_save || null; S.recovered = !!recover; S.savedVersion = recover ? -1 : S.meta.version; S.projectVersion = S.meta.version; markUnsaved();
     S.shapes = {}; S.shapePrev = {}; S.locked = new Set((st.locked || []).map(map).filter(v => v !== null && v !== "extent" && S.layerGL.has(+v)).map(Number));
     for (const [k, v] of Object.entries(st.shapes || {})) { const id = map(k); if (id !== null && id !== "extent" && S.layerGL.has(+id)) S.shapes[+id] = v; }
     S.recipe = null; S.recipeOnly = false; keepRecipe();
@@ -6998,6 +7116,7 @@ async function openProject(path) {
     redraw(); scheduleLabels();
     toast(r.message, r.missing && r.missing.length ? "err" : "ok"); logLine(r.message);
     S.hf = null; if (r.constraint_sets) await refreshConstraintSets(); else { renderHfInfo(); renderCsets(); renderGenSets(); }
+    await autosave(recover ? { replaces: recover } : { mark: "saved" });
   } catch (e) { busy(false); toast("Opening the project stopped: " + e, "err"); logLine(String(e)); }
 }
 function saveDomainsDialog() {
@@ -7024,10 +7143,10 @@ $("tbproject").onclick = (e) => {
 document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) closeMenus(); });
 $("pjmesh").onclick = () => { closeMenus(); $("openmesh").click(); };
 $("pjopen").onclick = openProjectDialog; $("pjsave").onclick = saveProject; $("pjsaveas").onclick = saveProjectAs; $("pjdomains").onclick = saveDomainsDialog;
-async function clearMesh(everything) {
+async function clearMesh(everything, sure) {
   closeMenus();
   const unsaved = $("unsaved").classList.contains("on");
-  if (everything) {
+  if (sure) { /* asked already */ } else if (everything) {
     if (!confirm("Start over? The mesh, every layer, the nests and everything built are removed from the viewer (files on disk are not touched)." + (unsaved ? "\n\nThe mesh has unsaved changes." : ""))) return;
   } else {
     if (!S.meta.has_mesh) { toast("There is no mesh to clear.", ""); return; }
@@ -7052,10 +7171,51 @@ async function clearMesh(everything) {
   const left = [...S.layerGL.values()].filter(L => L.visible && L.info.merc_bbox);
   if (left.length) fitAll(); else { S.cx = 0.5; S.cy = 0.5; S.zoom = 1.5; }
   setStage(1); redraw(); scheduleLabels();
+  if (everything) { leaveSample(); await autosave({ mark: "saved" }); }
   logLine(r.message); toast(r.message + (left.length ? "; the view fits what is left." : "."), "ok");
 }
 $("pjclear").onclick = () => clearMesh(false); $("pjnew").onclick = () => clearMesh(true);
 $("nestsave").onclick = saveDomainsDialog;
+
+// ---------------------------------------------------------------- autosave: a copy of unsaved work, and restoring it
+S.auto = { every: 3, tried: performance.now(), failed: false };
+try { const v = localStorage.getItem("autosaveMinutes"); if (v !== null && [0, 1, 3, 5, 10].includes(+v)) S.auto.every = +v; } catch (e) { }
+const onlySample = () => !!S.sample && !S.project && S.layerGL.size - [...S.layerGL.values()].filter(L => L.info.generated).length <= S.sample.layers;
+async function autosave(opts = {}) {      // asked for by the timer, or with a mark when something was opened, saved or given up (see gui/autosave.py)
+  if (!S.auto.every || onlySample()) opts = { ...opts, off: true };          // the sample alone is nobody's work
+  S.auto.tried = performance.now();
+  let r; try { r = await post("/api/autosave", { ...projectPayload(), ...opts }); } catch (e) { return null; }      // the server is gone: nothing to tell it
+  if (r.busy) { S.auto.tried -= S.auto.every * 60000; return r; }                              // something else runs: soon again
+  if (!r.ok) { if (!S.auto.failed) toast(r.message, "err"); S.auto.failed = true; return r; }
+  S.auto.failed = false; S.auto.at = r.at; showAutosave(); return r;
+}
+function showAutosave() { $("autoat").textContent = S.auto.at ? "last " + new Date(S.auto.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""; }
+function autosaveTick() {
+  if (!window.__ready || !S.auto.every || performance.now() - S.auto.tried < S.auto.every * 60000) return;
+  if ($("busy").style.display === "block" || S.build.running || S.batch || S.dragNode || S.vdrag || S.walkPreview) return;       // in the middle of something
+  autosave();
+}
+setInterval(autosaveTick, 5000);
+$("autoevery").value = String(S.auto.every);
+$("autoevery").onchange = () => { S.auto.every = +$("autoevery").value; S.auto.tried = performance.now(); try { localStorage.setItem("autosaveMinutes", S.auto.every); } catch (e) { }
+  if (!S.auto.every) autosave(); logLine(S.auto.every ? `Autosave every ${S.auto.every === 1 ? "minute" : S.auto.every + " minutes"}.` : "Autosave is off: unsaved work is lost if the program ends."); };
+async function recoveryDialog(ask) {      // ask: at the start, and only when there is something
+  closeMenus();
+  let r; try { r = await post("/api/recovery", ask ? { ask: true } : {}); } catch (e) { return; }
+  if (!r.ok || !r.work.length) { if (!ask) toast("There is no unsaved work to restore.", "ok"); return; }
+  const show = (work) => {
+    if (!work.length) { $("recdlg").style.display = "none"; return; }
+    $("reclist").innerHTML = work.map((w, k) => `<div class="opts" style="margin-top:8px"><div class="row" style="margin:0"><b style="flex:1">${new Date(w.saved * 1000).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</b>
+        <button data-k="${k}" class="recgo ${k ? "" : "primary"}">Restore</button><button data-k="${k}" class="recno">Discard</button></div>
+      <div class="small">${[w.nodes ? `mesh <b>${escHtml(w.title)}</b>, ${w.nodes.toLocaleString()} nodes` : "", w.nests ? `${w.nests} nest${w.nests === 1 ? "" : "s"}` : "", w.layers ? `${w.layers} data layer${w.layers === 1 ? "" : "s"}` : ""].filter(Boolean).join(" &middot; ")}${w.project ? `<br>project ${escHtml(w.project)}` : ""}</div></div>`).join("");
+    for (const b of $("reclist").querySelectorAll(".recgo")) b.onclick = async () => { $("recdlg").style.display = "none"; await openProject(null, work[+b.dataset.k].id); };
+    for (const b of $("reclist").querySelectorAll(".recno")) b.onclick = async () => {
+      if (!confirm("Discard this copy? It cannot be brought back.")) return;
+      const q = await post("/api/recovery", { discard: work[+b.dataset.k].id }); if (!q.ok) toast(q.message, "err"); show((q.work || work.filter((w, i) => i !== +b.dataset.k))); };
+  };
+  show(r.work); $("recdlg").style.display = "block";
+}
+$("pjrecover").onclick = () => recoveryDialog(false); $("recclose").onclick = $("reclater").onclick = () => { $("recdlg").style.display = "none"; };
 
 S.save = null;            // {path, renumber} of the last save
 async function saveTo(path, overwrite, renumber, format, constraints) {
@@ -7065,6 +7225,7 @@ async function saveTo(path, overwrite, renumber, format, constraints) {
   busy(false); logLine(r.message); toast(r.message, r.ok === false ? "err" : "ok");
   if (r.ok !== false) { S.save = { path, renumber, format, constraints }; S.savedVersion = S.meta.version; markUnsaved(); }
   if (r.renumbered) { await refresh(null); S.savedVersion = S.meta.version; markUnsaved(); }
+  if (r.ok !== false) await autosave({ mark: "mesh" });
   return r;
 }
 async function saveAs() {
@@ -7092,7 +7253,7 @@ function fitAll() {
   if (boxes.length) fitTo([Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))]);
 }
 function markUnsaved() {
-  const on = !!(S.meta && S.meta.has_mesh && S.meta.can_undo && S.savedVersion !== S.meta.version);
+  const on = !!(S.meta && S.meta.has_mesh && (S.meta.can_undo || S.recovered) && S.savedVersion !== S.meta.version);
   $("unsaved").classList.toggle("on", on);
   $("tbsave").title = on ? "Save (Ctrl+S): there are unsaved changes" : "Save (Ctrl+S): to the file last saved, or choose one";
 }
@@ -7251,7 +7412,9 @@ async function init() {
     logLine("No mesh loaded: add a shoreline and a domain outline to build one, or open a mesh.");
   }
   renderWalkReq(); updateReady();
+  await autosave({ mark: "start" });
   window.__ready = true;
+  recoveryDialog(true);
 }
 init().catch(e => { console.error(e); logLine("Error: " + e); });
 </script>

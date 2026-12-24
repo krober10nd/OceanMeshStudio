@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
 import sys
 import time
 
@@ -175,6 +176,11 @@ def _main(argv=None):
     p.add_argument("--out", help="where to write the zip (default: the cache folder's reports/)")
     p.add_argument("--sessions", type=int, default=3, help="how many recent sessions to include")
     p.add_argument("--note", default="", help="what you were doing when it went wrong")
+    p = sub.add_parser("recover", help="list the copies of unsaved work, or write the mesh of one to a file (for when the viewer will not start)")
+    p.add_argument("number", nargs="?", type=int, help="which one, as listed (1: the newest)"); p.add_argument("out", nargs="?", help="mesh file to write")
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("sample", help="write the sample harbor's files: shoreline, waterline, levee and elevation model (a small made-up place) to a folder")
+    p.add_argument("folder", nargs="?", help="where (default: 'OceanMeshStudio sample' in your home folder); a changed file there is never replaced")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)
     from . import parallel
@@ -182,6 +188,34 @@ def _main(argv=None):
         if a.cores < 0:
             ap.error("--cores must be 1 or more (0: all)")
         parallel.set_cores(a.cores)
+    if a.cmd == "recover":
+        from pathlib import Path
+        from . import recovery as RC
+        work = RC.ended()
+        if a.number is None:
+            for k, r in enumerate(work, 1):
+                print(f"{k}  {RC.describe(r)}")
+            print("Start the viewer to restore one, or write its mesh:  oceanmeshstudio recover 1 mesh.14" if work else "There is no unsaved work.")
+            return 0
+        if not 1 <= a.number <= len(work):
+            ap.error(f"there is no copy {a.number}: {len(work)} listed")
+        if not a.out:
+            ap.error("give the mesh file to write, for example mesh.14")
+        d = Path(work[a.number - 1]["path"])
+        m = json.loads(d.read_text(encoding="utf-8")).get("mesh")
+        if not m:
+            print("That copy holds no mesh, only nests and layers: restore it in the viewer.")
+            return 1
+        mesh = RC.read_mesh_copy(d.parent / m["file"])
+        write_mesh(a.out, mesh, overwrite=a.overwrite, constraints=True)
+        print(f"wrote {a.out} ({mesh.n_nodes:,} nodes); the copy is kept")
+        return 0
+    if a.cmd == "sample":
+        from .sample import plan, write
+        r = write(a.folder)
+        print(f"Sample harbor (a made-up place) in {r['folder']}:\n  {r['shoreline']}\n  {r['waterline']}  (the shoreline as a line, to keep as element edges)\n  {r['elevation']}")
+        print("Nests: " + "; ".join(f"{n['name']}, h0 {n['h0']:g} m, largest {n['max_el']:g} m, land up to {n['floodplain']:g} m" for n in plan()))
+        return 0
     if a.cmd == "cores":
         from .speed import compare
         print(f"{parallel.cores()} of {parallel.available()} cores are used (--cores N, the viewer's File menu or OCEANMESHSTUDIO_CORES change it)")
