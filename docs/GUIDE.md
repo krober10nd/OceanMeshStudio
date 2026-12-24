@@ -509,8 +509,8 @@ remove. *Even out the connections (six neighbours)*, on by default under *Genera
   the sizes asked for. Many patches are tried at once, for 60 rounds, and the result is the same for any number of processor cores.
 * **Along the shoreline** the nodes slide on the domain's own boundary until their spacing follows the sizes. Corners of more than 40
   degrees, fixed nodes and constraint lines stay where they are, and no node moves if that leaves a poor element.
-* **What it brings.** On the example of the front page (112,000 nodes) nodes with six neighbours went from 71% to 88%, mean quality from
-  0.962 to 0.981. With *clean afterwards* on as well, the mesh came out with 98 flagged items in place of 999. It adds roughly half as much time as the iterations take, and the
+* **What it brings.** On the example of the front page (111,000 nodes) nodes with six neighbours went from 65% to 85%, mean quality from
+  0.947 to 0.977. With *clean afterwards* on as well, the mesh came out with 54 flagged items in place of 863. It adds roughly half as much time as the iterations take, and the
   *Generate mesh* estimate counts it.
 * **On a mesh you open:** the operator *Even out the connections* in stage 2 (`regularize` on the command line and in Python) does the
   same with the sizes the mesh has. Boundary nodes, fixed nodes, constraint edges and weirs stay. In Python,
