@@ -256,12 +256,13 @@ long on screen. The hover read-out gives an element's three edge lengths and its
 
 - **Top:** the elevation model (brown) and the mesh (blue, a dot at every element edge the line crosses, straight between them: what a model on this mesh sees). Red is
   water the mesh leaves out, because it is shallower there than the elevation model.
+- **A weir or levee** the line crosses stands in the plot (pink) from the ground to its crest, since the mesh has no elements there. Set the water level to a surge height to see whether it goes over.
 - **Bottom:** the size of each element crossed, and the size function when one is built.
 - **Flow area:** what lies below the water level (0 m unless you type another) for the mesh and the elevation model, over the part both cover, with the difference; and the deepest point of each. Look at both numbers and at the shape:
   a mesh can keep the area of a channel and still lose its depth. The model's water where there is no mesh is given apart.
 - **Pointing at the plot** gives the values there and marks the place on the map; A and B are the ends of the line. **New line** draws another, Esc closes it. The plot follows every edit of the mesh.
 - Without depths the mesh is drawn with those its nodes would take from the elevation models, so a design can be judged before *Interpolate*. Before there is a mesh it shows the elevation model alone.
-- **Save table&hellip;** writes a comma-separated file: distance, longitude, latitude, elevation model, mesh, element, sizes. The line is read at up to 4,000 places, no closer than
+- **Save table&hellip;** writes a comma-separated file: distance, longitude, latitude, elevation model, mesh, element, sizes, and the crest of a weir where one is crossed. The line is read at up to 4,000 places, no closer than
   the cells of the elevation model; draw a shorter one to see a small feature.
 
 On the command line: `oceanmeshstudio transect fort.14 section.csv --line "-60.02,35.012 -59.98,35.012" --dem dem.tif`. In Python: `oceanmeshstudio.transect.transect(mesh, line, [dem])`.

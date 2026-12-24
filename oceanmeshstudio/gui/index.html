@@ -2851,7 +2851,7 @@ function sectionSummary() {
 function secScale() {        // where things are on the canvas
   const cv = $("seccv"), W = cv.clientWidth, H = cv.clientHeight, r = S.sec.r, L = 46, R = 12, T = 22, B = 18, gap = 10, hs = r.element.length || r.size ? Math.max(34, 0.26 * H) : 0;
   const z = [...r.model, ...r.z0, ...r.z1].filter(v => v !== null), lo = z.length ? Math.min(...z) : -1, hi = z.length ? Math.max(...z) : 1;
-  const top = Math.min(hi, r.level + Math.max(1.5, r.level - lo)), span = Math.max(top - lo, 0.5), z1 = Math.max(top, r.level) + 0.06 * span, z0 = lo - 0.08 * span;       // high ground is cut off: the water is what matters
+  const top = Math.max(Math.min(hi, r.level + Math.max(1.5, r.level - lo)), ...r.weirs.map(w => w[2] === null ? -1e9 : w[2])), span = Math.max(top - lo, 0.5), z1 = Math.max(top, r.level) + 0.06 * span, z0 = lo - 0.08 * span;       // high ground is cut off: the water is what matters
   const zb = H - B - (hs ? hs + gap : 0), sizes = [...r.h, ...(r.size || [])].filter(v => v > 0), h1 = sizes.length ? 1.12 * Math.max(...sizes) : 1;
   return { W, H, L, R, T, B, zb, hs, z0, z1, h1, x: (s) => L + s / r.length * (W - L - R), y: (v) => T + (z1 - v) / (z1 - z0) * (zb - T), yh: (v) => H - B - v / h1 * hs, s: (px) => Math.max(0, Math.min(r.length, (px - L) / (W - L - R) * r.length)) };
 }
@@ -2880,11 +2880,13 @@ function drawSectionPlot() {
   g.beginPath(); for (let i = 0; i < r.s0.length; i++) { if (r.z0[i] === null || r.z1[i] === null) continue; if (i && r.s0[i] - r.s1[i - 1] < 1e-2 && r.z1[i - 1] !== null) g.lineTo(x(r.s0[i]), y(r.z0[i])); else g.moveTo(x(r.s0[i]), y(r.z0[i])); g.lineTo(x(r.s1[i]), y(r.z1[i])); }
   g.strokeStyle = SEC.mesh; g.lineWidth = 2; g.stroke();
   if (r.s0.length && (k.W - k.L) / r.s0.length > 7) { g.fillStyle = SEC.mesh; for (let i = 0; i < r.s0.length; i++) for (const [q, v] of [[r.s0[i], r.z0[i]], [r.s1[i], r.z1[i]]]) if (v !== null) { g.beginPath(); g.arc(x(q), y(v), 2.2, 0, 7); g.fill(); } }
+  for (const [a, b, c] of r.weirs) { if (c === null) continue; const w = Math.max(3, x(b) - x(a)), m = (x(a) + x(b)) / 2, foot = Math.min(...[a - 1, b + 1].map(q => { const e = secMeshAt(r, q), t = e >= 0 && r.z0[e] !== null ? r.z0[e] : secModelAt(r, q); return t === null ? k.z0 : t; }));
+    g.fillStyle = BC_COLOURS.weir; g.fillRect(m - w / 2, y(c), w, y(foot) - y(c)); }      // a weir stands from the ground to its crest
   g.restore();
   // legend
   g.textAlign = "left"; let lx = k.L; const key = (t, c, d = []) => { g.fillStyle = "rgba(255,255,255,.85)"; const w = g.measureText(t).width; g.fillRect(lx - 3, 3, w + 32, 15); line(lx, 11, lx + 18, 11, c, 2, d); g.fillStyle = "#1d1d1b"; g.fillText(t, lx + 23, 11); lx += w + 38; };
   if (r.models.length) key("elevation model" + (r.models.length > 1 ? "s" : ""), SEC.model); if (r.s0.length) key("mesh", SEC.mesh); if (r.models.length && r.s0.length) { g.fillStyle = SEC.lost; g.fillRect(lx, 5, 18, 11); g.fillStyle = "#1d1d1b"; g.fillText("left out by the mesh", lx + 23, 11); lx += g.measureText("left out by the mesh").width + 38; }
-  if (r.size) key("size function", SEC.fx, [4, 3]);
+  if (r.size) key("size function", SEC.fx, [4, 3]); if (r.weirs.length) key("weir", BC_COLOURS.weir);
   // sizes
   if (k.hs) {
     const b = k.H - k.B, st = niceStep(k.h1, 2); g.textAlign = "right"; g.fillStyle = "#6b6a65"; for (let v = 0; v <= k.h1; v += st) { line(k.L, yh(v), k.W - k.R, yh(v), "#eceae4"); g.fillText(v >= 1000 ? +(v / 1000).toPrecision(3) + " km" : Math.round(v) + " m", k.L - 6, yh(v)); }
@@ -2899,7 +2901,7 @@ function drawSectionPlot() {
   if (C.hover !== null) {
     const s = C.hover, m = secMeshAt(r, s), zg = secModelAt(r, s), zm = m >= 0 && r.z0[m] !== null ? r.z0[m] + (s - r.s0[m]) / Math.max(r.s1[m] - r.s0[m], 1e-9) * (r.z1[m] - r.z0[m]) : null, hf = r.size ? secModelAt(r, s, r.size) : null;
     line(x(s), k.T, x(s), k.H - k.B, "#1d1d1b");
-    const T = [fmtLen(s), zg !== null ? `elevation model ${zg.toFixed(2)} m` : "", zm !== null ? `mesh ${zm.toFixed(2)} m` : m < 0 && r.element.length ? "outside the mesh" : "", m >= 0 ? `element ${r.element[m].toLocaleString()}, ${fmtLen(r.h[m])}` : "", hf !== null ? `size function ${fmtLen(hf)}` : ""].filter(Boolean);
+    const T = [fmtLen(s), zg !== null ? `elevation model ${zg.toFixed(2)} m` : "", zm !== null ? `mesh ${zm.toFixed(2)} m` : m < 0 && r.element.length && !r.weirs.some(w => s >= w[0] && s <= w[1]) ? "outside the mesh" : "", m >= 0 ? `element ${r.element[m].toLocaleString()}, ${fmtLen(r.h[m])}` : "", hf !== null ? `size function ${fmtLen(hf)}` : "", ...r.weirs.filter(w => w[2] !== null && x(s) > x(w[0]) - 5 && x(s) < x(w[1]) + 5).map(w => `weir, crest ${w[2].toFixed(2)} m`)].filter(Boolean);
     const w = Math.max(...T.map(t => g.measureText(t).width)) + 14, bx = x(s) + 10 + w > k.W ? x(s) - 10 - w : x(s) + 10, by = k.T + 6; g.fillStyle = "rgba(29,29,27,.9)"; g.fillRect(bx, by, w, 15 * T.length + 8); g.fillStyle = "#fff"; g.textAlign = "left"; T.forEach((t, i) => g.fillText(t, bx + 7, by + 12 + 15 * i));
   }
 }

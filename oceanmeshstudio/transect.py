@@ -15,12 +15,13 @@ from __future__ import annotations
 
 import csv
 import io
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 from .mesh import Mesh, across, haversine
+from .weirs import _seg_cross
 
 MOST = 4000                                          # places along a line at which the elevation model is read
 
@@ -88,6 +89,7 @@ class Transect:
     area_mesh: float
     area_outside: float                               # the model's, where there is no mesh
     source: str = ""                                  # what the mesh's elevations are from
+    weirs: list = field(default_factory=list)         # (where a weir's one face is met, the other, crest elevation), metres
 
     @property
     def change(self):
@@ -112,7 +114,12 @@ class Transect:
         z, e, h = self.mesh_at(s)
         cols = [s, x, y, np.interp(s, self.s, self.model), z, e + 1, h] + ([np.interp(s, self.s, self.size)] if self.size is not None else [])
         head = ["distance_m", "x", "y", "elevation_model_m", "mesh_m", "element", "element_size_m"] + (["size_function_m"] if self.size is not None else [])
-        fmt = ["%.3f", "%.8f", "%.8f", "%.3f", "%.3f", "%d", "%.2f", "%.2f"]
+        fmt = ["%.3f", "%.8f", "%.8f", "%.3f", "%.3f", "%d", "%.2f"] + ["%.2f"] * (self.size is not None) + ["%.3f"] * bool(self.weirs)
+        if self.weirs:
+            crest = np.full(len(s), np.nan)
+            for a, b, c in self.weirs:
+                crest[(s >= a - 1e-5) & (s <= b + 1e-5)] = c
+            cols, head = cols + [crest], head + ["weir_crest_m"]
         return [head] + [["" if not np.isfinite(v) or (f == "%d" and v < 1) else f % v for v, f in zip(r, fmt)] for r in zip(*cols)]
 
     def write(self, path, overwrite=False):
@@ -139,12 +146,45 @@ def elevations(layers, lonlat):
     return z
 
 
-def section(line, nodes, tri, near, sizes, node_z, position, distance, model, size=None, cell=None, level=0.0, source=""):
+def weir_faces(mesh, plane):
+    """The faces of a mesh's weirs in a plane (plane(nodes) gives positions), with their crest elevations, for section()."""
+    out = []
+    for b in mesh.boundaries:
+        if b.back is None or len(b.back) != len(b.nodes) or len(b.nodes) < 2:
+            continue
+        crest = np.full(len(b.nodes), np.nan)
+        for i, e in enumerate(b.extra or []):
+            f = str(e).split()
+            if len(f) > 1:
+                crest[i] = float(f[1])
+        out.append((plane(b.nodes), plane(b.back), crest))
+    return out
+
+
+def _weirs_met(weirs, a, b):
+    """Where a segment a-b goes through weirs: (fraction at one face, at the other, crest), in order."""
+    d, out = b - a, []
+    for front, back, crest in weirs:
+        met = []
+        for f in (front, back):
+            _, j, x = _seg_cross(a[None], b[None], f[:-1], f[1:])
+            w = np.hypot(*(x - f[j]).T) / np.maximum(np.hypot(*(f[j + 1] - f[j]).T), 1e-300)
+            met.append((((x - a) @ d) / (d @ d), crest[j] + w * (crest[j + 1] - crest[j])))
+        (t, c), (u, _) = met
+        for ti, ci in zip(t, c):
+            if len(u):
+                k = int(np.argmin(np.abs(u - ti)))
+                out.append((min(ti, u[k]), max(ti, u[k]), float(ci)))
+    return sorted(out)
+
+
+def section(line, nodes, tri, near, sizes, node_z, position, distance, model, size=None, cell=None, level=0.0, source="", weirs=()):
     """The work behind transect(), on any map plane: `line` and `nodes(rows)` are in that plane, straight lines in it are what is cut.
 
     near(lo, hi): elements that may lie in a box; tri(rows): their nodes; nodes(rows of 3): corners (m, 3, 2); sizes(elements), node_z(nodes);
     position(points): longitude and latitude (or the mesh's own coordinates); distance(positions): metres between consecutive ones;
-    model(positions), size(points): elevation and size function; cell: metres between the values of the elevation model."""
+    model(positions), size(points): elevation and size function; cell: metres between the values of the elevation model;
+    weirs: from weir_faces(), in the same plane."""
     line = np.asarray(line, float).reshape(-1, 2)
     if len(line) < 2 or not (np.abs(np.diff(line, axis=0)).sum(axis=1) > 0).all():
         raise ValueError("a transect needs two or more different points")
@@ -156,12 +196,13 @@ def section(line, nodes, tri, near, sizes, node_z, position, distance, model, si
     total = corners[-1]
     step = max(total / MOST, min(cell or total / 500, total / 100))
     s, pts = [], []
-    E, S0, S1, Z0, Z1 = [], [], [], [], []
+    E, S0, S1, Z0, Z1, W = [], [], [], [], [], []
     for i, (a, b) in enumerate(zip(line[:-1], line[1:])):
         n = max(int(np.ceil(along[i][-1] / step)), 1)
         t = np.linspace(0, 1, n + 1)
         s.append(corners[i] + np.interp(t, f, along[i]))
         pts.append(a + t[:, None] * (b - a))
+        W += [(*(corners[i] + np.interp([p, q], f, along[i])), c) for p, q, c in _weirs_met(weirs, a, b)]
         e = near(np.minimum(a, b), np.maximum(a, b))
         if not len(e):
             continue
@@ -180,7 +221,7 @@ def section(line, nodes, tri, near, sizes, node_z, position, distance, model, si
     s, pts = np.concatenate(s), np.concatenate(pts)
     at = position(pts)
     T = Transect(position(line), corners, s, at, model(at) if model else np.full(len(s), np.nan), size(pts) if size else None,
-                 join(E, np.int64).astype(np.int64), join(S0), join(S1), join(Z0), join(Z1), np.zeros(0), level, 0.0, 0.0, 0.0, source)
+                 join(E, np.int64).astype(np.int64), join(S0), join(S1), join(Z0), join(Z1), np.zeros(0), level, 0.0, 0.0, 0.0, source, W)
     T.h = np.asarray(sizes(T.element), float) if len(T.element) else np.zeros(0)
     # both on the same places, so that the areas are compared where both have values
     q = np.unique(np.r_[s, T.s0, T.s1])
@@ -225,4 +266,5 @@ def transect(mesh: Mesh, line, dems=(), level=0.0, size=None):
     return section(line, corner, lambda e: mesh.tri[e], near, lambda e: h[e],
                    (lambda v: -np.asarray(depth, float)[v]) if depth is not None else (lambda v: elevations(dems, mesh.xy[v])) if dems else (lambda v: np.full(len(v), np.nan)),
                    lambda p: np.asarray(p, float), dist, (lambda p: elevations(dems, p)) if dems else None, size,
-                   min(cell_size_m(L) for L in dems) if dems else None, float(level), "the mesh's depths" if depth is not None else "the elevation models at the nodes")
+                   min(cell_size_m(L) for L in dems) if dems else None, float(level), "the mesh's depths" if depth is not None else "the elevation models at the nodes",
+                   weir_faces(mesh, lambda v: mesh.xy[v]))

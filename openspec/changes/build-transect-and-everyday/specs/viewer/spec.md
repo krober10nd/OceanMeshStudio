@@ -30,6 +30,10 @@ values SHALL be saved as a table, and be available from the command line and Pyt
 - **WHEN** the elevation model has a channel the elements are too coarse for
 - **THEN** the flow area of the mesh is less, and the difference is shown
 
+#### Scenario: A levee
+- **WHEN** a line crosses a weir of the mesh
+- **THEN** the weir is drawn from the ground to its crest between its two faces, and the table gives its crest there
+
 ### Requirement: Dropped files
 Files dropped on the viewer SHALL be added as data, or opened when they are a mesh or a project, by their kind. A file SHALL be used where it is when it can be
 found by name, size and date; otherwise its contents SHALL be copied to a folder of the user's, and the message SHALL say where. The parts of a shapefile dropped together SHALL

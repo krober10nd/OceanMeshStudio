@@ -8,7 +8,7 @@ from oceanmeshstudio import geodata as G
 from oceanmeshstudio import read_mesh, write_mesh
 from oceanmeshstudio.crs import CRS, lonlat_to_merc
 from oceanmeshstudio.gui.server import State
-from oceanmeshstudio.mesh import Mesh, haversine
+from oceanmeshstudio.mesh import BoundaryString, Mesh, haversine
 from oceanmeshstudio.synthetic import coastal_mesh
 from oceanmeshstudio.transect import area_below, crossed, transect
 
@@ -73,6 +73,25 @@ def test_a_channel_narrower_than_the_elements():
     m.node_attrs["depth"][:] = 0
     T = transect(m, [[lon - 0.018, lat], [lon + 0.018, lat]], [dem])
     assert "elevation models" in T.source and np.isfinite(T.z0).any() and np.nanmax(T.z0) <= -5 + 1e-6
+
+
+def test_a_weir_stands_in_the_section(tmp_path):
+    """Two sheets of elements 30 m apart, joined by a weir with a crest that rises from 4 to 6 m along it."""
+    x, y = np.meshgrid([0.0, 100, 200, 230, 330, 430], np.arange(0.0, 501, 100), indexing="ij")
+    k = np.arange(36).reshape(6, 6)
+    q = np.array([[k[i, j], k[i + 1, j], k[i + 1, j + 1], k[i, j + 1]] for i in (0, 1, 3, 4) for j in range(5)])
+    m = Mesh(np.c_[x.ravel(), y.ravel()], np.vstack([q[:, [0, 1, 2]], q[:, [0, 2, 3]]]), {"depth": np.full(36, 1.0)}, geographic=False)
+    m.boundaries = [BoundaryString("land", k[2], 24, [f"{b + 1} {4 + 0.4 * i:g} 1 1" for i, b in enumerate(k[3])], back=k[3])]
+    T = transect(m, [[0, 250], [430, 250]])
+    assert np.allclose(T.weirs, [(200, 230, 5.0)]) and len(T.element) == 8
+    assert np.allclose(transect(m, [[430, 250], [0, 250]]).weirs, [(200, 230, 5.0)])             # from the other side
+    assert np.allclose(transect(m, [[10, 50], [420, 50], [420, 450], [10, 450]]).weirs, [(190, 220, 4.2), (1000, 1030, 5.8)])
+    assert transect(m, [[0, 250], [190, 250]]).weirs == []
+    T.write(tmp_path / "w.csv")
+    R = list(csv.DictReader(open(tmp_path / "w.csv")))
+    assert {r["weir_crest_m"] for r in R if 200 <= float(r["distance_m"]) <= 230} == {"5.000"} and R[0]["weir_crest_m"] == ""
+    r = State(m, None).transect({"line": State(m, None).view.to_merc(np.array([[0.0, 250], [430, 250]])).tolist()})
+    assert r["ok"] and np.allclose(r["weirs"], [(200, 230, 5.0)], atol=0.01)
 
 
 def test_table(tmp_path):

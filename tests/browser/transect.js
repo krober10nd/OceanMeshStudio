@@ -25,6 +25,10 @@ module.exports = async (page, h) => {
   await page.evaluate(() => { if ($("fdlg").style.display === "block") $("fclose").click(); });
   const v = await page.evaluate(() => S.sec.asked); await page.evaluate(async () => { await post("/api/undo", {}); await refresh(null); }); await page.waitForFunction((v) => S.sec.asked !== v, v, { timeout: 10000 }); h.ok(true, 'follows a change of the mesh');
   await page.click('#secagain'); await draw([-60.002, 35.012], [-59.985, 35.008], [-59.975, 35.0125]); h.ok(await page.evaluate(() => S.sec.r.corners.length === 3), 'a line with a bend'); await shot(3);
+  await page.evaluate(() => { fitTo([...llToMerc(-60.045, 35.075), ...llToMerc(-60.0, 35.05)]); $("seclevel").value = 0; }); await page.waitForTimeout(400);
+  await page.click('#secagain'); await draw([-60.022, 35.0585], [-60.022, 35.072]);
+  r = await page.evaluate(() => S.sec.r); h.ok(r.weirs.length === 1 && r.weirs[0][2] === 4.5 && r.weirs[0][1] - r.weirs[0][0] > 20 && r.weirs[0][1] - r.weirs[0][0] < 32 && await page.evaluate(() => secScale().z1 > 4.5), 'across the levee: a weir with its crest at 4.5 m');
+  { const q = await page.$eval('#seccv', c => { const q = c.getBoundingClientRect(); return [q.left, q.top]; }), x = await page.evaluate(() => { const w = S.sec.r.weirs[0]; return secScale().x((w[0] + w[1]) / 2); }); await page.mouse.move(q[0] + x, q[1] + 50); await page.waitForTimeout(250); await shot(4); }
   for (const w of [1500, 1400]) { await page.setViewportSize({ width: w, height: 900 }); await page.waitForTimeout(200);
   h.ok(await page.evaluate(() => $('adddata').getBoundingClientRect().right <= innerWidth && $('adddata').offsetLeft + $('adddata').offsetWidth <= $('adddata').offsetParent.clientWidth), 'the task bar has room for every button at ' + w); }
   await page.mouse.move(700, 200); await page.keyboard.press('Escape'); h.ok(await page.evaluate(() => !S.sec && $("secpan").style.display === "none"), 'Esc closes it');

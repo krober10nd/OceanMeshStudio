@@ -4275,7 +4275,8 @@ class State(LocalEdits, Batch, Autosave, Files):
                 T = TR.section(line, self._tri_merc, lambda e: m.tri[e], near, lambda e: self.field("size")[e], node_z, place, dist,
                                (lambda p: TR.elevations(dems, p)) if dems else None, size if D is not None and F is not None and geo else None,
                                min(G.cell_size_m(L) for L in dems) if dems else None, float(req.get("level") or 0.0),
-                               "" if m is None else "the mesh's depths" if depth is not None else "the elevation models at its nodes" if dems else "")
+                               "" if m is None else "the mesh's depths" if depth is not None else "the elevation models at its nodes" if dems else "",
+                               [] if m is None else TR.weir_faces(m, lambda v: self.merc[v]))
             except ValueError as e:
                 return {"ok": False, "message": str(e)[:1].upper() + str(e)[1:] + "."}
         if req.get("path"):
@@ -4288,7 +4289,7 @@ class State(LocalEdits, Batch, Autosave, Files):
         return {"ok": True, "length": float(T.corners[-1]), "corners": T.corners.tolist(), "s": num(T.s, 3), "model": num(T.model, 3),
                 "size": num(T.size, 2) if T.size is not None else None, "element": (T.element + 1).tolist(), "s0": num(T.s0, 3), "s1": num(T.s1, 3),
                 "z0": num(T.z0, 3), "z1": num(T.z1, 3), "h": num(T.h, 2), "level": T.level, "area_model": T.area_model, "area_mesh": T.area_mesh,
-                "area_outside": T.area_outside, "change": T.change, "source": T.source, "models": [L.name for L in dems], "version": self.version}
+                "area_outside": T.area_outside, "weirs": [[round(a, 3), round(b, 3), c if np.isfinite(c) else None] for a, b, c in T.weirs], "change": T.change, "source": T.source, "models": [L.name for L in dems], "version": self.version}
 
     def size_at(self, req):
         """Size function value under the cursor, and the mesh's element size there (for the read-out)."""
