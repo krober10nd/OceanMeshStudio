@@ -82,8 +82,9 @@ function never grows faster. See the result on the map before you build. Below, 
   All your processor cores are used, or as many as you choose, and the mesh is the same whatever the number
   ([how the cores are used](docs/PARALLEL.md)).
 - **Estimate it first**: how many nodes a design will have, in seconds, before building it.
-- **Build it again without the viewer**: `oceanmeshstudio build project.om2c --set harbor.h0=30` makes the same mesh as the viewer, for resolution
-  studies and runs overnight.
+- **Build it again without the viewer**: `oceanmeshstudio build project.om2c` makes the same mesh as the viewer, for resolution studies and
+  runs overnight. Change a setting for one run by the name of its nest: `--set harbor.h0=30` gives the nest called *harbor* a smallest
+  element of 30 m.
 - **See what the mesh keeps**: draw a transect to compare the elevation model with the mesh along it, with the flow area of both.
 - **Know where it falls short**: every channel is compared with the elevation model, bank to bank, and those that lose too much of their
   flow are listed; and the few places that hold the time step down are shown, with what mending them gains.

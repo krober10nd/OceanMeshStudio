@@ -1156,7 +1156,8 @@ averages of two runs, before and after on the same computer:
 | Windows | 507,000 | 262 (43 + 217) | 108 (36 + 69) |
 | macOS | 507,000 | 273 (48 + 221) | 115 (36 + 76) |
 
-The meshes are as good as before (87% of the nodes with six neighbours, mean quality 0.988). From 1 to 4 cores the larger mesh is made 2.3 times
+These meshes are as good as before (87% of the nodes with six neighbours, mean quality 0.988). On the example of the front page the iterations alone leave a mean
+quality of 0.947 (0.962 without tiles); once finished it is 0.977 (0.981), with fewer flagged items. From 1 to 4 cores the larger mesh is made 2.3 times
 as fast on Linux and 2.1 times on Windows. Four separate programs that share nothing get 2.7 and 2.6 times the work of one done there, so
 that is most of what these computers have. Not measured on more than 4 cores. On computers with other processors the last digits
 of a mesh can differ, because numpy uses other instructions there.
