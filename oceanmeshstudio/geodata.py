@@ -758,6 +758,8 @@ def load_layer(path, crs=None):
                ".wkt": read_wkt_lines, ".txt": read_xy_text, ".csv": read_xy_text, ".xy": read_xy_text, ".dat": read_xy_text,
                ".tif": read_geotiff, ".tiff": read_geotiff, ".asc": read_ascii_grid, ".nc": read_netcdf_grid,
                ".grd": read_netcdf_grid}
+    if ext == ".xyz":
+        raise ValueError(f"{p.name}: heights of points along a levee or ridge go to the mesh under Improve mesh, Crests and heights from points")
     if ext not in readers:
         raise ValueError(f"unknown file type {ext}; lines: .shp .geojson .kml .wkt .txt .csv; grids: .tif .asc .nc")
     return readers[ext](p, crs)

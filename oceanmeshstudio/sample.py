@@ -5,9 +5,10 @@ Nothing here is a real place.  The coast is drawn from a few curves and the elev
 the elevation model is 0 m along the shoreline and the files are the same on every computer.  The harbor is placed in the open
 Atlantic (35 N, 60 W), where nobody will take it for a chart of somewhere.
 
-Its mesh goes over the land up to a contour (FLOODPLAIN), so that a surge can flood it, and the shoreline is kept as element edges on the way.
+Its mesh goes over the land up to a contour (FLOODPLAIN), wherever water can get to, so that a surge can flood it, and the shoreline is kept as element
+edges on the way.  Sizes grow away from the shoreline, not from that contour, to at most OVERLAND over land.
 Between the harbor and the river lies low ground behind a hurricane levee, as along the coast of the Gulf: a weir in the mesh, whose two ends run
-into ground as high as its crest (CREST), so that water gets in only over the top.
+into ground as high as its crest (CREST), so that water gets in only over the top.  A hollow in the hills is as low as the floodplain, but water has no way in: the mesh leaves it out.
 
     from oceanmeshstudio import sample
     files = sample.write("sample harbor")          # shoreline, waterline and levee (GeoJSON), elevation (GeoTIFF)
@@ -36,12 +37,13 @@ FOLDER = "OceanMeshStudio sample"
 SHORELINE, WATERLINE, LEVEE, ELEVATION = "harbor_shoreline.geojson", "harbor_waterline.geojson", "harbor_levee.geojson", "harbor_elevation.tif"
 FILES = {"shoreline": SHORELINE, "waterline": WATERLINE, "levee": LEVEE, "elevation": ELEVATION}
 FLOODPLAIN = 5.0                                            # the mesh goes up the land to this contour, metres
+OVERLAND = 150.0                                            # largest element over land, metres: finer than at sea, to follow what guides a flood
 CREST = 4.5                                                 # the top of the levee, metres: below the contour, so that a surge in the mesh can go over it
 CELL = 25.0                                                 # metres between elevations
 BOX = (-14000.0, -13000.0, 14000.0, 12000.0)                # what the elevation model covers, metres from the middle
 
 # the nests as the viewer sets them up: outline (metres from the middle), h0 and largest size in metres
-OUTER = {"name": "coast", "h0": 200.0, "max_el": 1000.0,
+OUTER = {"name": "coast", "h0": 150.0, "max_el": 1000.0,
          "outline": [(-12000, -11500), (12000, -11500), (12000, 10500), (-12000, 10500)]}
 HARBOR = {"name": "harbor", "h0": 50.0, "max_el": 250.0,
           "outline": [(-5200, -700), (6400, -700), (6400, 9800), (-5200, 9800)]}
@@ -56,6 +58,7 @@ _COAST = [(-18000, 1500), (-14000, 2100), (-10000, 1500), (-6500, 2300), (-3500,
 _CHANNEL = [(400, -6000), (150, -2500), (0, 700), (0, 2600), (200, 4000), (900, 5200)]        # dredged, to the quay
 _LEVEE = [(-4350, 7500), (-4000, 7050), (-3300, 6850), (-2300, 6950), (-1300, 7000), (-850, 7300), (-800, 7900), (-930, 8450), (-1150, 8900), (-1500, 9600)]
 _LOW = [(-3300, 7350), (-2200, 7300), (-1150, 7450), (-1050, 8000), (-1500, 8500), (-2600, 8450), (-3300, 8000)]        # the low ground behind it
+_HOLLOW = (2600, 8300, 420)                                  # a hollow in the hills, as low as the floodplain but with no way in for water: middle and radius
 
 
 def _curve(points, step=20.0, closed=False):
@@ -129,6 +132,8 @@ def _elevation(rings, xs, ys):
     bumps = np.sin(X / 1900 + 0.5) * np.cos(Y / 1500) + 0.5 * np.sin(X / 700 + Y / 900)
     up = np.minimum(0.03 * d, 2 + 0.004 * d) * (1 + 0.25 * bumps)                                          # a beach, then low hills
     up = np.minimum(up, 0.8 + 0.006 * CELL * distance_transform_edt(~_inside(_curve(_LOW, closed=True), xs, ys)))      # low ground behind the levee
+    x, y, r = _HOLLOW
+    up = np.minimum(up, 2.0 + np.maximum(np.hypot(*np.meshgrid(xs - x, ys - y)) - r, 0) * 0.02)
     away = np.clip((d - 200) / 200, 0, 1)
     up = up * (1 - away) + gaussian_filter(up, 125.0 / CELL) * away                                        # no sharp ridges, but the beach stays as it is
     sheltered = np.clip((Y - 1500) / 1200, 0, 1)                                                             # inside the inlet
@@ -204,7 +209,7 @@ def _same(a, b):
 
 def plan():
     """The nests for the viewer: name, h0, largest size, floodplain level, outline in longitude and latitude, and the sizing they share."""
-    return [{"name": n["name"], "h0": n["h0"], "max_el": n["max_el"], "floodplain": FLOODPLAIN, "outline": _to_lonlat(n["outline"]).round(7).tolist(), "size": dict(SIZE)}
+    return [{"name": n["name"], "h0": n["h0"], "max_el": n["max_el"], "max_el_land": OVERLAND, "floodplain": FLOODPLAIN, "outline": _to_lonlat(n["outline"]).round(7).tolist(), "size": dict(SIZE)}
             for n in (OUTER, HARBOR)]
 
 
@@ -215,4 +220,4 @@ def nests(files):
     from .geodata import load_layer
     shore, line, levee, dem = (load_layer(files[k]) for k in ("shoreline", "waterline", "levee", "elevation"))
     return [Nest(p["name"], outline=[np.array(p["outline"])], shorelines=[shore], dems=[dem], constraints=[line], floodplain=p["floodplain"], weirs=[(levee, CREST, None, None)] if k else [], h0=p["h0"],
-                 size=SizeOptions(dis=0.0, fs=SIZE["fs"], wl=SIZE["wl"], g=SIZE["g"], max_el=p["max_el"], dt=0.0)) for k, p in enumerate(plan())]
+                 size=SizeOptions(dis=0.0, fs=SIZE["fs"], wl=SIZE["wl"], g=SIZE["g"], max_el=p["max_el"], max_el_land=p["max_el_land"], dt=0.0)) for k, p in enumerate(plan())]

@@ -550,3 +550,56 @@ def test_autosave_and_restore(tmp_path, monkeypatch):
         RC._let_go(st._session._lock)
         RC._mine.discard(str(st._session.dir))
     run_part("autosave", State(None, None), {"PROJ": str(tmp_path / "p.om2c")})
+
+
+def test_command_line_builds_the_viewers_mesh(tmp_path):
+    from oceanmeshstudio import build_project, read_mesh
+    from oceanmeshstudio.gui.server import State
+    run_part("build_project", State(None, None), {"PROJ": str(tmp_path / "p.om2c"), "DIR": str(tmp_path)})
+    r = build_project(tmp_path / "p.om2c", tmp_path / "line.14", depths=False, boundaries=False)
+    a, b = read_mesh(tmp_path / "viewer.14"), read_mesh(tmp_path / "line.14")
+    assert r["nodes"] == a.n_nodes and np.array_equal(a.xy, b.xy) and np.array_equal(a.tri, b.tri)
+
+
+def test_transect(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    run_part("transect", State(None, None), {"OUT": str(tmp_path / "section.csv")})
+    assert len((tmp_path / "section.csv").read_text().splitlines()) > 100
+
+
+def test_everyday_additions(tmp_path, monkeypatch):
+    import json
+    import struct
+    from oceanmeshstudio import write_mesh
+    from oceanmeshstudio.gui import files as F
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.synthetic import coastal_mesh
+    monkeypatch.setenv("OCEANMESHSTUDIO_CACHE", str(tmp_path / "cache"))
+    m = coastal_mesh(3000, seed=4, defects=False)
+    for n in ("old.14", "mesh.14"):
+        write_mesh(tmp_path / n, m)
+    F.remember(tmp_path / "old.14")
+    lo, hi = m.xy.min(0), m.xy.max(0)
+    ring = [[lo[0], hi[1]], [hi[0], hi[1]], [hi[0], hi[1] + 0.1], [lo[0], hi[1] + 0.1], [lo[0], hi[1]]]
+    (tmp_path / "shore.geojson").write_text(json.dumps({"type": "Feature", "properties": {}, "geometry": {"type": "Polygon", "coordinates": [ring]}}))
+    run_part("everyday", State(None, None), {"SHORE": str(tmp_path / "shore.geojson"), "MESH": str(tmp_path / "mesh.14"), "DIR": str(tmp_path), "PROJ": str(tmp_path / "p.om2c"), "PIC": str(tmp_path / "pic.png")})
+    assert struct.unpack(">II", (tmp_path / "pic.png").read_bytes()[16:24]) == (1804, 1672)
+    if os.environ.get("SHOTS"):
+        shutil.copy(tmp_path / "pic.png", os.environ["SHOTS"])
+
+
+def test_channels_time_step_and_report(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    run_part("trust", State(None, None), {"CSV": str(tmp_path / "c.csv"), "REPORT": str(tmp_path / "r.html")})
+
+
+def test_heights_from_points(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from tests.test_heights import survey
+    survey(tmp_path / "crest.xyz", 5.1, 0.7)
+    run_part("heights", State(None, None), {"XYZ": str(tmp_path / "crest.xyz")})
+
+
+def test_over_land():
+    from oceanmeshstudio.gui.server import State
+    run_part("floodplain", State(None, None))

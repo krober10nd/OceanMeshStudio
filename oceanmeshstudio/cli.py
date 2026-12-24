@@ -176,6 +176,41 @@ def _main(argv=None):
     p.add_argument("--out", help="where to write the zip (default: the cache folder's reports/)")
     p.add_argument("--sessions", type=int, default=3, help="how many recent sessions to include")
     p.add_argument("--note", default="", help="what you were doing when it went wrong")
+    p = sub.add_parser("build", help="make the mesh of a saved project (.om2c) without the viewer: domain, sizes, mesh, depths and boundaries")
+    p.add_argument("project"); p.add_argument("out", nargs="?", help="mesh file (default: the mesh's name, beside the project)")
+    p.add_argument("--set", action="append", default=[], metavar="NEST.KEY=VALUE", dest="settings",
+                   help="change a setting for this run: harbor.h0=30, 2.max_el=500, all.g=0.15; for the generation itmax=60, quality=0.9, clean=no, even=no")
+    p.add_argument("--scale", type=float, help="multiply every element size (0.5: twice as fine)")
+    p.add_argument("--estimate", action="store_true", help="only say about how many nodes it will have")
+    p.add_argument("--no-depths", action="store_true"); p.add_argument("--no-boundaries", action="store_true"); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("transect", help="a section along a line: elevation model against mesh, element sizes and flow area, as a table")
+    p.add_argument("mesh"); p.add_argument("out", help="table to write (.csv)")
+    p.add_argument("--line", required=True, help='the points of the line in the mesh\'s coordinates, in quotes: "-60.02,35.01 -59.98,35.01"')
+    p.add_argument("--dem", action="append", default=[], help="elevation model (more than one: later ones win)")
+    p.add_argument("--level", type=float, default=0.0, help="water level for the flow area, metres"); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("heights", help="give weir crests, or nodes along a ridge, the heights of surveyed points (an xyz file)")
+    p.add_argument("mesh"); p.add_argument("points", help="x, y and height on every line (.xyz, .txt, .csv)"); p.add_argument("out", help="mesh file to write")
+    p.add_argument("--to", choices=["weirs", "lines", "nodes"], default="weirs", help="weir crests (default), nodes on kept lines, or every node near the points")
+    p.add_argument("--within", type=float, default=30.0, help="farthest from the line of the points, metres"); p.add_argument("--take", choices=["at", "mean", "highest", "lowest"], default="at", help="the height at each node, or of its stretch")
+    p.add_argument("--crs", help="the points' coordinate system, e.g. EPSG:26915 (default longitude and latitude)"); p.add_argument("--units", choices=["m", "ft", "usft"], default="m", help="metres, feet, US survey feet")
+    p.add_argument("--down", action="store_true", help="the values are depths"); p.add_argument("--add", type=float, default=0.0, help="metres to add, such as a change of datum")
+    p.add_argument("--clear", type=float, help="hold crests at least this far above the ground, metres"); p.add_argument("--gap", type=float, help="do not join points farther apart than this, metres")
+    p.add_argument("--dry", action="store_true", help="only say what it would do"); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("conveyance", help="cross-sections of the channels: how much of their flow the mesh keeps, against an elevation model")
+    p.add_argument("mesh"); p.add_argument("out", nargs="?", help="table (.csv) or lines (.geojson, .shp) to write")
+    p.add_argument("--dem", action="append", required=True, help="elevation model (more than one: later ones win)")
+    p.add_argument("--lines", help="lines that follow the channels: sections go square across them (without it the channels are found)")
+    p.add_argument("--box", type=float, nargs=4, metavar=("W", "S", "E", "N"), help="stay in this box"); p.add_argument("--level", type=float, default=0.0, help="water level, metres")
+    p.add_argument("--widest", type=float, default=2000.0, help="banks farther apart than this make no channel, metres"); p.add_argument("--limit", type=float, default=20.0, help="list losses above this, percent")
+    p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("timestep", help="the largest time step the mesh allows, and the places that hold it down")
+    p.add_argument("mesh"); p.add_argument("--cr", type=float, default=0.5, help="largest Courant number"); p.add_argument("--target", type=float, help="the time step wanted, seconds")
+    p.add_argument("--most", type=int, default=10, help="places to list")
+    p.add_argument("--mend", metavar="OUT", help="remove nodes on the short edges to reach the target, and write the mesh here"); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("quality", help="write a quality report of a mesh: one page with its numbers, pictures, checks and channels")
+    p.add_argument("mesh"); p.add_argument("out", help="page to write (.html)"); p.add_argument("--dem", action="append", default=[], help="elevation model, to compare the channels with")
+    p.add_argument("--title"); p.add_argument("--by", default="", help="who prepared it"); p.add_argument("--note", default=""); p.add_argument("--draft", action="store_true", help="mark it as a draft")
+    p.add_argument("--cr", type=float, default=0.5, help="largest Courant number, for the time step"); p.add_argument("--dt", type=float, help="time step (s) for the Courant check"); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("recover", help="list the copies of unsaved work, or write the mesh of one to a file (for when the viewer will not start)")
     p.add_argument("number", nargs="?", type=int, help="which one, as listed (1: the newest)"); p.add_argument("out", nargs="?", help="mesh file to write")
     p.add_argument("--overwrite", action="store_true")
@@ -188,6 +223,97 @@ def _main(argv=None):
         if a.cores < 0:
             ap.error("--cores must be 1 or more (0: all)")
         parallel.set_cores(a.cores)
+    if a.cmd == "build":
+        from .headless import ProjectError, build_project
+        bad = [s for s in a.settings if "=" not in s]
+        if bad:
+            ap.error(f"--set {bad[0]}: write it as harbor.h0=30")
+        try:
+            build_project(a.project, a.out, dict(s.split("=", 1) for s in a.settings), scale=a.scale, depths=not a.no_depths, boundaries=not a.no_boundaries,
+                          overwrite=a.overwrite, estimate=a.estimate, say=lambda m: print(m, flush=True))
+        except (ProjectError, OSError, ValueError) as e:
+            print(f"not built: {e}", file=sys.stderr)
+            return 1
+        return 0
+    if a.cmd == "transect":
+        from .geodata import load_layer
+        from .transect import transect
+        try:
+            line = [[float(v) for v in q.split(",")] for q in a.line.split()]
+            if len(line) < 2 or any(len(q) != 2 for q in line):
+                raise ValueError
+        except ValueError:
+            ap.error('--line: give two or more points in quotes, as in "-60.02,35.01 -59.98,35.01"')
+        T = transect(read_mesh(a.mesh).oriented(), line, [load_layer(d) for d in a.dem], a.level)
+        T.write(a.out, overwrite=a.overwrite)
+        print(f"{T.corners[-1]:,.0f} m, {len(T.element):,} elements crossed, {T.h.min() if len(T.h) else 0:,.0f} to {T.h.max() if len(T.h) else 0:,.0f} m")
+        print(f"flow area below {a.level:g} m: mesh {T.area_mesh:,.0f} m2" + (f", elevation model {T.area_model:,.0f} m2" if a.dem else "")
+              + (f" ({T.change:+.1f}%)" if T.change is not None and a.dem else "") + (f"; {T.area_outside:,.0f} m2 of the model's lie outside the mesh" if T.area_outside else ""))
+        print(f"wrote {a.out}")
+        return 0
+    if a.cmd == "heights":
+        from .heights import read_xyz, set_heights
+        try:
+            r = set_heights(read_mesh(a.mesh).oriented(), read_xyz(a.points), a.to, crs=a.crs, within=a.within, take=a.take, gap=a.gap, units=a.units, down=a.down, add=a.add, clear=a.clear, dry=a.dry)
+            print(r.info["message"])
+            if not a.dry:
+                write_mesh(a.out, r.mesh, overwrite=a.overwrite, constraints=True)
+                print(f"wrote {a.out}")
+        except (OSError, ValueError) as e:
+            print(f"not set: {e}", file=sys.stderr)
+            return 1
+        return 0
+    if a.cmd == "conveyance":
+        from . import conveyance as CV
+        from .geodata import load_layer
+        try:
+            C = CV.check(read_mesh(a.mesh).oriented(), [load_layer(d) for d in a.dem], box=a.box, lines=load_layer(a.lines).parts if a.lines else None, level=a.level, widest=a.widest)
+        except ValueError as e:
+            print(f"not checked: {e}", file=sys.stderr)
+            return 1
+        print(CV.summary(C, a.limit))
+        for k in C.worst(a.limit)[:20]:
+            x, y = (C.a[k] + C.b[k]) / 2
+            print(f"  {C.change[k]:+4.0f}%  at {x:.5f}, {y:.5f}: {C.width[k]:,.0f} m wide, {C.across[k]:.1f} elements across, deepest {C.deep_model[k]:.1f} m, in the mesh {C.deep_mesh[k]:.1f} m")
+        if a.out:
+            print(f"wrote {C.write(a.out, overwrite=a.overwrite)}")
+        return 0
+    if a.cmd == "timestep":
+        from .timestep import steps
+        try:
+            mesh = read_mesh(a.mesh).oriented()
+            S = steps(mesh, a.cr)
+        except ValueError as e:
+            print(f"not known: {e}", file=sys.stderr)
+            return 1
+        t = a.target or S.suggest()
+        P, n, nodes = S.places(t, a.most)
+        print(f"the mesh allows {S.now:.3g} s at a Courant number of {a.cr:g}")
+        print("without its tightest nodes: " + ", ".join(f"{k:,}: {v:.3g} s" for k, v in S.ladder()[1:]))
+        print(f"{n:,} places ({nodes:,} nodes) stand in the way of {t:.3g} s" + (":" if P else ""))
+        for p in P:
+            print(f"  node {p['node'] + 1:,}: {p['limit']:.3g} s, depth {p['depth']:.1f} m, shortest edge {p['edge']:.1f} m (needs {p['needs']:.1f} m)" + (f", {p['nodes']} nodes" if p["nodes"] > 1 else ""))
+        if a.mend:
+            from .timestep import mend
+            r = mend(mesh, t, a.cr)
+            print(r.info["message"])
+            if not r.changed:
+                return 1
+            write_mesh(a.mend, r.mesh, overwrite=a.overwrite, constraints=True)
+            print(f"wrote {a.mend}")
+        return 0
+    if a.cmd == "quality":
+        from .geodata import load_layer
+        from .issues import Thresholds
+        from .quality_report import write
+        try:
+            out = write(read_mesh(a.mesh).oriented(), a.out, overwrite=a.overwrite, title=a.title, by=a.by, note=a.note, draft=a.draft, dems=[load_layer(d) for d in a.dem], cr=a.cr,
+                        thresholds=Thresholds(dt=a.dt) if a.dt else None, file=a.mesh)
+        except (FileExistsError, ValueError) as e:
+            print(f"not written: {e}", file=sys.stderr)
+            return 1
+        print(f"wrote {out}")
+        return 0
     if a.cmd == "recover":
         from pathlib import Path
         from . import recovery as RC

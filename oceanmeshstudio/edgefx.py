@@ -22,6 +22,8 @@ Options (SizeOptions):
   points     [(points, h, rate, max)]:   h + rate * distance                  (oceanmesh, from points)
   max_el     scalar, or [[max, zmin, zmax], ...]                                            ('max_el')
   max_el_ns  largest size within 2/3 h0 of the shoreline                                    ('max_el_ns')
+  max_el_land  largest size over land: at and above the elevation land_from, or (land_from None) inside the land of the
+             shoreline and wherever the ground is above 0
   bounds     [[min, max, zmin, zmax], ...] sizes kept within [min, max] where zmin <= z < zmax
              (oceanmesh enforce_mesh_size_bounds_elevation)
   g          gradation rate, scalar or [[g, zmin, zmax], ...]                                   ('g')
@@ -39,7 +41,7 @@ import numpy as np
 from scipy import ndimage
 from scipy.spatial import cKDTree
 
-from .grid import (Grid, densify, edt, filt2, limit_gradation, mark_points, rossby_filtered_gradient, steepness,
+from .grid import (Grid, densify, edt, filt2, limit_gradation, mark_points, rasterize_rings, rossby_filtered_gradient, steepness,
                    elevation_on_grid)
 from .cones import Base, Joined
 from .mesh import TransverseMercator
@@ -67,6 +69,8 @@ class SizeOptions:
     points: list = field(default_factory=list)
     max_el: object = math.inf
     max_el_ns: float = math.inf
+    max_el_land: float = math.inf
+    land_from: float | None = None
     bounds: list = field(default_factory=list)
     g: object = 0.20
     dt: float = -1.0
@@ -104,8 +108,8 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
     h0 = float(o.h0 or n.h0)
     notes = []
     z = D.z
-    if z is None and o.needs_dem():
-        if not n.dems:
+    if z is None and (o.needs_dem() or (math.isfinite(o.max_el_land) and n.dems)):
+        if not n.dems and o.needs_dem():
             raise ValueError(f"nest '{n.name}': these size options need an elevation model")
         z = elevation_on_grid(G, n.dems).astype(np.float32)
         D.z = z
@@ -118,7 +122,11 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
         x0, y0, x1, y1 = G.box
         e = 1e-3 * G.dx                                       # where land was cut at the rim of the grid there is no shore
         shore_src |= mark_points(G, S[(S[:, 0] > x0 + e) & (S[:, 1] > y0 + e) & (S[:, 0] < x1 - e) & (S[:, 1] < y1 - e)])
-    if n.source == "dem" or (n.floodplain is not None and D.z is not None):
+    over = n.source != "dem" and bool(D.land) and (n.floodplain is not None or D.flood_edges is not None)
+    wet = D.mask                                              # the water sizes go by
+    if over:                                                  # over a floodplain they go by the shoreline: the edge of the mesh up the land is no shore
+        wet = D.mask & ~rasterize_rings(G, D.land, D.land_edges)
+    elif n.source == "dem" or (n.floodplain is not None and D.z is not None):
         m = D.mask
         shore_src |= (m != np.roll(m, 1, 0)) | (m != np.roll(m, 1, 1))
     K = G.scale_factor() if not isinstance(G.proj, TransverseMercator) else 1.0     # lengths on the grid over true ones, where they differ
@@ -136,7 +144,7 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
                 f = np.minimum(f, sp + rate * np.maximum(d - sp, 0))
         parts["weirs"] = f
     if o.fs and o.fs != 0:
-        parts["feature size"], fs_note = _feature_size(G, D.mask, dshore, h0, o.fs, K)
+        parts["feature size"], fs_note = _feature_size(G, wet, dshore, h0, o.fs, K)
         notes.append(fs_note)
     if z is not None:
         if _ranges(o.wl):
@@ -181,6 +189,11 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
         if math.isfinite(zlo) or math.isfinite(zhi):
             sel &= np.isfinite(z) & (z >= zlo) & (z < zhi) if z is not None else False
         hh = np.where(sel, mx, hh)
+    if math.isfinite(o.max_el_land):
+        up = np.zeros(G.shape, bool) if z is None else np.isfinite(z) & (z >= (0.0 if o.land_from is None else o.land_from))
+        if o.land_from is None and D.land:
+            up |= rasterize_rings(G, D.land, D.land_edges)
+        hh = np.where(up & (np.isnan(hh) | (hh > o.max_el_land)), o.max_el_land, hh)
     for lo, hi, zlo, zhi in o.bounds:
         if z is None:
             break
@@ -581,6 +594,11 @@ def check_options(h0, o: SizeOptions, both_shore=False):
         elif math.isfinite(scalar_max) and o.max_el_ns >= scalar_max:
             add("warning", "max_el_ns", f"nearshore largest size {_m(o.max_el_ns)} can never take effect: the largest size "
                                         f"everywhere is already {_m(scalar_max)}")
+    if math.isfinite(o.max_el_land):
+        if o.max_el_land < h0:
+            add("error", "max_el_land", f"largest size over land {_m(o.max_el_land)} is {below}")
+        elif math.isfinite(scalar_max) and o.max_el_land >= scalar_max:
+            add("warning", "max_el_land", f"largest size over land {_m(o.max_el_land)} changes nothing: the largest size everywhere is already {_m(scalar_max)}")
     if np.ndim(o.g) != 0 and _overlaps(_ranges(o.g)):
         add("warning", "g", "elevation ranges overlap with different gradation rates: the smaller applies where they overlap")
     for mn, mx, zlo, zhi in [tuple(b)[:4] for b in (o.bounds or [])]:

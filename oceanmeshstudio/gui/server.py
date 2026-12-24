@@ -124,6 +124,10 @@ from .. import speed as SPEED
 from .. import workarea as A
 from .autosave import Autosave
 from .batch import Batch
+from . import files as FILES
+from .files import Files
+from .surveyed import Heights
+from .trust import Trust
 from .localedit import LocalEdits
 
 
@@ -142,7 +146,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/channels/check", "/api/timestep", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -189,7 +193,7 @@ def _whole_box(bbox):
     return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
 
 
-class State(LocalEdits, Batch, Autosave):
+class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -264,6 +268,7 @@ class State(LocalEdits, Batch, Autosave):
                 self.layers.clear()
                 self.build = {"domain": None, "efx": None, "invert": False}
                 self.project_path = None
+                self.heights_kept = ()
             self.version += 1
             msg = ("Started over: no mesh, no layers" if everything
                    else (f"Cleared the mesh ({n_nodes:,} nodes); the data layers, nests and size function stay" if had else "There was no mesh to clear"))
@@ -363,7 +368,7 @@ class State(LocalEdits, Batch, Autosave):
                "progress": PROGRESS.snapshot(), "log": self.log[-40:]}
         return out
 
-    HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/walk/batch": "improved", "/api/meshop": "mesh operation",
+    HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/walk/batch": "improved", "/api/meshop": "mesh operation", "/api/heights": "heights",
                "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit", "/api/node_insert": "edit",
                "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
                "/api/mesh/title": "renamed", "/api/patch": "patch", "/api/channels": "channels"}
@@ -520,7 +525,7 @@ class State(LocalEdits, Batch, Autosave):
             return self._size_ratio(mesh)
         if name == "elevation":
             return self._elevation(mesh).astype(np.float32)
-        return Q.element_field(mesh, name, dt=self.thresholds.dt or 1.0, velocity=self.thresholds.velocity).astype(np.float32)
+        return Q.element_field(mesh, name, dt=self.thresholds.dt or 1.0, velocity=self.thresholds.velocity, cr=self.step_cr).astype(np.float32)
 
     def field(self, name):
         if name not in self.fields:
@@ -574,7 +579,7 @@ class State(LocalEdits, Batch, Autosave):
             "map_key": f"mesh:{self.view.utm}" if plane else None, "map_label": crs.label if plane else None,
             "whole_globe": bool(m.geographic and m.crosses and hi[0] - lo[0] > 0.95),
             "title": m.title, "path": str(self.path), "nodes": m.n_nodes, "elements": m.n_elems, "version": self.version,
-            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries), "edge_marked": any(b.back is None and b.kind != "nodestring" for b in m.boundaries),
+            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries), "heights_kept": self.heights_info(), "edge_marked": any(b.back is None and b.kind != "nodestring" for b in m.boundaries),
             "geographic": bool(m.geographic), "georeferenced": bool(self.view.georef), "utm": self.view.utm,
             "crs_label": ("geographic longitude/latitude" if m.geographic else (self.view.crs.label if self.view.crs else None)),
             "has_depth": m.depth is not None, "real_depth": self._real_depth(m) is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
@@ -1384,6 +1389,8 @@ class State(LocalEdits, Batch, Autosave):
             for k in ("features", "weirs"):
                 if n.get(k) is not None:
                     n[k] = [f for f in n[k] if str((f or {}).get("id")) != str(lid)]
+            if n.get("flood") is not None and str(n["flood"]) == str(lid):
+                n["flood"] = None
             out.append(n)
         return out
 
@@ -1395,12 +1402,12 @@ class State(LocalEdits, Batch, Autosave):
             return []
         uses = []
         role_of = {"outline": "outline", "shorelines": "shoreline", "dems": "elevation model", "constraints": "constraint",
-                   "channels": "channel"}
+                   "channels": "channel", "flood": "floodplain"}
         for k, n in enumerate(nests if nests is not None else (self.build.get("nests") or [])):
             if not n.get("enabled", True):
                 continue
             what = [w for key, w in role_of.items()
-                    if (str(n.get(key)) == str(lid) if key == "outline" else str(lid) in map(str, n.get(key) or []))]
+                    if (str(n.get(key)) == str(lid) if key in ("outline", "flood") else str(lid) in map(str, n.get(key) or []))]
             what += [w for key, w in (("features", "attractor"), ("weirs", "weir"))
                      if any(str((f or {}).get("id")) == str(lid) for f in n.get(key) or [])]
             if what:
@@ -1527,10 +1534,11 @@ class State(LocalEdits, Batch, Autosave):
                                        "inside" if req.get("fill") else "ignore")
             if info["set"] == 0:
                 return {"ok": True, "changed": 0, "message": "No mesh node lies on the elevation model."}
+            new, again = self.heights_again(new, self.view.lonlat(new.xy) if self.view.georef and not new.geographic else None)
             before = self.report.counts()
             self._push_undo()
             self.mesh = new
-            for k in ("depth", "courant", "slope", "issues", "elevation"):
+            for k in ("depth", "courant", "timestep", "slope", "issues", "elevation"):
                 self.fields.pop(k, None)
             th = Thresholds(**{**asdict(self.thresholds), "checks": ("courant", "steep_slope")})
             self.report.issues.update(find_issues(new, th).issues)
@@ -1540,7 +1548,8 @@ class State(LocalEdits, Batch, Autosave):
             msg = (f"depth from {src} by {info['method']} at {info['set']:,} of {info['nodes']:,} nodes"
                    f" ({info['outside_or_missing']:,} outside the model or without data"
                    + (f", {info['filled']:,} filled from the nearest node" if info["filled"] else "")
-                   + f"); depth range {info['min']:.2f} to {info['max']:.2f} m; {time.time() - t0:.1f} s")
+                   + f"); depth range {info['min']:.2f} to {info['max']:.2f} m; {time.time() - t0:.1f} s"
+                   + "".join(". Then " + t if well else ". But " + t for t, well in again))
             self.log.append(msg)
             return {"ok": True, "changed": info["set"], "message": msg, "values_changed": True,
                     "issue_changes": {k: [before.get(k, 0), after.get(k, 0)] for k in after if before.get(k, 0) != after.get(k, 0)},
@@ -1718,7 +1727,7 @@ class State(LocalEdits, Batch, Autosave):
         that has no file, or whose edits are not in one (in the entry itself, unless given)."""
         if keep is None:
             def keep(e, L):
-                e["parts"] = [np.asarray(q, float).round(10).tolist() for q in L.parts]
+                e["parts"] = [np.asarray(q, float).tolist() for q in L.parts]     # exactly: the mesh depends on the last digit
         layers, embedded = [], 0
         for lid, L in self.layers.items():
             if getattr(L, "generated", None):
@@ -1764,12 +1773,12 @@ class State(LocalEdits, Batch, Autosave):
         """The project file's contents."""
         from .. import __version__, build_info
         C = self.build.get("csets") or {}
-        csets = [{"nest": r["nest"], "ll": np.asarray(r["ll"], float).round(10).tolist(),
-                  "segs": np.asarray(r["segs"], np.int64).tolist(), "h": np.asarray(r["h"], float).round(3).tolist(),
+        csets = [{"nest": r["nest"], "ll": np.asarray(r["ll"], float).tolist(),
+                  "segs": np.asarray(r["segs"], np.int64).tolist(), "h": np.asarray(r["h"], float).tolist(),
                   "edited": int(r.get("edited", 0))} for r in C.get("sets", [])]
         return {"format": self.PROJECT_FORMAT, "version": 1, "software": f"OceanMeshStudio {__version__}",
                 "commit": build_info()["commit"],
-                "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh,
+                "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh, "heights": self.heights_doc(),
                 "state": req.get("state") or {}, "constraint_sets": csets,
                 "mesh_history": self.mesh_history if self.mesh is not None else [], "earlier_meshes": self.earlier_meshes,
                 "constraint_settings": {k: C.get(k) for k in ("collar", "clean", "none")}}
@@ -1806,10 +1815,12 @@ class State(LocalEdits, Batch, Autosave):
                         pass
                     msg_mesh = f"; mesh referenced from {mp}"
             doc = self._project_doc(req, layers, mesh)
+            doc["heights"] = self.heights_doc(p.parent)
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(json.dumps(doc, indent=1))
             os.replace(tmp, p)
             self.project_path = p
+            FILES.remember(p)
             msg = f"Saved project {p} ({len(layers)} layer{'s' if len(layers) != 1 else ''}" + \
                   (f", {embedded} kept in the file" if embedded else "") + ")" + msg_mesh
             self.log.append(msg)
@@ -1835,9 +1846,10 @@ class State(LocalEdits, Batch, Autosave):
                 return None
 
             missing, notes = [], []
+            missing += self.heights_load(doc, find)
             # the mesh first: layers are placed relative to it
             self.utm = doc.get("utm") or self.utm
-            m = doc.get("mesh")
+            m = None if req.get("without_mesh") else doc.get("mesh")
             if m:
                 mp = find(m)
                 if mp:
@@ -1935,6 +1947,8 @@ class State(LocalEdits, Batch, Autosave):
             self.project_path = Path(kept["project"]) if kept and kept["project"] else None if kept else p
             if kept:
                 self._base = {"mesh": None, "rest": None}
+            elif not req.get("without_mesh"):
+                FILES.remember(p)
             msg = (f"Restored the work of {time.strftime('%Y-%m-%d %H:%M', time.localtime(kept['saved']))}: " if kept else f"Opened project {p.name}: ") + f"{len(out_layers)} layer{'s' if len(out_layers) != 1 else ''}" + \
                   (f", mesh of {self.mesh.n_nodes:,} nodes" if self.mesh is not None else "") + \
                   (f"; not found: {', '.join(missing)}" if missing else "")
@@ -2005,6 +2019,9 @@ class State(LocalEdits, Batch, Autosave):
     def _nests_from(self, specs, extras=None):
         nests = self._nests_from_specs(specs)
         ex = extras or {}
+        if ex.get("seeds") and nests:                          # where the flood over low ground also starts, from the map
+            q = np.asarray(ex["seeds"], float).reshape(-1, 2)
+            nests[0].seeds = merc_to_lonlat(q[:, 0], q[:, 1]).tolist()
         feats = [(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in ex.get("features", [])]
         chans = self._lines(ex.get("channels"))
         for n in nests:
@@ -2046,7 +2063,7 @@ class State(LocalEdits, Batch, Autosave):
                 shorelines=self._lines(s.get("shorelines")), dems=self._rasters(s.get("dems")),
                 h0=num("h0", 1000.0), min_area=None if s.get("min_area") in (None, "") else float(s["min_area"]) * 1e6,
                 window=int(num("window", 0)), narrow=max(0.0, num("narrow", 0.0)), source=s.get("source", "vector"), level=num("level", 0.0),
-                floodplain=num("floodplain"), size=size_options(s.get("size") or {}),
+                floodplain=num("floodplain"), flood_area=self._lines([s["flood"]]) if s.get("flood") not in (None, "") else [], size=size_options(s.get("size") or {}),
                 features=[(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in s.get("features", [])],
                 channels=self._lines(s.get("channels")), constraints=self._lines(s.get("constraints")),
                 weirs=[(self.layers[int(w["id"])], w.get("crest", 1.0), w.get("width"), w.get("spacing")) for w in s.get("weirs", [])],
@@ -2172,6 +2189,8 @@ class State(LocalEdits, Batch, Autosave):
         for s in req.get("nests") or []:
             if "outline" in kinds and s.get("outline") not in (None, ""):
                 ids.append(s["outline"])
+            if "shorelines" in kinds and s.get("flood") not in (None, ""):
+                ids.append(s["flood"])
             for k in ("shorelines", "dems", "constraints"):
                 if k in kinds:
                     ids += list(s.get(k) or [])
@@ -3477,6 +3496,7 @@ class State(LocalEdits, Batch, Autosave):
                         d.z = None
             S = EF.build_size(D)
             self.build["efx"] = S
+            self.build["made"] = self.made_with(req)         # what the mesh will have been made with (its report)
             self.build["page"] = req.get("page") or self.build.get("page")
             self.build.pop("constraints", None)           # constraint sets stay, marked out of date
             self.fields.pop("size_ratio", None)
@@ -4231,6 +4251,61 @@ class State(LocalEdits, Batch, Autosave):
             self.log.append(msg)
             return {"ok": True, "message": msg, "path": str(p)}
 
+    def transect(self, req):
+        """The elevation model stack, the mesh and the sizes along a line drawn on the map (transect.py).  req: line (map coordinates), level (metres), and
+        path (with overwrite) to write the table instead."""
+        from .. import transect as TR
+        from ..mesh import haversine
+        with self.lock:
+            m, V = self.mesh, self.view
+            line = np.asarray(req.get("line") or [], float).reshape(-1, 2)
+            if len(line) < 2:
+                return {"ok": False, "message": "Click two or more points for the transect."}
+            dems = self._dem_stack() if (m is None or V.georef) else []
+            if m is None and not dems:
+                return {"ok": False, "message": "Add an elevation model or open a mesh first: a transect shows what lies along the line."}
+            geo = m is None or V.georef
+            place = (lambda p: merc_to_lonlat(np.asarray(p)[:, 0], np.asarray(p)[:, 1])) if geo else (lambda p: V.from_merc(p))
+            dist = (lambda p: haversine(p[:-1, 0], p[:-1, 1], p[1:, 0], p[1:, 1])) if geo else (lambda p: np.hypot(*np.diff(p, axis=0).T))
+            D, F = self.build.get("domain"), self.build.get("efx")
+
+            def size(p):
+                P = D.from_lonlat(place(p))
+                h = np.asarray(F(P), float) / np.asarray(D.data[0].grid.scale_factor(P), float)
+                return np.where(D.sdf(P) < 0, h, np.nan)
+            none = np.zeros(0, np.int64)
+            depth = self._real_depth(m) if m is not None else None
+
+            def near(lo, hi):
+                if m is None:
+                    return none
+                out = [none]
+                for e, b in zip(self.chunk_elems, self.chunk_box):
+                    if len(e) and b[0] <= hi[0] and b[2] >= lo[0] and b[1] <= hi[1] and b[3] >= lo[1]:
+                        T = self._tri_merc(m.tri[e])
+                        out.append(e[(T.min(axis=1) <= hi).all(axis=1) & (T.max(axis=1) >= lo).all(axis=1)])
+                return np.concatenate(out)
+            node_z = (lambda v: -np.asarray(depth, float)[v]) if depth is not None else (lambda v: TR.elevations(dems, V.lonlat(m.xy[v]))) if dems else (lambda v: np.full(len(v), np.nan))
+            try:
+                T = TR.section(line, self._tri_merc, lambda e: m.tri[e], near, lambda e: self.field("size")[e], node_z, place, dist,
+                               (lambda p: TR.elevations(dems, p)) if dems else None, size if D is not None and F is not None and geo else None,
+                               min(G.cell_size_m(L) for L in dems) if dems else None, float(req.get("level") or 0.0),
+                               "" if m is None else "the mesh's depths" if depth is not None else "the elevation models at its nodes" if dems else "",
+                               [] if m is None else TR.weir_faces(m, lambda v: self.merc[v]))
+            except ValueError as e:
+                return {"ok": False, "message": str(e)[:1].upper() + str(e)[1:] + "."}
+        if req.get("path"):
+            try:
+                p = T.write(clean_path(req["path"]), overwrite=bool(req.get("overwrite")))
+            except FileExistsError:
+                return {"ok": False, "message": f"{clean_path(req['path'])} exists; tick overwrite to replace it."}
+            return {"ok": True, "path": str(p), "message": f"Transect written to {p}"}
+        num = lambda a, k: [None if not np.isfinite(v) else round(float(v), k) for v in a]
+        return {"ok": True, "length": float(T.corners[-1]), "corners": T.corners.tolist(), "s": num(T.s, 3), "model": num(T.model, 3),
+                "size": num(T.size, 2) if T.size is not None else None, "element": (T.element + 1).tolist(), "s0": num(T.s0, 3), "s1": num(T.s1, 3),
+                "z0": num(T.z0, 3), "z1": num(T.z1, 3), "h": num(T.h, 2), "level": T.level, "area_model": T.area_model, "area_mesh": T.area_mesh,
+                "area_outside": T.area_outside, "weirs": [[round(a, 3), round(b, 3), c if np.isfinite(c) else None] for a, b, c in T.weirs], "change": T.change, "source": T.source, "models": [L.name for L in dems], "version": self.version}
+
     def size_at(self, req):
         """Size function value under the cursor, and the mesh's element size there (for the read-out)."""
         D, S = self.build.get("domain"), self.build.get("efx")
@@ -4383,6 +4458,9 @@ class State(LocalEdits, Batch, Autosave):
                 if bc and bc != "none":
                     mesh, cnt = BC.make_bc(mesh, method="domain", domain=D)
                     note("boundaries: " + ", ".join(f"{v} {k}" for k, v in cnt.items() if v))
+                mesh, again = self.heights_again(mesh, kinds=("weirs",))         # crests from surveyed points; the nodes' heights wait for the depths
+                for t, well in again:
+                    note(t, "info" if well else "warning")
                 hist = [{"step": "generated", "time": time.strftime("%Y-%m-%d %H:%M"), "nodes": int(mesh.n_nodes),
                          "label": f"generated: {mesh.n_nodes:,} nodes (stop at {qual:g}, up to {itmax} iterations"
                                   + (f", stopped after iteration {clock['used']}" if halted == "iteration" else "") + (", cleaning stopped early" if halted == "cleaning" else ", cleaned" if cleaned else "") + (", boundaries made" if bc and bc != "none" else "") + ")",
@@ -4390,7 +4468,7 @@ class State(LocalEdits, Batch, Autosave):
                          "inputs": sorted({j for i, L in self.layers.items() if L.info.get("generated") and L.info.get("role") in ("prepared", "region", "edgefx")
                                            for j in L.info.get("made_from", [])} | {i for d in D.data for L2 in d.nest.constraints
                                                                                     for i, L in self.layers.items() if L is L2}),
-                         "names": {str(i): L.name for i, L in self.layers.items()},
+                         "names": {str(i): L.name for i, L in self.layers.items()}, "settings": self.build.get("made"),
                          "sets": [int(k) for k in (req.get("sets") if req.get("sets") is not None else
                                                    [r["nest"] for r in (self.build.get("csets") or {}).get("sets", []) if not self._cset_stale(r)])]}]
                 path, saved = (self.path.parent if self.path else Path.home()) / "generated.14", False
@@ -4400,6 +4478,7 @@ class State(LocalEdits, Batch, Autosave):
                     try:
                         write_mesh(path, mesh, constraints=True)
                         saved = True
+                        FILES.remember(path)
                         note(f"saved as {path}" + (f" ({name}.14 was there already)" if path.stem != name else ""))
                     except OSError as e:
                         note(f"the mesh is NOT saved: {path} could not be written ({e.strerror or e}). It is open here: use Save as", "warning")
@@ -4967,6 +5046,11 @@ class State(LocalEdits, Batch, Autosave):
                     return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first."}
                 r = MO.bound_courant(m, dt=float(req["dt"]), cr_max=float(req.get("cr") or 0.5),
                                      coast=bool(req.get("coast", True)), max_turn=float(req.get("turn") or 25))
+            elif op == "timestep":
+                if self._real_depth(m) is None:
+                    return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first."}
+                from .. import timestep as TS
+                r = TS.mend(m, float(req["dt"]), float(req.get("cr") or TS.LIMIT), self.thresholds.velocity, coast=bool(req.get("coast", True)), max_turn=float(req.get("turn") or 25))
             else:
                 return {"ok": False, "message": f"unknown operation {op}"}
             if not r.changed:
@@ -5192,6 +5276,7 @@ class State(LocalEdits, Batch, Autosave):
         mesh = read_mesh(p)
         self.set_mesh(mesh, p)
         self.generated_from = None
+        FILES.remember(p)
         msg = f"opened {p} ({mesh.n_nodes:,} nodes)"
         self.log.append(msg)
         return {"ok": True, "message": msg}
@@ -5391,6 +5476,7 @@ class State(LocalEdits, Batch, Autosave):
             self.report = find_issues(self.mesh, self.thresholds)
             self.fields.pop("issues", None)
             self.fields.pop("courant", None)
+            self.fields.pop("timestep", None)
             self.version += 1
             return {"ok": True}
 
@@ -5426,6 +5512,7 @@ class State(LocalEdits, Batch, Autosave):
                     from ..io import constraints_path
                     msg += f", with its {len(self.mesh.constraints):,} constraint edges in {constraints_path(p).name}"
             self.log.append(msg)
+            FILES.remember(p)
             return {"ok": True, "message": msg + extra, "renumbered": bool(renumber)}
 
 
@@ -5494,6 +5581,8 @@ def size_options(d):
     o.min_el_ch = num("min_el_ch", 100.0)
     o.max_el = _num_or_ranges(d.get("max_el"), math.inf)
     o.max_el_ns = num("max_el_ns", math.inf)
+    o.max_el_land = num("max_el_land", math.inf)
+    o.land_from = num("land_from", None)
     o.bounds = _ranges_text(d.get("bounds"), 4) if d.get("bounds") else []
     o.g = _num_or_ranges(d.get("g"), 0.2)
     dt = str(d.get("dt") or "").strip().lower()
@@ -5509,7 +5598,7 @@ def clean_path(path):
 
 
 FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".ll", ".2dm", ".msh"), "project": (".om2c",), "report": (".zip",), "vector": (".shp", ".geojson", ".json"),
-              "f13": (".13",), "table": (".txt", ".csv", ".table"), "f15": (".15",), "tides": (".nc",),
+              "f13": (".13",), "table": (".txt", ".csv", ".table"), "page": (".html", ".htm"), "points": (".xyz", ".txt", ".csv", ".dat", ".pts"), "f15": (".15",), "tides": (".nc",),
               "track": (".dat", ".txt", ".csv", ".22", ".atcf"), "owi": (".win", ".pre", ".221", ".222", ".txt", ".dat"),
               "data": (".shp", ".geojson", ".json", ".kml", ".wkt", ".txt", ".csv", ".xy", ".dat", ".tif", ".tiff", ".asc", ".nc")}
 
@@ -5543,7 +5632,7 @@ def list_dir(d, kind="data"):
 
 
 MESH_PATHS = {"/api/channels", "/api/walk/batch", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
-              "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
+              "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/heights", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
               "/api/crs_info", "/api/mesh/title", "/api/inspect", "/api/node_plan", "/api/node_insert"}
 
@@ -5583,6 +5672,8 @@ def make_handler(state: State):
                     return self._send(200, (HERE / "icons" / parts[0]).read_bytes(), ICON_FILES[parts[0]])
                 if not parts or parts[0] == "index.html":
                     return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+                if parts == ["report"]:                          # the last quality report, as written
+                    return self._send(200, (state.report_page or "No report has been written yet.").encode("utf-8"), "text/html; charset=utf-8")
                 if parts[:2] == ["api", "meta"]:
                     with state.lock:
                         return self._json(state.meta())
@@ -5640,8 +5731,25 @@ def make_handler(state: State):
                 DEBUG.error("GET " + urlparse(self.path).path, exc)
                 self._json({"ok": False, "message": str(exc), "error": True}, 500)
 
+        def _take_file(self):
+            """The contents of a file dropped on the page.  Only from the page itself: another web site cannot send this header."""
+            size = int(self.headers.get("Content-Length") or 0)
+            self.close_connection = True                     # what is not read must not be taken for the next request
+            if self.headers.get("X-OceanMeshStudio") != "drop":
+                return self._json({"ok": False, "message": "Not from the viewer's page."}, 403)
+            name = (parse_qs(urlparse(self.path).query).get("name") or [""])[0]
+            try:
+                p = state.take(name, self.rfile, size)
+            except (ValueError, OSError) as e:
+                DEBUG.record("action", path="/api/drop", params={"name": name, "size": size}, result="failed", message=str(e))
+                return self._json({"ok": False, "message": f"{name} was not copied: {getattr(e, 'strerror', None) or e}."})
+            DEBUG.record("action", path="/api/drop", params={"name": name, "size": size}, result="ok")
+            return self._json({"ok": True, "path": str(p)})
+
         def do_POST(self):
             path = urlparse(self.path).path
+            if path == "/api/drop":
+                return self._take_file()
             token = PROGRESS.start(path) if path not in QUICK_PATHS else None
             t0 = time.time()
             self._last_result, self._post_req = None, None
@@ -5744,6 +5852,10 @@ def make_handler(state: State):
                     return self._json(state.save_project(req))
                 if path == "/api/autosave":
                     return self._json(state.autosave(req))
+                if path == "/api/recent":
+                    return self._json({"ok": True, "files": FILES.recent()})
+                if path == "/api/dropped":
+                    return self._json(state.dropped(req))
                 if path == "/api/recovery":
                     return self._json(state.recovery(req))
                 if path == "/api/mesh/title":
@@ -5758,6 +5870,14 @@ def make_handler(state: State):
                     return self._json(state.build_domain(req))
                 if path == "/api/layer/from_polygon":
                     return self._json(state.layer_from_polygon(req))
+                if path == "/api/channels/check":
+                    return self._json(state.check_channels(req))
+                if path == "/api/timestep":
+                    return self._json(state.time_steps(req))
+                if path == "/api/report/file":
+                    return self._json(state.report_file(req))
+                if path == "/api/transect":
+                    return self._json(state.transect(req))
                 if path == "/api/build/size_at":
                     return self._json(state.size_at(req))
                 if path == "/api/bc":
@@ -5914,6 +6034,10 @@ def make_handler(state: State):
                     return self._json(state.add_layer(req["path"], req.get("crs")))
                 if path == "/api/layer/remove":
                     return self._json(state.remove_layer(req["id"], bool(req.get("dry_run")), req.get("nests")))
+                if path == "/api/heights":
+                    return self._json(state.heights(req))
+                if path == "/api/heights/forget":
+                    return self._json(state.heights_forget(req))
                 if path == "/api/interp":
                     return self._json(state.interp(req))
                 if path == "/api/delete":
