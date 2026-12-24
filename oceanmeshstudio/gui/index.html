@@ -750,6 +750,21 @@ const LOOK = (() => {
       <label>Apply to <select id="iwhere"><option value="all">the whole mesh</option><option value="selection">the drawn selection</option></select></label>
       <button id="irun" class="primary">Interpolate</button>
     </div></details>
+    <details class="acc" id="i-xyz"><summary>Crests and heights from points<span class="state" id="xyzstate"></span></summary><div class="body">
+      <div class="hint">Surveyed heights along a levee, road, dune or wall (x, y, height on every line of an .xyz file) set the <b>crest of a weir</b> at each node pair, or the <b>elevation of nodes</b> along the feature. The points may be in any order.</div>
+      <div class="row"><input type="text" id="xyzpath" placeholder="levee.xyz" style="flex:1" autocomplete="off"><button id="xyzpick">Choose&hellip;</button></div>
+      <div class="row">Coordinates <input type="text" id="xyzcrs" list="crslist" placeholder="longitude, latitude" style="width:148px" title="The points' coordinate system: EPSG:26915, utm 15N, ... Empty: longitude and latitude"></div>
+      <div class="row">Heights in <select id="xyzunits"><option value="m">metres</option><option value="ft">feet</option><option value="usft">US survey feet</option></select><select id="xyzdown"><option value="">up</option><option value="1">down (depths)</option></select></div>
+      <div class="row">add <input type="number" id="xyzadd" value="0" step="0.01" style="width:64px" title="Metres added to every height, such as the difference between two vertical datums"> m (change of datum)</div>
+      <div class="row">Give them to <select id="xyzto"><option value="weirs">weir crests</option><option value="lines">nodes on kept lines</option><option value="nodes">every node near the points</option></select></div>
+      <div class="row">within <input type="number" id="xyzwithin" value="30" min="0.1" step="5" style="width:56px"> m of the line through the points</div>
+      <div class="row">Each takes <select id="xyztake"><option value="at">the height beside it</option><option value="mean">the mean of its stretch</option><option value="highest">the highest of its stretch</option><option value="lowest">the lowest of its stretch</option></select></div>
+      <label class="row" id="xyzclearrow" title="A model such as ADCIRC expects the crest of a weir above the ground on both sides"><input type="checkbox" id="xyzclear" checked> hold crests at least <input type="number" id="xyzclearby" value="0.1" min="0" step="0.05" style="width:52px"> m above the ground</label>
+      <label class="row"><input type="checkbox" id="xyzarea"> only in the drawn area</label>
+      <label class="row" title="Kept in the project too, and used by oceanmeshstudio build"><input type="checkbox" id="xyzkeep" checked> set them again when the mesh is generated or takes its depths</label>
+      <div class="row"><button id="xyzlook">Look first</button><button id="xyzrun" class="primary">Set the heights</button><button id="xyzhide" style="display:none">Clear the map</button></div>
+      <div id="xyzout" class="small"></div><div id="xyzkept" class="small"></div>
+    </div></details>
     <details class="acc" id="i-flow"><summary>What the channels carry<span class="state" id="flowstate"></span></summary><div class="body">
       <div class="hint">Cross-sections from bank to bank, the mesh against the elevation models. <b>Conveyance</b> is what the flow is proportional to: depth to the power 5/3, summed over the width. It drops faster than the area where elements are too coarse for a channel.</div>
       <div class="row">Look in <select id="flowwhere"><option value="all">the whole mesh</option><option value="view">the part in view</option><option value="area">the drawn area</option></select></div>
@@ -2652,7 +2667,7 @@ function drawOverlay() {
   drawPointLayers();
   drawWalk();
   drawWeirs(); drawHf();
-  drawFlow(path); drawStepPlaces(); drawSection(path); drawMeasure(path);
+  drawFlow(path); drawStepPlaces(); drawHeights(); drawSection(path); drawMeasure(path);
   // scale bar
   if (S.meta && S.meta.georeferenced && !S.noScaleBar) {
     const lat = mercToLonLat(S.cx, S.cy)[1], mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / scale();
@@ -4691,7 +4706,7 @@ function renderRoles() {
     const att = `<div class="row small">min <input type="number" class="fh" value="${L.fh ?? ""}" placeholder="h0" style="width:52px"> max <input type="number" class="fx" value="${L.fmax ?? ""}" placeholder="none" style="width:56px"> rate <input type="number" class="fr" value="${L.fr ?? 0.15}" step="0.01" style="width:46px"></div>`;
     const extra = L.role === "feature" ? att + `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also keep it as mesh edges (constraint)</label>`
       : L.role === "constraint" ? `<label class="row small" style="margin:0"><input type="checkbox" class="both" ${L.both ? "checked" : ""}> also refine toward it (attractor)</label>` + (L.both ? att : "")
-      : L.role === "weir" ? `<div class="row small">crest <input type="number" class="wc" value="${L.crest ?? 1}" step="0.1" style="width:48px"> m, width <input type="number" class="ww" value="${L.weirWidth ?? ""}" placeholder="h0/2" style="width:52px" title="Distance between the two faces"> m, spacing <input type="number" class="wsp" value="${L.weirSpacing ?? ""}" placeholder="h0" style="width:52px" title="Distance between the nodes along the faces"> m</div>` : "";
+      : L.role === "weir" ? `<div class="row small">crest <input type="number" class="wc" title="One height for the whole weir. For a surveyed crest: Improve mesh, Crests and heights from points" value="${L.crest ?? 1}" step="0.1" style="width:48px"> m, width <input type="number" class="ww" value="${L.weirWidth ?? ""}" placeholder="h0/2" style="width:52px" title="Distance between the two faces"> m, spacing <input type="number" class="wsp" value="${L.weirSpacing ?? ""}" placeholder="h0" style="width:52px" title="Distance between the nodes along the faces"> m</div>` : "";
     tr.innerHTML = `<td title="${escHtml(L.info.path || "")}">${escHtml(L.info.name)}<div class="small">${(L.info.vertices || 0).toLocaleString()} vertices${(L.role === "constraint" || (L.role === "feature" && L.both)) && S.nests.length > 1 ? " &middot; enforced in " + (constraintNestsOf(L.info.id).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}${L.role === "shoreline" && S.nests.length > 1 ? " &middot; used by " + (S.nests.map((n, k) => nestShorelines(n).includes(+L.info.id) && n.source !== "dem" ? k + 1 : 0).filter(Boolean).map(k => "nest " + k).join(", ") || "<i>no nest</i>") : ""}</div>${crsRes(L.info)}${extra}</td>
       <td><select>${Object.entries(ROLES).map(([r, lab]) => `<option value="${r}" ${r === L.role ? "selected" : ""}>${lab}</option>`).join("")}</select></td>`;
     tr.querySelector("select").onchange = (e) => setRole(L, e.target.value);
@@ -5577,7 +5592,7 @@ function renderWeirs() {
   if (!W || !W.weirs.length || !S.build.domain) { box.innerHTML = ""; return; }
   $("hfweirs").innerHTML = `<span class="sw" style="background:#d91abf"></span> ${W.weirs.length} weir${W.weirs.length > 1 ? "s" : ""}, ${W.weirs.reduce((a, w) => a + w.pairs, 0).toLocaleString()} node pairs: both faces are always kept as mesh edges. To change one, edit its line (Edit points) and build the domain again.`;
   const issues = (i) => W.weir_issues.map((p, k) => [p, k]).filter(([p]) => p.weir === i);
-  box.innerHTML = `<div class="opts"><b>Weirs</b>` + W.weirs.map((w, i) => `<div class="weirrow" data-w="${i}"><a href="#" class="wgo">${escHtml(w.name)}</a> <span class="small">crest ${w.crest} m, width ${+w.width.toFixed(1)} m, ${w.pairs} node pairs ${+w.spacing.toFixed(1)} m apart, nest ${w.nest}</span>` +
+  box.innerHTML = `<div class="opts"><b>Weirs</b>` + W.weirs.map((w, i) => `<div class="weirrow" data-w="${i}"><a href="#" class="wgo">${escHtml(w.name)}</a> <span class="small">crest ${((S.meta.heights_kept || []).find(k => k.to === "weirs") || {}).name ? "from " + escHtml(S.meta.heights_kept.find(k => k.to === "weirs").name) + " where it has points, else " : ""}${w.crest} m, width ${+w.width.toFixed(1)} m, ${w.pairs} node pairs ${+w.spacing.toFixed(1)} m apart, nest ${w.nest}</span>` +
     issues(i).map(([p, k]) => `<div class="small ${p.severity === "error" ? "sev-error" : "sev-warning"}">&#9888; <a href="#" class="wat" data-k="${k}">${escHtml(p.message)}</a>${p.repair ? (S.weirFix && S.weirFix.k === k ? ` <button class="wapply">Cut it back as shown</button><button class="wcancel">Cancel</button>` : ` <button class="wfix" data-k="${k}" title="Show on the map how the weir would be cut back so that it is clear by one spacing">Suggested fix&hellip;</button>`) : ""}</div>`).join("") + `</div>`).join("") + `</div>`;
   const go = (pts) => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); const px = 0.3 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-7); fitTo([Math.min(...xs) - px, Math.min(...ys) - px, Math.max(...xs) + px, Math.max(...ys) + px]); };
   box.querySelectorAll(".wgo").forEach(a => a.onclick = (e) => { e.preventDefault(); go(W.weirs[+a.closest(".weirrow").dataset.w].line); });
@@ -7051,7 +7066,7 @@ function fbPath() {
 function openBrowser({ kind, mode, title, okLabel, extra, name, dir, onOk }) {
   Object.assign(FB, { kind, mode, onOk });
   $("ftitle").textContent = title; $("fok").textContent = okLabel; $("fextra").innerHTML = extra || ""; $("fname").value = name || "";
-  $("ffilter").textContent = { mesh: "mesh files: .14 .grd .gr3 .2dm", project: "OceanMeshStudio projects: .om2c", vector: "shapefile .shp or GeoJSON .geojson", report: "debug reports: .zip", page: "pages: .html" }[kind] || "data: .shp .geojson .kml .wkt .txt .csv .tif .asc .nc";
+  $("ffilter").textContent = { mesh: "mesh files: .14 .grd .gr3 .2dm", project: "OceanMeshStudio projects: .om2c", vector: "shapefile .shp or GeoJSON .geojson", report: "debug reports: .zip", page: "pages: .html", points: "points: .xyz .txt .csv .dat .pts" }[kind] || "data: .shp .geojson .kml .wkt .txt .csv .tif .asc .nc";
   $("fdlg").style.display = "block";
   fbList(dir || lastDir(kind) || S.meta.start_dir);
   setTimeout(() => $("fname").focus(), 50);
@@ -7134,6 +7149,7 @@ async function dropFiles(files) {
   let n = 0;
   for (const o of r.open) {
     if (o.kind === "project") { await openProject(o.path); return; }           // a project brings its own data
+    if (o.kind === "points") { useHeightsFile(o.path); n++; continue; }
     if (o.kind === "mesh") await openMeshFile(o.path); else if (!(await addLayerPath(o.path, null, "auto"))) return;
     n++;
   }
@@ -7202,6 +7218,60 @@ async function savePicture(copy) {
 $("pjpicture").onclick = pictureDialog; $("picok").onclick = () => savePicture(false); $("piccopy").onclick = () => savePicture(true);
 $("picclose").onclick = $("piccancel").onclick = () => { $("picdlg").style.display = "none"; };
 $("picdlg").addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") $("picdlg").style.display = "none"; if (e.key === "Enter" && e.target.id === "pictitle") savePicture(false); });
+
+// ---------------------------------------------------------------- crests and node heights from surveyed points (.xyz)
+S.xyz = null;                // what "Look first" found: points, places and the height each would take
+function heightsRequest() {
+  const area = $("xyzarea").checked; if (area && !S.sel) { toast("Draw an area first (Select an area).", "err"); return null; }
+  if (!$("xyzpath").value.trim()) { toast("Choose the file with the points first.", "err"); return null; }
+  if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return null; }
+  const w = $("xyzto").value === "weirs";
+  return { path: $("xyzpath").value.trim(), to: $("xyzto").value, crs: $("xyzcrs").value.trim(), within: $("xyzwithin").value, take: $("xyztake").value, units: $("xyzunits").value, down: !!$("xyzdown").value, add: $("xyzadd").value,
+    clear: w && $("xyzclear").checked ? $("xyzclearby").value : null, region: area ? S.sel : null, keep: $("xyzkeep").checked && !area };
+}
+async function askHeights(dry) {
+  const q = heightsRequest(); if (!q) return null;
+  busy(true, dry ? "Reading the points..." : "Setting the heights...");
+  let r; try { r = await post("/api/heights", { ...q, dry }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  $("xyzout").innerHTML = r.ok ? `${dry ? "Would set: " : `<b style="color:var(--ok)">&#10003;</b> `}${escHtml(r.message)}${r.low && r.set ? `<div class="sev-warning">A model such as ADCIRC expects a crest above the ground on both sides.</div>` : ""}` : `<span class="sev-error">${escHtml(r.message)}</span>`;
+  if (!r.ok) toast(r.message, "err");
+  return r;
+}
+async function lookHeights() {
+  const r = await askHeights(true); S.xyz = r && r.ok ? { ...r, version: S.meta.version } : null; $("xyzhide").style.display = S.xyz ? "" : "none";
+  if (S.xyz) { const P = r.places.filter((p, i) => r.values[i] !== null); if (P.length) { const x = P.map(p => p[0]), y = P.map(p => p[1]), a = Math.min(...x), b = Math.max(...x), c = Math.min(...y), d = Math.max(...y), h = Math.max(b - a, d - c, 1e-9) * 0.12; fitTo([a - h, c - h, b + h, d + h]); } }
+  redrawOverlay();
+}
+async function setHeights() {
+  const r = await askHeights(false); if (!r || !r.ok) return;
+  logLine(r.message); toast(r.message, "ok");
+  if (r.layers) { S.bcEdited = true; await afterBcEdit(r); S.meta = await (await fetch("/api/meta")).json(); updateMeta(); }
+  else { S.meta = await (await fetch("/api/meta")).json(); updateMeta(); await Promise.all([loadAllChunks(null, false), loadIssues(r.changed_categories), updateIsland()]); if (S.field === "depth") await setRangeDefault(); }
+  if (S.xyz) S.xyz.version = S.meta.version;
+  renderHeightsKept(); redrawOverlay();
+}
+function renderHeightsKept() {
+  const K = (S.meta && S.meta.heights_kept) || []; $("xyzstate").textContent = K.length ? `${K.length} kept` : "";
+  $("xyzkept").innerHTML = K.map(k => `<div class="row">Set again each time: ${escHtml(k.what)} from ${escHtml(k.name)} <button class="ic" data-to="${k.to}" title="Do not set them again; the mesh keeps what it has" aria-label="Do not set ${escHtml(k.what)} again">&#10005;</button></div>`).join("");
+  for (const b of $("xyzkept").querySelectorAll("button")) b.onclick = async () => { const r = await post("/api/heights/forget", { to: b.dataset.to }); S.meta.heights_kept = r.kept; renderHeightsKept(); };
+}
+function drawHeights() {       // the points as small dots; each place in the colour of what it takes, a ring where it takes none
+  const r = S.xyz; if (!r || S.stage !== 2) return; ov.save();
+  const inside = ([x, y]) => x > -6 && y > -6 && x < S.W + 6 && y < S.H + 6;
+  ov.fillStyle = "rgba(20,20,20,.75)"; for (const p of r.points) { const q = toScreen(p[0], p[1]); if (inside(q)) ov.fillRect(q[0] - 1.2, q[1] - 1.2, 2.4, 2.4); }
+  const labels = []; let last = null;
+  r.places.forEach((p, i) => { const q = toScreen(p[0], p[1]); if (!inside(q)) return; const v = r.values[i];
+    ov.beginPath(); ov.arc(q[0], q[1], v === null ? 4 : 4.5, 0, 7); if (v === null) { ov.lineWidth = 2; ov.strokeStyle = "#c62828"; ov.stroke(); return; }
+    ov.fillStyle = "#1f7a3d"; ov.fill(); ov.lineWidth = 1.5; ov.strokeStyle = "#fff"; ov.stroke();
+    if (!last || Math.hypot(q[0] - last[0], q[1] - last[1]) > 74) { labels.push([q, v]); last = q; } });
+  ov.font = "bold 12px Arial"; ov.textAlign = "center"; ov.textBaseline = "middle"; ov.lineJoin = "round";
+  for (const [q, v] of labels) { const t = v.toFixed(2) + " m"; ov.lineWidth = 4; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.strokeText(t, q[0], q[1] - 14); ov.fillStyle = "#14532d"; ov.fillText(t, q[0], q[1] - 14); }
+  ov.restore();
+}
+function useHeightsFile(path) { $("xyzpath").value = path; setStage(2); openSection("i-xyz"); }
+$("xyzpick").onclick = () => openBrowser({ kind: "points", mode: "open", title: "Choose the points", okLabel: "Choose", extra: `<div class="small">Text with x, y and height on every line. A header line and further columns are skipped.</div>`, onOk: async (p) => { $("xyzpath").value = p; $("xyzout").innerHTML = ""; } });
+$("xyzlook").onclick = lookHeights; $("xyzrun").onclick = setHeights; $("xyzhide").onclick = () => { S.xyz = null; $("xyzhide").style.display = "none"; redrawOverlay(); };
+$("xyzto").onchange = () => { $("xyzclearrow").style.display = $("xyzto").value === "weirs" ? "" : "none"; };
 
 // ---------------------------------------------------------------- can the mesh be relied on: channels, time step, report
 S.flow = null;               // the last check of the channels: the server's answer
@@ -7668,7 +7738,7 @@ function fitAll() {
 }
 function markUnsaved() {
   if (S.sec && S.sec.r && S.sec.asked !== S.meta.version) loadSection();      // the mesh changed under the transect
-  trustStale();
+  trustStale(); renderHeightsKept();
   const on = !!(S.meta && S.meta.has_mesh && (S.meta.can_undo || S.recovered) && S.savedVersion !== S.meta.version);
   $("unsaved").classList.toggle("on", on);
   $("tbsave").title = on ? "Save (Ctrl+S): there are unsaved changes" : "Save (Ctrl+S): to the file last saved, or choose one";

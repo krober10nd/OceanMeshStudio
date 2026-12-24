@@ -126,6 +126,7 @@ from .autosave import Autosave
 from .batch import Batch
 from . import files as FILES
 from .files import Files
+from .surveyed import Heights
 from .trust import Trust
 from .localedit import LocalEdits
 
@@ -192,7 +193,7 @@ def _whole_box(bbox):
     return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
 
 
-class State(LocalEdits, Batch, Autosave, Files, Trust):
+class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -267,6 +268,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust):
                 self.layers.clear()
                 self.build = {"domain": None, "efx": None, "invert": False}
                 self.project_path = None
+                self.heights_kept = ()
             self.version += 1
             msg = ("Started over: no mesh, no layers" if everything
                    else (f"Cleared the mesh ({n_nodes:,} nodes); the data layers, nests and size function stay" if had else "There was no mesh to clear"))
@@ -366,7 +368,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust):
                "progress": PROGRESS.snapshot(), "log": self.log[-40:]}
         return out
 
-    HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/walk/batch": "improved", "/api/meshop": "mesh operation",
+    HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/walk/batch": "improved", "/api/meshop": "mesh operation", "/api/heights": "heights",
                "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit", "/api/node_insert": "edit",
                "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
                "/api/mesh/title": "renamed", "/api/patch": "patch", "/api/channels": "channels"}
@@ -577,7 +579,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust):
             "map_key": f"mesh:{self.view.utm}" if plane else None, "map_label": crs.label if plane else None,
             "whole_globe": bool(m.geographic and m.crosses and hi[0] - lo[0] > 0.95),
             "title": m.title, "path": str(self.path), "nodes": m.n_nodes, "elements": m.n_elems, "version": self.version,
-            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries), "edge_marked": any(b.back is None and b.kind != "nodestring" for b in m.boundaries),
+            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries), "heights_kept": self.heights_info(), "edge_marked": any(b.back is None and b.kind != "nodestring" for b in m.boundaries),
             "geographic": bool(m.geographic), "georeferenced": bool(self.view.georef), "utm": self.view.utm,
             "crs_label": ("geographic longitude/latitude" if m.geographic else (self.view.crs.label if self.view.crs else None)),
             "has_depth": m.depth is not None, "real_depth": self._real_depth(m) is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
@@ -1530,6 +1532,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust):
                                        "inside" if req.get("fill") else "ignore")
             if info["set"] == 0:
                 return {"ok": True, "changed": 0, "message": "No mesh node lies on the elevation model."}
+            new, again = self.heights_again(new, self.view.lonlat(new.xy) if self.view.georef and not new.geographic else None)
             before = self.report.counts()
             self._push_undo()
             self.mesh = new
@@ -1543,7 +1546,8 @@ class State(LocalEdits, Batch, Autosave, Files, Trust):
             msg = (f"depth from {src} by {info['method']} at {info['set']:,} of {info['nodes']:,} nodes"
                    f" ({info['outside_or_missing']:,} outside the model or without data"
                    + (f", {info['filled']:,} filled from the nearest node" if info["filled"] else "")
-                   + f"); depth range {info['min']:.2f} to {info['max']:.2f} m; {time.time() - t0:.1f} s")
+                   + f"); depth range {info['min']:.2f} to {info['max']:.2f} m; {time.time() - t0:.1f} s"
+                   + "".join(". Then " + t if well else ". But " + t for t, well in again))
             self.log.append(msg)
             return {"ok": True, "changed": info["set"], "message": msg, "values_changed": True,
                     "issue_changes": {k: [before.get(k, 0), after.get(k, 0)] for k in after if before.get(k, 0) != after.get(k, 0)},
@@ -1772,7 +1776,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust):
                   "edited": int(r.get("edited", 0))} for r in C.get("sets", [])]
         return {"format": self.PROJECT_FORMAT, "version": 1, "software": f"OceanMeshStudio {__version__}",
                 "commit": build_info()["commit"],
-                "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh,
+                "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh, "heights": self.heights_doc(),
                 "state": req.get("state") or {}, "constraint_sets": csets,
                 "mesh_history": self.mesh_history if self.mesh is not None else [], "earlier_meshes": self.earlier_meshes,
                 "constraint_settings": {k: C.get(k) for k in ("collar", "clean", "none")}}
@@ -1809,6 +1813,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust):
                         pass
                     msg_mesh = f"; mesh referenced from {mp}"
             doc = self._project_doc(req, layers, mesh)
+            doc["heights"] = self.heights_doc(p.parent)
             tmp = p.with_name(p.name + ".tmp")
             tmp.write_text(json.dumps(doc, indent=1))
             os.replace(tmp, p)
@@ -1839,6 +1844,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust):
                 return None
 
             missing, notes = [], []
+            missing += self.heights_load(doc, find)
             # the mesh first: layers are placed relative to it
             self.utm = doc.get("utm") or self.utm
             m = None if req.get("without_mesh") else doc.get("mesh")
@@ -4445,6 +4451,9 @@ class State(LocalEdits, Batch, Autosave, Files, Trust):
                 if bc and bc != "none":
                     mesh, cnt = BC.make_bc(mesh, method="domain", domain=D)
                     note("boundaries: " + ", ".join(f"{v} {k}" for k, v in cnt.items() if v))
+                mesh, again = self.heights_again(mesh, kinds=("weirs",))         # crests from surveyed points; the nodes' heights wait for the depths
+                for t, well in again:
+                    note(t, "info" if well else "warning")
                 hist = [{"step": "generated", "time": time.strftime("%Y-%m-%d %H:%M"), "nodes": int(mesh.n_nodes),
                          "label": f"generated: {mesh.n_nodes:,} nodes (stop at {qual:g}, up to {itmax} iterations"
                                   + (f", stopped after iteration {clock['used']}" if halted == "iteration" else "") + (", cleaning stopped early" if halted == "cleaning" else ", cleaned" if cleaned else "") + (", boundaries made" if bc and bc != "none" else "") + ")",
@@ -5580,7 +5589,7 @@ def clean_path(path):
 
 
 FILE_KINDS = {"mesh": (".14", ".grd", ".gr3", ".ll", ".2dm", ".msh"), "project": (".om2c",), "report": (".zip",), "vector": (".shp", ".geojson", ".json"),
-              "f13": (".13",), "table": (".txt", ".csv", ".table"), "page": (".html", ".htm"), "f15": (".15",), "tides": (".nc",),
+              "f13": (".13",), "table": (".txt", ".csv", ".table"), "page": (".html", ".htm"), "points": (".xyz", ".txt", ".csv", ".dat", ".pts"), "f15": (".15",), "tides": (".nc",),
               "track": (".dat", ".txt", ".csv", ".22", ".atcf"), "owi": (".win", ".pre", ".221", ".222", ".txt", ".dat"),
               "data": (".shp", ".geojson", ".json", ".kml", ".wkt", ".txt", ".csv", ".xy", ".dat", ".tif", ".tiff", ".asc", ".nc")}
 
@@ -5614,7 +5623,7 @@ def list_dir(d, kind="data"):
 
 
 MESH_PATHS = {"/api/channels", "/api/walk/batch", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
-              "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/delete",
+              "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/heights", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
               "/api/crs_info", "/api/mesh/title", "/api/inspect", "/api/node_plan", "/api/node_insert"}
 
@@ -6016,6 +6025,10 @@ def make_handler(state: State):
                     return self._json(state.add_layer(req["path"], req.get("crs")))
                 if path == "/api/layer/remove":
                     return self._json(state.remove_layer(req["id"], bool(req.get("dry_run")), req.get("nests")))
+                if path == "/api/heights":
+                    return self._json(state.heights(req))
+                if path == "/api/heights/forget":
+                    return self._json(state.heights_forget(req))
                 if path == "/api/interp":
                     return self._json(state.interp(req))
                 if path == "/api/delete":
