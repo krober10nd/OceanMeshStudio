@@ -227,6 +227,22 @@ measure edges. Zoomed in, **each edge shows its length** along it; the **Lengths
 turns them on and off, and they fade in as you zoom in, faint where they first appear and clear once the edges are
 long on screen. The hover read-out gives an element's three edge lengths and its equal-area size.
 
+**Transect** (in the task bar, or **T**) shows what lies along a line. Click its points and double-click to end it; a plot opens along the bottom of the map.
+
+![A transect across the dredged channel of the sample harbor](transect.png)
+
+- **Top:** the elevation model (brown) and the mesh (blue, a dot at every element edge the line crosses, straight between them: what a model on this mesh sees). Red is
+  water the mesh leaves out, because it is shallower there than the elevation model.
+- **Bottom:** the size of each element crossed, and the size function when one is built.
+- **Flow area:** what lies below the water level (0 m unless you type another) for the mesh and the elevation model, over the part both cover, with the difference; and the deepest point of each. Look at both numbers and at the shape:
+  a mesh can keep the area of a channel and still lose its depth, as in the picture. The model's water where there is no mesh is given apart.
+- **Pointing at the plot** gives the values there and marks the place on the map; A and B are the ends of the line. **New line** draws another, Esc closes it. The plot follows every edit of the mesh.
+- Without depths the mesh is drawn with those its nodes would take from the elevation models, so a design can be judged before *Interpolate*. Before there is a mesh it shows the elevation model alone.
+- **Save table&hellip;** writes a comma-separated file: distance, longitude, latitude, elevation model, mesh, element, sizes. The line is read at up to 4,000 places, no closer than
+  the cells of the elevation model; draw a shorter one to see a small feature.
+
+On the command line: `oceanmeshstudio transect fort.14 section.csv --line "-60.02,35.012 -59.98,35.012" --dem dem.tif`. In Python: `oceanmeshstudio.transect.transect(mesh, line, [dem])`.
+
 **Inspect** (the magnifier in the task bar, or **X**) reads the values of the colouring under the cursor. For
 quantities held at the nodes (topobathymetry, depth, any nodal attribute) it gives the value at the cursor
 (linear in the element), the nearest node and its value, and the element's three nodes with theirs (all twelve
@@ -625,6 +641,7 @@ in about 12 s on 2 cores: 241 changes were kept, 6 areas had nothing to gain and
 ```
 oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918 [--crs "utm 18N"]
 oceanmeshstudio build    project.om2c [out.14] [--set harbor.h0=30] [--scale 0.5] [--estimate]
+oceanmeshstudio transect fort.14 section.csv --line "x,y x,y" [--dem dem.tif] [--level 0]
 oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
 oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
 oceanmeshstudio fix      fort.14 out.14 --keep 30          # Fix the obvious ones: keep changes at most 30% likely to need review

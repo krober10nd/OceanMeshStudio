@@ -64,6 +64,12 @@
   /* side panels */
   #left { position:absolute; left:0; top:var(--top); bottom:var(--status); width:var(--left); overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
   #right { position:absolute; right:0; top:var(--top); bottom:var(--status); width:var(--right); overflow-y:auto; border-left:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
+  @media (max-width: 1700px) { #top { gap:8px; } #tbkeys .keep { display:none; } }      /* room for File and Add data */
+  @media (max-width: 1480px) { #top { gap:4px; padding:0 6px; } #top .tb { gap:2px; } #top .tb button { padding-left:6px; padding-right:6px; } #top .tab { padding:6px 8px; } #top .sep { margin:0 1px; } }
+  /* the transect: plot along the bottom of the map */
+  #secpan { position:absolute; left:12px; right:12px; bottom:10px; height:min(300px, 46%); background:rgba(255,255,255,.98); border:1px solid var(--line); border-radius:6px; box-shadow:0 3px 14px rgba(0,0,0,.2); display:none; z-index:6; padding:6px 10px 8px; }
+  #secpan .sh { display:flex; align-items:center; gap:10px; height:26px; white-space:nowrap; overflow:hidden; } #secpan .sh b { font-size:13px; } #secpan .sh .grow { flex:1; } #secsum { height:17px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--muted); font-size:12px; } body:has(#secpan[style*="block"]) #toast { bottom:calc(min(300px, 46%) + 18px); }
+  #secpan .sh input { width:56px; } #secpan .loss { color:var(--err); font-weight:bold; } #secpan canvas { position:absolute; left:10px; top:54px; width:calc(100% - 20px); height:calc(100% - 62px); cursor:crosshair; }
   /* the tour of the sample: a card on the map, and a ring round the control the step is about */
   #tour { position:absolute; right:12px; bottom:92px; width:322px; max-width:calc(100% - 24px); background:rgba(255,255,255,.97); border:1px solid var(--line); border-top:3px solid var(--accent); border-radius:4px;
           box-shadow:0 3px 14px rgba(0,0,0,.22); padding:9px 12px 10px; display:none; z-index:6; font-size:13px; line-height:1.45; }
@@ -318,6 +324,7 @@
     <button id="tbfit" title="Zoom to fit the whole mesh (F)">&#10530;<span class="lbl"> Fit</span></button>
  <button id="tbinspect" title="Inspect: the value of the colouring under the cursor (X); click to pin it">&#128269;<span class="lbl"> Inspect</span></button>
     <button id="tbmeasure" title="Measure distances: click points on the map, snapping to nodes (M); Esc clears">&#128207;<span class="lbl"> Measure</span></button>
+    <button id="tbsection" title="Transect: draw a line to see the elevation model against the mesh along it, the element sizes, and how much of the flow area the mesh keeps (T)">&#9968;&#65038;<span class="lbl"> Transect</span></button>
     <span class="sep"></span>
     <button id="tblen" title="Edge lengths along the edges when zoomed in (E)">&#128208;<span class="lbl"> Lengths</span></button>
     <span class="seg" title="What the mesh is shaded by"><span class="segl">Fill</span><button id="fillq" title="Shade by element quality">Quality</button><button id="fills" title="Shade by element size (equivalent edge length, logarithmic colours); edge length labels take the same colours">Size</button><button id="fillz" title="Shade by elevation: blue water below the vertical datum (0 m), green and brown land above it; from the mesh's depths, or the elevation models where the mesh has none" style="display:none">Topobathy</button><button id="fillr" title="Shade by mesh size divided by the size function (blue finer, white as intended, red coarser); needs a size function" style="display:none">vs size</button><button id="fill0" title="No shading: element edges only">Off</button></span>
@@ -448,6 +455,7 @@
     <div class="ways"><button id="startdata" class="primary">Add data&hellip;</button><div class="small">Shorelines, domain outlines and elevation models, to build a mesh.</div>
       <button id="startmesh">Open mesh&hellip;</button><div class="small">Check and improve a mesh you have.</div>
       <button id="startsample">Try the sample harbor</button><div class="small">A small made-up harbor and a short tour. Nothing to download.</div></div></div>
+  <div id="secpan" role="region" aria-label="Transect"><div class="sh"><b>Transect</b><span class="grow"></span><label title="The flow area is what lies below this level, metres">water level <input type="number" id="seclevel" value="0" step="0.5"> m</label><button id="secagain" title="Draw another line (T)">New line</button><button id="secsave">Save table&hellip;</button><button class="ic" id="secclose" title="Close (Esc)" aria-label="Close the transect">&#10005;</button></div><div id="secsum"></div><canvas id="seccv"></canvas></div>
   <div id="tour" role="region" aria-label="Tour of the sample harbor" aria-live="polite"></div>
   <div id="attrib"></div>
 </div>
@@ -2498,7 +2506,7 @@ function drawOverlay() {
   drawPointLayers();
   drawWalk();
   drawWeirs(); drawHf();
-  drawMeasure(path);
+  drawSection(path); drawMeasure(path);
   // scale bar
   if (S.meta && S.meta.georeferenced) {
     const lat = mercToLonLat(S.cx, S.cy)[1], mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / scale();
@@ -2676,25 +2684,126 @@ function drawMeasure(path) {
 }
 function measureHint() {
   const M = S.measure, h = $("drawhint"); if (!M) { if (!S.drawing && !S.bcPick) h.style.display = "none"; return; }
+  if (M.section) { h.innerHTML = `<b>Transect</b> &middot; ${M.pts.length ? "click the next point, or double-click to end the line there" : "click where the line starts"} &middot; Backspace removes the last &middot; Esc stops`; h.style.display = "block"; return; }
   let total = 0; for (let i = 1; i < M.pts.length; i++) total += distMerc(M.pts[i - 1].merc, M.pts[i].merc);
   h.innerHTML = `<b>Measuring</b> &middot; ${M.pts.length ? (M.pts.length > 1 ? `${fmtLen(total)} over ${M.pts.length - 1} segment${M.pts.length > 2 ? "s" : ""}` : "click the next point") : "click the first point"}` +
     ` &middot; points snap to nodes nearby (hold Alt to place freely) &middot; ${M.done ? "click to start again" : "double-click or Enter ends"} &middot; Backspace removes the last &middot; Esc stops`;
   h.style.display = "block";
 }
-function setMeasure(on) {
-  if (on) { setMode(null); stopBcPick(); stopBcDelete(); S.drawing = null; setDrawButtons(); S.measure = { pts: [], hover: null, done: false }; mapEl.style.cursor = "crosshair"; }
+function setMeasure(on, section) {      // section: the line is for a transect
+  if (on) { setMode(null); stopBcPick(); stopBcDelete(); S.drawing = null; setDrawButtons(); S.measure = { pts: [], hover: null, done: false, section: !!section }; mapEl.style.cursor = "crosshair"; }
   else { S.measure = null; mapEl.style.cursor = "default"; }
-  $("tbmeasure").classList.toggle("on", !!S.measure); measureHint(); redrawOverlay();
+  $("tbmeasure").classList.toggle("on", !!S.measure && !S.measure.section); $("tbsection").classList.toggle("on", !!S.measure && S.measure.section); measureHint(); redrawOverlay();
 }
 async function measureClick(m, e) {
   const M = S.measure; if (M.done) { M.pts = []; M.done = false; }
   let pt = { merc: m, node: null };
-  if (!e.altKey && S.meta.has_mesh) {
+  if (!e.altKey && S.meta.has_mesh && !M.section) {
     try { const r = await post("/api/node_at", { x: m[0], y: m[1], r: 9 / scale(m) }); if (r.ok) pt = { merc: r.merc, node: r.id }; } catch (err) { }
   }
   M.pts.push(pt); measureHint(); redrawOverlay();
 }
-$("tbmeasure").onclick = () => setMeasure(!S.measure);
+function measureEnd() {
+  const M = S.measure; if (!M) return;
+  if (M.section) { if (M.pts.length < 2) return; const line = M.pts.map(p => p.merc); setMeasure(false); openSectionPlot(line); return; }
+  M.done = true; M.hover = null; measureHint(); redraw();
+}
+$("tbmeasure").onclick = () => setMeasure(!S.measure || S.measure.section);
+
+// ---------------------------------------------------------------- transect: the elevation model against the mesh along a line
+S.sec = null;                // {line: map points, r: the server's answer, hover: distance}
+const SEC = { model: "#8a5a2b", mesh: "#1f5f8b", fx: "#c2570c", lost: "rgba(179,38,30,.20)", water: "rgba(120,170,215,.25)" };
+function startSection() { if (!S.meta.has_mesh && !demLayers().length) { toast("Add an elevation model or open a mesh first: a transect shows what lies along a line.", "err"); return; } closeSectionPlot(); setMeasure(true, true); }
+$("tbsection").onclick = () => S.measure && S.measure.section ? setMeasure(false) : startSection();
+function openSectionPlot(line) { S.sec = { line, r: null, hover: null }; $("secpan").style.display = "block"; loadSection(); }
+function closeSectionPlot() { S.sec = null; $("secpan").style.display = "none"; redrawOverlay(); }
+async function loadSection() {
+  const C = S.sec; if (!C) return; C.asked = S.meta.version;
+  let r; try { r = await post("/api/transect", { line: C.line, level: +$("seclevel").value || 0 }); } catch (e) { r = { ok: false, message: String(e) }; }
+  if (S.sec !== C) return;
+  if (!r.ok) { closeSectionPlot(); toast(r.message, "err"); return; }
+  C.r = r; sectionSummary(); drawSectionPlot(); redrawOverlay();
+}
+const fmtArea = (a) => a >= 1e6 ? `${(a / 1e6).toPrecision(3)} km\u00b2` : `${Math.round(+a.toPrecision(3)).toLocaleString()} m\u00b2`;
+function sectionSummary() {
+  const r = S.sec.r, c = r.change, el = r.element.length, low = (v) => Math.min(...v.filter(q => q !== null));
+  const both = r.s.map((q, i) => secMeshAt(r, q) >= 0 ? r.model[i] : null), dm = low([...r.z0, ...r.z1]), dd = low(both);      // the deepest places, where the mesh is
+  $("secsum").title = "Flow area: what lies below the water level, over the part where both the mesh and the elevation model have values"; $("secsum").innerHTML = `${fmtLen(r.length)}` + (el ? ` &middot; ${el.toLocaleString()} elements, ${fmtLen(Math.min(...r.h))} to ${fmtLen(Math.max(...r.h))}` : S.meta.has_mesh ? " &middot; the line does not cross the mesh" : "")
+    + (c !== null && el ? ` &middot; flow area: mesh ${fmtArea(r.area_mesh)}, elevation model ${fmtArea(r.area_model)} <span class="${c < -5 ? "loss" : ""}">(${c >= 0 ? "+" : "\u2212"}${Math.abs(c).toFixed(1)}%)</span>` : "")
+    + (el && isFinite(dm) && isFinite(dd) ? ` &middot; deepest: mesh ${dm.toFixed(1)} m, elevation model ${dd.toFixed(1)} m` : "")
+    + (r.area_outside > 0.005 * (r.area_model + r.area_outside) && el ? ` &middot; ${fmtArea(r.area_outside)} of the model's water lies outside the mesh` : "") + (el && r.source && r.source !== "the mesh's depths" ? ` &middot; the mesh has no depths yet: taken from ${r.source}` : "");
+}
+function secScale() {        // where things are on the canvas
+  const cv = $("seccv"), W = cv.clientWidth, H = cv.clientHeight, r = S.sec.r, L = 46, R = 12, T = 6, B = 18, gap = 10, hs = r.element.length || r.size ? Math.max(34, 0.26 * H) : 0;
+  const z = [...r.model, ...r.z0, ...r.z1].filter(v => v !== null), lo = z.length ? Math.min(...z) : -1, hi = z.length ? Math.max(...z) : 1;
+  const top = Math.min(hi, r.level + Math.max(1.5, r.level - lo)), span = Math.max(top - lo, 0.5), z1 = Math.max(top, r.level) + 0.06 * span, z0 = lo - 0.08 * span;       // high ground is cut off: the water is what matters
+  const zb = H - B - (hs ? hs + gap : 0), sizes = [...r.h, ...(r.size || [])].filter(v => v > 0), h1 = sizes.length ? 1.12 * Math.max(...sizes) : 1;
+  return { W, H, L, R, T, B, zb, hs, z0, z1, h1, x: (s) => L + s / r.length * (W - L - R), y: (v) => T + (z1 - v) / (z1 - z0) * (zb - T), yh: (v) => H - B - v / h1 * hs, s: (px) => Math.max(0, Math.min(r.length, (px - L) / (W - L - R) * r.length)) };
+}
+const niceStep = (span, n) => { const q = span / n, p = Math.pow(10, Math.floor(Math.log10(q))); return p * [1, 2, 5, 10].find(k => k * p >= q); };
+function secMeshAt(r, s) { let a = 0, b = r.s0.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (r.s0[m] <= s) a = m; else b = m - 1; } return r.s0.length && s >= r.s0[a] && s <= r.s1[a] ? a : -1; }
+function secModelAt(r, s, v = r.model) { let a = 0, b = r.s.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (r.s[m] <= s) a = m; else b = m; } const f = (s - r.s[a]) / Math.max(r.s[b] - r.s[a], 1e-9); return v[a] === null || v[b] === null ? null : v[a] + f * (v[b] - v[a]); }
+function drawSectionPlot() {
+  const C = S.sec; if (!C || !C.r) return;
+  const cv = $("seccv"), dpr = window.devicePixelRatio || 1, r = C.r; cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); const k = secScale(), { x, y, yh } = k, wet = Math.min(k.zb, y(r.level));
+  g.clearRect(0, 0, k.W, k.H); g.font = "11px Arial"; g.textBaseline = "middle"; g.lineJoin = "round";
+  // grid and axes
+  const line = (x0, y0, x1, y1, c, w = 1, d = []) => { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.strokeStyle = c; g.lineWidth = w; g.setLineDash(d); g.stroke(); g.setLineDash([]); };
+  const zs = niceStep(k.z1 - k.z0, Math.max(2, (k.zb - k.T) / 34)); g.textAlign = "right"; g.fillStyle = "#6b6a65";
+  for (let v = Math.ceil(k.z0 / zs) * zs; v <= k.z1; v += zs) { line(k.L, y(v), k.W - k.R, y(v), "#eceae4"); g.fillText(+v.toPrecision(4) + (Math.abs(v) < 1e-9 ? " m" : ""), k.L - 6, y(v)); }
+  g.save(); g.beginPath(); g.rect(k.L, k.T, k.W - k.L - k.R, k.zb - k.T); g.clip();
+  // water over the mesh, and what the mesh leaves out of the model's channel
+  for (let i = 0; i < r.s0.length; i++) { if (r.z0[i] === null || r.z1[i] === null) continue; g.beginPath(); g.moveTo(x(r.s0[i]), Math.max(wet, y(r.z0[i]))); g.lineTo(x(r.s1[i]), Math.max(wet, y(r.z1[i]))); g.lineTo(x(r.s1[i]), wet); g.lineTo(x(r.s0[i]), wet); g.closePath(); g.fillStyle = SEC.water; g.fill(); }
+  g.fillStyle = SEC.lost;
+  for (let i = 1; i < r.s.length; i++) { const a = r.model[i - 1], b = r.model[i], m = secMeshAt(r, (r.s[i] + r.s[i - 1]) / 2); if (a === null || b === null || m < 0 || r.z0[m] === null) continue;
+    const zm = (s) => r.z0[m] + (s - r.s0[m]) / Math.max(r.s1[m] - r.s0[m], 1e-9) * (r.z1[m] - r.z0[m]), za = Math.min(zm(r.s[i - 1]), r.level), zb = Math.min(zm(r.s[i]), r.level);
+    if (a < za || b < zb) { g.beginPath(); g.moveTo(x(r.s[i - 1]), y(za)); g.lineTo(x(r.s[i]), y(zb)); g.lineTo(x(r.s[i]), y(Math.min(b, zb))); g.lineTo(x(r.s[i - 1]), y(Math.min(a, za))); g.closePath(); g.fill(); } }
+  line(k.L, y(r.level), k.W - k.R, y(r.level), "#4a8fc4", 1, [5, 4]);
+  const poly = (ss, zz, c, w, d = []) => { g.beginPath(); let on = false; for (let i = 0; i < ss.length; i++) { if (zz[i] === null) { on = false; continue; } on ? g.lineTo(x(ss[i]), y(zz[i])) : g.moveTo(x(ss[i]), y(zz[i])); on = true; } g.strokeStyle = c; g.lineWidth = w; g.setLineDash(d); g.stroke(); g.setLineDash([]); };
+  poly(r.s, r.model, SEC.model, 1.6);
+  g.beginPath(); for (let i = 0; i < r.s0.length; i++) { if (r.z0[i] === null || r.z1[i] === null) continue; if (i && r.s0[i] - r.s1[i - 1] < 1e-2 && r.z1[i - 1] !== null) g.lineTo(x(r.s0[i]), y(r.z0[i])); else g.moveTo(x(r.s0[i]), y(r.z0[i])); g.lineTo(x(r.s1[i]), y(r.z1[i])); }
+  g.strokeStyle = SEC.mesh; g.lineWidth = 2; g.stroke();
+  if (r.s0.length && (k.W - k.L) / r.s0.length > 7) { g.fillStyle = SEC.mesh; for (let i = 0; i < r.s0.length; i++) for (const [q, v] of [[r.s0[i], r.z0[i]], [r.s1[i], r.z1[i]]]) if (v !== null) { g.beginPath(); g.arc(x(q), y(v), 2.2, 0, 7); g.fill(); } }
+  g.restore();
+  // legend
+  g.textAlign = "left"; let lx = k.L + 8; const key = (t, c, d = []) => { g.fillStyle = "rgba(255,255,255,.85)"; const w = g.measureText(t).width; g.fillRect(lx - 3, k.T + 2, w + 32, 15); line(lx, k.T + 10, lx + 18, k.T + 10, c, 2, d); g.fillStyle = "#1d1d1b"; g.fillText(t, lx + 23, k.T + 10); lx += w + 38; };
+  if (r.models.length) key("elevation model" + (r.models.length > 1 ? "s" : ""), SEC.model); if (r.s0.length) key("mesh", SEC.mesh); if (r.models.length && r.s0.length) { g.fillStyle = SEC.lost; g.fillRect(lx, k.T + 4, 18, 11); g.fillStyle = "#1d1d1b"; g.fillText("left out by the mesh", lx + 23, k.T + 10); lx += g.measureText("left out by the mesh").width + 38; }
+  if (r.size) key("size function", SEC.fx, [4, 3]);
+  // sizes
+  if (k.hs) {
+    const b = k.H - k.B, st = niceStep(k.h1, 2); g.textAlign = "right"; g.fillStyle = "#6b6a65"; for (let v = 0; v <= k.h1; v += st) { line(k.L, yh(v), k.W - k.R, yh(v), "#eceae4"); g.fillText(v >= 1000 ? +(v / 1000).toPrecision(3) + " km" : Math.round(v) + " m", k.L - 6, yh(v)); }
+    g.beginPath(); for (let i = 0; i < r.s0.length; i++) { i && r.s0[i] - r.s1[i - 1] < 1e-2 ? g.lineTo(x(r.s0[i]), yh(r.h[i])) : g.moveTo(x(r.s0[i]), yh(r.h[i])); g.lineTo(x(r.s1[i]), yh(r.h[i])); } g.strokeStyle = SEC.mesh; g.lineWidth = 1.6; g.stroke();
+    if (r.size) { g.beginPath(); let on = false; for (let i = 0; i < r.s.length; i++) { if (r.size[i] === null) { on = false; continue; } on ? g.lineTo(x(r.s[i]), yh(r.size[i])) : g.moveTo(x(r.s[i]), yh(r.size[i])); on = true; } g.strokeStyle = SEC.fx; g.lineWidth = 1.6; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]); }
+    g.textAlign = "left"; g.fillStyle = "#6b6a65"; g.fillText("element size", k.L + 6, b - k.hs - 3);
+  }
+  // distance
+  const ds = niceStep(r.length, Math.max(3, (k.W - k.L) / 110)); g.textAlign = "center"; g.fillStyle = "#6b6a65";
+  for (let v = 0; v <= r.length * 1.0001; v += ds) { line(x(v), k.H - k.B, x(v), k.H - k.B + 4, "#a9a7a0"); g.fillText(v === 0 ? "0" : fmtLen(v), Math.min(x(v), k.W - 22), k.H - 7); }
+  for (const c of r.corners.slice(1, -1)) line(x(c), k.T, x(c), k.H - k.B, "#c9c7bf", 1, [2, 3]);       // a bend of the line
+  if (C.hover !== null) {
+    const s = C.hover, m = secMeshAt(r, s), zg = secModelAt(r, s), zm = m >= 0 && r.z0[m] !== null ? r.z0[m] + (s - r.s0[m]) / Math.max(r.s1[m] - r.s0[m], 1e-9) * (r.z1[m] - r.z0[m]) : null, hf = r.size ? secModelAt(r, s, r.size) : null;
+    line(x(s), k.T, x(s), k.H - k.B, "#1d1d1b");
+    const T = [fmtLen(s), zg !== null ? `elevation model ${zg.toFixed(2)} m` : "", zm !== null ? `mesh ${zm.toFixed(2)} m` : m < 0 && r.element.length ? "outside the mesh" : "", m >= 0 ? `element ${r.element[m].toLocaleString()}, ${fmtLen(r.h[m])}` : "", hf !== null ? `size function ${fmtLen(hf)}` : ""].filter(Boolean);
+    const w = Math.max(...T.map(t => g.measureText(t).width)) + 14, bx = x(s) + 10 + w > k.W ? x(s) - 10 - w : x(s) + 10, by = k.T + 22; g.fillStyle = "rgba(29,29,27,.9)"; g.fillRect(bx, by, w, 15 * T.length + 8); g.fillStyle = "#fff"; g.textAlign = "left"; T.forEach((t, i) => g.fillText(t, bx + 7, by + 12 + 15 * i));
+  }
+}
+function secPlace(s) { const C = S.sec, c = C.r.corners; let i = 1; while (i < c.length - 1 && s > c[i]) i++; const f = (s - c[i - 1]) / Math.max(c[i] - c[i - 1], 1e-9), a = C.line[i - 1], b = C.line[i]; return [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]; }
+function drawSection(path) {       // the line on the map, and the place the pointer is at on the plot
+  const C = S.sec; if (!C) return;
+  path(C.line, false); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = 2.2; ov.strokeStyle = "#1d1d1b"; ov.stroke();
+  const mark = (p, t) => { const [sx, sy] = toScreen(p[0], p[1]); ov.beginPath(); ov.arc(sx, sy, 8, 0, 7); ov.fillStyle = "#1d1d1b"; ov.fill(); ov.fillStyle = "#fff"; ov.font = "bold 11px Arial"; ov.textAlign = "center"; ov.textBaseline = "middle"; ov.fillText(t, sx, sy + 0.5); };
+  mark(C.line[0], "A"); mark(C.line[C.line.length - 1], "B");
+  if (C.r && C.hover !== null) { const p = secPlace(C.hover), [sx, sy] = toScreen(p[0], p[1]); ov.beginPath(); ov.arc(sx, sy, 6, 0, 7); ov.fillStyle = "#f0a020"; ov.fill(); ov.lineWidth = 2; ov.strokeStyle = "#fff"; ov.stroke(); }
+}
+$("seccv").addEventListener("mousemove", (e) => { if (!S.sec || !S.sec.r) return; S.sec.hover = secScale().s(e.offsetX); drawSectionPlot(); redrawOverlay(); });
+$("seccv").addEventListener("mouseleave", () => { if (!S.sec) return; S.sec.hover = null; drawSectionPlot(); redrawOverlay(); });
+for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("secpan").addEventListener(ev, (e) => e.stopPropagation());
+$("seclevel").onchange = loadSection; $("secagain").onclick = startSection; $("secclose").onclick = closeSectionPlot;
+$("secsave").onclick = () => openBrowser({ kind: "table", mode: "save", title: "Save the transect as a table", okLabel: "Save", name: "transect.csv",
+  extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">Distance, longitude, latitude, elevation model, mesh, element and sizes; a row for each place read and each element edge crossed.</div>`,
+  onOk: async (path) => { const r = await post("/api/transect", { line: S.sec.line, level: +$("seclevel").value || 0, path, overwrite: $("overwrite").checked }); toast(r.message, r.ok ? "ok" : "err"); logLine(r.message); } });
+window.addEventListener("resize", () => { if (S.sec) drawSectionPlot(); });
 $("edgelen").onchange = () => { scheduleLabels(); updateFillButtons(); legend && S.meta && S.meta.has_mesh && legend(); redrawOverlay(); };
 
 // ---------------------------------------------------------------- boundaries by clicking a start and an end node
@@ -3156,7 +3265,7 @@ mapEl.addEventListener("dblclick", (e) => {
   if (S.drawing && S.drawing.kind === "poly") { e.preventDefault(); finishPoly(); }
   if (S.measure && S.measure.pts.length) { e.preventDefault(); setTimeout(() => { const M = S.measure; if (!M) return;   // the double-click's clicks added the same point twice
     while (M.pts.length > 1 && Math.hypot(M.pts[M.pts.length - 1].merc[0] - M.pts[M.pts.length - 2].merc[0], M.pts[M.pts.length - 1].merc[1] - M.pts[M.pts.length - 2].merc[1]) * scale(M.pts[0].merc) < 3) M.pts.pop();
-    M.done = true; M.hover = null; measureHint(); redraw(); }, 250); }
+    measureEnd(); }, 250); }
 });
 function zoomAt(sx, sy, dz) {
   const v = view(), k = PROJ && PROJ.ball ? 5.4 : stretchAt(0.5, 0.4), z0 = Math.log2(v.Z * k / 256), Z = 256 / k * Math.pow(2, Math.max(PROJ ? -1 : 0, Math.min(26, z0 + dz)));
@@ -3224,10 +3333,11 @@ window.addEventListener("keydown", (e) => {
   if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); if (!$("redo").disabled) $("redo").click(); return; }
   if (!mod && key === "f" && !S.drawing) { fitAll(); return; }
   if (S.measure && e.key === "Escape") { setMeasure(false); return; }
+  if (!mod && key === "t" && !e.altKey && !S.drawing) { $("tbsection").click(); return; }
   if (S.bcDel && e.key === "Escape") { stopBcDelete(); return; }
   if (S.bcPick && e.key === "Escape") { if (S.bcPick.start) { S.bcPick.start = null; S.bcPick.preview = null; bcHint(); redraw(); } else stopBcPick(); return; }
   if (S.measure && e.key === "Backspace") { e.preventDefault(); S.measure.pts.pop(); S.measure.done = false; measureHint(); redraw(); return; }
-  if (S.measure && e.key === "Enter") { S.measure.done = true; S.measure.hover = null; measureHint(); redraw(); return; }
+  if (S.measure && e.key === "Enter") { measureEnd(); return; }
   if (S.bcPick && e.key === "Shift" && S.bcPick.start && S.bcPick.hoverNode) bcHover(S.bcPick.hoverNode.merc, true);
   if (!mod && key === "m" && !S.drawing) { setMeasure(!S.measure); return; }
   if (mod && key === "o") { e.preventDefault(); openProjectDialog(); return; }
@@ -3258,7 +3368,8 @@ window.addEventListener("keydown", (e) => {
   if (S.shape && (e.key === "Escape" || e.key === "Enter")) { e.preventDefault(); if (e.key === "Enter") applyShape(); else cancelShape(); return; }
   if (e.key === "Escape" && !S.drawing && !S.createNodes.length && $("info").style.display === "block") { closeInfo(); return; }
   if (e.key === "Escape" && S.inspect && !S.drawing) { setInspect(false); return; }
-  if (e.key === "Escape") { if (!S.drawing && !S.createNodes.length) setMode(null); S.drawing = null; S.createNodes = []; setDrawButtons(); redraw(); }
+  if (e.key === "Escape") { if (S.sec && !S.drawing && !S.createNodes.length && !S.moveMode && !S.flipMode && !S.createMode && !S.deleteMode && !S.addMode) closeSectionPlot();
+    if (!S.drawing && !S.createNodes.length) setMode(null); S.drawing = null; S.createNodes = []; setDrawButtons(); redraw(); }
   if (e.key === "Backspace" && S.drawing && S.drawing.kind === "poly" && S.drawing.pts.length) { e.preventDefault(); S.drawing.pts.pop(); updateDrawHint(); redraw(); }
   if (e.key === "Enter" && S.drawing && S.drawing.kind === "poly") finishPoly();
   if (key === "z" && mod && !e.shiftKey) { e.preventDefault(); if (!$("undo").disabled) $("undo").click(); }
@@ -6839,6 +6950,7 @@ const SHORTCUTS = [        // [what, Windows/Linux, Mac]; [x] is a key
   ["Stop a running action (nothing is changed)", "[Esc] or Stop", "[Esc] or Stop"],
   ["Tools"],
   ["Measure", "[M]; [Alt] click: no snapping", "[M]; [&#8997;] click: no snapping"],
+  ["Transect: elevation model against mesh along a line", "[T]", "[T]"],
   ["Build / improve stage", "[1] / [2]", "[1] / [2]"],
   ["Draw a polygon / a box, for the open panel (area to improve, patch, nest, points to delete); again: cancel", "[P] / [B]", "[P] / [B]"],
   ["Cancel, stop a tool", "[Esc]", "[Esc]"],
@@ -6947,7 +7059,7 @@ async function openProject(path, recover) {            // recover: the id of a c
   let r; try { r = await post("/api/project/open", recover ? { recover } : { path }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (!r.ok) { busy(false); toast("Could not open the project: " + r.message, "err"); logLine(r.message); return; }
   try {
-    setMode(null); if (S.measure) setMeasure(false); stopBcPick();
+    setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot();
     for (const id of [...S.layerGL.keys()]) dropLayer(id);
     await reloadMesh(false);
     const st = r.state || {}, map = (id) => (id === "extent" || id === null || id === undefined || id === "") ? "extent" : (r.idmap[String(id)] ?? null);
@@ -7039,7 +7151,7 @@ async function clearMesh(everything, sure) {
   let r; try { r = await post("/api/mesh/clear", { everything }); } catch (e) { r = { ok: false, message: String(e) }; }
   busy(false);
   if (!r.ok) { toast(r.message, "err"); return; }
-  setMode(null); if (S.measure) setMeasure(false); stopBcPick();
+  setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot();
   S.walk = null; S.walkTris = null; S.sizeFlags = null; S.picked = null; S.hover = null; S.save = null; S.base = null; S.beforeLast = null; S.lastSum = null;
   dropGenerated(["bc"]); S.recipe = null; S.recipeOnly = false; keepRecipe();
   if (everything) {
@@ -7136,6 +7248,7 @@ function fitAll() {
   if (boxes.length) fitTo([Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))]);
 }
 function markUnsaved() {
+  if (S.sec && S.sec.r && S.sec.asked !== S.meta.version) loadSection();      // the mesh changed under the transect
   const on = !!(S.meta && S.meta.has_mesh && (S.meta.can_undo || S.recovered) && S.savedVersion !== S.meta.version);
   $("unsaved").classList.toggle("on", on);
   $("tbsave").title = on ? "Save (Ctrl+S): there are unsaved changes" : "Save (Ctrl+S): to the file last saved, or choose one";

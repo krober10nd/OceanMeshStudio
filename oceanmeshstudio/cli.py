@@ -183,6 +183,11 @@ def _main(argv=None):
     p.add_argument("--scale", type=float, help="multiply every element size (0.5: twice as fine)")
     p.add_argument("--estimate", action="store_true", help="only say about how many nodes it will have")
     p.add_argument("--no-depths", action="store_true"); p.add_argument("--no-boundaries", action="store_true"); p.add_argument("--overwrite", action="store_true")
+    p = sub.add_parser("transect", help="a section along a line: elevation model against mesh, element sizes and flow area, as a table")
+    p.add_argument("mesh"); p.add_argument("out", help="table to write (.csv)")
+    p.add_argument("--line", required=True, help='the points of the line in the mesh\'s coordinates, in quotes: "-60.02,35.01 -59.98,35.01"')
+    p.add_argument("--dem", action="append", default=[], help="elevation model (more than one: later ones win)")
+    p.add_argument("--level", type=float, default=0.0, help="water level for the flow area, metres"); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("recover", help="list the copies of unsaved work, or write the mesh of one to a file (for when the viewer will not start)")
     p.add_argument("number", nargs="?", type=int, help="which one, as listed (1: the newest)"); p.add_argument("out", nargs="?", help="mesh file to write")
     p.add_argument("--overwrite", action="store_true")
@@ -206,6 +211,22 @@ def _main(argv=None):
         except (ProjectError, OSError, ValueError) as e:
             print(f"not built: {e}", file=sys.stderr)
             return 1
+        return 0
+    if a.cmd == "transect":
+        from .geodata import load_layer
+        from .transect import transect
+        try:
+            line = [[float(v) for v in q.split(",")] for q in a.line.split()]
+            if len(line) < 2 or any(len(q) != 2 for q in line):
+                raise ValueError
+        except ValueError:
+            ap.error('--line: give two or more points in quotes, as in "-60.02,35.01 -59.98,35.01"')
+        T = transect(read_mesh(a.mesh).oriented(), line, [load_layer(d) for d in a.dem], a.level)
+        T.write(a.out, overwrite=a.overwrite)
+        print(f"{T.corners[-1]:,.0f} m, {len(T.element):,} elements crossed, {T.h.min() if len(T.h) else 0:,.0f} to {T.h.max() if len(T.h) else 0:,.0f} m")
+        print(f"flow area below {a.level:g} m: mesh {T.area_mesh:,.0f} m2" + (f", elevation model {T.area_model:,.0f} m2" if a.dem else "")
+              + (f" ({T.change:+.1f}%)" if T.change is not None and a.dem else "") + (f"; {T.area_outside:,.0f} m2 of the model's lie outside the mesh" if T.area_outside else ""))
+        print(f"wrote {a.out}")
         return 0
     if a.cmd == "recover":
         from pathlib import Path

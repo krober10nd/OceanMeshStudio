@@ -555,3 +555,9 @@ def test_command_line_builds_the_viewers_mesh(tmp_path):
     r = build_project(tmp_path / "p.om2c", tmp_path / "line.14", depths=False, boundaries=False)
     a, b = read_mesh(tmp_path / "viewer.14"), read_mesh(tmp_path / "line.14")
     assert r["nodes"] == a.n_nodes and np.array_equal(a.xy, b.xy) and np.array_equal(a.tri, b.tri)
+
+
+def test_transect(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    run_part("transect", State(None, None), {"OUT": str(tmp_path / "section.csv")})
+    assert len((tmp_path / "section.csv").read_text().splitlines()) > 100

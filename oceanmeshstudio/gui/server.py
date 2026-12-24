@@ -142,7 +142,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -4231,6 +4231,60 @@ class State(LocalEdits, Batch, Autosave):
             self.log.append(msg)
             return {"ok": True, "message": msg, "path": str(p)}
 
+    def transect(self, req):
+        """The elevation model stack, the mesh and the sizes along a line drawn on the map (transect.py).  req: line (map coordinates), level (metres), and
+        path (with overwrite) to write the table instead."""
+        from .. import transect as TR
+        from ..mesh import haversine
+        with self.lock:
+            m, V = self.mesh, self.view
+            line = np.asarray(req.get("line") or [], float).reshape(-1, 2)
+            if len(line) < 2:
+                return {"ok": False, "message": "Click two or more points for the transect."}
+            dems = self._dem_stack() if (m is None or V.georef) else []
+            if m is None and not dems:
+                return {"ok": False, "message": "Add an elevation model or open a mesh first: a transect shows what lies along the line."}
+            geo = m is None or V.georef
+            place = (lambda p: merc_to_lonlat(np.asarray(p)[:, 0], np.asarray(p)[:, 1])) if geo else (lambda p: V.from_merc(p))
+            dist = (lambda p: haversine(p[:-1, 0], p[:-1, 1], p[1:, 0], p[1:, 1])) if geo else (lambda p: np.hypot(*np.diff(p, axis=0).T))
+            D, F = self.build.get("domain"), self.build.get("efx")
+
+            def size(p):
+                P = D.from_lonlat(place(p))
+                h = np.asarray(F(P), float) / np.asarray(D.data[0].grid.scale_factor(P), float)
+                return np.where(D.sdf(P) < 0, h, np.nan)
+            none = np.zeros(0, np.int64)
+            depth = self._real_depth(m) if m is not None else None
+
+            def near(lo, hi):
+                if m is None:
+                    return none
+                out = [none]
+                for e, b in zip(self.chunk_elems, self.chunk_box):
+                    if len(e) and b[0] <= hi[0] and b[2] >= lo[0] and b[1] <= hi[1] and b[3] >= lo[1]:
+                        T = self._tri_merc(m.tri[e])
+                        out.append(e[(T.min(axis=1) <= hi).all(axis=1) & (T.max(axis=1) >= lo).all(axis=1)])
+                return np.concatenate(out)
+            node_z = (lambda v: -np.asarray(depth, float)[v]) if depth is not None else (lambda v: TR.elevations(dems, V.lonlat(m.xy[v]))) if dems else (lambda v: np.full(len(v), np.nan))
+            try:
+                T = TR.section(line, self._tri_merc, lambda e: m.tri[e], near, lambda e: self.field("size")[e], node_z, place, dist,
+                               (lambda p: TR.elevations(dems, p)) if dems else None, size if D is not None and F is not None and geo else None,
+                               min(G.cell_size_m(L) for L in dems) if dems else None, float(req.get("level") or 0.0),
+                               "" if m is None else "the mesh's depths" if depth is not None else "the elevation models at its nodes" if dems else "")
+            except ValueError as e:
+                return {"ok": False, "message": str(e)[:1].upper() + str(e)[1:] + "."}
+        if req.get("path"):
+            try:
+                p = T.write(clean_path(req["path"]), overwrite=bool(req.get("overwrite")))
+            except FileExistsError:
+                return {"ok": False, "message": f"{clean_path(req['path'])} exists; tick overwrite to replace it."}
+            return {"ok": True, "path": str(p), "message": f"Transect written to {p}"}
+        num = lambda a, k: [None if not np.isfinite(v) else round(float(v), k) for v in a]
+        return {"ok": True, "length": float(T.corners[-1]), "corners": T.corners.tolist(), "s": num(T.s, 3), "model": num(T.model, 3),
+                "size": num(T.size, 2) if T.size is not None else None, "element": (T.element + 1).tolist(), "s0": num(T.s0, 3), "s1": num(T.s1, 3),
+                "z0": num(T.z0, 3), "z1": num(T.z1, 3), "h": num(T.h, 2), "level": T.level, "area_model": T.area_model, "area_mesh": T.area_mesh,
+                "area_outside": T.area_outside, "change": T.change, "source": T.source, "models": [L.name for L in dems], "version": self.version}
+
     def size_at(self, req):
         """Size function value under the cursor, and the mesh's element size there (for the read-out)."""
         D, S = self.build.get("domain"), self.build.get("efx")
@@ -5758,6 +5812,8 @@ def make_handler(state: State):
                     return self._json(state.build_domain(req))
                 if path == "/api/layer/from_polygon":
                     return self._json(state.layer_from_polygon(req))
+                if path == "/api/transect":
+                    return self._json(state.transect(req))
                 if path == "/api/build/size_at":
                     return self._json(state.size_at(req))
                 if path == "/api/bc":
