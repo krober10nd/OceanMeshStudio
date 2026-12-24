@@ -64,6 +64,13 @@
   /* side panels */
   #left { position:absolute; left:0; top:var(--top); bottom:var(--status); width:var(--left); overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
   #right { position:absolute; right:0; top:var(--top); bottom:var(--status); width:var(--right); overflow-y:auto; border-left:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
+  /* the tour of the sample: a card on the map, and a ring round the control the step is about */
+  #tour { position:absolute; right:12px; bottom:92px; width:322px; max-width:calc(100% - 24px); background:rgba(255,255,255,.97); border:1px solid var(--line); border-top:3px solid var(--accent); border-radius:4px;
+          box-shadow:0 3px 14px rgba(0,0,0,.22); padding:9px 12px 10px; display:none; z-index:6; font-size:13px; line-height:1.45; }
+  #tour .th { display:flex; align-items:center; gap:8px; } #tour .th b { flex:1; font-size:14px; } #tour .th span { color:var(--muted); font-size:11px; }
+  #tour .tt { margin:5px 0 8px; } #tour .tt p { margin:0 0 6px; } #tour .row { justify-content:flex-end; margin:0; } #tour .row .grow { flex:1; }
+  #tour .tdone { color:var(--ok); font-weight:bold; }
+  .tourmark { outline:3px solid #f0a020 !important; outline-offset:2px; border-radius:3px; }
   #map { position:absolute; left:var(--left); right:var(--right); top:var(--top); bottom:var(--status); }
   #map.inspecting, #map.inspecting canvas { cursor:crosshair; }
   #map.spacepan, #map.spacepan canvas { cursor:grab !important; } #map.grabbing, #map.grabbing canvas { cursor:grabbing !important; }
@@ -228,13 +235,6 @@
   body:has(#shapecard[style*="block"]) #toast { z-index:31; bottom:auto; top:52px; }
   #toast.err { background:#b3261e; } #toast.ok { background:#1a7f37; }
   #attrib { position:absolute; left:6px; bottom:4px; font-size:10px; color:#333; background:rgba(255,255,255,.7); padding:1px 4px; }
-  /* the tour of the sample: a card on the map, and a ring round the control the step is about */
-  #tour { position:absolute; right:12px; bottom:92px; width:322px; max-width:calc(100% - 24px); background:rgba(255,255,255,.97); border:1px solid var(--line); border-top:3px solid var(--accent); border-radius:4px;
-          box-shadow:0 3px 14px rgba(0,0,0,.22); padding:9px 12px 10px; display:none; z-index:6; font-size:13px; line-height:1.45; }
-  #tour .th { display:flex; align-items:center; gap:8px; } #tour .th b { flex:1; font-size:14px; } #tour .th span { color:var(--muted); font-size:11px; }
-  #tour .tt { margin:5px 0 8px; } #tour .tt p { margin:0 0 6px; } #tour .row { justify-content:flex-end; margin:0; } #tour .row .grow { flex:1; }
-  #tour .tdone { color:var(--ok); font-weight:bold; }
-  .tourmark { outline:3px solid #f0a020 !important; outline-offset:2px; border-radius:3px; }
   #empty .ways { margin-top:10px; } #empty .ways .small { margin:3px 0 9px; }
   #empty { position:absolute; left:50%; top:40%; transform:translate(-50%,-50%); background:rgba(255,255,255,.92); border:1px solid var(--line); padding:14px 18px; display:none; text-align:center; z-index:2; }
   /* floating quality panel */
@@ -7013,7 +7013,7 @@ function saveDomainsDialog() {
 function closeMenus() { document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); }
 $("tbproject").onclick = (e) => {
   e.stopPropagation(); const m = $("projmenu"), open = !m.classList.contains("open"); closeMenus();
-  if (open) { const r = $("tbproject").getBoundingClientRect(); m.style.top = (r.bottom + 4) + "px"; m.classList.add("open"); m.style.left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px"; }
+  if (open) { const r = $("tbproject").getBoundingClientRect(); m.style.top = (r.bottom + 4) + "px"; m.classList.add("open"); const left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)); m.style.left = left + "px"; m.style.setProperty("--ox", (r.left - left + r.width / 2) + "px"); }
 };
 document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) closeMenus(); });
 $("pjmesh").onclick = () => { closeMenus(); $("openmesh").click(); };
