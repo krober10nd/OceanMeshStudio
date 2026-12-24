@@ -71,6 +71,15 @@ The **version and the commit** the copy was made from are shown in small text un
 the same. The commit comes from git in a checkout, or is written into the package by `git archive` and GitHub's zip
 downloads; otherwise it reads *commit unknown*. The browser tab and bookmarks show the OceanMeshStudio icon.
 
+**Look and motion** (*File &#9662; Look and motion&hellip;*). The boxes over the map are glass: what lies behind them shows
+through, blurred, and their text is dark enough to read over anything. Windows grow from the button that opened them,
+menus unfold, and buttons give when pressed; the map itself never gets added motion, and a click counts at once, also
+while a window is still fading. Choose **Solid** for the same boxes without the glass, and turn **motion** on or off;
+by default it follows the computer's own setting for less motion. The computer's settings for less transparency or
+more contrast give solid boxes too, and so does a browser that draws the map without a graphics processor, where the
+blur costs time. A choice of your own always wins and is kept in the browser. The map's colours, the legends and the
+charts are the same in every choice.
+
 **Clicking an element** opens the element box at the top right (below the issue-marker list when it is shown):
 nodes, quality, angles, size, valence, depths and issues. Its &#8211; button folds it to its title; &#10005; or Esc
 closes it and clears the highlight.

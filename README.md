@@ -75,6 +75,7 @@ an element can be left out, with the shoreline exact everywhere else.
   coordinate system, and save as ADCIRC (Advanced Circulation model) `fort.14`, SCHISM `hgrid.gr3`,
   WAVEWATCH III `.msh` or SMS (Surface-water Modeling System) `.2dm`.
 - **Inspect it**: hover to read the value of whatever the mesh is coloured by (press X), at nodes and elements.
+- **Choose its look**: glass or solid boxes over the map, and motion on or off (**File ▾ Look and motion**).
 - **Set up the run**: ADCIRC nodal attributes (fort.13) from defaults, polygons, rasters or land cover
   (Manning's n, canopy, directional wind roughness; NLCD, C-CAP, ESA WorldCover or your own table, shown
   and editable), and run control (fort.15) with tides from TPXO and hurricane winds (a parametric vortex

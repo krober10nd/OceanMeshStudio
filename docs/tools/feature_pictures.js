@@ -3,7 +3,8 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 (async () => {
   const [url, dir, spec] = process.argv.slice(2), { views, size } = JSON.parse(spec);
   const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: size[0], height: size[1] }, deviceScaleFactor: JSON.parse(spec).density || 1 });
+  const page = await browser.newPage({ viewport: { width: size[0], height: size[1] }, deviceScaleFactor: JSON.parse(spec).density || 1, reducedMotion: 'reduce' });
+  await page.addInitScript(() => { try { localStorage.setItem('look', 'glass'); } catch (e) {} });     // (without a graphics processor the viewer starts solid)
   await page.goto(url); await page.waitForFunction(() => window.__ready === true, null, { timeout: 120000 });
   if (JSON.parse(spec).panel) {
     await page.evaluate(async () => {
