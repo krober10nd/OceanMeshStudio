@@ -50,16 +50,18 @@ an element can be left out, with the shoreline exact everywhere else.
 
 ## What it does
 
-- **Try it in a minute**: a small made-up harbor comes with it, with a tour from the data to a mesh that runs over the land to the
-  5 m contour, keeps the shoreline as element edges and has a hurricane levee as a weir. Nothing to download.
+- **Try it in a minute**: a small made-up harbor comes with it, with a tour from the data to a mesh that runs over the land to
+  5 m wherever water can reach, keeps the shoreline as element edges and has a hurricane levee as a weir. Nothing to download.
 - **Lose nothing to a crash**: unsaved work is copied every few minutes and offered again at the next start.
 - **Mesh the whole globe**: one mesh joined across 180&deg; and the North Pole, 4 km and up as usual, with finer nests on top.
 - **See it on a sphere**, or on a map laid out in the mesh's own coordinate system.
 - **Build a mesh**: shorelines, a domain you draw (boxes you can rotate, edges you can bow into arcs) and
   nested finer regions; distance, feature size, wavelength, slope and channel sizing; gradation and a
   Courant number limit; lines kept as mesh edges; boundary conditions made for you.
+- **Mesh the floodplain**: up to an elevation, only where water can reach (a bathtub fill from the open water and seeds you add), or inside a boundary
+  you have drawn; finest at the shoreline, with its own largest size over land.
 - **Put in weirs**: two faces of paired nodes with no element between them, however narrow the weir; crossings and sharp
-  bends are found, with suggested repairs.
+  bends are found, with suggested repairs. Crests come from one number or from surveyed points (.xyz).
 - **Even out the connections**: six neighbours at about nine in ten interior nodes, by itself after generation or on any mesh you open.
 - **Fix it with the automated walkthrough**: problem areas are visited worst first, each change is shown
   before and after, and changes that are clearly safe can be kept automatically (see below).

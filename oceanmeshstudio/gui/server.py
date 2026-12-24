@@ -1389,6 +1389,8 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
             for k in ("features", "weirs"):
                 if n.get(k) is not None:
                     n[k] = [f for f in n[k] if str((f or {}).get("id")) != str(lid)]
+            if n.get("flood") is not None and str(n["flood"]) == str(lid):
+                n["flood"] = None
             out.append(n)
         return out
 
@@ -1400,12 +1402,12 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
             return []
         uses = []
         role_of = {"outline": "outline", "shorelines": "shoreline", "dems": "elevation model", "constraints": "constraint",
-                   "channels": "channel"}
+                   "channels": "channel", "flood": "floodplain"}
         for k, n in enumerate(nests if nests is not None else (self.build.get("nests") or [])):
             if not n.get("enabled", True):
                 continue
             what = [w for key, w in role_of.items()
-                    if (str(n.get(key)) == str(lid) if key == "outline" else str(lid) in map(str, n.get(key) or []))]
+                    if (str(n.get(key)) == str(lid) if key in ("outline", "flood") else str(lid) in map(str, n.get(key) or []))]
             what += [w for key, w in (("features", "attractor"), ("weirs", "weir"))
                      if any(str((f or {}).get("id")) == str(lid) for f in n.get(key) or [])]
             if what:
@@ -2017,6 +2019,9 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
     def _nests_from(self, specs, extras=None):
         nests = self._nests_from_specs(specs)
         ex = extras or {}
+        if ex.get("seeds") and nests:                          # where the flood over low ground also starts, from the map
+            q = np.asarray(ex["seeds"], float).reshape(-1, 2)
+            nests[0].seeds = merc_to_lonlat(q[:, 0], q[:, 1]).tolist()
         feats = [(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in ex.get("features", [])]
         chans = self._lines(ex.get("channels"))
         for n in nests:
@@ -2058,7 +2063,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
                 shorelines=self._lines(s.get("shorelines")), dems=self._rasters(s.get("dems")),
                 h0=num("h0", 1000.0), min_area=None if s.get("min_area") in (None, "") else float(s["min_area"]) * 1e6,
                 window=int(num("window", 0)), narrow=max(0.0, num("narrow", 0.0)), source=s.get("source", "vector"), level=num("level", 0.0),
-                floodplain=num("floodplain"), size=size_options(s.get("size") or {}),
+                floodplain=num("floodplain"), flood_area=self._lines([s["flood"]]) if s.get("flood") not in (None, "") else [], size=size_options(s.get("size") or {}),
                 features=[(self.layers[int(f["id"])], f.get("h"), f.get("rate"), f.get("max")) for f in s.get("features", [])],
                 channels=self._lines(s.get("channels")), constraints=self._lines(s.get("constraints")),
                 weirs=[(self.layers[int(w["id"])], w.get("crest", 1.0), w.get("width"), w.get("spacing")) for w in s.get("weirs", [])],
@@ -2184,6 +2189,8 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
         for s in req.get("nests") or []:
             if "outline" in kinds and s.get("outline") not in (None, ""):
                 ids.append(s["outline"])
+            if "shorelines" in kinds and s.get("flood") not in (None, ""):
+                ids.append(s["flood"])
             for k in ("shorelines", "dems", "constraints"):
                 if k in kinds:
                     ids += list(s.get(k) or [])
@@ -5574,6 +5581,8 @@ def size_options(d):
     o.min_el_ch = num("min_el_ch", 100.0)
     o.max_el = _num_or_ranges(d.get("max_el"), math.inf)
     o.max_el_ns = num("max_el_ns", math.inf)
+    o.max_el_land = num("max_el_land", math.inf)
+    o.land_from = num("land_from", None)
     o.bounds = _ranges_text(d.get("bounds"), 4) if d.get("bounds") else []
     o.g = _num_or_ranges(d.get("g"), 0.2)
     dt = str(d.get("dt") or "").strip().lower()

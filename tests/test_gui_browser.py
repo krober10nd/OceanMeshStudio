@@ -598,3 +598,8 @@ def test_heights_from_points(tmp_path):
     from tests.test_heights import survey
     survey(tmp_path / "crest.xyz", 5.1, 0.7)
     run_part("heights", State(None, None), {"XYZ": str(tmp_path / "crest.xyz")})
+
+
+def test_over_land():
+    from oceanmeshstudio.gui.server import State
+    run_part("floodplain", State(None, None))

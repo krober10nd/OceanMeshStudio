@@ -7,7 +7,7 @@ module.exports = async (page, h) => {
   await page.evaluate(async () => { endTour(); await buildDomain(); await buildEdgefx(); $("gitmax").value = 20; await generateMesh(); }); await until(() => S.meta.has_mesh && !S.build.running);
   await page.evaluate(() => { setStage(2); $("irun").click(); }); await until(() => S.meta.real_depth);
   h.ok(JSON.stringify(await crest()) === '[4.5,4.5]', 'one crest for the whole levee to begin with');
-  await page.evaluate(() => openSection("i-xyz")); await page.click('#xyzlook'); h.ok(/Choose the file/.test(await page.evaluate(() => $("toast").textContent)), 'asks for the file');
+  await page.evaluate(() => { window.confirm = () => true; openSection("i-xyz"); }); await page.click('#xyzlook'); h.ok(/Choose the file/.test(await page.evaluate(() => $("toast").textContent)), 'asks for the file');
   await page.click('#xyzpick'); await page.evaluate((p) => { $("fname").value = p; }, process.env.XYZ); await page.click('#fok'); await until(() => $("xyzpath").value.endsWith(".xyz"));
   await page.click('#xyzlook'); await until(() => S.xyz); const v = await page.evaluate(() => S.meta.version);
   h.ok(await page.evaluate(() => /^Would set: .*crest of \d+ node pairs on 1 weir/.test($("xyzout").textContent) && S.xyz.values.every(x => x === null || (x > 4 && x < 5.2)) && S.xyz.points.length > 100), 'looking first says what it would do'); await page.waitForTimeout(500); await shot('look');

@@ -19,7 +19,7 @@ NEST = {"h0", "window", "narrow", "min_area", "level", "floodplain", "enabled"}
 SIZES = {"dis", "fs", "wl", "period", "slp", "ch", "angle", "min_el_ch", "max_el", "max_el_ns", "g", "bounds", "dt", "cr_min", "cr_max"}
 SWITCH = {"dis": "use_dis", "fs": "use_fs", "wl": "use_wl", "slp": "use_slp", "ch": "use_ch"}      # 0 turns the function off, a value on
 GENERATION = {"itmax": "itmax", "quality": "qual_tol", "clean": "clean", "even": "even"}
-SCALED = ("max_el", "max_el_ns", "min_el_ch")                                                         # lengths of elements, besides h0
+SCALED = ("max_el", "max_el_ns", "max_el_land", "min_el_ch")                                                         # lengths of elements, besides h0
 
 
 class ProjectError(ValueError):
@@ -118,6 +118,8 @@ def _remap(req, idmap):
     one = lambda i: i if i in (None, "", "extent") else idmap.get(str(i), i)
     for n in req["nests"]:
         n["outline"] = one(n.get("outline"))
+        if n.get("flood") not in (None, ""):
+            n["flood"] = one(n["flood"])
         for k in ("dems", "shorelines", "constraints"):
             n[k] = [int(one(i)) for i in n.get(k) or []]
     for k in ("features", "weirs"):
