@@ -67,24 +67,27 @@ The import name is `oceanmeshstudio`, so it installs alongside the CGAL-based `o
 ### Try it: the sample harbor
 
 **Try the sample harbor** in the start dialog (later: *File &#9662; Sample harbor*) opens a small harbor with everything a mesh needs and starts
-a tour of nine steps, from the data to a finished mesh of about 12,700 nodes. Each step takes a second or a few. Nothing is downloaded.
+a tour of nine steps, from the data to a finished mesh of about 13,300 nodes. Each step takes a second or a few. Nothing is downloaded.
 
 ![The sample harbor at the first step of the tour](sample_start.png)
 
-![The finished mesh: over the land up to the 5 m contour, with the shoreline (red) kept as element edges](sample_mesh.png)
+![The finished mesh: over the land up to the 5 m contour, with the shoreline (red) kept as element edges and a levee (pink) as a weir](sample_mesh.png)
 
 * **Over the land, with the shoreline kept.** The mesh goes up to the 5 m contour (*floodplain up to* on each nest's card), as a mesh for storm surge does, and the shoreline is a *constraint*: all of its pieces are element edges, so
   no element is half beach and half water. Any contour works the same way: change the 5 on both cards and build again.
+* **A levee, as on the Gulf coast.** Between the harbor and the river lies low ground, about 1 m high, behind a hurricane levee. The levee is a *weir* (pink): pairs of nodes on its two faces, 25 m
+  apart, with a crest at 4.5 m, about 2 m above the ground it stands on. Its two ends run up to ground as high as the crest, so water reaches the low ground only over the top. That is worth checking on
+  any levee: an end that stops short on low ground lets water round it. The crest is on the levee's row under *Inputs*; section 4 says how weirs work.
 * **The harbor is made up.** Its coast is drawn from a few curves and its elevations are worked out from the distance to the coast, so the two
   agree. It lies in the open Atlantic at 35&deg;N 60&deg;W, where there is no harbor, and the basemap is switched off for it. Do not use its depths for anything.
 * **The tour** says what a step does and why, puts an orange ring round the button it is about and can press it for you. Press the button yourself
   and the tour goes on just the same. The viewer stays free to use; &#10005; ends the tour and leaves everything built.
 * **Something to fix.** *Even out the connections* and *clean afterwards* are switched off for the sample, so that the last step, the issue walkthrough, has
-  problems to work on (75 of them; 72 are fixed and 3 are left for you to look at). They come back on when you start over.
+  problems to work on (89 of them; 71 are fixed and 18 are left for you to look at). They come back on when you start over.
 * **The files** are in `OceanMeshStudio sample` in your home folder: `harbor_shoreline.geojson` (land polygons), `harbor_waterline.geojson` (the same shoreline as lines, for the
-  constraint), `harbor_elevation.tif` (25 m cells) and the meshes you make. A file you changed is never replaced: the sample then goes to `OceanMeshStudio sample 2`.
+  constraint), `harbor_levee.geojson` (the crest line of the levee), `harbor_elevation.tif` (25 m cells) and the meshes you make. A file you changed is never replaced: the sample then goes to `OceanMeshStudio sample 2`.
 
-`oceanmeshstudio sample [folder]` writes the three files. In Python, `sample.nests(sample.write())` gives the two nests, ready for `Domain`.
+`oceanmeshstudio sample [folder]` writes the four files. In Python, `sample.nests(sample.write())` gives the two nests, ready for `Domain`.
 
 ## 2. The viewer
 
@@ -676,7 +679,7 @@ oceanmeshstudio project  fort.14 out.14 --to EPSG:5070 [--from "utm 18N"]
 oceanmeshstudio fastcopy dem.tif          # a fast copy of a slow GeoTIFF in the cache, used from then on
 oceanmeshstudio recover [1 mesh.14]       # list the copies of unsaved work; write the mesh of the newest
 oceanmeshstudio report [--note "what I was doing"] [--out report.zip]    # a debug report from the recent sessions
-oceanmeshstudio sample [folder]           # the sample harbor's shoreline, waterline and elevation model
+oceanmeshstudio sample [folder]           # the sample harbor's shoreline, waterline, levee and elevation model
 oceanmeshstudio list
 oceanmeshstudio cores                     # time a small job with 1, 2, 4, ... processor cores
 oceanmeshstudio --cores 8 improve fort.14 out.14      # so many cores, for any command

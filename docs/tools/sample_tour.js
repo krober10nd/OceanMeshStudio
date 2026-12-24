@@ -16,7 +16,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || '/opt/npm-tools/node_modu
   await page.evaluate(() => TOUR_PRESS.walkbatch()); await until(() => S.tour.ran && !S.batch);      // no picture of a mesh that is not mended
   await page.evaluate(async () => { $("islandmin").click(); const f = $("field"); f.value = "elevation"; await f.onchange(); $("showmarks").checked = false;
     endTour(); $("tip").style.display = "none"; fitTo([...llToMerc(-60.052, 35.088), ...llToMerc(-59.945, 35.005)]);
-    const L = [...S.layerGL.values()].find(l => l.info.name.startsWith("harbor_waterline")); L.visible = true; L.colour = "#c4161c"; L.width = 2; renderLayerList(); redraw(); });
+    const L = [...S.layerGL.values()].find(l => l.info.name.startsWith("harbor_waterline")); L.visible = true; L.colour = "#c4161c"; L.width = 2; const W = [...S.layerGL.values()].find(l => l.info.name.startsWith("harbor_levee")); W.visible = true; W.width = 3; renderLayerList(); redraw(); });
   await wait(6000); await page.screenshot({ path: `${dir}/sample_mesh.png` });
   // the transect across the dredged channel
   await page.evaluate(async () => { endTour(); $("tip").style.display = "none"; fitTo([...llToMerc(-60.04, 35.035), ...llToMerc(-59.96, 34.985)]); const f = $("field"); f.value = "quality"; await f.onchange(); $("showmarks").checked = false;

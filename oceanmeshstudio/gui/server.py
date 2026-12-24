@@ -576,7 +576,7 @@ class State(LocalEdits, Batch, Autosave, Files):
             "map_key": f"mesh:{self.view.utm}" if plane else None, "map_label": crs.label if plane else None,
             "whole_globe": bool(m.geographic and m.crosses and hi[0] - lo[0] > 0.95),
             "title": m.title, "path": str(self.path), "nodes": m.n_nodes, "elements": m.n_elems, "version": self.version,
-            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries),
+            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries), "edge_marked": any(b.back is None and b.kind != "nodestring" for b in m.boundaries),
             "geographic": bool(m.geographic), "georeferenced": bool(self.view.georef), "utm": self.view.utm,
             "crs_label": ("geographic longitude/latitude" if m.geographic else (self.view.crs.label if self.view.crs else None)),
             "has_depth": m.depth is not None, "real_depth": self._real_depth(m) is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
@@ -3635,7 +3635,7 @@ class State(LocalEdits, Batch, Autosave, Files):
         except OSError as e:                               # the home folder cannot be written: the cache folder
             self.log.append(f"sample: {e}")
             files = SM.write(DEBUG.cache_dir() / "sample harbor")
-        return {"ok": True, **files, "nests": SM.plan()}
+        return {"ok": True, **files, "crest": SM.CREST, "nests": SM.plan()}
 
     def find_example_data(self, req):
         """Look for an example's data files (by name pattern) near where the viewer was started: the current

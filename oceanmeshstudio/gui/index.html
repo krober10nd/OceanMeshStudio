@@ -6313,7 +6313,8 @@ async function startSample() {
   busy(true, "Making the sample harbor...");
   let r; try { r = await post("/api/sample", {}); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
   if (!r.ok) { toast(r.message, "err"); return; }
-  const line = await addLayerPath(r.waterline, null, "constraint"); if (!line || !(await addLayerPath(r.shoreline, null, "shoreline")) || !(await addLayerPath(r.elevation, null, "auto"))) return;
+  const line = await addLayerPath(r.waterline, null, "constraint"), levee = line && await addLayerPath(r.levee, null, "weir"); if (!levee || !(await addLayerPath(r.shoreline, null, "shoreline")) || !(await addLayerPath(r.elevation, null, "auto"))) return;
+  Object.assign(S.layerGL.get(levee.id), { crest: r.crest, width: 3 });
   const basemap = S.basemap; $("basemap").value = "none"; $("basemap").onchange();       // a made-up place: no map of the real one under it
   for (const p of r.nests) {
     const pts = p.outline.map(([lo, la]) => llToMerc(lo, la)), id = await nestFromPolygon(pts, { smooth: false, name: p.name + " outline" });
@@ -6336,24 +6337,24 @@ function leaveSample() {
 const nIssues = () => Object.values((S.meta || {}).counts || {}).reduce((a, b) => a + b, 0);
 const TOUR = [
   { title: "The data", stage: 1, open: "b-inputs", mark: "roles",
-    text: () => `<p>This harbor is made up, so you can try anything. Three files are loaded: the <b>shoreline</b> (closed land polygons), the same shoreline as a <b>line</b> to keep in the mesh, and an <b>elevation model</b>.</p><p>Drag the map to move it and scroll to zoom.</p>` },
+    text: () => `<p>This harbor is made up, so you can try anything. Four files are loaded: the <b>shoreline</b> (closed land polygons), the same shoreline as a <b>line</b> to keep in the mesh, a hurricane <b>levee</b> (pink) like those along the Gulf coast, and an <b>elevation model</b>.</p><p>Drag the map to move it and scroll to zoom.</p>` },
   { title: "Two nests", stage: 1, open: "b-nests", mark: "nestlist",
     text: () => `<p>A nest is an area with its own resolution. The <b>coast</b> goes down to 200 m, and the <b>harbor</b> inside it to 50 m.</p><p>That smallest size is <b>h0</b> on each card. <b>Floodplain</b>, 5 m here, takes the mesh up the land to that contour, so that a surge can flood it.</p>` },
   { title: "Build the domain", stage: 1, open: "b-nests", mark: "bbuild", press: "Build domain", done: () => S.build.domain && S.built.domain,
-    text: () => `<p>This works out where the mesh goes: the water, and the land up to the 5 m contour. Look at the blue and orange afterwards: they reach past the shoreline.</p>` },
+    text: () => `<p>This works out where the mesh goes: the water, and the land up to the 5 m contour. Look at the blue and orange afterwards: they reach past the shoreline.</p><p>The levee is a <b>weir</b>: a barrier too thin for elements, with a crest at 4.5 m. It is cut out of the domain and checked here.</p>` },
   { title: "Decide the sizes", stage: 1, open: "b-efx", mark: "bedgefx", press: "Build size function", done: () => S.build.efx,
     text: () => `<p>How large should an element be at each place? Here: three across any channel or cape, 30 to a tidal wavelength, growing by at most 20% of the distance.</p><p>The smallest answer wins.</p>` },
   { title: "Keep the shoreline", stage: 1, open: "b-con", mark: "hfprev", press: "Build constraint sets", done: () => !!(S.hf && S.hf.sets && S.hf.sets.length), stay: true,
     after: () => `<p>The shoreline is cut into pieces as long as the elements there. Every piece will be an edge of the mesh.</p>`,
-    text: () => `<p>The mesh now runs over the shoreline. Water starts to flood the land there, so the elements should not straddle it.</p><p>A <b>constraint</b> is a line whose pieces must be element edges. Levees, roads and channel banks are kept the same way.</p>` },
+    text: () => `<p>The mesh now runs over the shoreline. Water starts to flood the land there, so the elements should not straddle it.</p><p>A <b>constraint</b> is a line whose pieces must be element edges. Roads and channel banks are kept the same way. The levee needs nothing more: both faces of a weir are always kept.</p>` },
   { title: "Generate the mesh", stage: 1, open: "b-gen", mark: "bgen", press: "Generate mesh", done: () => S.meta.has_mesh && !S.build.running, stay: true,
-    after: () => `<p><b>${S.meta.nodes.toLocaleString()} nodes</b>, saved as you see in the strip on the right. The panel on the left shows how good the elements are.</p><p>Zoom in on the shoreline: the element edges follow it.</p>`,
+    after: () => `<p><b>${S.meta.nodes.toLocaleString()} nodes</b>, saved as you see in the strip on the right. The panel on the left shows how good the elements are.</p><p>Zoom in on the shoreline: the element edges follow it. Along the levee the nodes stand in pairs, one on each side.</p>`,
     text: () => `<p>Points are spread by the sizes and pushed apart until the triangles are nearly equal-sided. This one takes a few seconds.</p><p>The two finishing touches above the button are off here, so that the last step has something to fix.</p>` },
   { title: "Put depths on it", stage: 2, open: "i-bathy", mark: "irun", press: "Interpolate", done: () => S.meta.real_depth, stay: true,
-    after: () => `<p>Every node has a depth now. <b>Topobathy</b> in the task bar colours the mesh by it: the dredged channel that runs in from the sea, the beach, and the ground up to 5 m.</p>`,
+    after: () => `<p>Every node has a depth now. <b>Topobathy</b> in the task bar colours the mesh by it: the dredged channel that runs in from the sea, the beach, the ground up to 5 m, and the low ground behind the levee.</p>`,
     text: () => `<p>${S.meta.has_mesh ? `Your mesh has <b>${S.meta.nodes.toLocaleString()} nodes</b>. ` : ""}Each node now takes its depth from the elevation model.</p>` },
-  { title: "Mark the boundaries", stage: 2, open: "i-bc", mark: "bcrun", press: "Make boundaries", done: () => S.meta.has_boundaries, stay: true,
-    after: () => `<p>The open ocean and the land are drawn along the mesh's edge now, and listed under <b>Labelled boundaries</b>. A click on the map can change any stretch.</p>`,
+  { title: "Mark the boundaries", stage: 2, open: "i-bc", mark: "bcrun", press: "Make boundaries", done: () => S.meta.edge_marked, stay: true,
+    after: () => `<p>The open ocean and the land are drawn along the mesh's edge now, and listed under <b>Labelled boundaries</b>. A click on the map can change any stretch.</p><p>The levee is there as a <b>weir</b>. Its ends run into ground as high as its crest, so a surge reaches the low ground only by going over the top.</p>`,
     text: () => `<p>A model needs to know which edges are open ocean and which are land. Land begins where the mesh ends, at the 5 m contour. The shoreline inside is no boundary: water can cross it.</p>` },
   { title: "Fix what is left", stage: 2, open: "i-walk", mark: "walkbatch", press: "Fix the obvious ones", done: (t) => t.ran && !S.batch, stay: true,
     after: () => { const n = nIssues(); return `<p>${n ? `<b>${n.toLocaleString()}</b> left. <b>Next &#9654;</b> in the panel goes through them one at a time.` : "Nothing is left to fix."}</p>`; },

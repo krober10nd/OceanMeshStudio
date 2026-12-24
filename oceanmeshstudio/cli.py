@@ -191,7 +191,7 @@ def _main(argv=None):
     p = sub.add_parser("recover", help="list the copies of unsaved work, or write the mesh of one to a file (for when the viewer will not start)")
     p.add_argument("number", nargs="?", type=int, help="which one, as listed (1: the newest)"); p.add_argument("out", nargs="?", help="mesh file to write")
     p.add_argument("--overwrite", action="store_true")
-    p = sub.add_parser("sample", help="write the sample harbor's files: shoreline, waterline and elevation model (a small made-up place) to a folder")
+    p = sub.add_parser("sample", help="write the sample harbor's files: shoreline, waterline, levee and elevation model (a small made-up place) to a folder")
     p.add_argument("folder", nargs="?", help="where (default: 'OceanMeshStudio sample' in your home folder); a changed file there is never replaced")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)

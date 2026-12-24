@@ -2,6 +2,9 @@
 from pathlib import Path
 
 import numpy as np
+from scipy.sparse import coo_matrix
+from scipy.sparse.csgraph import breadth_first_order, minimum_spanning_tree
+from scipy.spatial import cKDTree
 
 import oceanmeshstudio as oms
 from oceanmeshstudio import sample
@@ -52,8 +55,31 @@ def test_meshes_from_python(tmp_path):
     land = m.depth < 0
     assert 0.2 < land.mean() < 0.8 and -1.35 * sample.FLOODPLAIN < m.depth.min() < -0.8 * sample.FLOODPLAIN
     assert len(m.constraints) > 500 and m.constraint_edges_present().all()
-    z = m.depth[np.unique(m.constraints)]
+    w = [b for b in m.boundaries if b.back is not None and len(b.back)]
+    levee = m.xy[np.r_[w[0].nodes, w[0].back]]
+    c = m.constraints[cKDTree(levee).query(m.xy[m.constraints].mean(axis=1))[0] > 0.0008]      # the edges that are not the levee's
+    assert len(c) > 800
+    z = m.depth[np.unique(c)]
     assert np.abs(z).max() < 1.0 and np.sqrt(np.mean(z ** 2)) < 0.25
+    # the levee: one weir, higher than the ground on both sides, and nothing gets round its ends below its crest
+    assert len(w) == 1 and len(w[0].nodes) > 80 and oms.weirs.check_weirs(D) == []
+    ground = -m.depth[np.r_[w[0].nodes, w[0].back]]
+    assert ground.max() < sample.CREST + 0.15 and np.median(ground) < sample.CREST - 1
+    sea, low = (int(np.argmin(np.hypot(*(m.xy - sample._to_lonlat([q])[0]).T))) for q in ((0, 4000), (-2200, 7900)))
+    assert m.depth[sea] > 3 and -1.5 < m.depth[low] < 0
+    assert sample.CREST < _way_round(m, sea, low) < sample.FLOODPLAIN
+
+
+def _way_round(m, a, b):
+    """The lowest level at which water at node a reaches node b over the elements, weirs standing."""
+    z, t = -m.depth, m.tri
+    e = np.unique(np.sort(np.vstack([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]]), axis=1), axis=0)
+    tree = minimum_spanning_tree(coo_matrix((np.maximum(z[e[:, 0]], z[e[:, 1]]) + 100, e.T), (m.n_nodes,) * 2))
+    up, level = breadth_first_order(tree + tree.T, a, directed=False)[1], z[b]
+    while b != a:
+        b = up[b]
+        level = max(level, z[b])
+    return level
 
 
 def test_route_and_command_line(tmp_path, capsys):
@@ -63,7 +89,7 @@ def test_route_and_command_line(tmp_path, capsys):
     assert r["ok"] and Path(r["folder"]) == Path.home() / sample.FOLDER and [x["h0"] for x in r["nests"]] == [200, 50]
     assert all(len(x["outline"]) == 4 for x in r["nests"])
     assert main(["sample", str(tmp_path / "c")]) == 0
-    assert (tmp_path / "c" / sample.SHORELINE).exists() and "made-up" in capsys.readouterr().out
+    assert all((tmp_path / "c" / f).exists() for f in sample.FILES.values()) and "made-up" in capsys.readouterr().out
 
 
 def test_home_that_cannot_be_written(tmp_path, monkeypatch):

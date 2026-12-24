@@ -7,10 +7,13 @@
   switched off for it.
 - **Floodplain and kept shoreline.** Both nests mesh the land up to 5 m, some 400 to 1,500 m inland, and the shoreline is a constraint in both. It is given a second time as lines, because the land polygon has far sides that are no
   shoreline. 944 of its 946 points are kept.
-- **Real files.** The shoreline (GeoJSON), the waterline (GeoJSON) and the elevation model (GeoTIFF) are written to `OceanMeshStudio sample` in the home folder and
+- **A levee as on the Gulf coast** (Keith's request, 2026-12-23), as a weir: around low ground (0.8 m) between the harbor and the river. The crest (4.5 m) is below the floodplain contour (5 m), so that a
+  surge the mesh can hold can go over it. Its ends stop where the ground is 0.1 m above the crest. In the mesh, water gets round them only at 4.57 m; stopping at the
+  crest's own height it was 4.43 m. A test keeps this true.
+- **Real files.** The shoreline (GeoJSON), the waterline (GeoJSON), the levee (GeoJSON) and the elevation model (GeoTIFF) are written to `OceanMeshStudio sample` in the home folder and
   added as anyone's data is. A file the user has changed is never replaced: the next free folder is used.
-- **Small.** About 12,700 nodes, so every step takes a few seconds at most.
-- **Generation's two finishing touches are off for it**, so that the walkthrough, the last step, has something to fix (75 items, 3 left for a person to look at).
+- **Small.** About 13,300 nodes, so every step takes a few seconds at most.
+- **Generation's two finishing touches are off for it**, so that the walkthrough, the last step, has something to fix (89 items, 18 left for a person to look at).
 
 ## Autosave
 - **What is kept** is a project file plus arrays. The mesh and hand-edited lines go into `.npz` files: exact, and quick (5.3 million
