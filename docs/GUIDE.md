@@ -519,8 +519,8 @@ decoder. Now:
 * **A faster LZW decoder.** LZW is decoded with numpy: 35&ndash;45 MB/s on elevation data on the test machine,
   against 3&ndash;8 MB/s before (6 to 13 times). If the optional package **imagecodecs** is installed, its
   decoder (written in C) is used instead.
-* **Several cores.** Reads that touch many blocks are decoded in parallel worker processes, one fewer than the
-  processor cores (as many as set under *File, Processor cores*, at most 16; `OCEANMESHSTUDIO_WORKERS` sets another number for this, 1 turns it off).
+* **Several cores.** Reads that touch many blocks are decoded in parallel worker processes, one for each
+  processor core (as many as set under *File, Processor cores*, at most 16; `OCEANMESHSTUDIO_WORKERS` sets another number for this, 1 turns it off).
 * **Fast copy.** A large LZW-compressed or uncompressed file can be copied once into the cache
   (`~/.cache/oceanmeshstudio/fastcopy`, or `$OCEANMESHSTUDIO_CACHE`) as Deflate-compressed 512 &times; 512 tiles
   with overviews at 1/2 to 1/64. After that the layer reads from the copy (about 160 MB/s on the test machine,
@@ -921,6 +921,8 @@ same quality, angles and area wherever it lies, and a check of a part gives the 
 
 ### Using several processor cores
 
+[Parallel processing in OceanMeshStudio](PARALLEL.md) explains the method with pictures. This section has the settings and the measurements.
+
 Building the domain, the size functions and the mesh, joining nests, opening, checking and saving meshes, elevation onto the mesh,
 *Fix the obvious ones* and reading or writing large grids are shared among this computer's processor cores. **File, Processor cores…** sets how many; the *Generate mesh* step shows the number and links to the same dialog. It
 starts with all of them, and the choice is kept for later sessions. Use fewer to leave room for other programs.
@@ -1048,7 +1050,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/index.html
 tests/      python -m pytest -q   (534 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
-docs/       this guide, its pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
+docs/       this guide, PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```
 
