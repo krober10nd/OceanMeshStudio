@@ -13,10 +13,10 @@ if (!SHORE || !DEM) { console.error('Set ECGC_SHORE (GSHHS full resolution, leve
   const t0 = Date.now(), say = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(0) + ' s', ...a);
   const idle = () => page.waitForFunction(() => $("busy").style.display === "none", null, { timeout: 1200000 });
   const fit = (w, s, e, n) => page.evaluate(([w, s, e, n]) => { const a = llToMerc(w, s), b = llToMerc(e, n); fitTo([a[0], b[1], b[0], a[1]]); }, [w, s, e, n]);
-  const shot = async (n) => { const bad = await page.evaluate(() => Object.entries(S.meta.counts).filter(([k, v]) => v && S.meta.categories[k].severity === "error")); if (bad.length) throw new Error(`no picture ${n} of a mesh with errors: ` + bad); await page.evaluate(() => { $("toast").style.display = "none"; }); await page.waitForTimeout(1500); await page.screenshot({ path: D + n + '.png' }); say('shot', n, await page.$eval('#tbready', e => e.innerText)); };
+  const shot = async (n) => { const bad = await page.evaluate(() => Object.entries(S.meta.counts).filter(([k, v]) => v && S.meta.categories[k].severity === "error")); if (bad.length) throw new Error(`no picture ${n} of a mesh with errors: ` + bad); await page.evaluate(() => { strip(); $("toast").style.display = "none"; }); await page.waitForTimeout(1500); await page.screenshot({ path: D + n + '.png' }); say('shot', n, await page.$eval('#tbready', e => e.innerText)); };
   await page.addInitScript(() => { try { localStorage.setItem('look', 'glass'); } catch (e) {} });     // (without a graphics processor the viewer starts solid)
   await page.goto(process.env.VIEWER || 'http://127.0.0.1:8790/'); await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
-  await page.evaluate(() => { $("showbase").checked = false; $('pjecgc').click(); }); await page.waitForTimeout(2500);
+  await page.evaluate(() => { $("showbase").checked = false; $("labels").value = "off"; $("edgelen").checked = false; $('pjecgc').click(); }); await page.waitForTimeout(2500);
   await page.fill('#excoast', SHORE); await page.fill('#exdem', DEM);
   await page.evaluate(() => { $('exny').checked = true; $('exok').click(); }); await page.waitForTimeout(1500); await idle();
   await page.waitForFunction(() => S.nests.length === 2, null, { timeout: 300000 }); await idle();
@@ -30,23 +30,25 @@ if (!SHORE || !DEM) { console.error('Set ECGC_SHORE (GSHHS full resolution, leve
     await page.evaluate(() => { $("dt").value = "0.5"; $("applydt").click(); }); await page.waitForTimeout(1500); await idle();
     await page.evaluate(() => { openSection('i-walk'); setFill('quality'); $('chanfix').click(); }); await page.waitForTimeout(500); await idle(); say('with depths, time step and channels', await page.$eval('#tbready', e => e.innerText));
   };
-  const run = async (thr) => { await page.evaluate(async (t) => { openSection('i-walk'); await loadClusters(true); const o = $('walkautokeep'); if (![...o.options].some(x => +x.value === t)) o.add(new Option("up to " + 100 * t + "%", t)); o.value = String(t); $('walkbatchskip').checked = true; await walkBatch(); }, thr); await idle(); say('run', await page.$eval('#walkbatchinfo', e => e.innerText.slice(0, 300)), await page.$eval('#tbready', e => e.innerText)); };
+  const run = async (thr) => { await page.evaluate(async (t) => { openSection('i-walk'); await loadClusters(true); const o = $('walkautokeep'); if (![...o.options].some(x => +x.value === t)) o.add(new Option("up to " + 100 * t + "%", t)); o.value = String(t); $('walkbatchskip').checked = true; window.__t = performance.now(); window.__n = $('walkpos') ? $('walkpos').innerText : ''; await walkBatch(); window.__t = (performance.now() - window.__t) / 1000; }, thr); await idle(); say('run', await page.evaluate(() => window.__t.toFixed(1) + ' s for ' + window.__n), await page.$eval('#walkbatchinfo', e => e.innerText.slice(0, 300)), await page.$eval('#tbready', e => e.innerText)); };
   // the walkthrough, on a mesh just as the iterations leave it: one change under review, then the automatic run
   await make(false);
   await page.evaluate(() => { $('walkautokeep').value = '0'; }); await page.keyboard.press('n'); await page.waitForTimeout(1500);
   for (let i = 0; i < 30; i++) {                    // the first area where the change clears everything flagged, inside the domain
     const r = await page.evaluate(async (k) => { await goCluster(k); return await walkImprove(); }, i); if (r !== 'review') continue;
-    const card = await page.$eval('#walkcard', e => e.innerText.replace(/\s+/g, ' ')), m = card.match(/flagged elements (\d+) . (\d+)/); say(i, card.slice(60, 230));
-    if (m && +m[1] >= 6 && +m[2] === 0) { await page.waitForTimeout(1000); await shot('walk_review'); break; }
+    const card = await page.$eval('#walkcard', e => e.innerText.replace(/\s+/g, ' ')), m = card.match(/flagged elements (\d+) . (\d+)/), all = card.match(/elements (\d+) . \d+ Likely/); say(i, card.slice(60, 230));
+    if (m && +m[1] >= 6 && +m[2] === 0 && all && +all[1] < 160) {                          // moved clear of the quality box
+      await page.evaluate(() => { const b = $("island").getBoundingClientRect(), a = $("map").getBoundingClientRect(), q = toMerc(S.W / 2 - (b.right - a.left) / 2, S.H / 2); S.cx = q[0]; S.cy = q[1]; redraw(); }); await page.waitForTimeout(1000);
+      await shot('walk_review'); break; }
     await page.evaluate(() => walkUndoChange()); await idle();
   }
   await page.evaluate(() => S.walkPreview && walkKeep(true)); await run(0.3);
   await fit(-74.30, 40.56, -73.96, 40.74); await shot('walk_auto');
   // the finished mesh: as generation leaves it by itself, then what is left
   await make(true); await run(0.3);
-  if (await page.evaluate(() => !readiness().ok)) { await page.evaluate(async () => { $("target").value = "all"; await runEdit({ mode: "op", op: "regularize", params: { rounds: 60 } }, "Even out"); }); await idle(); await run(0.3); }
+  if (await page.evaluate(() => Object.values(S.meta.counts).reduce((a, b) => a + b, 0) > 10)) { await page.evaluate(async () => { $("target").value = "all"; await runEdit({ mode: "op", op: "regularize", params: { rounds: 60 } }, "Even out"); }); await idle(); await run(0.3); }
   // the finished mesh by its depths
-  await page.evaluate(async () => { await setFill('elevation'); $("alpha").value = 1; $("alpha").oninput(); $("showmarks").checked = false; S.walkTris = null; S.flash = null; redraw(); openSection('i-ops'); });
+  await page.evaluate(async () => { await setFill('elevation'); $("alpha").value = 1; $("alpha").oninput(); $("showmarks").checked = false; S.walkTris = null; S.flash = null; redraw(); for (const d of document.querySelectorAll('#pane2 > details.acc')) d.open = false; $('pane2').scrollTop = 0; });
   await fit(-77.9, 37.8, -70.8, 41.5); await shot('hero');
   if (errs.length) say('ERRORS', errs.join('\n').slice(0, 1500)); await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });

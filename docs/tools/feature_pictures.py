@@ -2,6 +2,8 @@
 
     python docs/tools/feature_pictures.py GSHHS_f_L1.shp etopo2.tif [ocean] [nests] [panel] [--also GSHHS_f_L6.shp]
 
+    python docs/tools/feature_pictures.py sample                 (the floodplain and the channels of the sample harbor: no data needed)
+
 The shoreline is GSHHS at full resolution (Wessel and Smith; levels 1 and 5 or 6, so that Antarctica is there), the depths are ETOPO2 (NOAA,
 public domain) or any elevation model of the whole globe.  Needs Pillow, node, Playwright and Chrome (PLAYWRIGHT and CHROME name
 them where they are not in the usual place).  Every panel is a mesh made by the tool, with nothing touched up, and drawn by its viewer.
@@ -168,8 +170,29 @@ def panel(land, dem):
     httpd.shutdown()
 
 
+def sample():
+    """The sample harbor as its tour builds it: the floodplain by elevation, and what its channels carry."""
+    s, size, sharp = State(None, None), [1500, 900], 1.6
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(s))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    box = [-60.075, 35.002, -59.925, 35.094]
+    views = [{"projection": "", "box": box, "field": "elevation", "range": [-15, 15], "alpha": 0.8, "grid": False}]
+    with tempfile.TemporaryDirectory() as tmp:
+        r = subprocess.run([os.environ.get("NODE", "node"), str(HERE / "feature_pictures.js"), f"http://127.0.0.1:{httpd.server_address[1]}/", tmp,
+                            json.dumps({"sample": True, "views": views, "size": size, "density": sharp})], check=True, capture_output=True, text=True).stdout
+        facts = json.loads(r.strip().splitlines()[-1])
+        print(facts)
+        Image.open(Path(tmp) / "0.png").convert("RGB").resize((2250, 1350), Image.LANCZOS).save(DOCS / "floodplain.png")
+        w = Image.open(Path(tmp) / "viewer.png").convert("RGB")
+        w.crop([round(facts["map"]["left"] * sharp), round(facts["map"]["top"] * sharp), w.width, round(facts["map"]["bottom"] * sharp)]).save(DOCS / "channels_checked.png")
+    httpd.shutdown()
+
+
 if __name__ == "__main__":
     args = sys.argv[1:]
+    if args == ["sample"]:
+        sample()
+        raise SystemExit
     more = args[args.index("--also") + 1:] if "--also" in args else []
     args = args[:args.index("--also")] if more else args
     L, Z = G.load_layer(args[0]), G.load_layer(args[1])

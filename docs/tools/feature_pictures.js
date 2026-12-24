@@ -17,6 +17,24 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
     await page.screenshot({ path: `${dir}/panel.png` }); await page.locator('#bestinfo').screenshot({ path: `${dir}/estimate.png` });
     await browser.close(); return;
   }
+  if (JSON.parse(spec).sample) {                     // the sample harbor, built by its own tour, with the obvious ones fixed
+    const until = (f, a) => page.waitForFunction(f, a, { timeout: 180000 });
+    await page.evaluate(() => { $("basemap").value = "none"; $("basemap").onchange(); }); await page.click('#startsample'); await until(() => S.tour);
+    for (const k of [2, 3, 4]) { await page.evaluate((k) => showTour(k), k); await page.click('#tourpress'); await until((k) => S.tour.k > k || !!$("tournext"), k); if (k === 4) await page.click('#tournext'); }
+    for (const f of ["S.meta.has_mesh", "S.meta.real_depth"]) { await page.click('#tourpress'); await until((f) => (0, eval)(f) && !!$("tournext"), f); if (/mesh/.test(f)) await page.click('#tournext'); }
+    await page.evaluate(() => TOUR_PRESS.walkbatch()); await until(() => S.tour.ran && !S.batch);
+    const bad = await page.evaluate(() => Object.entries(S.meta.counts).filter(([k, v]) => v && S.meta.categories[k].severity === "error")); if (bad.length) throw new Error('errors in the mesh: ' + JSON.stringify(bad));
+    const show = () => page.evaluate(() => { endTour(); $("tip").style.display = "none"; $("toast").style.display = "none"; $("showmarks").checked = false; S.flash = null; S.walkTris = null;
+      for (const L of S.layerGL.values()) L.visible = false;
+      for (const [n, c, w] of [["harbor_waterline", "#c4161c", 2], ["harbor_levee", "#c014c0", 4]]) { const L = [...S.layerGL.values()].find(l => l.info.name.startsWith(n)); L.visible = true; L.colour = c; L.width = w; }
+      renderLayerList(); redraw(); });
+    // the channels, with their list: the map and the panel beside it
+    await page.evaluate(() => { setStage(2); for (const d of document.querySelectorAll("#pane2 > details.acc")) d.open = false; openSection("i-flow"); }); await page.click('#flowrun'); await until(() => S.flow); await show();
+    await page.evaluate(async () => { const f = $("field"); f.value = "elevation"; await f.onchange(); for (const i of ["island", "marklegend"]) $(i).style.display = "none"; fitTo([...llToMerc(-60.047, 35.087), ...llToMerc(-59.937, 35.008)]); $("tip").style.display = "none"; $("toast").style.display = "none"; });
+    await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(4000); await page.screenshot({ path: `${dir}/viewer.png` });
+    console.log(await page.evaluate(() => JSON.stringify({ map: $("map").getBoundingClientRect(), pane: $("pane2").getBoundingClientRect(), nodes: S.meta.n_nodes, elements: S.meta.n_elems, counts: S.meta.counts })));
+    await page.evaluate(() => $("flowclear").click()); await show();
+  }
   await page.addStyleTag({ content: `#map { position:fixed !important; left:0 !important; top:0 !important; width:${size[0]}px !important; height:${size[1]}px !important; z-index:9999; }
     #map > *:not(canvas) { display:none !important; }` });
   await page.evaluate(() => { $("showbase").checked = false; $("showmarks").checked = false; $("labels").value = "off"; $("edgelen").checked = false; document.querySelector('#cmap').value = "viridis"; });
