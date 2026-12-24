@@ -72,6 +72,7 @@ class Autosave:
             return ""
         if r["nests"]:
             r["layers"] = [[i, L.info.get("path"), {k: (ui.get(str(i)) or {}).get(k) for k in ROLES}] for i, L in self.layers.items() if not getattr(L, "generated", None)]
+            r["views"] = st.get("views")
             r["stack"] = [st.get("dem_order"), st.get("dem_off")]
         return json.dumps(r, sort_keys=True, default=str)
 

@@ -35,6 +35,14 @@ from .rivers import flux_table, make_flow, node_shares, read_series, river_bound
 from .boundary import assign_boundary, boundary_path, delete_strings, fill_unlabelled, list_strings, make_bc
 from .meshops import bound_courant, extract, merge, remesh_patch
 
+
+
+def build_project(*a, **k):
+    """Build the mesh of a saved project without the viewer (see headless.build_project)."""
+    from .headless import build_project as build
+    return build(*a, **k)
+
+
 __version__ = "1.8.0"
 
 _BUILD = None
@@ -80,4 +88,4 @@ __all__ = ["Mesh", "BoundaryString", "read_mesh", "write_mesh", "find_issues", "
            "hill_climb", "improve", "apply_on_region", "Objective", "DEFAULT_SEQUENCE", "extract_patch", "reinsert",
            "select_elements", "load_layer", "interp_depth", "Domain", "Nest", "SizeOptions", "build_size", "generate",
            "make_bc", "flux_table", "make_flow", "node_shares", "read_series", "river_boundaries", "set_flow", "write_fort20", "assign_boundary", "boundary_path", "fill_unlabelled", "delete_strings", "list_strings", "bound_courant", "extract", "merge",
-           "remesh_patch", "build_info"]
+           "remesh_patch", "build_info", "build_project"]

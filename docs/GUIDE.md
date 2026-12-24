@@ -233,11 +233,39 @@ and .prj) or GeoJSON, in longitude/latitude (WGS84), and, once the domain is bui
 after clipping, filtering and smoothing, as lines to *name*_boundary. The outlines can be added again as outline
 layers, or used in other software.
 
+**Dropping files.** Drop files anywhere on the window: data is added, a mesh or a project is opened. Several data files can be dropped together, and a shapefile's parts
+make one layer. A browser does not tell a page where a dropped file is, so the viewer looks for it by name, size and date where you chose files last, and below Downloads, Desktop and Documents. What it finds is used where it is.
+Only a file it does not find is copied, to `OceanMeshStudio files` in your home folder, and a message says so. For a large elevation model on another disk *Add data&hellip;* is the better way: nothing is copied.
+
+**Recent files.** The projects and meshes you opened or saved last are listed in the start dialog and under *File*, for as long as they are where they were.
+
+**Saved views** (the star in the task bar): type a name to keep the place, zoom and map projection; click a name to come back to it. The same name again replaces the view. They are kept when you save the project.
+
+**The map as a picture.** *File &rsaquo; Save the map as a picture&hellip;* saves what the map shows, with its layers, markers, transect line and labels, as a PNG file: as large as on the screen or two to four times larger, drawn anew at that size, so lines
+and text stay sharp. A title, the colour bar, the scale bar and the basemap's credits can be put on it or left off. *Copy* puts it on the clipboard. The panels over the map are not in it. Basemap tiles are the ones on the screen, enlarged.
+
 **Measure** (in the task bar, or M) draws a line of points on the map, snapping to nodes (Alt places freely), and
 shows each segment's length and the total: great-circle distances for geographic meshes, as the mesh statistics
 measure edges. Zoomed in, **each edge shows its length** along it; the **Lengths** button in the task bar (or E)
 turns them on and off, and they fade in as you zoom in, faint where they first appear and clear once the edges are
 long on screen. The hover read-out gives an element's three edge lengths and its equal-area size.
+
+**Transect** (in the task bar, or **T**) shows what lies along a line. Click its points and double-click to end it; a plot opens along the bottom of the map.
+
+![A transect across the inlet of the sample harbor: ground, beach and dredged channel](transect.png)
+
+- **Top:** the elevation model (brown) and the mesh (blue, a dot at every element edge the line crosses, straight between them: what a model on this mesh sees). Red is
+  water the mesh leaves out, because it is shallower there than the elevation model.
+- **A weir or levee** the line crosses stands in the plot (pink) from the ground to its crest, since the mesh has no elements there. Set the water level to a surge height to see whether it goes over.
+- **Bottom:** the size of each element crossed, and the size function when one is built.
+- **Flow area:** what lies below the water level (0 m unless you type another) for the mesh and the elevation model, over the part both cover, with the difference; and the deepest point of each. Look at both numbers and at the shape:
+  a mesh can keep the area of a channel and still lose its depth. The model's water where there is no mesh is given apart.
+- **Pointing at the plot** gives the values there and marks the place on the map; A and B are the ends of the line. **New line** draws another, Esc closes it. The plot follows every edit of the mesh.
+- Without depths the mesh is drawn with those its nodes would take from the elevation models, so a design can be judged before *Interpolate*. Before there is a mesh it shows the elevation model alone.
+- **Save table&hellip;** writes a comma-separated file: distance, longitude, latitude, elevation model, mesh, element, sizes, and the crest of a weir where one is crossed. The line is read at up to 4,000 places, no closer than
+  the cells of the elevation model; draw a shorter one to see a small feature.
+
+On the command line: `oceanmeshstudio transect fort.14 section.csv --line "-60.02,35.012 -59.98,35.012" --dem dem.tif`. In Python: `oceanmeshstudio.transect.transect(mesh, line, [dem])`.
 
 **Inspect** (the magnifier in the task bar, or **X**) reads the values of the colouring under the cursor. For
 quantities held at the nodes (topobathymetry, depth, any nodal attribute) it gives the value at the cursor
@@ -636,6 +664,8 @@ in about 12 s on 2 cores: 241 changes were kept, 6 areas had nothing to gain and
 
 ```
 oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918 [--crs "utm 18N"]
+oceanmeshstudio build    project.om2c [out.14] [--set harbor.h0=30] [--scale 0.5] [--estimate]
+oceanmeshstudio transect fort.14 section.csv --line "x,y x,y" [--dem dem.tif] [--level 0]
 oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
 oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
 oceanmeshstudio fix      fort.14 out.14 --keep 30          # Fix the obvious ones: keep changes at most 30% likely to need review
@@ -655,6 +685,29 @@ oceanmeshstudio list
 oceanmeshstudio cores                     # time a small job with 1, 2, 4, ... processor cores
 oceanmeshstudio --cores 8 improve fort.14 out.14      # so many cores, for any command
 ```
+
+### Building a project without the viewer
+
+`oceanmeshstudio build harbor.om2c` makes the mesh a saved project describes: domain, sizes, constraint sets, mesh, then depths from its elevation models and
+ocean, land and island boundaries. For resolution studies, long runs overnight, and builds that anyone can repeat.
+
+```
+oceanmeshstudio build harbor.om2c                              # writes the mesh beside the project; an earlier one is never replaced
+oceanmeshstudio build harbor.om2c fine.14 --set harbor.h0=30   # one nest finer, for this run only
+oceanmeshstudio build harbor.om2c half.14 --scale 0.5          # every element size halved
+oceanmeshstudio build harbor.om2c --scale 0.5 --estimate       # only: about how many nodes?
+```
+
+* **It is the viewer's mesh.** The same nodes and elements as *Generate mesh* gives with the same settings, on any number of processor cores.
+* **`--set nest.key=value`** changes a setting without touching the project, as often as you like. The nest is its name, its number or `all`. Keys are the names on the page: `h0`, `max_el`, `max_el_ns`, `g`, `dis`, `fs`, `wl`,
+  `slp`, `ch`, `dt`, `cr_max`, `bounds`, `narrow`, `min_area`, `enabled` and so on; giving `fs`, `wl`, `slp`, `ch` or `dis` a value switches that function on, 0 switches it off. For the generation: `itmax`,
+  `quality`, `clean` and `even`. A wrong name is answered with the right ones.
+* **What is wrong is said first:** a data file that is not found, a setting that does not exist, an output that is there already (`--overwrite` replaces it).
+* **Left out:** `--no-depths`, `--no-boundaries`. Nodal attributes, river discharge and hand edits of a mesh are not made again.
+* **Constraint sets edited by hand** are used as they are, unless sizes are changed: then they are made again without the edits, and it says so.
+* **A project saved before this version** has to be opened and saved once. The command ends with code 1 when no mesh was written.
+
+In Python: `build_project("harbor.om2c", "fine.14", {"harbor.h0": 30})` gives the path, the number of nodes, the mean quality, the issues and the mesh.
 
 ## 4. Python, and how generation works
 

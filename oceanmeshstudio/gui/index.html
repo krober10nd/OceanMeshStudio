@@ -45,13 +45,13 @@ const LOOK = (() => {
           --top:42px; --left:262px; --right:336px; --status:22px; }
   /* glass: the boxes that float over the map, and the dialogs. Its text is darker, to be read over anything (4.5 to 1 over black). Never on #top or any
      other parent of .menu or .modal: a filter there makes it their frame of reference, and #top would cut the menu off. */
-  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, .menu, .mbox) {
+  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, .menu, .mbox) {
     --muted:#55544f; --faint:#55544f; --err:#a1251b; --warn:#7a5000; --ok:#176b30; --line:var(--glassline); --hair:var(--glassline);
     background:var(--glass); -webkit-backdrop-filter:blur(18px) saturate(1.6); backdrop-filter:blur(18px) saturate(1.6);
     border:1px solid var(--glassedge); border-radius:var(--r3); box-shadow:var(--rim), var(--lift); }
   :is(#marklegend, #legend, #efxlegend, #tip) { border-radius:var(--r2); }
   html[data-look="solid"] { --glass:#fcfcfd; --glassedge:var(--edge); --rim:0 0 0 0 transparent; }
-  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, .menu, .mbox) {
+  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, .menu, .mbox) {
     -webkit-backdrop-filter:none; backdrop-filter:none; }
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { :root { --glass:#fcfcfd; --glassedge:var(--edge); } }
   @media (prefers-contrast: more), (forced-colors: active) { :root { --line:#8a8a90; --hair:#a0a0a6; --edge:#55555a; --glassedge:#33333a; --glassline:#8a8a90; --muted:#444448; --faint:#444448; } }
@@ -111,6 +111,18 @@ const LOOK = (() => {
   /* side panels */
   #left { position:absolute; left:0; top:var(--top); bottom:var(--status); width:var(--left); overflow-y:auto; border-right:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
   #right { position:absolute; right:0; top:var(--top); bottom:var(--status); width:var(--right); overflow-y:auto; border-left:1px solid var(--line); background:var(--panel); padding:0 0 30px; }
+  /* files held over the window; recent files; saved views */
+  #dropbox { position:fixed; inset:0; z-index:70; background:rgba(31,95,139,.28); display:none; align-items:center; justify-content:center; pointer-events:none; }
+  #dropbox div { background:var(--field); border:2px dashed var(--accent); border-radius:var(--r3); padding:16px 26px; font-size:15px; font-weight:bold; }
+  #empty .recent { margin-top:6px; padding-top:8px; border-top:1px solid var(--line); text-align:left; } #empty .recent a { display:block; max-width:330px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:2px 0; }
+  .menu .rec { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:340px; } .menu .rec .small { margin-left:6px; }
+  .menu .vrow { display:flex; align-items:center; } .menu .vrow button:first-child { flex:1; } .menu .vrow .vx { width:auto; color:var(--muted); }
+  @media (max-width: 1700px) { #top { gap:8px; } #tbkeys .keep { display:none; } }      /* room for File and Add data */
+  @media (max-width: 1580px) { #top { gap:4px; padding:0 6px; } #top .tb { gap:2px; } #top .tb button { padding-left:6px; padding-right:6px; } #top .tab { padding:6px 8px; } #top .sep { margin:0 1px; } }
+  /* the transect: plot along the bottom of the map */
+  #secpan { position:absolute; left:12px; right:12px; bottom:10px; height:min(300px, 46%); display:none; z-index:6; padding:6px 10px 8px; }
+  #secpan .sh { display:flex; align-items:center; gap:10px; height:26px; white-space:nowrap; overflow:hidden; } #secpan .sh b { font-size:13px; } #secpan .sh .grow { flex:1; } #secsum { height:17px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--muted); font-size:12px; } body:has(#secpan[style*="block"]) #toast { bottom:calc(min(300px, 46%) + 18px); }
+  #secpan .sh input { width:56px; } #secpan .loss { color:var(--err); font-weight:bold; } #secpan canvas { position:absolute; left:10px; top:54px; width:calc(100% - 20px); height:calc(100% - 62px); cursor:crosshair; background:var(--field); border-radius:var(--r1); }      /* a chart keeps an opaque ground */
   /* the tour of the sample: a card on the map, and a ring round the control the step is about */
   #tour { position:absolute; right:12px; bottom:92px; width:322px; max-width:calc(100% - 24px); padding:11px 14px 12px; display:none; z-index:6; font-size:13px; line-height:1.45; }
   #tour .th { display:flex; align-items:center; gap:8px; } #tour .th b { flex:1; font-size:14px; } #tour .th span { color:var(--muted); font-size:11px; }
@@ -367,9 +379,9 @@ const LOOK = (() => {
   .menu.open { pointer-events:auto; opacity:1; scale:1; transition:opacity .14s, scale var(--t-menu) var(--spring), display .14s allow-discrete; }
   @starting-style { .menu.open { opacity:0; scale:var(--small); } }
   /* boxes and messages over the map rise into place (not scaled: some are centred with a transform) */
-  :is(#info, #demwin, #shapecard, #tour, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
-  :is(#info, #demwin, #shapecard, #tour, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
-  @starting-style { :is(#info, #demwin, #shapecard, #tour, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
+  :is(#info, #demwin, #shapecard, #tour, #secpan, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
+  :is(#info, #demwin, #shapecard, #tour, #secpan, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
+  @starting-style { :is(#info, #demwin, #shapecard, #tour, #secpan, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
   #busy, #drawhint { --rise:0px; }                       /* these come and go often: they only fade */
   /* presses: a button gives under the pointer. While it is small an unseen border keeps its edges, or a release there would miss it and the click be lost.
      Buttons that touch others, in lists and small ones darken instead */
@@ -402,7 +414,9 @@ const LOOK = (() => {
     <span class="sep"></span>
     <button id="tbfit" title="Zoom to fit the whole mesh (F)">&#10530;<span class="lbl"> Fit</span></button>
  <button id="tbinspect" title="Inspect: the value of the colouring under the cursor (X); click to pin it">&#128269;<span class="lbl"> Inspect</span></button>
+    <span class="menuwrap"><button id="tbviews" title="Saved views: name this place and come back to it">&#9733;<span class="lbl"> Views</span></button><div class="menu" id="viewmenu"></div></span>
     <button id="tbmeasure" title="Measure distances: click points on the map, snapping to nodes (M); Esc clears">&#128207;<span class="lbl"> Measure</span></button>
+    <button id="tbsection" title="Transect: draw a line to see the elevation model against the mesh along it, the element sizes, and how much of the flow area the mesh keeps (T)">&#9968;&#65038;<span class="lbl"> Transect</span></button>
     <span class="sep"></span>
     <button id="tblen" title="Edge lengths along the edges when zoomed in (E)">&#128208;<span class="lbl"> Lengths</span></button>
     <span class="seg" title="What the mesh is shaded by"><span class="segl">Fill</span><button id="fillq" title="Shade by element quality">Quality</button><button id="fills" title="Shade by element size (equivalent edge length, logarithmic colours); edge length labels take the same colours">Size</button><button id="fillz" title="Shade by elevation: blue water below the vertical datum (0 m), green and brown land above it; from the mesh's depths, or the elevation models where the mesh has none" style="display:none">Topobathy</button><button id="fillr" title="Shade by mesh size divided by the size function (blue finer, white as intended, red coarser); needs a size function" style="display:none">vs size</button><button id="fill0" title="No shading: element edges only">Off</button></span>
@@ -416,12 +430,14 @@ const LOOK = (() => {
         <button id="pjmesh">Open mesh&hellip; <span class="kbd">.14 .grd .2dm</span></button>
         <div class="msep"></div>
         <button id="pjopen">Open project&hellip; <span class="kbd">Ctrl+O</span></button>
+        <div id="pjrecent"></div>
         <button id="pjsave">Save project <span class="kbd">Ctrl+Alt+S</span></button>
         <button id="pjsaveas">Save project as&hellip;</button>
         <button id="pjrecover" title="Copies of unsaved work from viewers that ended without saving it">Restore unsaved work&hellip;</button>
         <div class="row small" style="padding:2px 8px;margin:0;gap:4px" title="A copy of unsaved work in the cache folder, for when the program ends unexpectedly. It is no replacement for saving"><label for="autoevery">Autosave</label>
           <select id="autoevery"><option value="1">every minute</option><option value="3" selected>every 3 minutes</option><option value="5">every 5 minutes</option><option value="10">every 10 minutes</option><option value="0">off</option></select><span id="autoat"></span></div>
         <div class="msep"></div>
+        <button id="pjpicture" title="The map as it is drawn now, as a PNG picture up to four times as large as on the screen">Save the map as a picture&hellip;</button>
         <button id="pjdomains">Save domains (nest outlines, meshing boundary)&hellip;</button>
         <div class="msep"></div>
         <button id="pjcores" title="How many of this computer's processor cores the work uses">Processor cores&hellip;</button>
@@ -533,7 +549,10 @@ const LOOK = (() => {
   <div id="empty"><b>No mesh yet.</b>
     <div class="ways"><button id="startdata" class="primary">Add data&hellip;</button><div class="small">Shorelines, domain outlines and elevation models, to build a mesh.</div>
       <button id="startmesh">Open mesh&hellip;</button><div class="small">Check and improve a mesh you have.</div>
-      <button id="startsample">Try the sample harbor</button><div class="small">A small made-up harbor and a short tour. Nothing to download.</div></div></div>
+      <button id="startsample">Try the sample harbor</button><div class="small">A small made-up harbor and a short tour. Nothing to download.</div></div>
+    <div class="recent" id="startrecent" style="display:none"></div></div>
+  <div id="dropbox"><div>Drop to add data, or to open a mesh or a project</div></div>
+  <div id="secpan" role="region" aria-label="Transect"><div class="sh"><b>Transect</b><span class="grow"></span><label title="The flow area is what lies below this level, metres">water level <input type="number" id="seclevel" value="0" step="0.5"> m</label><button id="secagain" title="Draw another line (T)">New line</button><button id="secsave">Save table&hellip;</button><button class="ic" id="secclose" title="Close (Esc)" aria-label="Close the transect">&#10005;</button></div><div id="secsum"></div><canvas id="seccv"></canvas></div>
   <div id="tour" role="region" aria-label="Tour of the sample harbor" aria-live="polite"></div>
   <div id="attrib"></div>
 </div>
@@ -868,6 +887,16 @@ const LOOK = (() => {
   <div class="small" id="exnyn" style="display:none;margin-left:20px">Example 3 meshes the inset with the PostSandyNCEI 1/9 arc-second elevation model and shoreline, which are not included;
     with SRTM15+ (about 450 m cells) and GSHHS it will mesh, but the 30 m detail is not in the data.</div>
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="excancel">Cancel</button><button id="exok" class="primary">Set up the region</button></div>
+</div></div>
+<div id="picdlg" class="modal"><div class="mbox" style="width:460px">
+  <div class="mh"><b>Save the map as a picture</b><button class="ic" id="picclose">&#10005;</button></div>
+  <label>Title (optional)<input type="text" id="pictitle" style="width:100%" autocomplete="off"></label>
+  <div class="row" style="margin-top:8px">Size <select id="picscale"><option value="1">as on the screen</option><option value="2" selected>2 times</option><option value="3">3 times</option><option value="4">4 times</option></select> <span class="small" id="picsize"></span></div>
+  <label class="row"><input type="checkbox" id="picbar" checked> colour bar</label>
+  <label class="row"><input type="checkbox" id="picscalebar" checked> scale bar</label>
+  <label class="row"><input type="checkbox" id="piccredit" checked> the basemap's credits (its makers ask for them)</label>
+  <div class="small" id="picnote"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:8px"><button id="piccancel">Cancel</button><button id="piccopy" title="Put the picture on the clipboard">Copy</button><button id="picok" class="primary">Save picture</button></div>
 </div></div>
 <div id="recdlg" class="modal"><div class="mbox" style="width:560px">
   <div class="mh"><b>Unsaved work was found</b><button class="ic" id="recclose">&#10005;</button></div>
@@ -2456,7 +2485,7 @@ function drawGraticule() {
   if ($("gratstep")) $("gratstep").textContent = `every ${fmtDeg(step, step, "", "")}${thin}`;
   const latY = (lat) => (1 - Math.log(Math.tan(Math.PI / 4 + lat * DEG / 2)) / Math.PI) / 2;
   const at = ov.canvas.getBoundingClientRect();
-  for (const k of ["legend", "island", "marklegend"]) { const q = $(k); if (!q || !q.offsetParent) continue; const b = q.getBoundingClientRect(); if (b.width) gratBoxes.push([b.left - at.left, b.top - at.top, b.right - at.left, b.bottom - at.top]); }
+  for (const k of S.picturing ? [] : ["legend", "island", "marklegend"]) { const q = $(k); if (!q || !q.offsetParent) continue; const b = q.getBoundingClientRect(); if (b.width) gratBoxes.push([b.left - at.left, b.top - at.top, b.right - at.left, b.bottom - at.top]); }
   gratBoxes.push([8, S.H - 44, 140, S.H - 22]);                    // the scale bar
   ov.save();
   ov.lineWidth = 0.8;
@@ -2592,9 +2621,9 @@ function drawOverlay() {
   drawPointLayers();
   drawWalk();
   drawWeirs(); drawHf();
-  drawMeasure(path);
+  drawSection(path); drawMeasure(path);
   // scale bar
-  if (S.meta && S.meta.georeferenced) {
+  if (S.meta && S.meta.georeferenced && !S.noScaleBar) {
     const lat = mercToLonLat(S.cx, S.cy)[1], mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / scale();
     const target = 120 * mpp, pow = Math.pow(10, Math.floor(Math.log10(target))), nice = [1, 2, 5, 10].map(v => v * pow).filter(v => v <= target).pop() || pow;
     const w = nice / mpp; ov.fillStyle = "rgba(255,255,255,.8)"; ov.fillRect(8, S.H - 44, w + 8, 22);
@@ -2770,25 +2799,128 @@ function drawMeasure(path) {
 }
 function measureHint() {
   const M = S.measure, h = $("drawhint"); if (!M) { if (!S.drawing && !S.bcPick) h.style.display = "none"; return; }
+  if (M.section) { h.innerHTML = `<b>Transect</b> &middot; ${M.pts.length ? "click the next point, or double-click to end the line there" : "click where the line starts"} &middot; Backspace removes the last &middot; Esc stops`; h.style.display = "block"; return; }
   let total = 0; for (let i = 1; i < M.pts.length; i++) total += distMerc(M.pts[i - 1].merc, M.pts[i].merc);
   h.innerHTML = `<b>Measuring</b> &middot; ${M.pts.length ? (M.pts.length > 1 ? `${fmtLen(total)} over ${M.pts.length - 1} segment${M.pts.length > 2 ? "s" : ""}` : "click the next point") : "click the first point"}` +
     ` &middot; points snap to nodes nearby (hold Alt to place freely) &middot; ${M.done ? "click to start again" : "double-click or Enter ends"} &middot; Backspace removes the last &middot; Esc stops`;
   h.style.display = "block";
 }
-function setMeasure(on) {
-  if (on) { setMode(null); stopBcPick(); stopBcDelete(); S.drawing = null; setDrawButtons(); S.measure = { pts: [], hover: null, done: false }; mapEl.style.cursor = "crosshair"; }
+function setMeasure(on, section) {      // section: the line is for a transect
+  if (on) { setMode(null); stopBcPick(); stopBcDelete(); S.drawing = null; setDrawButtons(); S.measure = { pts: [], hover: null, done: false, section: !!section }; mapEl.style.cursor = "crosshair"; }
   else { S.measure = null; mapEl.style.cursor = "default"; }
-  $("tbmeasure").classList.toggle("on", !!S.measure); measureHint(); redrawOverlay();
+  $("tbmeasure").classList.toggle("on", !!S.measure && !S.measure.section); $("tbsection").classList.toggle("on", !!S.measure && S.measure.section); measureHint(); redrawOverlay();
 }
 async function measureClick(m, e) {
   const M = S.measure; if (M.done) { M.pts = []; M.done = false; }
   let pt = { merc: m, node: null };
-  if (!e.altKey && S.meta.has_mesh) {
+  if (!e.altKey && S.meta.has_mesh && !M.section) {
     try { const r = await post("/api/node_at", { x: m[0], y: m[1], r: 9 / scale(m) }); if (r.ok) pt = { merc: r.merc, node: r.id }; } catch (err) { }
   }
   M.pts.push(pt); measureHint(); redrawOverlay();
 }
-$("tbmeasure").onclick = () => setMeasure(!S.measure);
+function measureEnd() {
+  const M = S.measure; if (!M) return;
+  if (M.section) { if (M.pts.length < 2) return; const line = M.pts.map(p => p.merc); setMeasure(false); openSectionPlot(line); return; }
+  M.done = true; M.hover = null; measureHint(); redraw();
+}
+$("tbmeasure").onclick = () => setMeasure(!S.measure || S.measure.section);
+
+// ---------------------------------------------------------------- transect: the elevation model against the mesh along a line
+S.sec = null;                // {line: map points, r: the server's answer, hover: distance}
+const SEC = { model: "#8a5a2b", mesh: "#1f5f8b", fx: "#c2570c", lost: "rgba(179,38,30,.20)", water: "rgba(120,170,215,.25)" };
+function startSection() { if (!S.meta.has_mesh && !demLayers().length) { toast("Add an elevation model or open a mesh first: a transect shows what lies along a line.", "err"); return; } closeSectionPlot(); setMeasure(true, true); }
+$("tbsection").onclick = () => S.measure && S.measure.section ? setMeasure(false) : startSection();
+function openSectionPlot(line) { S.sec = { line, r: null, hover: null }; $("secpan").style.display = "block"; loadSection(); }
+function closeSectionPlot() { S.sec = null; $("secpan").style.display = "none"; redrawOverlay(); }
+async function loadSection() {
+  const C = S.sec; if (!C) return; C.asked = S.meta.version;
+  let r; try { r = await post("/api/transect", { line: C.line, level: +$("seclevel").value || 0 }); } catch (e) { r = { ok: false, message: String(e) }; }
+  if (S.sec !== C) return;
+  if (!r.ok) { closeSectionPlot(); toast(r.message, "err"); return; }
+  C.r = r; sectionSummary(); drawSectionPlot(); redrawOverlay();
+}
+const fmtArea = (a) => a >= 1e6 ? `${(a / 1e6).toPrecision(3)} km\u00b2` : `${Math.round(+a.toPrecision(3)).toLocaleString()} m\u00b2`;
+function sectionSummary() {
+  const r = S.sec.r, c = r.change, el = r.element.length, low = (v) => Math.min(...v.filter(q => q !== null));
+  const both = r.s.map((q, i) => secMeshAt(r, q) >= 0 ? r.model[i] : null), dm = low([...r.z0, ...r.z1]), dd = low(both);      // the deepest places, where the mesh is
+  $("secsum").title = "Flow area: what lies below the water level, over the part where both the mesh and the elevation model have values"; $("secsum").innerHTML = `${fmtLen(r.length)}` + (el ? ` &middot; ${el.toLocaleString()} elements, ${fmtLen(Math.min(...r.h))} to ${fmtLen(Math.max(...r.h))}` : S.meta.has_mesh ? " &middot; the line does not cross the mesh" : "")
+    + (c !== null && el ? ` &middot; flow area: mesh ${fmtArea(r.area_mesh)}, elevation model ${fmtArea(r.area_model)} <span class="${c < -5 ? "loss" : ""}">(${c >= 0 ? "+" : "\u2212"}${Math.abs(c).toFixed(1)}%)</span>` : "")
+    + (el && isFinite(dm) && isFinite(dd) ? ` &middot; deepest: mesh ${dm.toFixed(1)} m, elevation model ${dd.toFixed(1)} m` : "")
+    + (r.area_outside > 0.005 * (r.area_model + r.area_outside) && el ? ` &middot; ${fmtArea(r.area_outside)} of the model's water lies outside the mesh` : "") + (el && r.source && r.source !== "the mesh's depths" ? ` &middot; the mesh has no depths yet: taken from ${r.source}` : "");
+}
+function secScale() {        // where things are on the canvas
+  const cv = $("seccv"), W = cv.clientWidth, H = cv.clientHeight, r = S.sec.r, L = 46, R = 12, T = 22, B = 18, gap = 10, hs = r.element.length || r.size ? Math.max(34, 0.26 * H) : 0;
+  const z = [...r.model, ...r.z0, ...r.z1].filter(v => v !== null), lo = z.length ? Math.min(...z) : -1, hi = z.length ? Math.max(...z) : 1;
+  const top = Math.max(Math.min(hi, r.level + Math.max(1.5, r.level - lo)), ...r.weirs.map(w => w[2] === null ? -1e9 : w[2])), span = Math.max(top - lo, 0.5), z1 = Math.max(top, r.level) + 0.06 * span, z0 = lo - 0.08 * span;       // high ground is cut off: the water is what matters
+  const zb = H - B - (hs ? hs + gap : 0), sizes = [...r.h, ...(r.size || [])].filter(v => v > 0), h1 = sizes.length ? 1.12 * Math.max(...sizes) : 1;
+  return { W, H, L, R, T, B, zb, hs, z0, z1, h1, x: (s) => L + s / r.length * (W - L - R), y: (v) => T + (z1 - v) / (z1 - z0) * (zb - T), yh: (v) => H - B - v / h1 * hs, s: (px) => Math.max(0, Math.min(r.length, (px - L) / (W - L - R) * r.length)) };
+}
+const niceStep = (span, n) => { const q = span / n, p = Math.pow(10, Math.floor(Math.log10(q))); return p * [1, 2, 5, 10].find(k => k * p >= q); };
+function secMeshAt(r, s) { let a = 0, b = r.s0.length - 1; while (a < b) { const m = (a + b + 1) >> 1; if (r.s0[m] <= s) a = m; else b = m - 1; } return r.s0.length && s >= r.s0[a] && s <= r.s1[a] ? a : -1; }
+function secModelAt(r, s, v = r.model) { let a = 0, b = r.s.length - 1; while (b - a > 1) { const m = (a + b) >> 1; if (r.s[m] <= s) a = m; else b = m; } const f = (s - r.s[a]) / Math.max(r.s[b] - r.s[a], 1e-9); return v[a] === null || v[b] === null ? null : v[a] + f * (v[b] - v[a]); }
+function drawSectionPlot() {
+  const C = S.sec; if (!C || !C.r) return;
+  const cv = $("seccv"), dpr = window.devicePixelRatio || 1, r = C.r; cv.width = cv.clientWidth * dpr; cv.height = cv.clientHeight * dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); const k = secScale(), { x, y, yh } = k, wet = Math.min(k.zb, y(r.level));
+  g.clearRect(0, 0, k.W, k.H); g.font = "11px Arial"; g.textBaseline = "middle"; g.lineJoin = "round";
+  // grid and axes
+  const line = (x0, y0, x1, y1, c, w = 1, d = []) => { g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.strokeStyle = c; g.lineWidth = w; g.setLineDash(d); g.stroke(); g.setLineDash([]); };
+  const zs = niceStep(k.z1 - k.z0, Math.max(2, (k.zb - k.T) / 34)); g.textAlign = "right"; g.fillStyle = "#6b6a65";
+  for (let v = Math.ceil(k.z0 / zs) * zs; v <= k.z1; v += zs) { line(k.L, y(v), k.W - k.R, y(v), "#eceae4"); g.fillText(+v.toPrecision(4) + (Math.abs(v) < 1e-9 ? " m" : ""), k.L - 6, y(v)); }
+  g.save(); g.beginPath(); g.rect(k.L, k.T, k.W - k.L - k.R, k.zb - k.T); g.clip();
+  // water over the mesh, and what the mesh leaves out of the model's channel
+  for (let i = 0; i < r.s0.length; i++) { if (r.z0[i] === null || r.z1[i] === null) continue; g.beginPath(); g.moveTo(x(r.s0[i]), Math.max(wet, y(r.z0[i]))); g.lineTo(x(r.s1[i]), Math.max(wet, y(r.z1[i]))); g.lineTo(x(r.s1[i]), wet); g.lineTo(x(r.s0[i]), wet); g.closePath(); g.fillStyle = SEC.water; g.fill(); }
+  g.fillStyle = SEC.lost;
+  for (let i = 1; i < r.s.length; i++) { const a = r.model[i - 1], b = r.model[i], m = secMeshAt(r, (r.s[i] + r.s[i - 1]) / 2); if (a === null || b === null || m < 0 || r.z0[m] === null) continue;
+    const zm = (s) => r.z0[m] + (s - r.s0[m]) / Math.max(r.s1[m] - r.s0[m], 1e-9) * (r.z1[m] - r.z0[m]), za = Math.min(zm(r.s[i - 1]), r.level), zb = Math.min(zm(r.s[i]), r.level);
+    if (a < za || b < zb) { g.beginPath(); g.moveTo(x(r.s[i - 1]), y(za)); g.lineTo(x(r.s[i]), y(zb)); g.lineTo(x(r.s[i]), y(Math.min(b, zb))); g.lineTo(x(r.s[i - 1]), y(Math.min(a, za))); g.closePath(); g.fill(); } }
+  line(k.L, y(r.level), k.W - k.R, y(r.level), "#4a8fc4", 1, [5, 4]);
+  const poly = (ss, zz, c, w, d = []) => { g.beginPath(); let on = false; for (let i = 0; i < ss.length; i++) { if (zz[i] === null) { on = false; continue; } on ? g.lineTo(x(ss[i]), y(zz[i])) : g.moveTo(x(ss[i]), y(zz[i])); on = true; } g.strokeStyle = c; g.lineWidth = w; g.setLineDash(d); g.stroke(); g.setLineDash([]); };
+  poly(r.s, r.model, SEC.model, 1.6);
+  g.beginPath(); for (let i = 0; i < r.s0.length; i++) { if (r.z0[i] === null || r.z1[i] === null) continue; if (i && r.s0[i] - r.s1[i - 1] < 1e-2 && r.z1[i - 1] !== null) g.lineTo(x(r.s0[i]), y(r.z0[i])); else g.moveTo(x(r.s0[i]), y(r.z0[i])); g.lineTo(x(r.s1[i]), y(r.z1[i])); }
+  g.strokeStyle = SEC.mesh; g.lineWidth = 2; g.stroke();
+  if (r.s0.length && (k.W - k.L) / r.s0.length > 7) { g.fillStyle = SEC.mesh; for (let i = 0; i < r.s0.length; i++) for (const [q, v] of [[r.s0[i], r.z0[i]], [r.s1[i], r.z1[i]]]) if (v !== null) { g.beginPath(); g.arc(x(q), y(v), 2.2, 0, 7); g.fill(); } }
+  for (const [a, b, c] of r.weirs) { if (c === null) continue; const w = Math.max(3, x(b) - x(a)), m = (x(a) + x(b)) / 2, foot = Math.min(...[a - 1, b + 1].map(q => { const e = secMeshAt(r, q), t = e >= 0 && r.z0[e] !== null ? r.z0[e] : secModelAt(r, q); return t === null ? k.z0 : t; }));
+    g.fillStyle = BC_COLOURS.weir; g.fillRect(m - w / 2, y(c), w, y(foot) - y(c)); }      // a weir stands from the ground to its crest
+  g.restore();
+  // legend
+  g.textAlign = "left"; let lx = k.L; const key = (t, c, d = []) => { g.fillStyle = "rgba(255,255,255,.85)"; const w = g.measureText(t).width; g.fillRect(lx - 3, 3, w + 32, 15); line(lx, 11, lx + 18, 11, c, 2, d); g.fillStyle = "#1d1d1b"; g.fillText(t, lx + 23, 11); lx += w + 38; };
+  if (r.models.length) key("elevation model" + (r.models.length > 1 ? "s" : ""), SEC.model); if (r.s0.length) key("mesh", SEC.mesh); if (r.models.length && r.s0.length) { g.fillStyle = SEC.lost; g.fillRect(lx, 5, 18, 11); g.fillStyle = "#1d1d1b"; g.fillText("left out by the mesh", lx + 23, 11); lx += g.measureText("left out by the mesh").width + 38; }
+  if (r.size) key("size function", SEC.fx, [4, 3]); if (r.weirs.length) key("weir", BC_COLOURS.weir);
+  // sizes
+  if (k.hs) {
+    const b = k.H - k.B, st = niceStep(k.h1, 2); g.textAlign = "right"; g.fillStyle = "#6b6a65"; for (let v = 0; v <= k.h1; v += st) { line(k.L, yh(v), k.W - k.R, yh(v), "#eceae4"); g.fillText(v >= 1000 ? +(v / 1000).toPrecision(3) + " km" : Math.round(v) + " m", k.L - 6, yh(v)); }
+    g.beginPath(); for (let i = 0; i < r.s0.length; i++) { i && r.s0[i] - r.s1[i - 1] < 1e-2 ? g.lineTo(x(r.s0[i]), yh(r.h[i])) : g.moveTo(x(r.s0[i]), yh(r.h[i])); g.lineTo(x(r.s1[i]), yh(r.h[i])); } g.strokeStyle = SEC.mesh; g.lineWidth = 1.6; g.stroke();
+    if (r.size) { g.beginPath(); let on = false; for (let i = 0; i < r.s.length; i++) { if (r.size[i] === null) { on = false; continue; } on ? g.lineTo(x(r.s[i]), yh(r.size[i])) : g.moveTo(x(r.s[i]), yh(r.size[i])); on = true; } g.strokeStyle = SEC.fx; g.lineWidth = 1.6; g.setLineDash([4, 3]); g.stroke(); g.setLineDash([]); }
+    g.textAlign = "left"; g.fillStyle = "#6b6a65"; g.fillText("element size", k.L + 6, b - k.hs - 3);
+  }
+  // distance
+  const ds = niceStep(r.length, Math.max(3, (k.W - k.L) / 110)); g.textAlign = "center"; g.fillStyle = "#6b6a65";
+  for (let v = 0; v <= r.length * 1.0001; v += ds) { line(x(v), k.H - k.B, x(v), k.H - k.B + 4, "#a9a7a0"); g.fillText(v === 0 ? "0" : fmtLen(v), Math.min(x(v), k.W - 22), k.H - 7); }
+  for (const c of r.corners.slice(1, -1)) line(x(c), k.T, x(c), k.H - k.B, "#c9c7bf", 1, [2, 3]);       // a bend of the line
+  if (C.hover !== null) {
+    const s = C.hover, m = secMeshAt(r, s), zg = secModelAt(r, s), zm = m >= 0 && r.z0[m] !== null ? r.z0[m] + (s - r.s0[m]) / Math.max(r.s1[m] - r.s0[m], 1e-9) * (r.z1[m] - r.z0[m]) : null, hf = r.size ? secModelAt(r, s, r.size) : null;
+    line(x(s), k.T, x(s), k.H - k.B, "#1d1d1b");
+    const T = [fmtLen(s), zg !== null ? `elevation model ${zg.toFixed(2)} m` : "", zm !== null ? `mesh ${zm.toFixed(2)} m` : m < 0 && r.element.length && !r.weirs.some(w => s >= w[0] && s <= w[1]) ? "outside the mesh" : "", m >= 0 ? `element ${r.element[m].toLocaleString()}, ${fmtLen(r.h[m])}` : "", hf !== null ? `size function ${fmtLen(hf)}` : "", ...r.weirs.filter(w => w[2] !== null && x(s) > x(w[0]) - 5 && x(s) < x(w[1]) + 5).map(w => `weir, crest ${w[2].toFixed(2)} m`)].filter(Boolean);
+    const w = Math.max(...T.map(t => g.measureText(t).width)) + 14, bx = x(s) + 10 + w > k.W ? x(s) - 10 - w : x(s) + 10, by = k.T + 6; g.fillStyle = "rgba(29,29,27,.9)"; g.fillRect(bx, by, w, 15 * T.length + 8); g.fillStyle = "#fff"; g.textAlign = "left"; T.forEach((t, i) => g.fillText(t, bx + 7, by + 12 + 15 * i));
+  }
+}
+function secPlace(s) { const C = S.sec, c = C.r.corners; let i = 1; while (i < c.length - 1 && s > c[i]) i++; const f = (s - c[i - 1]) / Math.max(c[i] - c[i - 1], 1e-9), a = C.line[i - 1], b = C.line[i]; return [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]; }
+function drawSection(path) {       // the line on the map, and the place the pointer is at on the plot
+  const C = S.sec; if (!C) return;
+  path(C.line, false); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = 2.2; ov.strokeStyle = "#1d1d1b"; ov.stroke();
+  const mark = (p, t) => { const [sx, sy] = toScreen(p[0], p[1]); ov.beginPath(); ov.arc(sx, sy, 8, 0, 7); ov.fillStyle = "#1d1d1b"; ov.fill(); ov.fillStyle = "#fff"; ov.font = "bold 11px Arial"; ov.textAlign = "center"; ov.textBaseline = "middle"; ov.fillText(t, sx, sy + 0.5); };
+  mark(C.line[0], "A"); mark(C.line[C.line.length - 1], "B");
+  if (C.r && C.hover !== null) { const p = secPlace(C.hover), [sx, sy] = toScreen(p[0], p[1]); ov.beginPath(); ov.arc(sx, sy, 6, 0, 7); ov.fillStyle = "#f0a020"; ov.fill(); ov.lineWidth = 2; ov.strokeStyle = "#fff"; ov.stroke(); }
+}
+$("seccv").addEventListener("mousemove", (e) => { if (!S.sec || !S.sec.r) return; S.sec.hover = secScale().s(e.offsetX); drawSectionPlot(); redrawOverlay(); });
+$("seccv").addEventListener("mouseleave", () => { if (!S.sec) return; S.sec.hover = null; drawSectionPlot(); redrawOverlay(); });
+for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("secpan").addEventListener(ev, (e) => e.stopPropagation());
+$("seclevel").onchange = loadSection; $("secagain").onclick = startSection; $("secclose").onclick = closeSectionPlot;
+$("secsave").onclick = () => openBrowser({ kind: "table", mode: "save", title: "Save the transect as a table", okLabel: "Save", name: "transect.csv",
+  extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">Distance, longitude, latitude, elevation model, mesh, element and sizes; a row for each place read and each element edge crossed.</div>`,
+  onOk: async (path) => { const r = await post("/api/transect", { line: S.sec.line, level: +$("seclevel").value || 0, path, overwrite: $("overwrite").checked }); toast(r.message, r.ok ? "ok" : "err"); logLine(r.message); } });
+window.addEventListener("resize", () => { if (S.sec) drawSectionPlot(); });
 $("edgelen").onchange = () => { scheduleLabels(); updateFillButtons(); legend && S.meta && S.meta.has_mesh && legend(); redrawOverlay(); };
 
 // ---------------------------------------------------------------- boundaries by clicking a start and an end node
@@ -3250,7 +3382,7 @@ mapEl.addEventListener("dblclick", (e) => {
   if (S.drawing && S.drawing.kind === "poly") { e.preventDefault(); finishPoly(); }
   if (S.measure && S.measure.pts.length) { e.preventDefault(); setTimeout(() => { const M = S.measure; if (!M) return;   // the double-click's clicks added the same point twice
     while (M.pts.length > 1 && Math.hypot(M.pts[M.pts.length - 1].merc[0] - M.pts[M.pts.length - 2].merc[0], M.pts[M.pts.length - 1].merc[1] - M.pts[M.pts.length - 2].merc[1]) * scale(M.pts[0].merc) < 3) M.pts.pop();
-    M.done = true; M.hover = null; measureHint(); redraw(); }, 250); }
+    measureEnd(); }, 250); }
 });
 function zoomAt(sx, sy, dz) {
   const v = view(), k = PROJ && PROJ.ball ? 5.4 : stretchAt(0.5, 0.4), z0 = Math.log2(v.Z * k / 256), Z = 256 / k * Math.pow(2, Math.max(PROJ ? -1 : 0, Math.min(26, z0 + dz)));
@@ -3318,10 +3450,11 @@ window.addEventListener("keydown", (e) => {
   if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); if (!$("redo").disabled) $("redo").click(); return; }
   if (!mod && key === "f" && !S.drawing) { fitAll(); return; }
   if (S.measure && e.key === "Escape") { setMeasure(false); return; }
+  if (!mod && key === "t" && !e.altKey && !S.drawing) { $("tbsection").click(); return; }
   if (S.bcDel && e.key === "Escape") { stopBcDelete(); return; }
   if (S.bcPick && e.key === "Escape") { if (S.bcPick.start) { S.bcPick.start = null; S.bcPick.preview = null; bcHint(); redraw(); } else stopBcPick(); return; }
   if (S.measure && e.key === "Backspace") { e.preventDefault(); S.measure.pts.pop(); S.measure.done = false; measureHint(); redraw(); return; }
-  if (S.measure && e.key === "Enter") { S.measure.done = true; S.measure.hover = null; measureHint(); redraw(); return; }
+  if (S.measure && e.key === "Enter") { measureEnd(); return; }
   if (S.bcPick && e.key === "Shift" && S.bcPick.start && S.bcPick.hoverNode) bcHover(S.bcPick.hoverNode.merc, true);
   if (!mod && key === "m" && !S.drawing) { setMeasure(!S.measure); return; }
   if (mod && key === "o") { e.preventDefault(); openProjectDialog(); return; }
@@ -3352,7 +3485,8 @@ window.addEventListener("keydown", (e) => {
   if (S.shape && (e.key === "Escape" || e.key === "Enter")) { e.preventDefault(); if (e.key === "Enter") applyShape(); else cancelShape(); return; }
   if (e.key === "Escape" && !S.drawing && !S.createNodes.length && $("info").style.display === "block") { closeInfo(); return; }
   if (e.key === "Escape" && S.inspect && !S.drawing) { setInspect(false); return; }
-  if (e.key === "Escape") { if (!S.drawing && !S.createNodes.length) setMode(null); S.drawing = null; S.createNodes = []; setDrawButtons(); redraw(); }
+  if (e.key === "Escape") { if (S.sec && !S.drawing && !S.createNodes.length && !S.moveMode && !S.flipMode && !S.createMode && !S.deleteMode && !S.addMode) closeSectionPlot();
+    if (!S.drawing && !S.createNodes.length) setMode(null); S.drawing = null; S.createNodes = []; setDrawButtons(); redraw(); }
   if (e.key === "Backspace" && S.drawing && S.drawing.kind === "poly" && S.drawing.pts.length) { e.preventDefault(); S.drawing.pts.pop(); updateDrawHint(); redraw(); }
   if (e.key === "Enter" && S.drawing && S.drawing.kind === "poly") finishPoly();
   if (key === "z" && mod && !e.shiftKey) { e.preventDefault(); if (!$("undo").disabled) $("undo").click(); }
@@ -5628,8 +5762,7 @@ async function generateMesh() {
   if (S.meta.has_mesh && S.meta.can_undo && !confirm("Replace the mesh in the viewer (and its undo history) with a newly generated one?")) return;
   const sets = S.hf && S.hf.sets && S.hf.sets.length && S.genSets ? [...S.genSets.on] : undefined;
   S.genSig = buildSigs().con;
-  const r = await post("/api/build/generate", { nests: buildRequest().nests, page: pageState(S.built), itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, even: $("geven").checked, bc: $("gbc").checked ? "domain" : "none",
-    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, sets, name: genName(), folder: genFolder() });
+  const r = await post("/api/build/generate", { nests: buildRequest().nests, page: pageState(S.built), ...generationRequest(), sets, folder: genFolder() });
   if (!r.ok) { toast(r.message, "err"); return; }
   S.build.running = true; S.build.stopping = null; S.build.job = null; updateButtons(); $("genlog").innerHTML = ""; genStrip({}); $("st4s").textContent = "running";
   for (const b of [$("genstop"), $("genafter")]) { b.style.display = "inline-block"; b.disabled = false; }
@@ -6922,15 +7055,140 @@ function addDataDialog(role) {
 $("adddata").onclick = () => addDataDialog();
 $("adddata2").onclick = () => addDataDialog();
 $("openmesh").onclick = () => openBrowser({ kind: "mesh", mode: "open", title: "Open a mesh (ADCIRC fort.14 / .grd, SMS .2dm)", okLabel: "Open",
-  onOk: async (p) => {
-    if (S.meta.has_mesh && S.meta.can_undo && !confirm("Open another mesh? Unsaved edits to the current one will be lost.")) return;
-    busy(true, "Reading " + p.split(/[\\/]/).pop() + "...");
-    let r; try { r = await post("/api/open", { path: p }); } catch (e) { r = { ok: false, message: String(e) }; }
-    if (!r.ok) { busy(false); toast("Could not open the mesh: " + r.message, "err"); return; }
-    S.recipe = null; S.recipeOnly = false; keepRecipe();
-    await reloadMesh(true); S.save = null; S.savedVersion = S.meta.version; markUnsaved(); renderLayerList(); autosave({ mark: "mesh" });
-    busy(false); logLine(r.message); toast(r.message, "ok"); setStage(2);
-  } });
+  onOk: openMeshFile });
+async function openMeshFile(p) {
+  if (S.meta.has_mesh && S.meta.can_undo && !confirm("Open another mesh? Unsaved edits to the current one will be lost.")) return;
+  busy(true, "Reading " + p.split(/[\\/]/).pop() + "...");
+  let r; try { r = await post("/api/open", { path: p }); } catch (e) { r = { ok: false, message: String(e) }; }
+  if (!r.ok) { busy(false); toast("Could not open the mesh: " + r.message, "err"); return; }
+  S.recipe = null; S.recipeOnly = false; keepRecipe();
+  await reloadMesh(true); S.save = null; S.savedVersion = S.meta.version; markUnsaved(); renderLayerList(); autosave({ mark: "mesh" });
+  busy(false); logLine(r.message); toast(r.message, "ok"); setStage(2);
+}
+
+// ---------------------------------------------------------------- recent files
+async function loadRecent() {
+  let r; try { r = await post("/api/recent", {}); } catch (e) { return; }
+  S.recent = r.files || []; const name = (p) => p.split(/[\\/]/).pop(), dir = (p) => p.slice(0, -name(p).length - 1);
+  const bind = (box) => box.querySelectorAll("[data-k]").forEach(el => el.onclick = (e) => { e.preventDefault(); closeMenus(); openRecent(S.recent[+el.dataset.k]); });
+  $("startrecent").style.display = S.recent.length ? "block" : "none";
+  $("startrecent").innerHTML = "<b>Recent</b>" + S.recent.slice(0, 4).map((f, k) => `<a href="#" data-k="${k}" title="${escHtml(f.path)}">${escHtml(name(f.path))} <span class="small">${escHtml(dir(f.path))}</span></a>`).join("");
+  const others = S.recent.map((f, k) => ({ f, k })).filter(x => x.f.path !== S.project).slice(0, 6);
+  $("pjrecent").innerHTML = (others.length ? `<div class="msep"></div><div class="small" style="padding:2px 8px">Recent</div>` : "") + others.map(({ f, k }) => `<button data-k="${k}" class="rec" title="${escHtml(f.path)}">${escHtml(name(f.path))}<span class="small">${escHtml(dir(f.path))}</span></button>`).join("") + (others.length ? '<div class="msep"></div>' : "");
+  bind($("startrecent")); bind($("pjrecent"));
+}
+$("tbproject").addEventListener("click", loadRecent);
+function openRecent(f) { if (f.kind === "project") openProject(f.path); else openMeshFile(f.path); }
+
+// ---------------------------------------------------------------- files dropped on the page
+// The page is told what a file is called, its size and its date, not where it is: the server looks for it, and only what it does not find is copied.
+let dropDepth = 0;
+const dropOn = (e) => e.dataTransfer && [...e.dataTransfer.types].includes("Files") && ![...document.querySelectorAll(".modal")].some(m => m.style.display === "block");
+window.addEventListener("dragenter", (e) => { if (dropOn(e)) { e.preventDefault(); dropDepth++; $("dropbox").style.display = "flex"; } });
+window.addEventListener("dragover", (e) => { if ([...(e.dataTransfer || { types: [] }).types].includes("Files")) { e.preventDefault(); e.dataTransfer.dropEffect = dropOn(e) ? "copy" : "none"; } });
+window.addEventListener("dragleave", () => { if (dropDepth && !--dropDepth) $("dropbox").style.display = "none"; });
+window.addEventListener("drop", (e) => { const files = e.dataTransfer ? [...e.dataTransfer.files] : []; dropDepth = 0; $("dropbox").style.display = "none"; if (!files.length) return; e.preventDefault(); if (dropOn(e)) dropFiles(files); });
+async function dropFiles(files) {
+  if (S.build.running || $("busy").style.display === "block") { toast("Wait until the work under way is finished, then drop the files again.", "err"); return; }
+  let r; busy(true, "Looking for " + (files.length === 1 ? files[0].name : `${files.length} files`) + "...");
+  try { r = await post("/api/dropped", { files: files.map(f => ({ name: f.name, size: f.size, modified: f.lastModified })), folders: ["data", "mesh", "project", "vector"].map(lastDir) }); }
+  catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { toast(r.message, "err"); return; }
+  for (const c of r.copy) {
+    const f = files.find(x => x.name === c.name); busy(true, `Copying ${f.name} (${(f.size / 1e6).toFixed(f.size < 1e7 ? 1 : 0)} MB)...`);
+    let q; try { q = await (await fetch("/api/drop?name=" + encodeURIComponent(c.to), { method: "POST", headers: { "X-OceanMeshStudio": "drop", "Content-Type": "application/octet-stream" }, body: f })).json(); }
+    catch (e) { q = { ok: false, message: `${f.name} could not be read: is it a folder?` }; } finally { busy(false); }
+    if (!q.ok) { toast(q.message, "err"); return; }
+  }
+  let n = 0;
+  for (const o of r.open) {
+    if (o.kind === "project") { await openProject(o.path); return; }           // a project brings its own data
+    if (o.kind === "mesh") await openMeshFile(o.path); else if (!(await addLayerPath(o.path, null, "auto"))) return;
+    n++;
+  }
+  if (r.copy.length) { const t = `Copied to ${r.folder}, because the original was not found. The viewer uses the copy.`; logLine(t); toast(t, "ok"); }
+  if (r.problems.length) { r.problems.forEach(t => logLine(t)); toast(r.problems.join(". "), n ? "ok" : "err"); }
+}
+
+// ---------------------------------------------------------------- the map as a picture
+function pictureCanvas(k, o) {      // the map drawn anew at k pixels for each pixel of the page, with what goes on it; the view is put back
+  const keep = { dpr: S.dpr, hover: S.hover }, C = [$("gl"), $("ov")], size = C.map(c => [c.width, c.height]);
+  const out = document.createElement("canvas"), W = S.W, H = S.H; out.width = Math.round(W * k); out.height = Math.round(H * k);
+  const g = out.getContext("2d");
+  try {
+    S.dpr = k; for (const c of C) { c.width = out.width; c.height = out.height; } S.cache = null; S.sceneDirty = true; S.hover = null; S.settled = true; S.noScaleBar = !o.scalebar; S.picturing = true; draw();
+    g.drawImage(C[0], 0, 0); g.drawImage(C[1], 0, 0);
+  } finally {
+    S.noScaleBar = S.picturing = false; S.dpr = keep.dpr; S.hover = keep.hover; C.forEach((c, i) => { c.width = size[i][0]; c.height = size[i][1]; }); S.cache = null; S.sceneDirty = true; draw();
+  }
+  g.setTransform(k, 0, 0, k, 0, 0); g.textBaseline = "middle";
+  if (o.title) { g.font = "bold 18px Arial"; const w = g.measureText(o.title).width; g.fillStyle = "rgba(255,255,255,.9)"; g.fillRect(W / 2 - w / 2 - 12, 10, w + 24, 32); g.fillStyle = "#1d1d1b"; g.textAlign = "center"; g.fillText(o.title, W / 2, 27); }
+  if (o.bar) pictureBar(g, W, H);
+  if (o.credit && $("attrib").textContent.trim()) { g.font = "10px Arial"; const t = $("attrib").textContent.trim(), w = g.measureText(t).width; g.fillStyle = "rgba(255,255,255,.75)"; g.fillRect(4, H - 17, w + 8, 14); g.fillStyle = "#333"; g.textAlign = "left"; g.fillText(t, 8, H - 10); }
+  return out;
+}
+function pictureBar(g, W, H) {        // the colour bar on the screen, drawn again: the mesh's colours, or the size function's
+  const fx = [...S.layerGL.values()].find(l => l.role === "edgefx" && l.visible && l.info.legend), sized = fx && fx.info.legend, mesh = S.meta.has_mesh && $("showmesh").checked && !S.fillOff && S.field !== "issues";
+  if (!sized && !mesh) return;
+  const w = 260, h = 50, x = W - w - 12, y = H - h - 12; g.fillStyle = "rgba(255,255,255,.92)"; g.fillRect(x, y, w, h); g.strokeStyle = "#c9c7bf"; g.lineWidth = 1; g.strokeRect(x, y, w, h);
+  g.fillStyle = "#1d1d1b"; g.font = "11px Arial"; g.textAlign = "left";
+  const fit = (t) => { while (g.measureText(t).width > w - 16 && t.length > 4) t = t.slice(0, -2) + "\u2026"; return t; };
+  if (mesh) {
+    g.fillText(fit($("legtitle").textContent), x + 8, y + 11); g.imageSmoothingEnabled = false; g.drawImage($("legbar"), x + 8, y + 20, w - 16, 11); g.imageSmoothingEnabled = true;
+    g.fillText($("legmin").textContent, x + 8, y + 41); g.textAlign = "right"; g.fillText($("legmax").textContent, x + w - 8, y + 41);
+    if ($("legzero").style.display !== "none") { g.textAlign = "center"; g.fillText("0 m", x + w / 2, y + 41); }
+  } else {
+    const N = sized.colors.length, bw = (w - 16) / N; g.fillText("Element size", x + 8, y + 11);
+    if (sized.mode === "bands") sized.colors.forEach((c, i) => { g.fillStyle = c; g.fillRect(x + 8 + i * bw, y + 20, bw + 0.5, 11); });
+    else { const G = g.createLinearGradient(x + 8, 0, x + w - 8, 0); sized.colors.forEach((c, i) => G.addColorStop(i / (N - 1), c)); g.fillStyle = G; g.fillRect(x + 8, y + 20, w - 16, 11); }
+    g.fillStyle = "#1d1d1b"; g.fillText(fmtLen(sized.min), x + 8, y + 41); g.textAlign = "right"; g.fillText(fmtLen(sized.max), x + w - 8, y + 41);
+  }
+}
+const picOptions = () => ({ title: $("pictitle").value.trim(), bar: $("picbar").checked, scalebar: $("picscalebar").checked, credit: $("piccredit").checked });
+const picMost = () => Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE), gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), 16384) / Math.max(S.W, S.H);
+function pictureDialog() {
+  closeMenus(); const note = () => { const k = +$("picscale").value; $("picsize").textContent = `${Math.round(S.W * k).toLocaleString()} \u00d7 ${Math.round(S.H * k).toLocaleString()} pixels`; };
+  for (const o of $("picscale").options) o.disabled = +o.value > picMost(); if ($("picscale").selectedOptions[0].disabled) $("picscale").value = "1";
+  if (!$("pictitle").value && S.meta.has_mesh && S.meta.title) $("pictitle").placeholder = S.meta.title;
+  $("picscale").onchange = note; note(); $("picnote").textContent = "What the map shows now, with its layers, markers and lines."; $("picdlg").style.display = "block"; $("pictitle").focus();
+}
+async function makePicture() {
+  await new Promise(q => requestAnimationFrame(() => setTimeout(q, 0)));
+  const c = pictureCanvas(+$("picscale").value, picOptions());
+  const b = await new Promise((ok, no) => { try { c.toBlob(x => x ? ok(x) : no(new Error("the picture is too large for this browser")), "image/png"); } catch (e) { no(e); } });
+  return b;
+}
+async function savePicture(copy) {
+  $("picdlg").style.display = "none"; busy(true, "Drawing the picture...");
+  try {
+    const b = await makePicture();
+    if (copy) { await navigator.clipboard.write([new ClipboardItem({ "image/png": b })]); toast("The picture is on the clipboard.", "ok"); return; }
+    const a = document.createElement("a"); a.href = URL.createObjectURL(b);
+    const name = (picOptions().title || (S.project ? S.project.split(/[\\/]/).pop().replace(/\.om2c$/, "") : S.meta.has_mesh && S.meta.title) || "map").replace(/[<>:"\/\\|?*\x00-\x1f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "map";
+    a.download = name + ".png"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast(`${name}.png is in your browser's download folder.`, "ok"); logLine(`Saved the map as ${name}.png (${(b.size / 1e6).toFixed(1)} MB)`);
+  } catch (e) { toast("The picture could not be made: " + (e.message || e), "err"); } finally { busy(false); }
+}
+$("pjpicture").onclick = pictureDialog; $("picok").onclick = () => savePicture(false); $("piccopy").onclick = () => savePicture(true);
+$("picclose").onclick = $("piccancel").onclick = () => { $("picdlg").style.display = "none"; };
+$("picdlg").addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Escape") $("picdlg").style.display = "none"; if (e.key === "Enter" && e.target.id === "pictitle") savePicture(false); });
+
+// ---------------------------------------------------------------- saved views
+S.views = [];                // {name, cx, cy, zoom, projection}; kept in the project
+function renderViews() {
+  $("viewmenu").innerHTML = S.views.map((v, k) => `<div class="vrow"><button data-k="${k}">${escHtml(v.name)}</button><button class="vx" data-x="${k}" title="Forget this view" aria-label="Forget ${escHtml(v.name)}">&#10005;</button></div>`).join("")
+    + (S.views.length ? '<div class="msep"></div>' : "") + `<div class="row" style="padding:4px 8px;margin:0"><input type="text" id="viewname" maxlength="60" placeholder="name this view" style="flex:1"><button id="viewadd" style="width:auto;border:1px solid var(--line)">Save</button></div><div class="small" style="padding:0 8px 4px">Kept when you save the project.</div>`;
+  $("viewmenu").querySelectorAll("[data-k]").forEach(b => b.onclick = () => { closeMenus(); goView(S.views[+b.dataset.k]); });
+  $("viewmenu").querySelectorAll("[data-x]").forEach(b => b.onclick = (e) => { e.stopPropagation(); S.views.splice(+b.dataset.x, 1); renderViews(); });
+  $("viewadd").onclick = (e) => { e.stopPropagation(); addView($("viewname").value); }; $("viewname").onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") addView($("viewname").value); if (e.key === "Escape") closeMenus(); };
+}
+function addView(name) {
+  name = name.trim() || `View ${S.views.length + 1}`; const v = { name, cx: S.cx, cy: S.cy, zoom: S.zoom, projection: S.projChoice || "auto" }, k = S.views.findIndex(x => x.name === name);
+  if (k >= 0) S.views[k] = v; else S.views.push(v); renderViews(); closeMenus(); toast(`View "${name}" ${k >= 0 ? "changed" : "saved"}. Save the project to keep it.`, "ok");
+}
+async function goView(v) { S.projChoice = v.projection || "auto"; await syncProj(false); S.cx = v.cx; S.cy = v.cy; S.zoom = v.zoom; redraw(); scheduleLabels(); }
+$("tbviews").onclick = (e) => { e.stopPropagation(); const m = $("viewmenu"), open = !m.classList.contains("open"); closeMenus(); if (!open) return; renderViews();
+  const r = $("tbviews").getBoundingClientRect(); m.style.top = (r.bottom + 4) + "px"; m.classList.add("open"); m.style.left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)) + "px"; $("viewname").focus(); };
+
 // ---------------------------------------------------------------- shortcuts
 const IS_MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
 S.lastLabels = "quality";
@@ -6961,6 +7219,7 @@ const SHORTCUTS = [        // [what, Windows/Linux, Mac]; [x] is a key
   ["Stop a running action (nothing is changed)", "[Esc] or Stop", "[Esc] or Stop"],
   ["Tools"],
   ["Measure", "[M]; [Alt] click: no snapping", "[M]; [&#8997;] click: no snapping"],
+  ["Transect: elevation model against mesh along a line", "[T]", "[T]"],
   ["Build / improve stage", "[1] / [2]", "[1] / [2]"],
   ["Draw a polygon / a box, for the open panel (area to improve, patch, nest, points to delete); again: cancel", "[P] / [B]", "[P] / [B]"],
   ["Cancel, stop a tool", "[Esc]", "[Esc]"],
@@ -7022,15 +7281,20 @@ const FORM_IDS = { build: ["ninvert", "gitmax", "gqual", "geven", "gclean", "gbc
                    display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
 function formValues(ids) { const o = {}; for (const id of ids) { const el = $(id); if (el) o[id] = el.type === "checkbox" ? el.checked : el.value; } return o; }
 function setFormValues(o) { for (const [id, v] of Object.entries(o || {})) { const el = $(id); if (!el) continue; if (el.type === "checkbox") el.checked = !!v; else el.value = v; } }
+function generationRequest() {      // step 5's settings
+  return { itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, even: $("geven").checked, bc: $("gbc").checked ? "domain" : "none",
+    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, name: genName() };
+}
 function projectPayload() {
   const ui = {};
   for (const [id, L] of S.layerGL) if (!L.info.generated) ui[id] = { role: L.role, both: L.both, fh: L.fh, fr: L.fr, fmax: L.fmax, crest: L.crest, weirWidth: L.weirWidth, weirSpacing: L.weirSpacing, width: L.width, visible: L.visible, alpha: L.alpha, colour: L.colour };
   return {
     ui_layers: ui,
-    state: { nest_plan: S.nestPlan.map(st => ({ path: st.path, name: st.name, settings: st.settings })), nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest, dem_order: demLayers().map(L => +L.info.id), dem_off: [...S.demOff],
+    state: { build_request: S.nests.length ? { ...buildRequest(), generate: generationRequest() } : null,      // what `oceanmeshstudio build` builds
+             nest_plan: S.nestPlan.map(st => ({ path: st.path, name: st.name, settings: st.settings })), nests: JSON.parse(JSON.stringify(S.nests)), cur_nest: S.curNest, dem_order: demLayers().map(L => +L.info.id), dem_off: [...S.demOff],
              built: { domain: !!S.build.domain, efx: !!S.build.efx },
              forms: { build: formValues(FORM_IDS.build), improve: formValues(FORM_IDS.improve), display: formValues(FORM_IDS.display) },
-             bc_type: S.bcType, view: { cx: S.cx, cy: S.cy, zoom: S.zoom, projection: S.projChoice || "auto", basemap: S.basemap, stage: S.stage, field: S.field, fill_off: !!S.fillOff },
+             bc_type: S.bcType, views: S.views, view: { cx: S.cx, cy: S.cy, zoom: S.zoom, projection: S.projChoice || "auto", basemap: S.basemap, stage: S.stage, field: S.field, fill_off: !!S.fillOff },
              mesh_save: S.save, recipe: S.recipe || null, shapes: Object.fromEntries(Object.keys(S.shapes).filter(shapeOf).map(k => [k, { ...S.shapes[k], geom: undefined }])), locked: [...S.locked] },
   };
 }
@@ -7064,7 +7328,7 @@ async function openProject(path, recover) {            // recover: the id of a c
   let r; try { r = await post("/api/project/open", recover ? { recover } : { path }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (!r.ok) { busy(false); toast("Could not open the project: " + r.message, "err"); logLine(r.message); return; }
   try {
-    setMode(null); if (S.measure) setMeasure(false); stopBcPick();
+    setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot();
     for (const id of [...S.layerGL.keys()]) dropLayer(id);
     await reloadMesh(false);
     const st = r.state || {}, map = (id) => (id === "extent" || id === null || id === undefined || id === "") ? "extent" : (r.idmap[String(id)] ?? null);
@@ -7085,7 +7349,7 @@ async function openProject(path, recover) {            // recover: the id of a c
     S.built = { domain: null, efx: null, con: null }; S.build.domain = false; S.build.efx = false; S.build.restored = false; S.mstale = { hid: null, shownFor: null };
     ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
     renderNests(); afterLayersChanged(); updateButtons();
-    S.sample = null; endTour();
+    S.sample = null; endTour(); S.views = Array.isArray(st.views) ? st.views : [];
     S.project = recover ? r.project || null : path; showProjectName();
     S.save = st.mesh_save || null; S.recovered = !!recover; S.savedVersion = recover ? -1 : S.meta.version; S.projectVersion = S.meta.version; markUnsaved();
     S.shapes = {}; S.shapePrev = {}; S.locked = new Set((st.locked || []).map(map).filter(v => v !== null && v !== "extent" && S.layerGL.has(+v)).map(Number));
@@ -7156,14 +7420,14 @@ async function clearMesh(everything, sure) {
   let r; try { r = await post("/api/mesh/clear", { everything }); } catch (e) { r = { ok: false, message: String(e) }; }
   busy(false);
   if (!r.ok) { toast(r.message, "err"); return; }
-  setMode(null); if (S.measure) setMeasure(false); stopBcPick();
+  setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot();
   S.walk = null; S.walkTris = null; S.sizeFlags = null; S.picked = null; S.hover = null; S.save = null; S.base = null; S.beforeLast = null; S.lastSum = null;
   dropGenerated(["bc"]); S.recipe = null; S.recipeOnly = false; keepRecipe();
   if (everything) {
     dropGenerated(["prepared", "region", "edgefx"]); for (const id of [...S.layerGL.keys()]) dropLayer(id);
     S.built = { domain: null, efx: null, con: null }; S.nests = []; S.curNest = 0; S.build.domain = false; S.build.efx = false; S.hf = null; S.smoothPreview = null; S.shapes = {}; S.shapePrev = {}; S.locked = new Set(); S.shape = null; renderShapeCard();
     ["st2", "st3", "st4"].forEach(k => $(k) && $(k).classList.remove("done")); S.everBuilt = { domain: false, efx: false };
-    S.project = null; showProjectName(); renderNests();
+    S.project = null; S.views = []; showProjectName(); renderNests();
   }
   await reloadMesh(false);
   afterLayersChanged(); updateButtons(); renderWalk(); updateReady(); markUnsaved();
@@ -7187,7 +7451,7 @@ async function autosave(opts = {}) {      // asked for by the timer, or with a m
   let r; try { r = await post("/api/autosave", { ...projectPayload(), ...opts }); } catch (e) { return null; }      // the server is gone: nothing to tell it
   if (r.busy) { S.auto.tried -= S.auto.every * 60000; return r; }                              // something else runs: soon again
   if (!r.ok) { if (!S.auto.failed) toast(r.message, "err"); S.auto.failed = true; return r; }
-  S.auto.failed = false; S.auto.at = r.at; showAutosave(); return r;
+  S.auto.failed = false; S.auto.at = r.at; showAutosave(); if (opts.mark) loadRecent(); return r;
 }
 function showAutosave() { $("autoat").textContent = S.auto.at ? "last " + new Date(S.auto.at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : ""; }
 function autosaveTick() {
@@ -7253,6 +7517,7 @@ function fitAll() {
   if (boxes.length) fitTo([Math.min(...boxes.map(b => b[0])), Math.min(...boxes.map(b => b[1])), Math.max(...boxes.map(b => b[2])), Math.max(...boxes.map(b => b[3]))]);
 }
 function markUnsaved() {
+  if (S.sec && S.sec.r && S.sec.asked !== S.meta.version) loadSection();      // the mesh changed under the transect
   const on = !!(S.meta && S.meta.has_mesh && (S.meta.can_undo || S.recovered) && S.savedVersion !== S.meta.version);
   $("unsaved").classList.toggle("on", on);
   $("tbsave").title = on ? "Save (Ctrl+S): there are unsaved changes" : "Save (Ctrl+S): to the file last saved, or choose one";

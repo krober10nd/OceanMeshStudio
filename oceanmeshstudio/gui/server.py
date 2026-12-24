@@ -124,6 +124,8 @@ from .. import speed as SPEED
 from .. import workarea as A
 from .autosave import Autosave
 from .batch import Batch
+from . import files as FILES
+from .files import Files
 from .localedit import LocalEdits
 
 
@@ -142,7 +144,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/recent", "/api/dropped"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -189,7 +191,7 @@ def _whole_box(bbox):
     return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
 
 
-class State(LocalEdits, Batch, Autosave):
+class State(LocalEdits, Batch, Autosave, Files):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -1718,7 +1720,7 @@ class State(LocalEdits, Batch, Autosave):
         that has no file, or whose edits are not in one (in the entry itself, unless given)."""
         if keep is None:
             def keep(e, L):
-                e["parts"] = [np.asarray(q, float).round(10).tolist() for q in L.parts]
+                e["parts"] = [np.asarray(q, float).tolist() for q in L.parts]     # exactly: the mesh depends on the last digit
         layers, embedded = [], 0
         for lid, L in self.layers.items():
             if getattr(L, "generated", None):
@@ -1764,8 +1766,8 @@ class State(LocalEdits, Batch, Autosave):
         """The project file's contents."""
         from .. import __version__, build_info
         C = self.build.get("csets") or {}
-        csets = [{"nest": r["nest"], "ll": np.asarray(r["ll"], float).round(10).tolist(),
-                  "segs": np.asarray(r["segs"], np.int64).tolist(), "h": np.asarray(r["h"], float).round(3).tolist(),
+        csets = [{"nest": r["nest"], "ll": np.asarray(r["ll"], float).tolist(),
+                  "segs": np.asarray(r["segs"], np.int64).tolist(), "h": np.asarray(r["h"], float).tolist(),
                   "edited": int(r.get("edited", 0))} for r in C.get("sets", [])]
         return {"format": self.PROJECT_FORMAT, "version": 1, "software": f"OceanMeshStudio {__version__}",
                 "commit": build_info()["commit"],
@@ -1810,6 +1812,7 @@ class State(LocalEdits, Batch, Autosave):
             tmp.write_text(json.dumps(doc, indent=1))
             os.replace(tmp, p)
             self.project_path = p
+            FILES.remember(p)
             msg = f"Saved project {p} ({len(layers)} layer{'s' if len(layers) != 1 else ''}" + \
                   (f", {embedded} kept in the file" if embedded else "") + ")" + msg_mesh
             self.log.append(msg)
@@ -1837,7 +1840,7 @@ class State(LocalEdits, Batch, Autosave):
             missing, notes = [], []
             # the mesh first: layers are placed relative to it
             self.utm = doc.get("utm") or self.utm
-            m = doc.get("mesh")
+            m = None if req.get("without_mesh") else doc.get("mesh")
             if m:
                 mp = find(m)
                 if mp:
@@ -1935,6 +1938,8 @@ class State(LocalEdits, Batch, Autosave):
             self.project_path = Path(kept["project"]) if kept and kept["project"] else None if kept else p
             if kept:
                 self._base = {"mesh": None, "rest": None}
+            elif not req.get("without_mesh"):
+                FILES.remember(p)
             msg = (f"Restored the work of {time.strftime('%Y-%m-%d %H:%M', time.localtime(kept['saved']))}: " if kept else f"Opened project {p.name}: ") + f"{len(out_layers)} layer{'s' if len(out_layers) != 1 else ''}" + \
                   (f", mesh of {self.mesh.n_nodes:,} nodes" if self.mesh is not None else "") + \
                   (f"; not found: {', '.join(missing)}" if missing else "")
@@ -4231,6 +4236,61 @@ class State(LocalEdits, Batch, Autosave):
             self.log.append(msg)
             return {"ok": True, "message": msg, "path": str(p)}
 
+    def transect(self, req):
+        """The elevation model stack, the mesh and the sizes along a line drawn on the map (transect.py).  req: line (map coordinates), level (metres), and
+        path (with overwrite) to write the table instead."""
+        from .. import transect as TR
+        from ..mesh import haversine
+        with self.lock:
+            m, V = self.mesh, self.view
+            line = np.asarray(req.get("line") or [], float).reshape(-1, 2)
+            if len(line) < 2:
+                return {"ok": False, "message": "Click two or more points for the transect."}
+            dems = self._dem_stack() if (m is None or V.georef) else []
+            if m is None and not dems:
+                return {"ok": False, "message": "Add an elevation model or open a mesh first: a transect shows what lies along the line."}
+            geo = m is None or V.georef
+            place = (lambda p: merc_to_lonlat(np.asarray(p)[:, 0], np.asarray(p)[:, 1])) if geo else (lambda p: V.from_merc(p))
+            dist = (lambda p: haversine(p[:-1, 0], p[:-1, 1], p[1:, 0], p[1:, 1])) if geo else (lambda p: np.hypot(*np.diff(p, axis=0).T))
+            D, F = self.build.get("domain"), self.build.get("efx")
+
+            def size(p):
+                P = D.from_lonlat(place(p))
+                h = np.asarray(F(P), float) / np.asarray(D.data[0].grid.scale_factor(P), float)
+                return np.where(D.sdf(P) < 0, h, np.nan)
+            none = np.zeros(0, np.int64)
+            depth = self._real_depth(m) if m is not None else None
+
+            def near(lo, hi):
+                if m is None:
+                    return none
+                out = [none]
+                for e, b in zip(self.chunk_elems, self.chunk_box):
+                    if len(e) and b[0] <= hi[0] and b[2] >= lo[0] and b[1] <= hi[1] and b[3] >= lo[1]:
+                        T = self._tri_merc(m.tri[e])
+                        out.append(e[(T.min(axis=1) <= hi).all(axis=1) & (T.max(axis=1) >= lo).all(axis=1)])
+                return np.concatenate(out)
+            node_z = (lambda v: -np.asarray(depth, float)[v]) if depth is not None else (lambda v: TR.elevations(dems, V.lonlat(m.xy[v]))) if dems else (lambda v: np.full(len(v), np.nan))
+            try:
+                T = TR.section(line, self._tri_merc, lambda e: m.tri[e], near, lambda e: self.field("size")[e], node_z, place, dist,
+                               (lambda p: TR.elevations(dems, p)) if dems else None, size if D is not None and F is not None and geo else None,
+                               min(G.cell_size_m(L) for L in dems) if dems else None, float(req.get("level") or 0.0),
+                               "" if m is None else "the mesh's depths" if depth is not None else "the elevation models at its nodes" if dems else "",
+                               [] if m is None else TR.weir_faces(m, lambda v: self.merc[v]))
+            except ValueError as e:
+                return {"ok": False, "message": str(e)[:1].upper() + str(e)[1:] + "."}
+        if req.get("path"):
+            try:
+                p = T.write(clean_path(req["path"]), overwrite=bool(req.get("overwrite")))
+            except FileExistsError:
+                return {"ok": False, "message": f"{clean_path(req['path'])} exists; tick overwrite to replace it."}
+            return {"ok": True, "path": str(p), "message": f"Transect written to {p}"}
+        num = lambda a, k: [None if not np.isfinite(v) else round(float(v), k) for v in a]
+        return {"ok": True, "length": float(T.corners[-1]), "corners": T.corners.tolist(), "s": num(T.s, 3), "model": num(T.model, 3),
+                "size": num(T.size, 2) if T.size is not None else None, "element": (T.element + 1).tolist(), "s0": num(T.s0, 3), "s1": num(T.s1, 3),
+                "z0": num(T.z0, 3), "z1": num(T.z1, 3), "h": num(T.h, 2), "level": T.level, "area_model": T.area_model, "area_mesh": T.area_mesh,
+                "area_outside": T.area_outside, "weirs": [[round(a, 3), round(b, 3), c if np.isfinite(c) else None] for a, b, c in T.weirs], "change": T.change, "source": T.source, "models": [L.name for L in dems], "version": self.version}
+
     def size_at(self, req):
         """Size function value under the cursor, and the mesh's element size there (for the read-out)."""
         D, S = self.build.get("domain"), self.build.get("efx")
@@ -4400,6 +4460,7 @@ class State(LocalEdits, Batch, Autosave):
                     try:
                         write_mesh(path, mesh, constraints=True)
                         saved = True
+                        FILES.remember(path)
                         note(f"saved as {path}" + (f" ({name}.14 was there already)" if path.stem != name else ""))
                     except OSError as e:
                         note(f"the mesh is NOT saved: {path} could not be written ({e.strerror or e}). It is open here: use Save as", "warning")
@@ -5192,6 +5253,7 @@ class State(LocalEdits, Batch, Autosave):
         mesh = read_mesh(p)
         self.set_mesh(mesh, p)
         self.generated_from = None
+        FILES.remember(p)
         msg = f"opened {p} ({mesh.n_nodes:,} nodes)"
         self.log.append(msg)
         return {"ok": True, "message": msg}
@@ -5426,6 +5488,7 @@ class State(LocalEdits, Batch, Autosave):
                     from ..io import constraints_path
                     msg += f", with its {len(self.mesh.constraints):,} constraint edges in {constraints_path(p).name}"
             self.log.append(msg)
+            FILES.remember(p)
             return {"ok": True, "message": msg + extra, "renumbered": bool(renumber)}
 
 
@@ -5640,8 +5703,25 @@ def make_handler(state: State):
                 DEBUG.error("GET " + urlparse(self.path).path, exc)
                 self._json({"ok": False, "message": str(exc), "error": True}, 500)
 
+        def _take_file(self):
+            """The contents of a file dropped on the page.  Only from the page itself: another web site cannot send this header."""
+            size = int(self.headers.get("Content-Length") or 0)
+            self.close_connection = True                     # what is not read must not be taken for the next request
+            if self.headers.get("X-OceanMeshStudio") != "drop":
+                return self._json({"ok": False, "message": "Not from the viewer's page."}, 403)
+            name = (parse_qs(urlparse(self.path).query).get("name") or [""])[0]
+            try:
+                p = state.take(name, self.rfile, size)
+            except (ValueError, OSError) as e:
+                DEBUG.record("action", path="/api/drop", params={"name": name, "size": size}, result="failed", message=str(e))
+                return self._json({"ok": False, "message": f"{name} was not copied: {getattr(e, 'strerror', None) or e}."})
+            DEBUG.record("action", path="/api/drop", params={"name": name, "size": size}, result="ok")
+            return self._json({"ok": True, "path": str(p)})
+
         def do_POST(self):
             path = urlparse(self.path).path
+            if path == "/api/drop":
+                return self._take_file()
             token = PROGRESS.start(path) if path not in QUICK_PATHS else None
             t0 = time.time()
             self._last_result, self._post_req = None, None
@@ -5744,6 +5824,10 @@ def make_handler(state: State):
                     return self._json(state.save_project(req))
                 if path == "/api/autosave":
                     return self._json(state.autosave(req))
+                if path == "/api/recent":
+                    return self._json({"ok": True, "files": FILES.recent()})
+                if path == "/api/dropped":
+                    return self._json(state.dropped(req))
                 if path == "/api/recovery":
                     return self._json(state.recovery(req))
                 if path == "/api/mesh/title":
@@ -5758,6 +5842,8 @@ def make_handler(state: State):
                     return self._json(state.build_domain(req))
                 if path == "/api/layer/from_polygon":
                     return self._json(state.layer_from_polygon(req))
+                if path == "/api/transect":
+                    return self._json(state.transect(req))
                 if path == "/api/build/size_at":
                     return self._json(state.size_at(req))
                 if path == "/api/bc":
