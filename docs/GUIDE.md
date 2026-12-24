@@ -240,13 +240,13 @@ long on screen. The hover read-out gives an element's three edge lengths and its
 
 **Transect** (in the task bar, or **T**) shows what lies along a line. Click its points and double-click to end it; a plot opens along the bottom of the map.
 
-![A transect across the dredged channel of the sample harbor](transect.png)
+![A transect across the inlet of the sample harbor: ground, beach and dredged channel](transect.png)
 
 - **Top:** the elevation model (brown) and the mesh (blue, a dot at every element edge the line crosses, straight between them: what a model on this mesh sees). Red is
   water the mesh leaves out, because it is shallower there than the elevation model.
 - **Bottom:** the size of each element crossed, and the size function when one is built.
 - **Flow area:** what lies below the water level (0 m unless you type another) for the mesh and the elevation model, over the part both cover, with the difference; and the deepest point of each. Look at both numbers and at the shape:
-  a mesh can keep the area of a channel and still lose its depth, as in the picture. The model's water where there is no mesh is given apart.
+  a mesh can keep the area of a channel and still lose its depth. The model's water where there is no mesh is given apart.
 - **Pointing at the plot** gives the values there and marks the place on the map; A and B are the ends of the line. **New line** draws another, Esc closes it. The plot follows every edit of the mesh.
 - Without depths the mesh is drawn with those its nodes would take from the elevation models, so a design can be judged before *Interpolate*. Before there is a mesh it shows the elevation model alone.
 - **Save table&hellip;** writes a comma-separated file: distance, longitude, latitude, elevation model, mesh, element, sizes. The line is read at up to 4,000 places, no closer than

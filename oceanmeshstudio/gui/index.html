@@ -2755,7 +2755,7 @@ function sectionSummary() {
     + (r.area_outside > 0.005 * (r.area_model + r.area_outside) && el ? ` &middot; ${fmtArea(r.area_outside)} of the model's water lies outside the mesh` : "") + (el && r.source && r.source !== "the mesh's depths" ? ` &middot; the mesh has no depths yet: taken from ${r.source}` : "");
 }
 function secScale() {        // where things are on the canvas
-  const cv = $("seccv"), W = cv.clientWidth, H = cv.clientHeight, r = S.sec.r, L = 46, R = 12, T = 6, B = 18, gap = 10, hs = r.element.length || r.size ? Math.max(34, 0.26 * H) : 0;
+  const cv = $("seccv"), W = cv.clientWidth, H = cv.clientHeight, r = S.sec.r, L = 46, R = 12, T = 22, B = 18, gap = 10, hs = r.element.length || r.size ? Math.max(34, 0.26 * H) : 0;
   const z = [...r.model, ...r.z0, ...r.z1].filter(v => v !== null), lo = z.length ? Math.min(...z) : -1, hi = z.length ? Math.max(...z) : 1;
   const top = Math.min(hi, r.level + Math.max(1.5, r.level - lo)), span = Math.max(top - lo, 0.5), z1 = Math.max(top, r.level) + 0.06 * span, z0 = lo - 0.08 * span;       // high ground is cut off: the water is what matters
   const zb = H - B - (hs ? hs + gap : 0), sizes = [...r.h, ...(r.size || [])].filter(v => v > 0), h1 = sizes.length ? 1.12 * Math.max(...sizes) : 1;
@@ -2788,8 +2788,8 @@ function drawSectionPlot() {
   if (r.s0.length && (k.W - k.L) / r.s0.length > 7) { g.fillStyle = SEC.mesh; for (let i = 0; i < r.s0.length; i++) for (const [q, v] of [[r.s0[i], r.z0[i]], [r.s1[i], r.z1[i]]]) if (v !== null) { g.beginPath(); g.arc(x(q), y(v), 2.2, 0, 7); g.fill(); } }
   g.restore();
   // legend
-  g.textAlign = "left"; let lx = k.L + 8; const key = (t, c, d = []) => { g.fillStyle = "rgba(255,255,255,.85)"; const w = g.measureText(t).width; g.fillRect(lx - 3, k.T + 2, w + 32, 15); line(lx, k.T + 10, lx + 18, k.T + 10, c, 2, d); g.fillStyle = "#1d1d1b"; g.fillText(t, lx + 23, k.T + 10); lx += w + 38; };
-  if (r.models.length) key("elevation model" + (r.models.length > 1 ? "s" : ""), SEC.model); if (r.s0.length) key("mesh", SEC.mesh); if (r.models.length && r.s0.length) { g.fillStyle = SEC.lost; g.fillRect(lx, k.T + 4, 18, 11); g.fillStyle = "#1d1d1b"; g.fillText("left out by the mesh", lx + 23, k.T + 10); lx += g.measureText("left out by the mesh").width + 38; }
+  g.textAlign = "left"; let lx = k.L; const key = (t, c, d = []) => { g.fillStyle = "rgba(255,255,255,.85)"; const w = g.measureText(t).width; g.fillRect(lx - 3, 3, w + 32, 15); line(lx, 11, lx + 18, 11, c, 2, d); g.fillStyle = "#1d1d1b"; g.fillText(t, lx + 23, 11); lx += w + 38; };
+  if (r.models.length) key("elevation model" + (r.models.length > 1 ? "s" : ""), SEC.model); if (r.s0.length) key("mesh", SEC.mesh); if (r.models.length && r.s0.length) { g.fillStyle = SEC.lost; g.fillRect(lx, 5, 18, 11); g.fillStyle = "#1d1d1b"; g.fillText("left out by the mesh", lx + 23, 11); lx += g.measureText("left out by the mesh").width + 38; }
   if (r.size) key("size function", SEC.fx, [4, 3]);
   // sizes
   if (k.hs) {
@@ -2806,7 +2806,7 @@ function drawSectionPlot() {
     const s = C.hover, m = secMeshAt(r, s), zg = secModelAt(r, s), zm = m >= 0 && r.z0[m] !== null ? r.z0[m] + (s - r.s0[m]) / Math.max(r.s1[m] - r.s0[m], 1e-9) * (r.z1[m] - r.z0[m]) : null, hf = r.size ? secModelAt(r, s, r.size) : null;
     line(x(s), k.T, x(s), k.H - k.B, "#1d1d1b");
     const T = [fmtLen(s), zg !== null ? `elevation model ${zg.toFixed(2)} m` : "", zm !== null ? `mesh ${zm.toFixed(2)} m` : m < 0 && r.element.length ? "outside the mesh" : "", m >= 0 ? `element ${r.element[m].toLocaleString()}, ${fmtLen(r.h[m])}` : "", hf !== null ? `size function ${fmtLen(hf)}` : ""].filter(Boolean);
-    const w = Math.max(...T.map(t => g.measureText(t).width)) + 14, bx = x(s) + 10 + w > k.W ? x(s) - 10 - w : x(s) + 10, by = k.T + 22; g.fillStyle = "rgba(29,29,27,.9)"; g.fillRect(bx, by, w, 15 * T.length + 8); g.fillStyle = "#fff"; g.textAlign = "left"; T.forEach((t, i) => g.fillText(t, bx + 7, by + 12 + 15 * i));
+    const w = Math.max(...T.map(t => g.measureText(t).width)) + 14, bx = x(s) + 10 + w > k.W ? x(s) - 10 - w : x(s) + 10, by = k.T + 6; g.fillStyle = "rgba(29,29,27,.9)"; g.fillRect(bx, by, w, 15 * T.length + 8); g.fillStyle = "#fff"; g.textAlign = "left"; T.forEach((t, i) => g.fillText(t, bx + 7, by + 12 + 15 * i));
   }
 }
 function secPlace(s) { const C = S.sec, c = C.r.corners; let i = 1; while (i < c.length - 1 && s > c[i]) i++; const f = (s - c[i - 1]) / Math.max(c[i] - c[i - 1], 1e-9), a = C.line[i - 1], b = C.line[i]; return [a[0] + f * (b[0] - a[0]), a[1] + f * (b[1] - a[1])]; }

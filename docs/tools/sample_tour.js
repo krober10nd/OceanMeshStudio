@@ -20,9 +20,9 @@ const { chromium } = require(process.env.PLAYWRIGHT || '/opt/npm-tools/node_modu
   await wait(6000); await page.screenshot({ path: `${dir}/sample_mesh.png` });
   // the transect across the dredged channel
   await page.evaluate(async () => { endTour(); $("tip").style.display = "none"; fitTo([...llToMerc(-60.04, 35.035), ...llToMerc(-59.96, 34.985)]); const f = $("field"); f.value = "quality"; await f.onchange(); $("showmarks").checked = false;
-    openSectionPlot([llToMerc(-60.02, 35.012), llToMerc(-59.98, 35.012)]); });
+    openSectionPlot([llToMerc(-60.016, 35.0205), llToMerc(-59.984, 35.0205)]); });
   await until(() => S.sec && S.sec.r); await wait(6000);
-  const b = await page.$eval('#seccv', c => { const q = c.getBoundingClientRect(); return [q.left, q.top, q.width]; }); await page.mouse.move(b[0] + 0.505 * b[2], b[1] + 60); await wait(300);
+  const b = await page.$eval('#seccv', c => { const q = c.getBoundingClientRect(); return [q.left, q.top, q.width]; }); await page.mouse.move(b[0] + 0.53 * b[2], b[1] + 60); await wait(300);
   await page.evaluate(() => { $("toast").style.display = "none"; }); await page.screenshot({ path: `${dir}/transect.png` });
   await browser.close();
 })().catch(e => { console.error(e); process.exit(1); });
