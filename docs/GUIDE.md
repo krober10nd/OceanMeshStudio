@@ -221,6 +221,17 @@ and .prj) or GeoJSON, in longitude/latitude (WGS84), and, once the domain is bui
 after clipping, filtering and smoothing, as lines to *name*_boundary. The outlines can be added again as outline
 layers, or used in other software.
 
+**Dropping files.** Drop files anywhere on the window: data is added, a mesh or a project is opened. Several data files can be dropped together, and a shapefile's parts
+make one layer. A browser does not tell a page where a dropped file is, so the viewer looks for it by name, size and date where you chose files last, and below Downloads, Desktop and Documents. What it finds is used where it is.
+Only a file it does not find is copied, to `OceanMeshStudio files` in your home folder, and a message says so. For a large elevation model on another disk *Add data&hellip;* is the better way: nothing is copied.
+
+**Recent files.** The projects and meshes you opened or saved last are listed in the start dialog and under *File*, for as long as they are where they were.
+
+**Saved views** (the star in the task bar): type a name to keep the place, zoom and map projection; click a name to come back to it. The same name again replaces the view. They are kept when you save the project.
+
+**The map as a picture.** *File &rsaquo; Save the map as a picture&hellip;* saves what the map shows, with its layers, markers, transect line and labels, as a PNG file: as large as on the screen or two to four times larger, drawn anew at that size, so lines
+and text stay sharp. A title, the colour bar, the scale bar and the basemap's credits can be put on it or left off. *Copy* puts it on the clipboard. The panels over the map are not in it. Basemap tiles are the ones on the screen, enlarged.
+
 **Measure** (in the task bar, or M) draws a line of points on the map, snapping to nodes (Alt places freely), and
 shows each segment's length and the total: great-circle distances for geographic meshes, as the mesh statistics
 measure edges. Zoomed in, **each edge shows its length** along it; the **Lengths** button in the task bar (or E)

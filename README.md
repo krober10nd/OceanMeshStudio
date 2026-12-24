@@ -71,6 +71,8 @@ an element can be left out, with the shoreline exact everywhere else.
 - **Build it again without the viewer**: `oceanmeshstudio build project.om2c --set harbor.h0=30` makes the same mesh as the viewer, for resolution
   studies and runs overnight.
 - **See what the mesh keeps**: draw a transect to compare the elevation model with the mesh along it, with the flow area of both.
+- **Make pictures for a report**: the map at up to four times the size of the screen, with title, colour bar and scale bar.
+- **Get in and out quickly**: drop files onto the map, reopen recent projects, and save views to return to.
 - **Check your data**: shorelines and outlines checked for meshing (crossings, gaps, spikes, specks), fixed
   copies, editing points one by one or as a group, and saving as shapefile or GeoJSON.
 - **Finish it**: interpolate topography and bathymetry from a stack of elevation models (coarsest to

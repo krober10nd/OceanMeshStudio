@@ -124,6 +124,8 @@ from .. import speed as SPEED
 from .. import workarea as A
 from .autosave import Autosave
 from .batch import Batch
+from . import files as FILES
+from .files import Files
 from .localedit import LocalEdits
 
 
@@ -142,7 +144,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/recent", "/api/dropped"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -189,7 +191,7 @@ def _whole_box(bbox):
     return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
 
 
-class State(LocalEdits, Batch, Autosave):
+class State(LocalEdits, Batch, Autosave, Files):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -1810,6 +1812,7 @@ class State(LocalEdits, Batch, Autosave):
             tmp.write_text(json.dumps(doc, indent=1))
             os.replace(tmp, p)
             self.project_path = p
+            FILES.remember(p)
             msg = f"Saved project {p} ({len(layers)} layer{'s' if len(layers) != 1 else ''}" + \
                   (f", {embedded} kept in the file" if embedded else "") + ")" + msg_mesh
             self.log.append(msg)
@@ -1935,6 +1938,8 @@ class State(LocalEdits, Batch, Autosave):
             self.project_path = Path(kept["project"]) if kept and kept["project"] else None if kept else p
             if kept:
                 self._base = {"mesh": None, "rest": None}
+            elif not req.get("without_mesh"):
+                FILES.remember(p)
             msg = (f"Restored the work of {time.strftime('%Y-%m-%d %H:%M', time.localtime(kept['saved']))}: " if kept else f"Opened project {p.name}: ") + f"{len(out_layers)} layer{'s' if len(out_layers) != 1 else ''}" + \
                   (f", mesh of {self.mesh.n_nodes:,} nodes" if self.mesh is not None else "") + \
                   (f"; not found: {', '.join(missing)}" if missing else "")
@@ -4454,6 +4459,7 @@ class State(LocalEdits, Batch, Autosave):
                     try:
                         write_mesh(path, mesh, constraints=True)
                         saved = True
+                        FILES.remember(path)
                         note(f"saved as {path}" + (f" ({name}.14 was there already)" if path.stem != name else ""))
                     except OSError as e:
                         note(f"the mesh is NOT saved: {path} could not be written ({e.strerror or e}). It is open here: use Save as", "warning")
@@ -5246,6 +5252,7 @@ class State(LocalEdits, Batch, Autosave):
         mesh = read_mesh(p)
         self.set_mesh(mesh, p)
         self.generated_from = None
+        FILES.remember(p)
         msg = f"opened {p} ({mesh.n_nodes:,} nodes)"
         self.log.append(msg)
         return {"ok": True, "message": msg}
@@ -5480,6 +5487,7 @@ class State(LocalEdits, Batch, Autosave):
                     from ..io import constraints_path
                     msg += f", with its {len(self.mesh.constraints):,} constraint edges in {constraints_path(p).name}"
             self.log.append(msg)
+            FILES.remember(p)
             return {"ok": True, "message": msg + extra, "renumbered": bool(renumber)}
 
 
@@ -5694,8 +5702,25 @@ def make_handler(state: State):
                 DEBUG.error("GET " + urlparse(self.path).path, exc)
                 self._json({"ok": False, "message": str(exc), "error": True}, 500)
 
+        def _take_file(self):
+            """The contents of a file dropped on the page.  Only from the page itself: another web site cannot send this header."""
+            size = int(self.headers.get("Content-Length") or 0)
+            self.close_connection = True                     # what is not read must not be taken for the next request
+            if self.headers.get("X-OceanMeshStudio") != "drop":
+                return self._json({"ok": False, "message": "Not from the viewer's page."}, 403)
+            name = (parse_qs(urlparse(self.path).query).get("name") or [""])[0]
+            try:
+                p = state.take(name, self.rfile, size)
+            except (ValueError, OSError) as e:
+                DEBUG.record("action", path="/api/drop", params={"name": name, "size": size}, result="failed", message=str(e))
+                return self._json({"ok": False, "message": f"{name} was not copied: {getattr(e, 'strerror', None) or e}."})
+            DEBUG.record("action", path="/api/drop", params={"name": name, "size": size}, result="ok")
+            return self._json({"ok": True, "path": str(p)})
+
         def do_POST(self):
             path = urlparse(self.path).path
+            if path == "/api/drop":
+                return self._take_file()
             token = PROGRESS.start(path) if path not in QUICK_PATHS else None
             t0 = time.time()
             self._last_result, self._post_req = None, None
@@ -5798,6 +5823,10 @@ def make_handler(state: State):
                     return self._json(state.save_project(req))
                 if path == "/api/autosave":
                     return self._json(state.autosave(req))
+                if path == "/api/recent":
+                    return self._json({"ok": True, "files": FILES.recent()})
+                if path == "/api/dropped":
+                    return self._json(state.dropped(req))
                 if path == "/api/recovery":
                     return self._json(state.recovery(req))
                 if path == "/api/mesh/title":

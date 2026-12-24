@@ -3,10 +3,10 @@
 ## Part B: transect
 - [x] `transect.py`, route, tool with plot, table; command line `transect`; tests; guide with a picture
 ## Part C: dropped files
-- [ ] Finding the original, copying otherwise; tests; browser check; guide
+- [x] Finding the original, copying otherwise; tests; browser check; guide
 ## Part D: recent files
-- [ ] List in the cache folder; start dialog and File; tests; guide
+- [x] List in the cache folder; start dialog and File; tests; guide
 ## Part E: the map as a picture
-- [ ] Dialog, drawing at a larger size; browser check; guide
+- [x] Dialog, drawing at a larger size; browser check; guide
 ## Part F: saved views
-- [ ] Menu, project; browser check; guide
+- [x] Menu, project; browser check; guide
