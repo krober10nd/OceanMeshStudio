@@ -7,7 +7,8 @@ fixes the obvious ones for you. It runs on your own computer and needs only Pyth
 ## New in version 1.8
 
 - **Large meshes built in less than half the time**: 507,000 nodes in about 2 minutes instead of more than 4, on 4 processor
-  cores. The mesh is worked on in tiles, a method that grew out of [SeismicMesh](https://doi.org/10.21105/joss.02687)
+  cores. The mesh is worked on in tiles, a method that grew out of [SeismicMesh](https://doi.org/10.21105/joss.02687):
+  [see how it works](docs/PARALLEL.md)
 
 ## New in version 1.7
 
@@ -66,7 +67,8 @@ an element can be left out, with the shoreline exact everywhere else.
   water too narrow for an element from the start.
 - **Work on large meshes**: an edit touches only its surroundings, so a mesh of millions of nodes stays quick to work on.
   From about 40,000 nodes a mesh is generated in tiles, several at a time.
-  All your processor cores are used, or as many as you choose, and the mesh is the same whatever the number.
+  All your processor cores are used, or as many as you choose, and the mesh is the same whatever the number
+  ([how the cores are used](docs/PARALLEL.md)).
 - **Estimate it first**: how many nodes a design will have, in seconds, before building it.
 - **Build it again without the viewer**: `oceanmeshstudio build project.om2c --set harbor.h0=30` makes the same mesh as the viewer, for resolution
   studies and runs overnight.
@@ -81,6 +83,7 @@ an element can be left out, with the shoreline exact everywhere else.
   coordinate system, and save as ADCIRC (Advanced Circulation model) `fort.14`, SCHISM `hgrid.gr3`,
   WAVEWATCH III `.msh` or SMS (Surface-water Modeling System) `.2dm`.
 - **Inspect it**: hover to read the value of whatever the mesh is coloured by (press X), at nodes and elements.
+- **Choose its look**: glass or solid boxes over the map, and motion on or off (**File ▾ Look and motion**).
 - **Set up the run**: ADCIRC nodal attributes (fort.13) from defaults, polygons, rasters or land cover
   (Manning's n, canopy, directional wind roughness; NLCD, C-CAP, ESA WorldCover or your own table, shown
   and editable), and run control (fort.15) with tides from TPXO and hurricane winds (a parametric vortex
@@ -144,7 +147,9 @@ vertical grids and boundary forcing files.
 
 ## Learn more
 
-The [full guide](docs/GUIDE.md) covers every feature, the command line and the Python interface.
+- The [full guide](docs/GUIDE.md) covers every feature, the command line and the Python interface.
+- [Parallel processing in OceanMeshStudio](docs/PARALLEL.md): threads, worker processes, tiles, performance, and how to add
+  parallel code.
 
 ## Test
 

@@ -62,6 +62,10 @@ def state_with_layers(mesh_state):
     return mesh_state
 
 
+def test_look_and_motion(mesh_state):
+    run_part("look_motion", mesh_state)
+
+
 def test_part_b_layers_and_mesh_layer(state_with_layers):
     run_part("part_b", state_with_layers)
 

@@ -8,12 +8,13 @@ if (!SHORE || !DEM) { console.error('Set ECGC_SHORE (GSHHS full resolution, leve
 (async () => {
   require('fs').mkdirSync(D, { recursive: true });
   const browser = await chromium.launch({ executablePath: process.env.CHROME || '/usr/bin/google-chrome', args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 1500, height: 900 }, deviceScaleFactor: 1.5 });
+  const page = await browser.newPage({ viewport: { width: 1500, height: 900 }, deviceScaleFactor: 1.5, reducedMotion: 'reduce' });
   const errs = []; page.on('pageerror', e => errs.push(e.stack)); page.on('dialog', d => d.accept());
   const t0 = Date.now(), say = (...a) => console.log(((Date.now() - t0) / 1000).toFixed(0) + ' s', ...a);
   const idle = () => page.waitForFunction(() => $("busy").style.display === "none", null, { timeout: 1200000 });
   const fit = (w, s, e, n) => page.evaluate(([w, s, e, n]) => { const a = llToMerc(w, s), b = llToMerc(e, n); fitTo([a[0], b[1], b[0], a[1]]); }, [w, s, e, n]);
   const shot = async (n) => { const bad = await page.evaluate(() => Object.entries(S.meta.counts).filter(([k, v]) => v && S.meta.categories[k].severity === "error")); if (bad.length) throw new Error(`no picture ${n} of a mesh with errors: ` + bad); await page.evaluate(() => { $("toast").style.display = "none"; }); await page.waitForTimeout(1500); await page.screenshot({ path: D + n + '.png' }); say('shot', n, await page.$eval('#tbready', e => e.innerText)); };
+  await page.addInitScript(() => { try { localStorage.setItem('look', 'glass'); } catch (e) {} });     // (without a graphics processor the viewer starts solid)
   await page.goto(process.env.VIEWER || 'http://127.0.0.1:8790/'); await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
   await page.evaluate(() => { $("showbase").checked = false; $('pjecgc').click(); }); await page.waitForTimeout(2500);
   await page.fill('#excoast', SHORE); await page.fill('#exdem', DEM);
