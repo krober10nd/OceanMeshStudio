@@ -1,0 +1,23 @@
+# Design
+
+## Sample harbor
+- **Made by code, not shipped.** `sample.py` draws the coast from a few curves and works the elevation out from the distance to it, so
+  the elevation is 0 m exactly where the shoreline is. The files are the same on every computer, and the package does not grow.
+- **Made up, and placed in the open Atlantic** (35 N, 60 W), so that nobody takes it for a real place or its depths for a survey. The basemap is
+  switched off for it.
+- **Real files.** The shoreline (GeoJSON) and elevation model (GeoTIFF) are written to `OceanMeshStudio sample` in the home folder and
+  added as anyone's data is. A file the user has changed is never replaced: the next free folder is used.
+- **Small.** About 5,300 nodes, so every step takes a few seconds at most.
+- **Generation's two finishing touches are off for it**, so that the walkthrough, the last step, has something to fix (37 items, all mended).
+
+## Autosave
+- **What is kept** is a project file plus arrays. The mesh and hand-edited lines go into `.npz` files (exact, and about 50 times faster to
+  write than fort.14); layers from files are kept by path, as in projects. Restoring is opening a project.
+- **The mesh's tables are copied under the state lock and written after it is released**, because large meshes are edited in place.
+- **It never makes anyone wait**: when the state is busy the autosave is skipped and tried again soon.
+- **Unsaved work** is decided from the content (nests, drawn or edited lines, constraint sets, nodal attributes, discharge, the mesh), not from
+  a count of clicks. Colours, the view and an added data layer alone are not work. The sample is not work until something is added to it.
+- **Whole or not at all**: files are written beside the old ones and the project file is put in place last.
+- **Which sessions have ended** is found with a lock on a file held for the life of the program. Process numbers are not used: they are
+  used again, and asking about one ends the program on Windows.
+- The five newest ended sessions are kept.
