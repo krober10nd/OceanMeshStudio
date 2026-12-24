@@ -42,7 +42,7 @@ present after generation and after cleaning, and SHALL name any step that remove
 ### Requirement: Stop
 The system SHALL stop any long build at the Stop button or Esc without leaving a half-made state. For mesh generation it
 SHALL offer:
-- **Stop after this iteration**: finish the current iteration, then only the steps needed for a valid mesh (final
+- **Stop after this iteration**: finish the current iteration (of a mesh made in tiles, the block of ten in hand), then only the steps needed for a valid mesh (final
   triangulation, constraint and weir edges, orientation), and keep that mesh; cleaning is skipped, and Automatic
   improvement can do it later; during cleaning, end after the change in hand and keep what has been improved;
 - **Stop now**: end at the next check and keep the previous mesh.
@@ -55,7 +55,7 @@ between cleaning patches; only a single triangulation may delay it.
 - **THEN** the job ends and the previous state stays
 
 #### Scenario: Keep the mesh so far
-- **WHEN** Stop after this iteration is pressed during iteration 23
+- **WHEN** Stop after this iteration is pressed during iteration 23 of a mesh not made in tiles
 - **THEN** no iteration 24 is run, the mesh shown has no inverted elements and holds every constraint edge that could be
   recovered, and the history reads "stopped after iteration 23"
 
@@ -155,6 +155,24 @@ number. Stop SHALL work as on one core.
 #### Scenario: Triangulation in parts
 - **WHEN** many points, some along straight sides, are triangulated in tiles
 - **THEN** the triangles are those of the whole triangulation
+
+### Requirement: Large meshes in tiles
+The iterations of generation (from 40,000 points) and evening out the connections (from 30,000 nodes) SHALL be done in tiles of about equal
+numbers of nodes by helper programs, or one after the other where helpers cannot be started. The tiles SHALL depend on the mesh and not on
+the number of cores, and the mesh SHALL be the same bit for bit for any number of cores of a computer. Fixed points and constraint edges SHALL be kept
+as in a small mesh. *Stop after this iteration* SHALL end after the block of ten iterations in hand; *Stop now* SHALL end the helpers at once.
+
+#### Scenario: Any number of cores
+- **WHEN** a mesh is generated in tiles and evened out on 1 and on 3 cores
+- **THEN** nodes and elements are identical
+
+#### Scenario: As good as whole
+- **WHEN** the same design is generated whole and in tiles
+- **THEN** the numbers of nodes differ by less than 2% and the mean quality by less than 0.008
+
+#### Scenario: Faster
+- **WHEN** a mesh of 507,000 nodes is built with 60 iterations and evened out on GitHub's computers with 4 cores
+- **THEN** it takes less than half the time of version 1.7
 
 ### Requirement: Evening out the connections
 After generation the connections SHALL be evened out unless the user turns it off: interior nodes brought to six neighbours where that makes
