@@ -352,5 +352,5 @@ def summary(C, limit=LIMIT):
     if not len(C):
         return f"No channels with two banks were found (the grid's cells are {C.cell:,.0f} m, and narrower than about {3 * C.cell:,.0f} m is not seen)."
     w, g = C.worst(limit), C.gains(limit)
-    s = f"{len(C):,} cross-sections. " + (f"{len(w):,} lose{"s" if len(w) == 1 else ""} more than {limit:g}% of the conveyance, the worst {-C.change[w[0]]:.0f}% of it." if len(w) else f"None loses more than {limit:g}% of the conveyance.")
+    s = f"{len(C):,} cross-sections. " + (f"{len(w):,} {'loses' if len(w) == 1 else 'lose'} more than {limit:g}% of the conveyance, the worst {-C.change[w[0]]:.0f}% of it." if len(w) else f"None loses more than {limit:g}% of the conveyance.")
     return s + (f" {len(g):,} gain{'s' if len(g) == 1 else ''} more than {limit:g}%." if len(g) else "") + (f" Only the {MOST:,} narrowest places were looked at: choose a smaller area for the rest." if C.more else "")
