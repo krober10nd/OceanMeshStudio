@@ -17,12 +17,13 @@ const ONLY_TO = process.argv[2] || 'all';
 (async () => {
   require('fs').mkdirSync(D, { recursive: true });
   const browser = await chromium.launch({ executablePath: CHROME, args: ['--use-gl=angle','--use-angle=swiftshader','--enable-unsafe-swiftshader'] });
-  const page = await browser.newPage({ viewport: { width: 1500, height: 900 } });
+  const page = await browser.newPage({ viewport: { width: 1500, height: 900 }, reducedMotion: 'reduce' });
   const errs = []; page.on('pageerror', e => errs.push('PAGEERROR ' + e.stack)); page.on('dialog', d => { errs.push('DIALOG ' + d.message().slice(0, 100)); d.accept(); });
   const shot = async (n) => { await page.evaluate(() => { $("toast").style.display = "none"; }); await page.waitForTimeout(300); await page.screenshot({ path: D + n + '.png' }); console.log('shot', n); };
   const idle = async () => page.waitForFunction(() => $("busy").style.display === "none", null, { timeout: 900000 });
   const fit = (w, s, e, n) => page.evaluate(([w, s, e, n]) => { const a = llToMerc(w, s), b = llToMerc(e, n); fitTo([a[0], b[1], b[0], a[1]]); }, [w, s, e, n]);
   const T = () => Date.now(); let t;
+  await page.addInitScript(() => { try { localStorage.setItem('look', 'glass'); } catch (e) {} });     // (without a graphics processor the viewer starts solid)
   await page.goto(URL); await page.waitForFunction(() => window.__ready === true, null, { timeout: 60000 });
   await page.evaluate(() => { $("showbase").checked = false; });
   // ---- 1. the example dialog
