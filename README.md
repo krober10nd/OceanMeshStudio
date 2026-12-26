@@ -38,6 +38,12 @@ levee, a weir with paired nodes on its two faces.*
 from bank to bank by themselves, and each is compared with the elevation model. Below, the creek in the east is too narrow for
 50 m elements and loses up to half of its conveyance; with 25 m elements no section loses more than a fifth.
 
+Or keep the elements and match the mesh to the channel. Each flagged channel opens with its surroundings: the depths its nodes would get, its bed along
+the channel and its cross-sections, all of which can be adjusted before anything is applied. Places where the elevation model itself seems to close a channel, such as a
+road over a culvert, are marked.
+
+![A channel of the sample harbor with its region, the depths it would get, its bed and a cross-section](docs/channel_view.png)
+
 ![The channels of the sample harbor checked: 23 cross-sections, 3 of them losing more than a fifth of their conveyance](docs/channels_checked.png)
 
 ## Since version 1.7

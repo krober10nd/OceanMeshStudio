@@ -113,11 +113,20 @@ def _local_xy(mesh, about=None):
 def split(mesh: Mesh, E):
     """Each element of E in four, those beside them split to match.  Depths and attributes are halfway between the ends;
     boundary strings and constraint lines gain the nodes.  Returns (mesh, the changed elements, how many nodes were added)."""
+    return split_sides(mesh, np.unique(mesh.elem_edge[E]))
+
+
+def split_sides(mesh: Mesh, sides, at=None):
+    """A node on each of some sides (rows of mesh.edges), and the elements on them split to match.  at: how far along the side, from its first node (0 to 1; default halfway).
+    Sides of weirs and of frozen elements stay whole.  The new nodes come after the mesh's own, in the order of the sides.  Returns as split."""
     from .operators import _mid_text, _quality
     from .mesh import BoundaryString
     e, ee, count = mesh.edges, mesh.elem_edge, mesh.edge_count
     cut = np.zeros(len(e), bool)
-    cut[ee[E].ravel()] = True
+    cut[sides] = True
+    f = np.full(len(e), 0.5)
+    if at is not None:
+        f[sides] = at
     cut[ee[mesh.frozen].ravel()] = False
     cut &= count <= 2
     n = mesh.n_nodes
@@ -133,13 +142,15 @@ def split(mesh: Mesh, E):
     mid = np.full(len(e), -1, np.int64)
     mid[S] = n + np.arange(len(S))
     a, b = e[S, 0].astype(np.int64), e[S, 1].astype(np.int64)
-    xy = np.vstack([mesh.xy, 0.5 * (mesh.xy[a] + mesh.xy[b])])
+    f = f[S]
+    share = lambda v: (1 - f.reshape((-1,) + (1,) * (v.ndim - 1))) * v[a] + f.reshape((-1,) + (1,) * (v.ndim - 1)) * v[b]
+    xy = np.vstack([mesh.xy, 0.5 * (mesh.xy[a] + mesh.xy[b]) if at is None else share(mesh.xy)])
     attrs = {}
     for name, v in mesh.node_attrs.items():
         if name in (ORIGIN_ATTR, WORK_ATTR):
             new = np.full((len(S),) + v.shape[1:], -1 if name == ORIGIN_ATTR else 0, v.dtype)
         else:
-            new = 0.5 * (v[a] + v[b]) if v.dtype.kind == "f" else v[a]
+            new = (0.5 * (v[a] + v[b]) if at is None else share(v)) if v.dtype.kind == "f" else v[a]
         attrs[name] = np.concatenate([v, new.astype(v.dtype)])
     M = mid[ee]                                                          # per element, the node on the side opposite each corner
     k = (M >= 0).sum(axis=1)
@@ -164,6 +175,7 @@ def split(mesh: Mesh, E):
         src += [i] * len(new)
     keep = np.flatnonzero(k == 0)
     src = np.array(src, np.int64)
+    part = dict(zip(mid[S].tolist(), f.tolist()))
     at = dict(zip(ek[S].tolist(), mid[S].tolist()))
     bnds = []
     for q in mesh.boundaries:
@@ -177,7 +189,7 @@ def split(mesh: Mesh, E):
                     if len(got) and got[j] >= 0:
                         nodes.append(int(got[j]))
                         if ex is not None:
-                            ex.append(_mid_text(q.extra[j], q.extra[j + 1], 0.5))
+                            ex.append(_mid_text(q.extra[j], q.extra[j + 1], part[int(got[j])] if s[j] < s[j + 1] else 1 - part[int(got[j])]))
                     nodes.append(int(s[j + 1]))
                     if ex is not None:
                         ex.append(q.extra[j + 1])

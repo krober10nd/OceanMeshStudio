@@ -1,5 +1,6 @@
 # Open changes
 
+- `match-mesh-to-channels`: built on `channels-carry` (from `main`), waiting for review; left: a real mesh with a 10 m elevation model.
 - `add-glass-look-and-motion`: built on `dev-glass-look` (from `main`), waiting for review; left: Safari, Firefox and Edge by hand, and new pictures.
 - `work-in-tiles`: merged by pull request #5; to be folded into the specs and archived.
 
