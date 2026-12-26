@@ -10,7 +10,8 @@ and Gulf of Mexico (ECGC), with a New York inset (section 2, *Global elevation m
 
 **New in this version:** [any mesh on the sphere](#the-sphere-3d), [meshes of the whole globe](#meshes-of-the-whole-globe) in one
 piece, [domains anywhere](#large-domains-across-180-degrees-or-round-a-pole), [nests that join as smoothly as you
-choose](#stage-1-build-a-mesh) (*Between nests*), [six neighbours at nearly every node](#evening-out-the-connections), and [a map in the coordinate system of the mesh](#the-maps-projection).
+choose](#stage-1-build-a-mesh) (*Between nests*), [six neighbours at nearly every node](#evening-out-the-connections), [a map in the coordinate system of the mesh](#the-maps-projection), and [channels that carry too little given their flow
+back](#matching-the-mesh-to-its-channels).
 
 ![One mesh, four views: the world ocean on the sphere, the north-west Atlantic, Long Island and New Jersey, and New York Harbor](sphere_view.png)
 
@@ -651,6 +652,7 @@ window cut around the region and saved as a GeoTIFF; the whole global file gives
 | Bathymetry | Interpolate from an elevation model, bilinearly (the default) or by OceanMesh2D's GridData cell averaging. Bilinear reads the model at each node only: when the elements are more than four cells wide the panel says that what lies between nodes is skipped, and offers cell averaging. The mesh's history records the method, a project keeps it, and nodes added by Patch use it too. |
 | Boundaries | OceanMesh2D make_bc: ocean where deeper than a depth, or on a nest outline for meshes built here; open boundaries (type 0), mainland (20), islands (21) and weir pairs (24). Mark a drawn area ocean or land to override. Or **set them by clicking**: pick a type (ocean, mainland, island, river inflow with type 22, or none), click a boundary node and then another; the boundary between them, the shorter way round, takes the type (Shift for the other way, the same node twice for a whole loop such as an island), with the path and its length shown as you move. The rest keeps its types; **Make the rest land** gives any edge still without a type mainland or island. Boundaries are shown as layers, rivers in blue. **Labelled boundaries** lists them by type with their nodes and length: click a row to see it on the map, press its cross to delete it, or delete a whole type or all of them (weir pairs are kept unless *weirs too* is ticked). **Delete a boundary** does it by clicking on the map. Deleting removes the label, never nodes or elements, and Ctrl+Z brings it back. Command line: `oceanmeshstudio bc-delete mesh.14 out.14 --type island`; with no option it lists them. |
 | Mesh operations | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge; the same code as the Patch tool's *remesh*), **extract** (keep or remove the drawn area; a cut through water becomes open boundary), **merge** other meshes (see *Nest meshes* below), **Courant number limit** (remove nodes on edges that are too short for the time step, as CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
+| Can the mesh be relied on? | [What the channels carry](#can-the-mesh-be-relied-on), with [matching the mesh to a channel](#matching-the-mesh-to-its-channels); the time step and what holds it down; a quality report. |
 | Checks and thresholds, Detailed statistics | Courant check for a time step, issue thresholds, the OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
 
 On the ECGC mesh as the iterations leave it, **Fix the obvious ones** with *routine* changes kept automatically visited all 247 areas
@@ -668,6 +670,7 @@ oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@
 oceanmeshstudio build    project.om2c [out.14] [--set harbor.h0=30] [--scale 0.5] [--estimate]
 oceanmeshstudio transect fort.14 section.csv --line "x,y x,y" [--dem dem.tif] [--level 0]
 oceanmeshstudio conveyance, timestep, quality          # see "Can the mesh be relied on?" below
+oceanmeshstudio conveyance fort.14 --dem dem.tif --fix better.14      # see "Matching the mesh to its channels" below
 oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
 oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
 oceanmeshstudio fix      fort.14 out.14 --keep 30          # Fix the obvious ones: keep changes at most 30% likely to need review
@@ -726,33 +729,7 @@ Three things under the heading of that name in *Improve mesh* answer that. All t
 - The banks are looked for on a grid of at most 4 million cells, no finer than the elevation model. Channels narrower than about three cells are not seen: for a large mesh, look in the part in view or a drawn area.
 - **Save table&hellip;** writes the numbers (.csv) or the sections as lines with the numbers (.geojson, .shp).
 
-**Matching the mesh to a channel.** Under the check stands a list of the flagged channels. A click, or **Look at the channels**, opens one with its surroundings. Nothing changes until you press **Apply**.
-
-![A channel of the sample harbor with its region, the depths it would get, its bed along the channel and a cross-section](channel_view.png)
-
-- **The region** is the water from bank to bank, going on for two channel widths past the flagged part at each end. Drag a corner or a side of its outline to change it; Alt-click takes a corner out;
-  **reach** makes it go on farther.
-- **The surface.** The depths of all wet nodes in the region are worked out together. The mesh's surface follows every cell of the elevation model there, not only those under its nodes; the cross-sections carry what they
-  should; and the change is smooth and fades out towards the ends of the region. Banks, land and weirs keep their elevation. The slider weighs the bed against the flow. The two mostly agree, so it makes a small difference.
-- **Nodes.** Where no node lies in the channel no depth can open it: a side across it gets a node at the deepest place under it. Nodes that are there never move.
-- **On the map**, blue gets deeper and brown shallower, with the new elements drawn. Click a cross-section to see it.
-- **The plots** show the elevation model, the mesh now and the mesh as proposed, along the channel and across it. Drag the green line to set a depth yourself; a double click on its square takes that back.
-- **Depth limit**: no node goes deeper than 1.25 times the deepest water in its elements. With few nodes a channel is pointed, and has to be a little deeper than the real one to carry the same.
-- **Keep the time step** (ticked): nothing may lower the largest time step the mesh allows. The line at the top says when that holds a channel back. Untick it to see what more would do, and what it costs.
-- **Apply** puts it into the mesh and goes on to the next channel, **Skip** leaves this one. Ctrl+Z takes an applied channel back. **Match all of them** does every flagged channel with the settings of the view, without looking.
-- **In the sample harbor** all three flagged sections come back within the limit. 74 nodes change, typically by about 0.1 m, no node is added and the time step stays.
-
-**When the elevation model is wrong.** A road over a culvert, a bridge that was left in, or a gap in the soundings can close a channel that is open. The check marks such places with a question mark: dry ground of up to 200 m
-across a channel, or a place that carries less than 35% of what the channel does on both sides of it. In the channel's view you choose:
-
-- **Open it**, as wide and deep as you say (proposed: what the channel carries on both sides). This lays a channel over the elevation models; the file is never changed. Depths interpolated later have it too.
-- **Leave it as it is.** The mesh is matched to the elevation model as it is there, but never made to carry less than it does now.
-- **The model is right**: the place is not doubted again.
-
-A levee, a spit or a pond beside a river is not taken for a closed channel. A closure right beside a loop that joins both sides elsewhere is not seen, and one that crosses a channel at a slant can be missed.
-
-**With new depths.** Interpolating the depths again would undo all this. So the regions you applied, with your settings, are matched again whenever the mesh takes its depths, also with `oceanmeshstudio build`.
-They are listed under the check, with the corrections of the elevation model, and each can be taken off the list there. All of it is kept in the project.
+**What to do about a flagged channel:** build with smaller elements there, or [match the mesh to it](#matching-the-mesh-to-its-channels), which changes a few depths and leaves the rest of the mesh alone.
 
 **Time step** (under *Improve mesh*) shows the largest time step the mesh allows for a Courant number (0.5), and which places hold it down: a short edge in deep water, often only a handful of them.
 
@@ -773,14 +750,87 @@ They are listed under the check, with the corrections of the elevation model, an
 
 ```
 oceanmeshstudio conveyance fort.14 channels.csv --dem dem.tif [--lines thalwegs.shp] [--box W S E N] [--level 0] [--widest 2000] [--limit 20]
-                                   [--fix better.14 [--flow 0.7] [--deepest 1.25] [--depths-only] [--step 0]] [--open]
 oceanmeshstudio timestep   fort.14 [--cr 0.5] [--target 2] [--mend better.14]
 oceanmeshstudio quality    fort.14 report.html [--dem dem.tif] [--title "..."] [--by "..."] [--note "..."] [--draft] [--dt 2]
 ```
 
 On a mesh of 2.4 million nodes the channels take 6 seconds, the time step 2 and the report 27 (2 cores). On one of 1.1 million, matching 162 flagged sections in 89 channels took 21 seconds.
 
-In Python: `conveyance.check(mesh, [dem])`, `carry.carry(mesh, [dem])` for every flagged channel, `carry.regions` and `carry.fit` for one at a time, `timestep.steps(mesh)` and `timestep.mend(mesh, dt)`, and `quality_report.write(mesh, "report.html", dems=[dem])`.
+In Python: `conveyance.check(mesh, [dem])`, `timestep.steps(mesh)` and `timestep.mend(mesh, dt)`, and `quality_report.write(mesh, "report.html", dems=[dem])`.
+
+### Matching the mesh to its channels
+
+A flagged channel often needs only a small change of depths, or a node or two, to carry its flow again. That is done here for one channel at a time, with its surroundings in view, or for all of them.
+
+1. Interpolate the depths, then press **Check the channels** (*Improve mesh*, *What the channels carry*).
+2. Press **Look at the channels**, or click one in the list. The map goes to it and shows what it would become. Nothing in the mesh has changed yet.
+3. Adjust what you like: the outline, the reach, the slider, the limits, or a depth.
+4. **Apply** puts it into the mesh and goes on to the next channel, **Skip** leaves this one as it is.
+
+![The mouth of the sample harbor's creek opened: its region, how much deeper each part would get, the bed along the channel, and a cross-section before and after](channel_view.png)
+
+#### What is worked out
+
+- **The region** is the water from bank to bank, going on for two channel widths past the flagged part at each end. Drag a corner or a side of its outline to change it; Alt-click takes a corner out;
+  **reach** makes it go on farther.
+- **The surface.** The depths of all wet nodes in the region are worked out together. The mesh's surface follows every cell of the elevation model there, not only those under its nodes; the cross-sections carry what they
+  should; and the change is smooth and fades out towards the ends of the region. Banks, land and weirs keep their elevation. The slider weighs the bed against the flow. The two mostly agree, so it makes a small difference.
+- **Nodes.** Where no node lies in the channel no depth can open it: a side across it gets a node at the deepest place under it. Nodes that are there never move.
+
+#### What you see and can adjust
+
+- **On the map**, blue gets deeper and brown shallower, with the new elements drawn. Click a cross-section to see it.
+- **The plots** show the elevation model, the mesh now and the mesh as proposed, along the channel and across it. Drag the green line to set a depth yourself; a double click on its square takes that back.
+- **Depth limit**: no node goes deeper than 1.25 times the deepest water in its elements. With few nodes a channel is pointed, and has to be a little deeper than the real one to carry the same.
+- **Keep the time step** (ticked): nothing may lower the largest time step the mesh allows. The line at the top says when that holds a channel back. Untick it to see what more would do, and what it costs.
+- **Ctrl+Z** takes an applied channel back. **Match all of them** does every flagged channel with the settings of the view, without looking.
+- **In the sample harbor**, with **Match all of them**, all four flagged sections come back within the limit. 85 nodes get deeper, typically by about 0.2 m and by 0.5 m at most, no node is added and the time step stays.
+
+#### When the elevation model is wrong
+
+A road over a culvert, a bridge that was left in, or a gap in the soundings can close a channel that is open. The check marks such places with a question mark: dry ground of up to 200 m
+across a channel, or a place that carries less than 35% of what the channel does on both sides of it. In the channel's view you choose:
+
+- **Open it**, as wide and deep as you say (proposed: what the channel carries on both sides). This lays a channel over the elevation models; the file is never changed. Depths interpolated later have it too.
+- **Leave it as it is.** The mesh is matched to the elevation model as it is there, but never made to carry less than it does now.
+- **The model is right**: the place is not doubted again.
+
+A levee, a spit or a pond beside a river is not taken for a closed channel.
+
+#### With new depths
+
+Interpolating the depths again would undo all this. So the regions you applied, with your settings, are matched again whenever the mesh takes its depths, also with `oceanmeshstudio build`.
+They are listed under the check, with the corrections of the elevation model, and each can be taken off the list there. All of it is kept in the project.
+
+#### How well it does, and what it cannot do
+
+On made-up winding rivers, in meshes that knew nothing of them, the typical error of the conveyance was measured on cross-sections other than those that were matched:
+
+| | Before | Time step kept | Any time step |
+|---|---|---|---|
+| River 80 m wide, 120 m elements | 74% | 38% | 8% |
+| River 200 m wide, 150 m elements | 40% | 16% | 6% |
+
+- **Where the elements are wider than the channel**, it takes nodes in the channel, and so shorter sides. With the time step kept much of the loss then stays. Smaller elements from the start serve such a channel better.
+- **The match holds for the water level of the check** (0 m unless you change it). Over the banks, a flood follows the elevations as before.
+- **Closures that are missed**: one right beside a loop that joins both sides elsewhere, and one that crosses the channel at a slant.
+
+#### From the command line and Python
+
+```
+oceanmeshstudio conveyance fort.14 --dem dem.tif --fix better.14 [--open] [--flow 0.7] [--deepest 1.25] [--depths-only] [--step 0]
+```
+
+`--open` first opens the channel wherever the elevation model seems to close it: read the places it lists. `--depths-only` adds no nodes. `--step` gives the time step to keep, in seconds (0: any).
+
+```python
+from oceanmeshstudio import read_mesh, load_layer, conveyance
+from oceanmeshstudio.carry import carry, regions, fit
+m, dems = read_mesh("fort.14"), [load_layer("dem.tif")]
+C = conveyance.check(m, dems)             # C.doubts: where the elevation model seems wrong
+r = carry(m, dems, C)                     # every flagged channel: r.mesh, r.info["message"], r.info["left"]
+F = fit(m, dems, regions(C, dems)[0])     # or one: F.before, F.after, and F.put(m) gives the mesh with it
+```
 
 ### Building a project without the viewer
 
@@ -1263,10 +1313,11 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             meshgen.py (generation)  delaunay.py (kept triangulation, edge flips, merges and splits)
             globe.py (whole-globe domain and sizes)  constraints.py (high-fidelity constraints, edge recovery)  grid.py (grids, gradation, filters)  contour.py (elevation contours)
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
+            conveyance.py (what the channels carry)  carry.py (matching the mesh to them)  transect.py  timestep.py  quality_report.py
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
-            cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/index.html
-tests/      python -m pytest -q   (534 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+            cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/trust.py  gui/carrying.py (the channel view)  gui/index.html
+tests/      python -m pytest -q   (651 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```
