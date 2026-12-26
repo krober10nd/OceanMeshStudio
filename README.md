@@ -46,7 +46,7 @@ from bank to bank by themselves, and each is compared with the elevation model. 
 together, to follow the elevation model and carry the same flow, and you see the result before anything changes: on the map, along the
 channel and across it. Drag the outline to reach farther or less far, drag the bed to set a depth yourself, then apply it or skip it. Nodes are added only where
 none lies in the channel, and the time step is kept unless you say otherwise. In the sample harbor all four flagged sections come back within the
-limit with 85 depths changed, by 0.5 m at most, and no node added.
+limit with 85 depths changed, by 0.6 m at most, and no node added.
 
 ![The mouth of the creek opened: its region, how much deeper each part would get, the bed along the channel, and a cross-section before and after](docs/channel_view.png)
 

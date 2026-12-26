@@ -128,6 +128,22 @@ def test_the_region_of_a_channel():
     assert CA.fit(m, [L], CA.Region(q + 1, q + 1, 100.0), step=0) is None                                # no mesh there
 
 
+def test_the_head_of_a_creek_is_not_counted():
+    """A creek that narrows and shoals to nothing: its last metres carry next to nothing on to anywhere, so they are no failure and get no node."""
+    def creek(x, y):
+        s = np.clip((900 - y) / 500, 0, 1)              # full until y = 400, gone at 900
+        u = np.abs(x) / np.maximum(70 * s, 1e-6)
+        return np.where((u < 1) & (s > 0), -4 * s * (1 - u ** 2), 2.0)
+    L = dem(creek, half=2000.0)
+    m = rough(110, L)
+    C = CV.check(m, [L], closer=0.5)
+    R = max(CA.regions(CV.check(m, [L]), [L]), key=lambda r: r.axis[:, 1].max())
+    F = CA.fit(m, [L], R, step=0)
+    usual = np.median(F.before.conv_model)
+    assert len(F.before) == len(F.after) and F.before.conv_model.min() >= 0.05 * usual > C.conv_model.min() and len(F.before.doubt) == len(F.before)
+    assert len(CA.flagged(F.after)) < len(CA.flagged(F.before))
+
+
 def test_the_surface_follows_the_elevation_model():
     L = dem(river(200, 6, True), half=2000.0)
     m = rough(100, L)

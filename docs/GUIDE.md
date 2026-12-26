@@ -779,12 +779,12 @@ A flagged channel often needs only a small change of depths, or a node or two, t
 
 #### What you see and can adjust
 
-- **On the map**, blue gets deeper and brown shallower, with the new elements drawn. Click a cross-section to see it.
+- **On the map**, blue gets deeper and brown shallower, with the new elements drawn. Click a cross-section to see it. The head of a creek, where less than a twentieth of the usual flow is left, is not counted.
 - **The plots** show the elevation model, the mesh now and the mesh as proposed, along the channel and across it. Drag the green line to set a depth yourself; a double click on its square takes that back.
 - **Depth limit**: no node goes deeper than 1.25 times the deepest water in its elements. With few nodes a channel is pointed, and has to be a little deeper than the real one to carry the same.
 - **Keep the time step** (ticked): nothing may lower the largest time step the mesh allows. The line at the top says when that holds a channel back. Untick it to see what more would do, and what it costs.
 - **Ctrl+Z** takes an applied channel back. **Match all of them** does every flagged channel with the settings of the view, without looking.
-- **In the sample harbor**, with **Match all of them**, all four flagged sections come back within the limit. 85 nodes get deeper, typically by about 0.2 m and by 0.5 m at most, no node is added and the time step stays.
+- **In the sample harbor**, with **Match all of them**, all four flagged sections come back within the limit. 85 nodes get deeper, typically by about 0.2 m and by 0.6 m at most, no node is added and the time step stays.
 
 #### When the elevation model is wrong
 
@@ -808,7 +808,7 @@ On made-up winding rivers, in meshes that knew nothing of them, the typical erro
 
 | | Before | Time step kept | Any time step |
 |---|---|---|---|
-| River 80 m wide, 120 m elements | 74% | 38% | 8% |
+| River 80 m wide, 120 m elements | 74% | 35% | 8% |
 | River 200 m wide, 150 m elements | 40% | 16% | 6% |
 
 - **Where the elements are wider than the channel**, it takes nodes in the channel, and so shorter sides. With the time step kept much of the loss then stays. Smaller elements from the start serve such a channel better.
@@ -1317,7 +1317,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/trust.py  gui/carrying.py (the channel view)  gui/index.html
-tests/      python -m pytest -q   (651 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (652 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

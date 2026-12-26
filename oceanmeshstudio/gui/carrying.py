@@ -88,7 +88,7 @@ class Carrying:
                 new = CA.region_in(merc_to_lonlat(q[:, 0], q[:, 1]), dems, C.level, C.cell, region.width)
                 if new is None or len(new.axis) < 2:
                     return {"ok": False, "message": "There is no water inside this outline."}
-                region = CA.Region(new.outline, new.axis, new.width, region.rows, region.doubts, region.worst)
+                region = CA.Region(new.outline, new.axis, new.width, region.rows, region.doubts, region.worst, region.lines)
             place = self.view.lonlat
             seen = self._flow_seen
             if seen is None or seen[0] != self.version:
@@ -110,7 +110,7 @@ class Carrying:
                            area=areas[key], **opt)
             except ValueError as e:
                 return {"ok": False, "message": str(e)[:1].upper() + str(e)[1:] + "."}
-            self._fit = (F, self.version, cuts, {"outline": region.outline.tolist(), "axis": region.axis.tolist(), "width": region.width, "keep_step": keep, "limit": limit, "level": C.level,
+            self._fit = (F, self.version, cuts, {"outline": region.outline.tolist(), "axis": region.axis.tolist(), "width": region.width, "lines": region.lines.tolist(), "keep_step": keep, "limit": limit, "level": C.level,
                                                  "pins": [list(map(float, p)) for p in pins], **opt})
             core = np.zeros(m.n_nodes, bool)
             core[F.area.nodes] = True
@@ -221,7 +221,7 @@ class Carrying:
                     only = opt = None
                     if kept is not None:
                         now_step = None
-                        only = [(CA.Region(np.asarray(o["outline"], float), np.asarray(o["axis"], float), float(o["width"])),
+                        only = [(CA.Region(np.asarray(o["outline"], float), np.asarray(o["axis"], float), float(o["width"]), lines=np.asarray(o.get("lines") or [], float).reshape(-1, 2, 2)),
                                  {"flow": o["flow"], "deepest": o["deepest"], "add": o["add"], "pins": o["pins"], **({} if o["keep_step"] else {"step": 0}), "limit": o["limit"], "level": o["level"]}) for o in kept]
                         opt = {"limit": limit}
                     else:

@@ -54,6 +54,7 @@ SHALLOWEST = 0.5                                     # times its depth: no node 
 ACROSS = 5                                           # new nodes leave sides no shorter than the channel's width over this: more elements than that across it gain nothing
 HIDDEN = 0.33                                        # a side gets a node when at least this share of the water under it is missing in the mesh
 NEAREST = 0.25                                       # a new node stays this share of a side away from its ends
+TIP = 0.05                                           # a section that carries less than this share of the usual one in its region is the head of a creek: nothing flows on through it
 ROUNDS = 3                                           # of adding nodes
 CELLS = 160_000                                      # of the grid on which a region is outlined, and at most of the elevation model's in a fit
 CORNERS = 48                                         # of an outline: few enough to be moved by hand
@@ -121,6 +122,7 @@ class Region:
     rows: np.ndarray = field(default_factory=lambda: np.zeros(0, int))      # the flagged rows of the check
     doubts: list = field(default_factory=list)        # rows of its doubts that lie in it
     worst: float = 0.0                                # percent: the largest loss (or gain) among them
+    lines: np.ndarray = field(default_factory=lambda: np.zeros((0, 2, 2)))  # the ends of the flagged sections, longitude and latitude: a fit looks at these very ones too
 
 
 class _Window:
@@ -304,7 +306,8 @@ def _grow(seeds, C, dems, level, reach):
             continue
         rows = np.array([s[3] for s in mine if s[3] >= 0], int)
         c = C.change[rows]
-        out.append(Region(_place(o), _place(W.axis(one)), float(np.median([s[2] for s in mine])), rows, [s[4] for s in mine if s[4] >= 0], float(c[np.argmax(np.abs(c))]) if len(c) else 0.0))
+        out.append(Region(_place(o), _place(W.axis(one)), float(np.median([s[2] for s in mine])), rows, [s[4] for s in mine if s[4] >= 0], float(c[np.argmax(np.abs(c))]) if len(c) else 0.0,
+                          np.stack([C.a[rows], C.b[rows]], axis=1)[~C.doubted[rows]]))
     return out
 
 
@@ -446,6 +449,7 @@ def _solve(mesh, S, Q, base, free, taper, flow, deepest, most, pins, level, roun
         k = np.zeros(n, bool)
         k[S.nodes[t]] = True
         lo = np.where(k[idx] & ~pinned[idx], wet[idx], lo)
+    ours = np.asarray(S.touch[:, pinned[S.nodes]].sum(axis=1)).ravel() > 0 if S is not None and pinned.any() else np.zeros(len(K0), bool)      # where a depth was set by hand, it counts and not the flow: else its neighbours would make up for it
     a = np.sqrt(np.array([(1 - flow) + 0.02, 3 * flow + 0.02, 0.10, 0.004, 0.5, 400.0]))
     fade = (1 - taper[idx]) / (taper[idx] + 0.03)
     nq, ns, ne, nf = max(len(Q.h), 1), max(len(K0), 1), max(len(e), 1), len(idx)
@@ -462,7 +466,7 @@ def _solve(mesh, S, Q, base, free, taper, flow, deepest, most, pins, level, roun
             K, G = S.carried(h[S.nodes] - level)
             u = np.maximum(K / np.maximum(S.want, 1e-9), 1e-4)
             c = u ** 0.6 - 1                          # as a share of the depth
-            on = ~(unsure & (c > 0))
+            on = ~(unsure & (c > 0)) & ~ours
             r.append(a[1] * np.where(on, c, 0) / np.sqrt(ns))
             g = sparse.csr_matrix((np.ones(len(S.nodes)), (np.arange(len(S.nodes)), S.nodes)), shape=(len(S.nodes), n))
             J.append(sparse.diags(a[1] * on * 0.6 * np.maximum(u, 0.02) ** -0.4 / np.maximum(S.want, 1e-9) / np.sqrt(ns)) @ (G @ g)[:, idx])
@@ -581,9 +585,27 @@ def fit(mesh: Mesh, dems, region: Region, *, level=0.0, limit=LIMIT, flow=FLOW, 
     box = [*_place(ring.min(axis=0)[None])[0], *_place(ring.max(axis=0)[None])[0]]
     inside = lambda q: inpoly(lonlat_to_merc(q[:, 0], q[:, 1]), edges)
 
-    def look(m, **k):
+    lines = np.asarray(region.lines, float).reshape(-1, 2, 2)
+    lines = lines[inside(lines.mean(axis=1))] if len(lines) else lines
+    heads = {}                                        # for each spacing, places at the head of a creek where no section goes, so that one goes beside them
+
+    def look(m, closer):
+        known = closer in heads
+        gone = heads.setdefault(closer, [])
+        away = lambda q: inside(q) & ((cKDTree(np.vstack(gone)).query(lonlat_to_merc(q[:, 0], q[:, 1]))[0] * W.m > 0.75 * cell) if gone else True)
         try:
-            return check(m, dems, box=box, level=level, widest=widest, lonlat=place(m.xy), wanted=inside, right=right, **k)
+            for _ in range(1 if known else 12):
+                C = check(m, dems, box=box, level=level, widest=widest, lonlat=place(m.xy), wanted=away, right=right, closer=closer)
+                if not len(C):
+                    return C
+                tip = (C.conv_model < TIP * np.median(C.conv_model)) & ~C.doubted
+                if known or not tip.any():
+                    break
+                gone.append(lonlat_to_merc(*((C.a + C.b) / 2)[tip].T))
+            usual = np.median(C.conv_model)
+            C = C.pick(~tip) if tip.any() else C
+            C = C.with_lines(lines, m, dems, place(m.xy)) if len(lines) else C
+            return C.pick((C.conv_model >= TIP * usual) | C.doubted)
         except ValueError:                            # none of the mesh, or of the elevation model, is there
             return Conveyance(level=level)
     was = look(sub, closer=0.5)                       # twice as many as the check of the whole mesh has: this is a close look
@@ -824,6 +846,10 @@ def carry(mesh: Mesh, dems, C=None, *, level=0.0, limit=LIMIT, widest=WIDEST, fl
 
 
 def _reason(C, i, shortest, add, ruled):
+    p = (C.a + C.b) / 2
+    near = np.argsort(np.hypot(*((p - p[i]) * [math.cos(math.radians(p[i, 1])), 1]).T), kind="stable")[1:7]
+    if len(near) and C.conv_model[i] < TIP * np.median(C.conv_model[near]):
+        return "the head of a creek, where next to nothing flows"
     if C.change[i] > 0:
         return "too coarse there: its nodes serve the places beside it too"
     if C.outside[i] > 10:

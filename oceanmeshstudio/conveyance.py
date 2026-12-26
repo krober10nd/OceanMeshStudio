@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import csv
 import io
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 
 import numpy as np
@@ -127,6 +127,34 @@ class Conveyance:
         c = self.change
         k = np.flatnonzero(c > limit)
         return k[np.argsort(-c[k], kind="stable")]
+
+    def pick(self, keep):
+        """With only some of its sections."""
+        n, out = len(self), replace(self)
+        for f in fields(self):
+            v = getattr(self, f.name)
+            if isinstance(v, np.ndarray) and len(v) == n:
+                setattr(out, f.name, v[keep])
+        return out
+
+    def with_lines(self, lines, mesh, dems, lonlat=None):
+        """And with sections of a mesh along given lines, (k, 2, 2) longitude and latitude of their ends; those that lie nearly where a line does make way for it."""
+        from .quality import element_size
+        lonlat = mesh.xy if lonlat is None else lonlat
+        A, B = (lonlat_to_merc(lines[:, k, 0], lines[:, k, 1]) for k in (0, 1))
+        new = compare(A, B, dems, lambda v: -np.asarray(mesh.depth, float)[v], lonlat_to_merc(lonlat[:, 0], lonlat[:, 1])[mesh.tri], mesh.tri, element_size(mesh), self.level)
+        new.doubt = np.full(len(new), -1)
+        old = self
+        if len(self) and len(new):
+            p, q = (lonlat_to_merc(*((c.a + c.b) / 2).T) for c in (self, new))
+            d, i = cKDTree(q).query(p)
+            old = self.pick(d * _metres(p) > 0.25 * new.width[i])
+        out = replace(old)
+        for f in fields(self):
+            v = getattr(new, f.name)
+            if isinstance(v, np.ndarray):
+                setattr(out, f.name, np.concatenate([getattr(old, f.name), v]))
+        return out
 
     @property
     def doubted(self):
