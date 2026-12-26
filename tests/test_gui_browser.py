@@ -603,3 +603,8 @@ def test_heights_from_points(tmp_path):
 def test_over_land():
     from oceanmeshstudio.gui.server import State
     run_part("floodplain", State(None, None))
+
+
+def test_matching_the_mesh_to_its_channels():
+    from oceanmeshstudio.gui.server import State
+    run_part("carry", State(None, None))

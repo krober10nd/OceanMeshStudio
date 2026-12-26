@@ -1,10 +1,11 @@
-"""The viewer's side of what tells whether a mesh can be relied on: the channels (conveyance.py), the time step (timestep.py) and the quality report
+"""The viewer's side of what tells whether a mesh can be relied on: the channels (conveyance.py; matching the mesh to them: carrying.py), the time step (timestep.py) and the quality report
 (quality_report.py).
 
 Author: Keith Roberts.
 """
 from __future__ import annotations
 
+import json
 import time
 from pathlib import Path
 
@@ -18,7 +19,7 @@ SHOWN = 400                                          # rows sent to the page's l
 
 class Trust:
     """Part of State: check_channels, time_steps, report_file."""
-    flow_check = None                                 # the last check: (Conveyance, mesh version, limit)
+    flow_check = None                                 # the last check: (Conveyance, mesh version, limit, what was asked)
     step_cr = 0.5
     report_page = None                                # the last report written, for the page to show
 
@@ -43,26 +44,16 @@ class Trust:
                 return {"ok": False, "message": "There is no mesh yet."}
             if not self.view.georef:
                 return {"ok": False, "message": "The mesh has no coordinate system: say which it is in first."}
-            dems = self._dem_stack()
-            if not dems:
-                return {"ok": False, "message": "Add the elevation model the mesh should carry: the channels are compared with it."}
-            limit = float(req.get("limit") or CV.LIMIT)
-            region, box, wanted = req.get("region") or {}, None, None
-            if region.get("coords"):
-                q = np.asarray(region["coords"], float).reshape(-1, 2)
-                ll = merc_to_lonlat(q[:, 0], q[:, 1])
-                box = [*ll.min(axis=0), *ll.max(axis=0)]
-                if region.get("type") == "polygon" and len(q) > 2:
-                    edges = ring_edges([q])
-                    wanted = lambda p: inpoly(lonlat_to_merc(p[:, 0], p[:, 1]), edges)
-            lines = None
-            if req.get("lines"):
-                lines = [np.asarray(p, float) for L in self._lines(req["lines"]) for p in L.parts]
+            how = self._flow_how(req)
+            if isinstance(how, str):
+                return {"ok": False, "message": how}
+            dems, how, asked, limit = how
             try:
-                C = CV.check(m, dems, box=box, lines=lines, level=float(req.get("level") or 0), widest=float(req.get("widest") or CV.WIDEST), lonlat=self.view.lonlat(m.xy), wanted=wanted)
+                C = CV.check(m, dems, lonlat=self.view.lonlat(m.xy), **how)
             except ValueError as e:
                 return {"ok": False, "message": str(e)[:1].upper() + str(e)[1:] + "."}
-            self.flow_check = (C, self.version, limit)
+            self.flow_check = (C, self.version, limit, asked)
+            self._find_regions(C, dems, limit)
         k = np.argsort(C.change, kind="stable")
         a, b = (lonlat_to_merc(p[k, 0], p[k, 1]).round(12).tolist() for p in (C.a, C.b)) if len(C) else ([], [])
         num = lambda v, n=2: np.asarray(v)[k].round(n).tolist() if len(C) else []
@@ -70,7 +61,32 @@ class Trust:
         self.log.append("channels: " + msg)
         return {"ok": True, "message": msg, "a": a, "b": b, "width": num(C.width, 1), "area": num(C.area_change, 1), "change": num(C.change, 1), "deep_model": num(C.deep_model), "deep_mesh": num(C.deep_mesh),
                 "across": num(C.across, 1), "outside": num(C.outside, 1), "limit": limit, "level": C.level, "cell": C.cell, "source": C.source, "version": self.version, "more": C.more,
-                "models": [L.name for L in dems], "seconds": round(time.time() - t0, 2)}
+                "models": [L.name for L in dems if not getattr(L, "correction", False)], "doubt": np.asarray(C.doubt)[k].tolist() if len(C) else [],
+                "doubts": [{"kind": d.kind, "words": d.words(), "path": lonlat_to_merc(*d.path.T).round(12).tolist(), "at": lonlat_to_merc(*d.at[None].T)[0].round(12).tolist(), "width": round(d.width, 1),
+                            "depth": round(d.depth, 2)} for d in C.doubts], "regions": self._regions_told(), "flow": self.flow_info(), "seconds": round(time.time() - t0, 2)}
+
+    def _flow_how(self, req):
+        """What a request asks of the channel check: (elevation models, arguments, a key of them, limit), or what is missing."""
+        from .. import conveyance as CV
+        if not self.view.georef:
+            return "The mesh has no coordinate system: say which it is in first."
+        dems = self._dem_stack()
+        if not dems:
+            return "Add the elevation model the mesh should carry: the channels are compared with it."
+        region, box, wanted = req.get("region") or {}, None, None
+        if region.get("coords"):
+            q = np.asarray(region["coords"], float).reshape(-1, 2)
+            ll = merc_to_lonlat(q[:, 0], q[:, 1])
+            box = [*ll.min(axis=0), *ll.max(axis=0)]
+            if region.get("type") == "polygon" and len(q) > 2:
+                edges = ring_edges([q])
+                wanted = lambda p: inpoly(lonlat_to_merc(p[:, 0], p[:, 1]), edges)
+        lines = None
+        if req.get("lines"):
+            lines = [np.asarray(p, float) for L in self._lines(req["lines"]) for p in L.parts]
+        how = {"box": box, "lines": lines, "level": float(req.get("level") or 0), "widest": float(req.get("widest") or CV.WIDEST), "wanted": wanted, "right": self.flow_right}
+        asked = json.dumps([region, req.get("lines"), how["level"], how["widest"], [np.asarray(c.path).tolist() for c in self.flow_cuts], [list(p) for p in self.flow_right], [L.name for L in dems]])
+        return dems, how, asked, float(req.get("limit") or CV.LIMIT)
 
     def time_steps(self, req):
         """What holds the time step down.  req: cr (largest Courant number), target (seconds; empty: a suggestion)."""

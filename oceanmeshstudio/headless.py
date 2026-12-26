@@ -219,11 +219,14 @@ def build_project(project, out=None, settings=None, *, scale=None, depths=True, 
     if depths:
         page = doc.get("state") or {}
         off = {str(i) for i in page.get("dem_off") or []}
-        dems = [r["idmap"][str(i)] for i in page.get("dem_order") or [] if str(i) not in off and str(i) in r["idmap"]] or [L.info["id"] for L in st._dem_stack()]
+        dems = [r["idmap"][str(i)] for i in page.get("dem_order") or [] if str(i) not in off and str(i) in r["idmap"]] or [L.info["id"] for L in st._dem_stack(cuts=False)]
         if dems:
             form = ((doc.get("state") or {}).get("forms") or {}).get("improve") or {}
             i = _ok(st.interp({"layer": "stack", "layers": dems, "method": form.get("im") or "linear", "N": form.get("iN") or 1}), "No depths")
             say(f"depths: {i['message']}")
+            if st.flow_again or st.flow_kept:
+                c = st.carry_channels({"again": True})
+                say(f"channels: {c['message']}" if c.get("ok") else f"  warning: the channels were not matched: {c['message']}")
         else:
             say("depths: none, because the project has no elevation model")
     name = gen.get("name") or project.stem
