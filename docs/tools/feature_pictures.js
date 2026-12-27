@@ -37,6 +37,10 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
     await page.evaluate(() => { openChannel(S.flow.regions.findIndex(g => g.doubts.length)); $("edgelen").checked = false; $("labels").value = "off"; $("legend").style.visibility = "hidden"; redraw(); }); await until(() => S.ch && S.ch.r && !S.ch.busy);
     await page.evaluate(() => { document.activeElement.blur(); $("tip").style.display = "none"; }); await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(4000); await page.screenshot({ path: `${dir}/channel.png` });
     console.error(await page.evaluate(() => $("chres").textContent)); await page.evaluate(() => { $("legend").style.visibility = ""; closeChannel(true); $("flowclear").click(); }); await show();
+    // a place that holds the time step down: what would change there
+    await page.evaluate(() => { openSection("i-step"); }); await until(() => S.dtPlaces); await page.evaluate(async () => { await loadSteps(+(S.dtPlaces.now * 1.45).toPrecision(3)); const P = S.dtPlaces.places, k = P.findIndex(p => p.nodes > 5 && p.nodes < 40 && p.depth > 2); openStepFix(Math.max(k, 0)); $("edgelen").checked = false; $("labels").value = "off"; $("legend").style.visibility = "hidden"; redraw(); }); await until(() => S.st && S.st.r && !S.st.busy);
+    await page.evaluate(() => { document.activeElement.blur(); $("tip").style.display = "none"; }); await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(4000); await page.screenshot({ path: `${dir}/step.png` });
+    console.error(await page.evaluate(() => $("stres").textContent)); await page.evaluate(() => { $("legend").style.visibility = ""; closeStepFix(true); }); await show();
   }
   await page.addStyleTag({ content: `#map { position:fixed !important; left:0 !important; top:0 !important; width:${size[0]}px !important; height:${size[1]}px !important; z-index:9999; }
     #map > *:not(canvas) { display:none !important; }` });

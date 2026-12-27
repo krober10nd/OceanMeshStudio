@@ -210,7 +210,11 @@ def _main(argv=None):
     p = sub.add_parser("timestep", help="the largest time step the mesh allows, and the places that hold it down")
     p.add_argument("mesh"); p.add_argument("--cr", type=float, default=0.5, help="largest Courant number"); p.add_argument("--target", type=float, help="the time step wanted, seconds")
     p.add_argument("--most", type=int, default=10, help="places to list")
-    p.add_argument("--mend", metavar="OUT", help="remove nodes on the short edges to reach the target, and write the mesh here"); p.add_argument("--overwrite", action="store_true")
+    p.add_argument("--fix", metavar="OUT", help="change every place in the way of the target as little as possible, and nothing else, and write the mesh here")
+    p.add_argument("--by", type=lambda v: v.split(","), default=["move", "flip", "remove"], help="with --fix: what may be done, of move,flip,remove,bed; the bed only for what the others leave (default move,flip,remove)")
+    p.add_argument("--shallower", type=float, default=20.0, help="with --fix: percent of its depth that a node may be made shallower"); p.add_argument("--quality", type=float, default=0.3, help="with --fix: no element is made worse than this")
+    p.add_argument("--keep-shoreline", action="store_true", help="with --fix: remove no nodes on a shoreline")
+    p.add_argument("--mend", metavar="OUT", help="remove a node on every short edge to reach the target, and write the mesh here"); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("quality", help="write a quality report of a mesh: one page with its numbers, pictures, checks and channels")
     p.add_argument("mesh"); p.add_argument("out", help="page to write (.html)"); p.add_argument("--dem", action="append", default=[], help="elevation model, to compare the channels with")
     p.add_argument("--title"); p.add_argument("--by", default="", help="who prepared it"); p.add_argument("--note", default=""); p.add_argument("--draft", action="store_true", help="mark it as a draft")
@@ -322,6 +326,22 @@ def _main(argv=None):
         print(f"{n:,} places ({nodes:,} nodes) stand in the way of {t:.3g} s" + (":" if P else ""))
         for p in P:
             print(f"  node {p['node'] + 1:,}: {p['limit']:.3g} s, depth {p['depth']:.1f} m, shortest edge {p['edge']:.1f} m (needs {p['needs']:.1f} m)" + (f", {p['nodes']} nodes" if p["nodes"] > 1 else ""))
+        if a.fix:
+            from .stepfix import fix_all
+            by = set(a.by)
+            try:
+                r = fix_all(mesh, t, cr=a.cr, move="move" in by, flip="flip" in by, remove="remove" in by, bed="bed" in by, quality=a.quality, coast=not a.keep_shoreline, most=a.shallower)
+            except ValueError as e:
+                print(f"not changed: {e}", file=sys.stderr)
+                return 1
+            print(r.info["message"])
+            for q in r.info["left"][:20]:
+                print(f"  {q['limit']:.3g} s  left at {q['at'][0]:.5f}, {q['at'][1]:.5f}: {q['why']}")
+            if not r.changed:
+                return 1
+            write_mesh(a.fix, r.mesh, overwrite=a.overwrite, constraints=True)
+            print(f"wrote {a.fix}")
+            return 0
         if a.mend:
             from .timestep import mend
             r = mend(mesh, t, a.cr)

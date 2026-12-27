@@ -901,45 +901,51 @@ def merge_all(parent: Mesh, nests, progress=None):
 
 
 # ----------------------------------------------------------------------------- Courant number limit
+SMOOTHED = 3                                         # rings of nodes round a removed one that are smoothed
+_TOUCHED = "_touched"
+
+
+def along_coast(m, P, max_turn):
+    """Boundary nodes that may be removed: two boundary neighbours, small turn, not fixed, not a weir or string end."""
+    bn = m.boundary_nodes
+    be = m.edges[m.edge_count == 1]
+    deg = np.bincount(be.ravel(), minlength=m.n_nodes)
+    nbr = np.full((m.n_nodes, 2), -1)
+    fill = np.zeros(m.n_nodes, int)
+    for a, b in be:
+        for x, y in ((a, b), (b, a)):
+            if fill[x] < 2:
+                nbr[x, fill[x]] = y
+            fill[x] += 1
+    ok = bn & (deg == 2) & ~m.fixed
+    idx = np.flatnonzero(ok)
+    u = P[idx] - P[nbr[idx, 0]]
+    w = P[nbr[idx, 1]] - P[idx]
+    cosang = (u * w).sum(1) / np.maximum(np.hypot(*u.T) * np.hypot(*w.T), 1e-300)
+    straight = cosang > np.cos(np.radians(max_turn))
+    ok[idx[~straight]] = False
+    for b in m.boundaries:
+        if b.back is not None:
+            ok[b.all_nodes()] = False
+        elif len(b.nodes) and b.nodes[0] != b.nodes[-1]:
+            ok[b.nodes[[0, -1]]] = False                  # ends of open and land strings stay
+    return ok
+
+
 def bound_courant(mesh: Mesh, dt: float, cr_max: float = 0.5, max_iter: int = 20, min_quality: float = 0.2,
                   coast: bool = True, max_turn: float = 25.0) -> OpResult:
     """Remove nodes on edges whose Courant number dt (sqrt(g h) + sqrt(g / h)) / L exceeds cr_max (as
     OceanMesh2D CheckTimestep).  An interior edge collapses to its midpoint (or onto its boundary or fixed
     end).  With coast=True an edge along the boundary may also collapse: one of its ends is removed where the
     boundary turns by less than max_turn degrees there, so the shoreline moves very little.  Every element
-    stays valid and at least min_quality; boundary strings are carried over; the area around is smoothed."""
+    stays valid and at least min_quality; boundary strings are carried over; the nodes within SMOOTHED rings
+    of a removed one are smoothed, and nothing else moves."""
     from .operators import _Edit, _try_collapse, hill_climb_smooth, planar_op
-
-    def turn_ok(m, P):
-        """Boundary nodes that may be removed: two boundary neighbours, small turn, not fixed, not a weir or
-        string end."""
-        bn = m.boundary_nodes
-        be = m.edges[m.edge_count == 1]
-        deg = np.bincount(be.ravel(), minlength=m.n_nodes)
-        nbr = np.full((m.n_nodes, 2), -1)
-        fill = np.zeros(m.n_nodes, int)
-        for a, b in be:
-            for x, y in ((a, b), (b, a)):
-                if fill[x] < 2:
-                    nbr[x, fill[x]] = y
-                fill[x] += 1
-        ok = bn & (deg == 2) & ~m.fixed
-        idx = np.flatnonzero(ok)
-        u = P[idx] - P[nbr[idx, 0]]
-        w = P[nbr[idx, 1]] - P[idx]
-        cosang = (u * w).sum(1) / np.maximum(np.hypot(*u.T) * np.hypot(*w.T), 1e-300)
-        straight = cosang > np.cos(np.radians(max_turn))
-        ok[idx[~straight]] = False
-        for b in m.boundaries:
-            if b.back is not None:
-                ok[b.all_nodes()] = False
-            elif len(b.nodes) and b.nodes[0] != b.nodes[-1]:
-                ok[b.nodes[[0, -1]]] = False                  # ends of open and land strings stay
-        return ok
 
     @planar_op
     def run(m: Mesh):
         total = coastal = 0
+        m = m.with_positions(m.xy, {**m.node_attrs, _TOUCHED: np.zeros(m.n_nodes, np.int8)})
         for _ in range(max_iter):
             P, t = m.xy, m.tri
             dep = m.depth if m.depth is not None else np.ones(m.n_nodes)
@@ -953,7 +959,7 @@ def bound_courant(mesh: Mesh, dt: float, cr_max: float = 0.5, max_iter: int = 20
                 break
             bad = bad[np.argsort(-cr[bad])]
             lock = m.locked_nodes()
-            removable = turn_ok(m, P) if coast else np.zeros(m.n_nodes, bool)
+            removable = along_coast(m, P, max_turn) if coast else np.zeros(m.n_nodes, bool)
             bnd = m.boundary_nodes
             ed = _Edit(m)
             adj = m.adjacency
@@ -976,9 +982,11 @@ def bound_courant(mesh: Mesh, dt: float, cr_max: float = 0.5, max_iter: int = 20
                     total += 1
             if ed.count == 0:
                 break
+            m.node_attrs[_TOUCHED][np.array(ed.moved, np.int64)] = 1
             m = ed.finish()
+        near = m.node_attrs.pop(_TOUCHED) > 0
         if total:
-            m = hill_climb_smooth(m).mesh
+            m = hill_climb_smooth(m, region=m.grow_nodes(near, SMOOTHED)).mesh
         return OpResult(m, "bound_courant", total, {"coastal": coastal})
     res = run(mesh)
     res.mesh = _keep_bc(res.mesh, [mesh])

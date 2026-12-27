@@ -45,13 +45,13 @@ const LOOK = (() => {
           --top:42px; --left:262px; --right:336px; --status:22px; }
   /* glass: the boxes that float over the map, and the dialogs. Its text is darker, to be read over anything (4.5 to 1 over black). Never on #top or any
      other parent of .menu or .modal: a filter there makes it their frame of reference, and #top would cut the menu off. */
-  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, #chpan, .menu, .mbox) {
+  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, #chpan, #stpan, .menu, .mbox) {
     --muted:#55544f; --faint:#55544f; --err:#a1251b; --warn:#7a5000; --ok:#176b30; --line:var(--glassline); --hair:var(--glassline);
     background:var(--glass); -webkit-backdrop-filter:blur(18px) saturate(1.6); backdrop-filter:blur(18px) saturate(1.6);
     border:1px solid var(--glassedge); border-radius:var(--r3); box-shadow:var(--rim), var(--lift); }
   :is(#marklegend, #legend, #efxlegend, #tip) { border-radius:var(--r2); }
   html[data-look="solid"] { --glass:#fcfcfd; --glassedge:var(--edge); --rim:0 0 0 0 transparent; }
-  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, #chpan, .menu, .mbox) {
+  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, #chpan, #stpan, .menu, .mbox) {
     -webkit-backdrop-filter:none; backdrop-filter:none; }
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { :root { --glass:#fcfcfd; --glassedge:var(--edge); } }
   @media (prefers-contrast: more), (forced-colors: active) { :root { --line:#8a8a90; --hair:#a0a0a6; --edge:#55555a; --glassedge:#33333a; --glassline:#8a8a90; --muted:#444448; --faint:#444448; } }
@@ -128,10 +128,11 @@ const LOOK = (() => {
   /* the transect: plot along the bottom of the map */
   #secpan { position:absolute; left:12px; right:12px; bottom:10px; height:min(300px, 46%); display:none; z-index:6; padding:6px 10px 8px; }
   #secpan .sh { display:flex; align-items:center; gap:10px; height:26px; white-space:nowrap; overflow:hidden; } #secpan .sh b { font-size:13px; } #secpan .sh .grow { flex:1; } #secsum { height:17px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--muted); font-size:12px; } body:has(#secpan[style*="block"]) #toast { bottom:calc(min(300px, 46%) + 18px); }
-  #chpan { position:absolute; left:12px; right:12px; bottom:10px; height:min(390px, 58%); display:none; z-index:6; padding:6px 10px 8px; flex-direction:column; gap:4px; } #chpan[style*="block"] { display:flex !important; }
-  #chpan .ch { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; } #chpan .ch.chtop { flex-wrap:nowrap; align-items:flex-start; } #chpan .chtop > * { flex:none; } #chpan .chtop #chres { flex:1 1 0; min-width:0; padding-top:3px; } #chpan .chtop b { padding-top:3px; } #chpan .ch { gap:3px 12px; } #chpan .chtop { gap:8px; } #chpan .ch b { font-size:13px; } #chpan .ch label { display:inline-flex; align-items:center; gap:4px; margin:0; white-space:nowrap; } #chpan .ch input[type=number] { width:58px; } #chpan .ch input[type=range] { width:110px; }
-  #chpan .plots { flex:1; min-height:0; display:flex; gap:8px; } #chpan .plots > div { position:relative; min-width:0; } #chpan .plots > div:first-child { flex:3; } #chpan .plots > div:last-child { flex:2; } #chpan canvas { position:absolute; inset:0; width:100%; height:100%; background:var(--field); border-radius:var(--r1); cursor:crosshair; }
-  #chres { min-height:17px; } #chres .good { color:var(--ok); font-weight:bold; } #chres .loss { color:var(--err); font-weight:bold; } #chdoubt { color:#00798c; } body:has(#chpan[style*="block"]) #toast { bottom:calc(min(390px, 58%) + 18px); }
+  :is(#chpan, #stpan) { position:absolute; left:12px; right:12px; bottom:10px; height:min(390px, 58%); display:none; z-index:6; padding:6px 10px 8px; flex-direction:column; gap:4px; } :is(#chpan, #stpan)[style*="block"] { display:flex !important; }
+  :is(#chpan, #stpan) .ch { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; } :is(#chpan, #stpan) .ch.chtop { flex-wrap:nowrap; align-items:flex-start; } :is(#chpan, #stpan) .chtop > * { flex:none; } :is(#chpan, #stpan) .chtop :is(#chres, #stres) { flex:1 1 0; min-width:0; padding-top:3px; } :is(#chpan, #stpan) .chtop b { padding-top:3px; } :is(#chpan, #stpan) .ch { gap:3px 12px; } :is(#chpan, #stpan) .chtop { gap:8px; } :is(#chpan, #stpan) .ch b { font-size:13px; } :is(#chpan, #stpan) .ch label { display:inline-flex; align-items:center; gap:4px; margin:0; white-space:nowrap; } :is(#chpan, #stpan) .ch input[type=number] { width:58px; } :is(#chpan, #stpan) .ch input[type=range] { width:110px; }
+  #stwhat { overflow:auto; font-size:12px; line-height:1.4; } #stwhat table { border-collapse:collapse; width:100%; } #stwhat td, #stwhat th { padding:2px 6px; text-align:right; border-top:1px solid var(--line); font-weight:normal; } #stwhat th { color:var(--muted); border-top:none; } #stwhat td:first-child, #stwhat th:first-child { text-align:left; } #stwhat p { margin:5px 6px 0; } #stpan .dim { opacity:.45; }
+  :is(#chpan, #stpan) .plots { flex:1; min-height:0; display:flex; gap:8px; } :is(#chpan, #stpan) .plots > div { position:relative; min-width:0; } :is(#chpan, #stpan) .plots > div:first-child { flex:3; } :is(#chpan, #stpan) .plots > div:last-child { flex:2; } :is(#chpan, #stpan) canvas { position:absolute; inset:0; width:100%; height:100%; background:var(--field); border-radius:var(--r1); cursor:crosshair; }
+  :is(#chres, #stres) { min-height:17px; } :is(#chres, #stres) .good { color:var(--ok); font-weight:bold; } :is(#chres, #stres) .loss { color:var(--err); font-weight:bold; } #chdoubt { color:#00798c; } body:has(:is(#chpan, #stpan)[style*="block"]) #toast { bottom:calc(min(390px, 58%) + 18px); }
   #secpan .sh input { width:56px; } #secpan .loss { color:var(--err); font-weight:bold; } #secpan canvas { position:absolute; left:10px; top:54px; width:calc(100% - 20px); height:calc(100% - 62px); cursor:crosshair; background:var(--field); border-radius:var(--r1); }      /* a chart keeps an opaque ground */
   /* the tour of the sample: a card on the map, and a ring round the control the step is about */
   #tour { position:absolute; right:12px; bottom:92px; width:322px; max-width:calc(100% - 24px); padding:11px 14px 12px; display:none; z-index:6; font-size:13px; line-height:1.45; }
@@ -389,9 +390,9 @@ const LOOK = (() => {
   .menu.open { pointer-events:auto; opacity:1; scale:1; transition:opacity .14s, scale var(--t-menu) var(--spring), display .14s allow-discrete; }
   @starting-style { .menu.open { opacity:0; scale:var(--small); } }
   /* boxes and messages over the map rise into place (not scaled: some are centred with a transform) */
-  :is(#info, #demwin, #shapecard, #tour, #secpan, #chpan, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
-  :is(#info, #demwin, #shapecard, #tour, #secpan, #chpan, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
-  @starting-style { :is(#info, #demwin, #shapecard, #tour, #secpan, #chpan, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
+  :is(#info, #demwin, #shapecard, #tour, #secpan, #chpan, #stpan, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
+  :is(#info, #demwin, #shapecard, #tour, #secpan, #chpan, #stpan, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
+  @starting-style { :is(#info, #demwin, #shapecard, #tour, #secpan, #chpan, #stpan, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
   #busy, #drawhint { --rise:0px; }                       /* these come and go often: they only fade */
   /* presses: a button gives under the pointer. While it is small an unseen border keeps its edges, or a release there would miss it and the click be lost.
      Buttons that touch others, in lists and small ones darken instead */
@@ -574,6 +575,20 @@ const LOOK = (() => {
       <label title="No node goes deeper than this many times the deepest water in its elements. A few nodes make a channel pointed: it needs to be a little deeper than the real one to carry the same">depth limit <input type="number" id="chdeep" value="1.25" min="1" step="0.05" style="width:52px"> &times; channel</label>
       <label title="Where no node lies in the channel, a side across it gets one, at its deepest place. Nodes that are there do not move"><input type="checkbox" id="chadd" checked> add nodes</label>
       <label title="Nothing may lower the largest time step the mesh allows. Without it more can be mended, and the line above says what it costs"><input type="checkbox" id="chstep" checked> keep the time step</label><button id="chreset" title="The region and the settings as they were proposed">Start over</button></div>
+  </div>
+  <div id="stpan" role="region" aria-label="Time step at a place">
+    <div class="ch chtop"><button class="ic" id="stprev" title="The place before" aria-label="The place before">&#9664;</button><b id="sttitle"></b><button class="ic" id="stnext" title="The next place" aria-label="The next place">&#9654;</button><span id="stres"></span>
+      <button id="stwas" title="Shows the mesh as it is for as long as you hold it (or hold V)">Hold: as it is</button><button id="stapply" class="primary" title="Put it into the mesh and go to the next place. Ctrl+Z takes it back">Apply</button><button id="stskip" title="Leave this place as it is">Skip</button><button class="ic" id="stclose" title="Close (Esc)" aria-label="Close the place">&#10005;</button></div>
+    <div class="plots"><div><canvas id="stalong"></canvas></div><div id="stwhat"></div></div>
+    <div class="ch"><b style="font-size:12px">Mesh:</b><label title="Nodes near the short edges move apart, no farther than needed. Shorelines and other kept lines stay"><input type="checkbox" id="stmove" checked> move nodes</label>
+      <label title="A short edge between two elements gives way to the other diagonal. Only where moving is not enough"><input type="checkbox" id="stflip" checked> flip edges</label>
+      <label title="A short edge closes up. Only where moving and flipping are not enough"><input type="checkbox" id="stremove" checked> remove nodes</label>
+      <label title="Also on the shoreline, where it turns less than 25 degrees, so that it moves very little"><input type="checkbox" id="stcoast" checked> on the shoreline too</label>
+      <label title="No element gets worse than this, or than the worst here already is (1 is equilateral)">quality at least <input type="number" id="stq" value="0.3" min="0.05" max="0.9" step="0.05" style="width:50px"></label>
+      <label title="Rings of elements round the place that may change. Or drag the outline on the map">reach <input type="number" id="streach" value="3" min="1" max="20" step="1" style="width:44px"> rings</label></div>
+    <div class="ch"><b style="font-size:12px">Bed:</b><label title="For what the mesh changes above leave: the water over a short edge is made just as shallow as the time step needs"><input type="checkbox" id="stbed"> make it shallower</label>
+      <label class="stb" title="No node is made shallower by more than this share of its depth">by at most <input type="number" id="stmost" value="20" min="1" max="90" step="5" style="width:48px"> %</label>
+      <label class="stb" title="The distance over which the change fades out. Empty: twice the usual edge there">fading out over <input type="number" id="stfade" min="1" step="any" placeholder="auto" style="width:60px"> m</label><span id="stbedsay" class="small"></span><span style="flex:1"></span><button id="streset" title="The region and the settings as they were proposed">Start over</button></div>
   </div>
   <div id="tour" role="region" aria-label="Tour of the sample harbor" aria-live="polite"></div>
   <div id="attrib"></div>
@@ -2695,7 +2710,7 @@ function drawOverlay() {
   drawPointLayers();
   drawWalk();
   drawWeirs(); drawHf();
-  drawFlow(path); drawChannel(path); drawStepPlaces(); drawHeights(); drawSeeds(); drawSection(path); drawMeasure(path);
+  drawFlow(path); drawChannel(path); drawStepFix(path); drawStepPlaces(); drawHeights(); drawSeeds(); drawSection(path); drawMeasure(path);
   // scale bar
   if (S.meta && S.meta.georeferenced && !S.noScaleBar) {
     const lat = mercToLonLat(S.cx, S.cy)[1], mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / scale();
@@ -3329,6 +3344,7 @@ mapEl.addEventListener("mousedown", (e) => {
   const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, m = toMerc(sx, sy);
   if (S.spacePan) { e.preventDefault(); drag = { sx, sy, V: view(), moved: false, spacePan: true }; mapEl.classList.add("grabbing"); return; }
   if (e.button === 0) { const h = nestHit(sx, sy); if (h) { e.preventDefault(); S.nestDrag = h; drag = { nestDrag: true, sx, sy, moved: false }; redrawOverlay(); return; } }
+  if (S.st && e.button === 0 && outlineDown(S.st, sx, sy, m, e, () => loadStepFix(false))) { e.preventDefault(); drag = { stepfix: true }; redrawOverlay(); return; }
   if (S.ch && e.button === 0 && chDown(sx, sy, m, e)) { e.preventDefault(); drag = { channel: true }; redrawOverlay(); return; }
   if (S.drawing && S.drawing.kind === "box") { S.drawing.pts = [m, m]; drag = { box: true }; return; }
   if (e.button === 0 && transEdgeHit(m)) { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); S.trans.drag = transGrab(m); drag = { trans: true }; redrawOverlay(); return; }
@@ -3376,9 +3392,11 @@ window.addEventListener("mousemove", (e) => {
   if (S.cedit && S.cedit.tool !== "draw" && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) mapEl.style.cursor = csNodeHit(sx, sy) >= 0 ? (S.cedit.tool === "move" ? "move" : "pointer") : (csSegHit(sx, sy) >= 0 && S.cedit.tool !== "join" && S.cedit.tool !== "move" ? "pointer" : "default");
   if (!drag && S.nestZone && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = nestHit(sx, sy);
     if (h) { mapEl.style.cursor = "ew-resize"; S.nestHover = true; } else if (S.nestHover) { mapEl.style.cursor = ""; S.nestHover = false; } }
+  if (S.st && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = outlineHit(S.st, sx, sy); mapEl.style.cursor = !h ? "" : h.corner !== undefined ? "move" : "copy"; }
   if (S.ch && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = chHit(sx, sy); mapEl.style.cursor = !h ? "" : h.corner !== undefined ? "move" : h.section !== undefined ? "pointer" : "copy"; }
   if (!drag) return;
   if (drag.channel) { chDragTo(m); return; }
+  if (drag.stepfix) { outlineDrag(S.st, m); return; }
   if (drag.nestDrag) { if (Math.abs(sx - drag.sx) + Math.abs(sy - drag.sy) > 2) { drag.moved = true; nestDragTo(m); } return; }
   if (drag.trans) { if (S.trans && S.trans.drag) transDragTo(m); return; }
   if (drag.vclick) return;
@@ -3399,6 +3417,7 @@ window.addEventListener("mouseup", (e) => {
   if (!drag) return;
   if (drag.spacePan) { drag = null; mapEl.classList.remove("grabbing"); return; }   // a pan only: no click
   if (drag.channel) { drag = null; chDrop(); redrawOverlay(); return; }
+  if (drag.stepfix) { drag = null; outlineDrop(S.st, () => loadStepFix(false)); redrawOverlay(); return; }
   if (drag.nestDrag) { drag = null; S.nestDrag = null; scheduleNestZone(0); redrawOverlay(); return; }
   const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, m = toMerc(sx, sy);
   if (drag.box) { finishBox(); drag = null; return; }
@@ -3564,6 +3583,8 @@ window.addEventListener("keydown", (e) => {
   }
   if (S.shape && (e.key === "Escape" || e.key === "Enter")) { e.preventDefault(); if (e.key === "Enter") applyShape(); else cancelShape(); return; }
   if (e.key === "Escape" && S.ch && !S.drawing) { closeChannel(); return; }
+  if (e.key === "Escape" && S.st && !S.drawing) { closeStepFix(); return; }
+  if (S.st && (e.key === "v" || e.key === "V") && !e.ctrlKey && !e.metaKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); stepWas(true); return; }
   if (e.key === "Escape" && !S.drawing && !S.createNodes.length && $("info").style.display === "block") { closeInfo(); return; }
   if (e.key === "Escape" && S.inspect && !S.drawing) { setInspect(false); return; }
   if (e.key === "Escape") { if (S.sec && !S.drawing && !S.createNodes.length && !S.moveMode && !S.flipMode && !S.createMode && !S.deleteMode && !S.addMode) closeSectionPlot();
@@ -5090,7 +5111,7 @@ const FIX_HINT = {
   disconnected: "delete the group", low_quality: "Improve here (smoothing and flips), or move nodes", small_angle: "Improve here, or flip the long edge",
   large_angle: "flip the edge opposite the large angle, or Improve here", area_change: "Improve here (smoothing evens sizes)",
   high_valence: "Improve here (valence reduction), or collapse an edge", low_valence: "Improve here, or merge nearby nodes",
-  courant: "collapse short edges (Mesh operations, Courant limit) or use a smaller time step", steep_slope: "refine here (remesh) or smooth the depths",
+  courant: "Fix the time step here, or use a smaller one", steep_slope: "refine here (remesh) or smooth the depths",
   unused_node: "delete unused nodes (Improve here)", size_mismatch: "remesh the area (Mesh operations) so sizes follow the size function" };
 // One setting per issue category: ticked = its markers are drawn AND it is checked (the walkthrough, the
 // ready-to-simulate badge, Save); unticked = accepted as it is. The marker list and "Required before
@@ -5198,8 +5219,9 @@ function renderWalk() {
   const items = Object.entries(c.counts).sort((a, b) => b[1] - a[1]);
   card.innerHTML = `<div class="wc${c.errors ? "" : " warn"}"><b>${c.errors ? "Errors" : "Warnings"}</b> &middot; ${c.elements.toLocaleString()} element${c.elements === 1 ? "" : "s"}${c.worst_quality !== null ? ` &middot; worst quality ${c.worst_quality.toFixed(3)}` : ""}
     <ul class="wl">${items.map(([k, n]) => `<li>${markerSVG(k)} <b>${W.labels[k] || k}</b>: ${n.toLocaleString()} &mdash; <span class="small">${FIX_HINT[k] || ""}</span></li>`).join("")}</ul>
-    <div class="row"><button id="walkfix" class="primary" title="Hill climb on this area and two node rings around it (R)">Improve here</button>${["inverted", "dangling", "bridge", "duplicate_elem", "disconnected", "nonmanifold_edge"].some(k => c.counts[k]) ? `<button id="walkdel" title="Delete the elements here whose deletion is the fix (inverted, dangling, bridge, duplicate, disconnected)">Delete flagged</button>` : ""}<button id="walkzoom" title="Zoom to it again">&#8982;</button></div>${c.counts.bridge ? `<div class="row" id="walkchan"><span class="small">Narrow channel: looking...</span></div>` : ""}</div>`;
+    <div class="row"><button id="walkfix" class="primary" title="Hill climb on this area and two node rings around it (R)">Improve here</button>${c.counts.courant ? `<button id="walkstep" title="Opens this place in the Time step section, with the time step and the limit of the check: move, flip or remove, or a shallower bed">Fix the time step here</button>` : ""}${["inverted", "dangling", "bridge", "duplicate_elem", "disconnected", "nonmanifold_edge"].some(k => c.counts[k]) ? `<button id="walkdel" title="Delete the elements here whose deletion is the fix (inverted, dangling, bridge, duplicate, disconnected)">Delete flagged</button>` : ""}<button id="walkzoom" title="Zoom to it again">&#8982;</button></div>${c.counts.bridge ? `<div class="row" id="walkchan"><span class="small">Narrow channel: looking...</span></div>` : ""}</div>`;
   if (c.counts.bridge) chanCard(c);
+  if ($("walkstep")) $("walkstep").onclick = () => stepFixIn(c.box);
   $("walkfix").onclick = () => walkImprove(); $("walkzoom").onclick = () => goCluster(W.k);
   if ($("walkdel")) $("walkdel").onclick = async () => {
     if (!$("walkpreview").checked && !confirm("Delete this area's inverted, dangling, bridge, duplicate or disconnected elements?")) return;
@@ -7451,7 +7473,7 @@ function chShow(pts) {                 // the region above the panel
   const [a, b, c, d] = chBox(pts, 0, 0), q = Math.max((c - a) / (0.8 * S.W), (d - b) / (0.32 * S.H)), y = (b + d) / 2 - 0.215 * S.H * q; fitTo([(a + c) / 2 - q * S.W / 2, y, (a + c) / 2 + q * S.W / 2, y + q * S.H]);
 }
 function openChannel(k) {
-  const f = S.flow; if (!f || !f.regions.length) return; if (S.sec) closeSectionPlot(); if (S.tour) endTour();
+  const f = S.flow; if (!f || !f.regions.length) return; closeStepFix(true); if (S.sec) closeSectionPlot(); if (S.tour) endTour();
   const g = f.regions[k], old = S.ch;
   S.ch = { k, r: null, outline: null, pins: [], cut: g.doubts.length ? { row: g.doubts[0].row, width: g.doubts[0].width, depth: g.doubts[0].depth, on: true } : null, sec: null, drag: null, done: old ? old.done : new Set(), applied: old ? old.applied : 0, at: g };
   $("chreach").value = 2; $("chpan").style.display = "block"; $("chres").textContent = ""; chShow(g.outline); renderChHead(); chBlank(); loadChannel(true);
@@ -7547,21 +7569,34 @@ window.addEventListener("mousemove", (e) => { const C = S.ch; if (!C || !C.drag)
   if (C.drag.pin !== undefined) { const p = C.pins[C.drag.pin]; p[2] = Math.max(0.05, C.r.level - k.z(e.clientY - b.top)); C.drag.moved = true; drawAlong(); chLater(); } });
 window.addEventListener("mouseup", () => { const C = S.ch; if (!C || !C.drag) return; const d = C.drag; C.drag = null; if (d.pin !== undefined) { if (d.moved) loadChannel(false); else if (d.fresh) { C.pins.splice(d.pin, 1); drawAlong(); } } });
 // the region on the map: corners and sides can be dragged
-function chHit(sx, sy) {
-  const C = S.ch; if (!C || !C.shape || S.drawing) return null; const P = C.shape.map(p => toScreen(p[0], p[1])); let k = P.findIndex(p => Math.hypot(p[0] - sx, p[1] - sy) < 9); if (k >= 0) return { corner: k };
+function outlineHit(C, sx, sy) {        // a corner or a side of the region under the pointer
+  if (!C || !C.shape || S.drawing) return null; const P = C.shape.map(p => toScreen(p[0], p[1])); let k = P.findIndex(p => Math.hypot(p[0] - sx, p[1] - sy) < 9); if (k >= 0) return { corner: k };
   for (k = 0; k < P.length; k++) { const a = P[k], b = P[(k + 1) % P.length], u = [b[0] - a[0], b[1] - a[1]], t = ((sx - a[0]) * u[0] + (sy - a[1]) * u[1]) / Math.max(u[0] ** 2 + u[1] ** 2, 1e-9); if (t > 0 && t < 1 && Math.hypot(a[0] + t * u[0] - sx, a[1] + t * u[1] - sy) < 6) return { side: k }; }
-  if (C.r) for (k = 0; k < C.r.sections.length; k++) { const q = C.r.sections[k], a = toScreen(...q.a), b = toScreen(...q.b), u = [b[0] - a[0], b[1] - a[1]], t = Math.max(0, Math.min(1, ((sx - a[0]) * u[0] + (sy - a[1]) * u[1]) / Math.max(u[0] ** 2 + u[1] ** 2, 1e-9))); if (Math.hypot(a[0] + t * u[0] - sx, a[1] + t * u[1] - sy) < 6) return { section: k }; }
+  return null;
+}
+function outlineDown(C, sx, sy, m, e, done) {
+  const h = outlineHit(C, sx, sy); if (!h) return false;
+  if (h.corner !== undefined && e.altKey) { if (C.shape.length > 3) { C.shape.splice(h.corner, 1); C.outline = C.shape; done(); } return true; }
+  if (h.side !== undefined) { C.shape.splice(h.side + 1, 0, m); h.corner = h.side + 1; }
+  C.grab = { k: h.corner, moved: false }; return true;
+}
+function outlineDrag(C, m) { if (!C || !C.grab) return; C.shape[C.grab.k] = m; C.grab.moved = true; redrawOverlay(); }
+function outlineDrop(C, done) { if (!C || !C.grab) return; const moved = C.grab.moved; C.grab = null; if (moved) { C.outline = C.shape.map(p => p.slice()); done(); } }
+function drawOutline(path, O, corners) {
+  path(O, true); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = 2; ov.strokeStyle = "#111"; ov.stroke();
+  if (corners) for (const p of O) { const [x, y] = toScreen(p[0], p[1]); ov.beginPath(); ov.arc(x, y, 4.5, 0, 7); ov.fillStyle = "#fff"; ov.fill(); ov.lineWidth = 1.8; ov.strokeStyle = "#111"; ov.stroke(); }
+}
+function chHit(sx, sy) {
+  const C = S.ch, h = outlineHit(C, sx, sy); if (h || !C || !C.shape || S.drawing) return h;
+  if (C.r) for (let k = 0; k < C.r.sections.length; k++) { const q = C.r.sections[k], a = toScreen(...q.a), b = toScreen(...q.b), u = [b[0] - a[0], b[1] - a[1]], t = Math.max(0, Math.min(1, ((sx - a[0]) * u[0] + (sy - a[1]) * u[1]) / Math.max(u[0] ** 2 + u[1] ** 2, 1e-9))); if (Math.hypot(a[0] + t * u[0] - sx, a[1] + t * u[1] - sy) < 6) return { section: k }; }
   return null;
 }
 function chDown(sx, sy, m, e) {
   const C = S.ch, h = chHit(sx, sy); if (!h) return false;
-  if (h.corner !== undefined && e.altKey) { if (C.shape.length > 3) { C.shape.splice(h.corner, 1); C.outline = C.shape; loadChannel(false); } return true; }
   if (h.section !== undefined) { C.sec = h.section; drawAlong(); drawChSection(); return true; }
-  if (h.side !== undefined) { C.shape.splice(h.side + 1, 0, m); h.corner = h.side + 1; }
-  C.grab = { k: h.corner, moved: false }; return true;
+  return outlineDown(C, sx, sy, m, e, () => loadChannel(false));
 }
-function chDragTo(m) { const C = S.ch; if (!C || !C.grab) return; C.shape[C.grab.k] = m; C.grab.moved = true; redrawOverlay(); }
-function chDrop() { const C = S.ch; if (!C || !C.grab) return; const moved = C.grab.moved; C.grab = null; if (moved) { C.outline = C.shape.map(p => p.slice()); loadChannel(false); } }
+const chDragTo = (m) => outlineDrag(S.ch, m), chDrop = () => outlineDrop(S.ch, () => loadChannel(false));
 function drawChannel(path) {
   const C = S.ch; if (!C) return; const r = C.r; ov.save(); ov.lineJoin = "round";
   if (r) {
@@ -7573,8 +7608,7 @@ function drawChannel(path) {
     for (const p of r.added) { const [x, y] = toScreen(p[0], p[1]); ov.beginPath(); ov.arc(x, y, 3.6, 0, 7); ov.fillStyle = "#fff"; ov.fill(); ov.lineWidth = 1.6; ov.strokeStyle = "#111"; ov.stroke(); }
     for (const p of C.pins) { const [x, y] = toScreen(p[0], p[1]); ov.fillStyle = CHC.fresh; ov.fillRect(x - 5, y - 5, 10, 10); ov.lineWidth = 1.6; ov.strokeStyle = "#fff"; ov.strokeRect(x - 5, y - 5, 10, 10); }
   }
-  const O = C.shape || C.at.outline; path(O, true); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = 2; ov.strokeStyle = "#111"; ov.stroke();
-  if (C.shape) for (const p of O) { const [x, y] = toScreen(p[0], p[1]); ov.beginPath(); ov.arc(x, y, 4.5, 0, 7); ov.fillStyle = "#fff"; ov.fill(); ov.lineWidth = 1.8; ov.strokeStyle = "#111"; ov.stroke(); }
+  drawOutline(path, C.shape || C.at.outline, !!C.shape);
   for (const d of C.at.doubts) { const [x, y] = toScreen(d.at[0], d.at[1]); ov.beginPath(); ov.arc(x, y, 9, 0, 7); ov.fillStyle = DOUBT; ov.fill(); ov.lineWidth = 2; ov.strokeStyle = "#fff"; ov.stroke(); ov.font = "bold 13px Arial"; ov.textAlign = "center"; ov.textBaseline = "middle"; ov.fillStyle = "#fff"; ov.fillText("?", x, y + 0.5); }
   if (r) {                                                                     // what the colours mean
     const t = [["deeper", CHC.deeper, r.most[0]], ["shallower", CHC.up, r.most[1]]].filter(q => q[2] >= 0.05); let y = 64; ov.font = "12px Arial"; ov.textAlign = "left"; ov.textBaseline = "middle";
@@ -7588,6 +7622,112 @@ $("chreset").onclick = () => { setFormValues({ chflow: "0.7", chdeep: "1.25", ch
 $("chapply").onclick = applyChannel; $("chskip").onclick = () => { S.ch.done.add(S.ch.k); nextChannel(); }; $("chclose").onclick = () => closeChannel(); $("chprev").onclick = () => openChannel(S.ch.k - 1); $("chnext").onclick = () => openChannel(S.ch.k + 1);
 for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("chpan").addEventListener(ev, (e) => e.stopPropagation());
 window.addEventListener("resize", () => { if (S.ch && S.ch.r) { drawAlong(); drawChSection(); } });
+
+// ---------------------------------------------------------------- one place that holds the time step down: what would change there, and what can be adjusted
+S.st = null;                 // {k: which place, at: the place, version: of the mesh, r: the server's answer, outline, shape, was: the mesh as it is is shown, skipped: [x, y, how far] of places left as they are, applied}
+S.stepFix = null;            // what fixing all of them did: the server's answer
+const STC = { slow: "#d64545", just: "#f2cf5b", fine: "#8cc68a", gone: "#c62828", fresh: "#0b7a4b" };
+const stSettings = () => ({ move: $("stmove").checked, flip: $("stflip").checked, remove: $("stremove").checked, coast: $("stcoast").checked, quality: +$("stq").value || 0.3, bed: $("stbed").checked, most: +$("stmost").value || 20, fade: +$("stfade").value > 0 ? +$("stfade").value : null });
+const stNear = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+function openStepFix(k) {
+  const f = S.dtPlaces; if (!f || !f.places.length) return; if (S.ch) closeChannel(true); if (S.sec) closeSectionPlot(); if (S.tour) endTour();
+  const p = f.places[k], old = S.st; S.st = { k, at: p, version: S.meta.version, r: null, outline: null, shape: null, was: false, skipped: old ? old.skipped : [], applied: old ? old.applied : 0 };
+  $("streach").value = 3; $("stpan").style.display = "block"; $("stres").textContent = ""; $("stwhat").innerHTML = ""; const c = $("stalong"); c.width = c.width; renderStHead(); loadStepFix(true);
+}
+async function stepFixIn(box) {         // from the walkthrough: the place in a box, for the time step and the limit of the Courant check
+  const t = S.meta.thresholds; $("stepcr").value = t.max_courant; await loadSteps(t.dt); openSection("i-step");
+  const P = S.dtPlaces ? S.dtPlaces.places : [], k = P.findIndex(p => p.merc[0] >= box[0] - 1e-12 && p.merc[0] <= box[2] + 1e-12 && p.merc[1] >= box[1] - 1e-12 && p.merc[1] <= box[3] + 1e-12);
+  if (k >= 0) openStepFix(k); else toast("It is part of a larger place: look through the list under Time step.", "");
+}
+function closeStepFix(quiet) {
+  const C = S.st; if (!C) return; S.st = null; $("stpan").style.display = "none"; mapEl.style.cursor = ""; redrawOverlay(); if (C.applied && !quiet) toast(`${C.applied} place${C.applied === 1 ? "" : "s"} changed`, "ok");
+}
+async function loadStepFix(first) {
+  const C = S.st; if (!C) return; if (C.busy) { C.more = true; return; } C.busy = true; C.more = false; const T = S.dtPlaces, slow = setTimeout(() => busy(true, "Working out the place..."), first ? 250 : 900);
+  $("stcoast").disabled = !$("stremove").checked; for (const el of document.querySelectorAll("#stpan .stb")) { el.classList.toggle("dim", !$("stbed").checked); el.querySelector("input").disabled = !$("stbed").checked; }
+  let r; try { r = await post("/api/timestep/fit", { target: T.target, cr: T.cr, node: C.at.node, version: C.version, outline: C.outline, reach: C.outline ? null : +$("streach").value || 3, level: S.flow ? S.flow.level : 0, ...stSettings() }); }
+  catch (e) { r = { ok: false, message: String(e) }; } finally { clearTimeout(slow); busy(false); C.busy = false; }
+  if (S.st !== C) return; if (C.more) { loadStepFix(false); return; }
+  if (!r.ok) { if (r.stale) { closeStepFix(true); toast(r.message, "err"); return; } $("stres").innerHTML = `<span class="loss">${escHtml(r.message)}</span>`; $("stapply").disabled = true; return; }
+  C.r = r; C.shape = r.outline.map(p => p.slice()); if (first) chShow(r.outline); renderStHead(); renderStWhat(); drawStAlong(); redrawOverlay();
+}
+const stChanges = (r) => [r.moved ? `${r.moved.toLocaleString()} node${r.moved === 1 ? "" : "s"} moved (at most ${fmtLen(r.farthest)})` : "", r.turned ? `${r.turned} edge${r.turned === 1 ? "" : "s"} flipped` : "", r.removed ? `${r.removed} node${r.removed === 1 ? "" : "s"} removed${r.coastal ? ` (${r.coastal} on the shoreline)` : ""}` : "", r.shallower ? `bed shallower at ${r.shallower} node${r.shallower === 1 ? "" : "s"} (at most ${r.most.toFixed(2)} m)` : ""].filter(Boolean);
+function renderStHead() {
+  const C = S.st, n = S.dtPlaces.places.length, r = C.r; $("sttitle").textContent = `Place ${C.k + 1} of ${n}`; $("stprev").disabled = C.k <= 0; $("stnext").disabled = C.k >= n - 1;
+  if (!r) { $("stres").textContent = `allows ${secs(C.at.limit)}`; $("stapply").disabled = true; return; }
+  const what = stChanges(r), why = Object.keys(r.left)[0];
+  $("stres").innerHTML = `allows <span class="${r.limit[0] < r.target ? "loss" : ""}">${secs(r.limit[0])}</span> &rarr; <span class="${r.done ? "good" : "loss"}">${secs(r.limit[1])}</span>, aimed for ${secs(r.target)}; ${what.length ? what.join(", ") : "nothing changes"}${!r.done && why ? `. <b class="loss">Not reached</b>: ${escHtml(why)}` : ""}`;
+  $("stapply").disabled = !r.changed;
+}
+function renderStWhat() {               // the numbers, and what it does to the channel
+  const r = S.st.r, row = (t, a, b, bad) => `<tr><td>${t}</td><td>${a}</td><td${bad ? ' class="loss"' : ""}>${b}</td></tr>`;
+  const w = r.whole, f = r.flow, says = [];
+  if (f) says.push(f[1] < 0.5 && f[2] < 0.5 ? "The channel here carries what it did." : `The channel here carries ${f[1] >= 0.5 ? `up to <b class="${f[1] > 5 ? "loss" : ""}">${f[1].toFixed(0)}% less</b>` : `up to ${f[2].toFixed(0)}% more`} than now (${f[0]} cross-section${f[0] === 1 ? "" : "s"}).${f[1] > 5 ? r.shallower ? " That is the price of a shallower bed: matching the channel again would need the depth this takes away." : " <i>What the channels carry</i> can match it again; it keeps the time step." : ""}`);
+  else if (r.changed && S.meta.georeferenced) says.push("No channel with banks goes through here.");
+  if (r.kept) says.push(`<span class="loss">You matched ${r.kept === 1 ? "a channel" : `${r.kept} channels`} here</span>: check ${r.kept === 1 ? "it" : "them"} again afterwards.`);
+  if (r.shallower) says.push("Interpolating the depths again takes the change of the bed away.");
+  $("stwhat").innerHTML = `<table><tr><th></th><th>now</th><th>proposed</th></tr>${row("Largest time step here", secs(r.limit[0]), secs(r.limit[1]), !r.done)}${row("of the whole mesh", secs(w[0]), secs(w[1]), w[1] < w[0] * 0.999)}${row("Shortest edge", fmtLen(r.edge[0]), fmtLen(r.edge[1]))}${row("Worst element quality", r.quality[0].toFixed(2), r.quality[1].toFixed(2), r.quality[1] < Math.min(r.quality[0], 0.3) - 0.005)}</table>${says.map(t => `<p>${t}</p>`).join("")}`;
+  $("stbedsay").textContent = !$("stbed").checked ? "" : r.shallower ? `up to ${r.share.toFixed(0)}% of the depth` : r.done ? "not needed" : "";
+}
+function drawStAlong() {
+  const C = S.st; if (!C || !C.r) return; const a = C.r.along, k = chAxes($("stalong"), Math.max(a.s[a.s.length - 1], 1), [a.model, a.mesh, a.new], 0);
+  k.line(a.s, a.model, CHC.model, 1.6); k.line(a.s, a.mesh, CHC.mesh, 1.8, [5, 3]); k.line(a.s, a.new, CHC.fresh, 2.4);
+  k.key([...(a.model.some(v => v !== null) ? [["elevation model", CHC.model]] : []), ["bed now", CHC.mesh, [5, 3]], ["proposed", CHC.fresh], [k.W > 460 ? "along the dotted line" : "", null]]);
+}
+function stepWas(on) { const C = S.st; if (!C || C.was === on) return; C.was = on; redrawOverlay(); }
+async function applyStepFix() {
+  const C = S.st; if (!C || !C.r || C.busy) return; const T = S.dtPlaces; C.applying = true; busy(true, "Putting it into the mesh...");
+  let r; try { r = await post("/api/timestep/apply", {}); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { C.applying = false; toast(r.message, "err"); if (r.stale) closeStepFix(true); return; }
+  C.applied++; if (!C.r.done) C.skipped.push([...C.at.merc, Math.max(...C.r.outline.map(p => stNear(p, C.at.merc)))]); await afterWholeMeshEdit(r); if (S.field === "depth" || S.field === "timestep") setRangeDefault();
+  await loadSteps(T.target); if (S.st !== C) return; nextStepFix(0);
+}
+function nextStepFix(from) {       // the first place not skipped, from a row on
+  const C = S.st, P = S.dtPlaces ? S.dtPlaces.places : [], left = (p) => !C.skipped.some(q => stNear(p.merc, q) <= q[2]);
+  for (let i = 0; i < P.length; i++) { const k = (from + i) % P.length; if (left(P[k])) { openStepFix(k); return; } }
+  toast(P.length ? "That was the last place." : `Nothing is in the way of ${secs(S.dtPlaces ? S.dtPlaces.target : 0)} any more.`, "ok"); closeStepFix(true);
+}
+async function fixAllSteps() {
+  const T = S.dtPlaces; if (!T) return; closeStepFix(true); busy(true, "Fixing the places that hold the time step down...");
+  let r; try { r = await post("/api/timestep/all", { target: T.target, cr: T.cr, ...stSettings() }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { logLine(r.message); toast(r.message, "err"); return; }
+  if (r.changed) await afterWholeMeshEdit(r); else logLine(r.message); r.version = S.meta.version; await loadSteps(T.target); S.stepFix = r; renderStepDone(); if (r.changed && (S.field === "depth" || S.field === "timestep")) await setRangeDefault();
+}
+function renderStepDone() {
+  const f = S.stepFix, box = $("stepdone"); if (!box) return; if (!f) { box.innerHTML = ""; return; } const L = Object.entries(f.left || {});
+  box.innerHTML = `<div style="margin:8px 0">${f.changed ? '<b style="color:var(--ok)">&#10003;</b> ' : ""}${escHtml(f.message)}${f.changed ? " Ctrl+Z takes it back." : ""}</div>` + (L.length ? `<div class="small">Still in the way: ${L.map(([w, n]) => `${n} (${escHtml(w)})`).join(", ")}.${$("stbed").checked ? "" : " <i>Make it shallower</i>, in the view of a place, changes the bed too."}</div>` : "");
+}
+function drawStepFix(path) {
+  const C = S.st; if (!C) return; const r = C.r; ov.save(); ov.lineJoin = "round";
+  if (r) {
+    const M = C.was ? r.before : r.after, P = M.nodes.map(p => toScreen(p[0], p[1])), t0 = r.target, mix = (a, b, f) => { const u = [1, 3, 5].map(i => parseInt(a.slice(i, i + 2), 16)), v = [1, 3, 5].map(i => parseInt(b.slice(i, i + 2), 16)); return `rgba(${u.map((q, i) => Math.round(q + f * (v[i] - q))).join(",")},.72)`; };
+    for (const t of M.tri) { const [a, b, c] = t.map(i => P[i]); if (Math.max(a[0], b[0], c[0]) < 0 || Math.min(a[0], b[0], c[0]) > S.W || Math.max(a[1], b[1], c[1]) < 0 || Math.min(a[1], b[1], c[1]) > S.H) continue; const v = Math.min(...t.map(i => M.limit[i])) / t0;
+      ov.beginPath(); ov.moveTo(...a); ov.lineTo(...b); ov.lineTo(...c); ov.closePath(); ov.fillStyle = "#fff"; ov.fill(); ov.fillStyle = v < 0.999 ? mix(STC.slow, STC.just, Math.max(0, Math.min(1, (v - 0.4) / 0.6)) * 0.7) : mix(STC.just, STC.fine, Math.min(1, (v - 1) / 0.6)); ov.fill(); ov.lineWidth = 0.7; ov.strokeStyle = "rgba(20,30,40,.5)"; ov.stroke(); }
+    const seg = (E, c, w, dash) => { ov.beginPath(); for (const q of E) { ov.moveTo(...toScreen(q[0], q[1])); ov.lineTo(...toScreen(q[2], q[3])); } ov.setLineDash(dash); ov.lineWidth = w; ov.strokeStyle = c; ov.stroke(); ov.setLineDash([]); };
+    if (!C.was) {
+      seg(r.gone, STC.gone, 1.3, [5, 4]); seg(r.new, STC.fresh, 2, []);
+      for (const q of r.moves) { const a = toScreen(q[0], q[1]), b = toScreen(q[2], q[3]); if (stNear(a, b) > 3) { ov.beginPath(); ov.moveTo(...a); ov.lineTo(...b); ov.lineWidth = 1.6; ov.strokeStyle = "#111"; ov.stroke(); } ov.beginPath(); ov.arc(...b, 3.4, 0, 7); ov.fillStyle = "#fff"; ov.fill(); ov.strokeStyle = "#111"; ov.lineWidth = 1.5; ov.stroke(); }
+      for (const p of r.removed_at) { const [x, y] = toScreen(p[0], p[1]); ov.beginPath(); ov.moveTo(x - 5, y - 5); ov.lineTo(x + 5, y + 5); ov.moveTo(x + 5, y - 5); ov.lineTo(x - 5, y + 5); ov.lineWidth = 4.5; ov.strokeStyle = "#fff"; ov.stroke(); ov.lineWidth = 2.2; ov.strokeStyle = STC.gone; ov.stroke(); }
+      for (const q of r.bed) { const [x, y] = toScreen(q[0], q[1]); ov.beginPath(); ov.arc(x, y, 2.5 + 6 * Math.sqrt(q[2] / Math.max(r.most, 1e-6)), 0, 7); ov.fillStyle = "rgba(138,90,43,.75)"; ov.fill(); ov.lineWidth = 1; ov.strokeStyle = "#fff"; ov.stroke(); }
+    }
+    path([r.along.at[0], r.along.at[r.along.at.length - 1]], false); ov.lineWidth = 1.4; ov.strokeStyle = "rgba(0,0,0,.65)"; ov.setLineDash([2, 4]); ov.stroke(); ov.setLineDash([]);
+  }
+  if (C.shape) drawOutline(path, C.shape, true);
+  if (r) {                                                                     // what the colours and signs mean
+    const rows = [["below the time step", STC.slow, "box"], ["just that", STC.just, "box"], ["with room to spare", STC.fine, "box"], ...(C.was ? [] : [r.gone.length ? ["edge as it was", STC.gone, "dash"] : null, r.new.length ? ["edge as it would be", STC.fresh, "line"] : null, r.moved ? ["node moved", "#111", "ring"] : null, r.removed_at.length ? ["node removed", STC.gone, "x"] : null, r.bed.length ? [`bed shallower, up to ${r.most.toFixed(2)} m`, "#8a5a2b", "dot"] : null].filter(Boolean))]; let y = 64; ov.font = "12px Arial"; ov.textAlign = "left"; ov.textBaseline = "middle";
+    for (const [t, c, k] of [[C.was ? "the mesh as it is" : "the mesh as proposed", null, null], ...rows]) { ov.fillStyle = "rgba(255,255,255,.92)"; ov.fillRect(12, y - 10, ov.measureText(t).width + (k ? 36 : 14), 20); ov.fillStyle = ov.strokeStyle = c || "#111"; ov.lineWidth = 2;
+      if (k === "box") ov.fillRect(18, y - 5, 12, 11); else if (k === "dash" || k === "line") { ov.beginPath(); ov.setLineDash(k === "dash" ? [4, 3] : []); ov.moveTo(17, y); ov.lineTo(32, y); ov.stroke(); ov.setLineDash([]); } else if (k === "ring" || k === "dot") { ov.beginPath(); ov.arc(24, y, 3.8, 0, 7); k === "dot" ? ov.fill() : ov.stroke(); } else if (k === "x") { ov.beginPath(); ov.moveTo(20, y - 4); ov.lineTo(28, y + 4); ov.moveTo(28, y - 4); ov.lineTo(20, y + 4); ov.stroke(); }
+      ov.fillStyle = "#1d1d1b"; ov.fillText(t, k ? 40 : 18, y); y += 21; }
+  }
+  ov.restore();
+}
+for (const id of ["stmove", "stflip", "stremove", "stcoast", "stq", "stbed", "stmost", "stfade"]) $(id).onchange = () => loadStepFix(false);
+$("streach").onchange = () => { if (S.st) { S.st.outline = null; loadStepFix(false); } };
+$("streset").onclick = () => { setFormValues({ stmove: true, stflip: true, stremove: true, stcoast: true, stq: "0.3", stbed: false, stmost: "20", stfade: "" }); if (S.st) openStepFix(S.st.k); };
+$("stapply").onclick = applyStepFix; $("stskip").onclick = () => { S.st.skipped.push([...S.st.at.merc, 1e-12]); nextStepFix(S.st.k + 1); }; $("stclose").onclick = () => closeStepFix(); $("stprev").onclick = () => openStepFix(S.st.k - 1); $("stnext").onclick = () => openStepFix(S.st.k + 1);
+$("stwas").addEventListener("pointerdown", () => stepWas(true)); for (const ev of ["pointerup", "blur"]) window.addEventListener(ev, () => stepWas(false)); window.addEventListener("keyup", (e) => { if (e.key === "v" || e.key === "V") stepWas(false); });
+for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("stpan").addEventListener(ev, (e) => e.stopPropagation());
+window.addEventListener("resize", () => drawStAlong());
 
 S.dtPlaces = null;              // what holds the time step down: the server's answer
 const secs = (t) => t >= 100 ? `${Math.round(t)} s` : `${+t.toPrecision(3)} s`;
@@ -7609,18 +7749,21 @@ function renderTimeStep(why) {
   box.innerHTML = `<div style="margin:4px 0">The mesh allows <b>${secs(r.now)}</b>.</div>${plot}<div class="small">The time step it would allow without its tightest nodes (0, 1, 10, ...).</div>
     <div class="row" style="margin-top:6px">Aim for <input type="number" id="stepaim" value="${+r.target.toPrecision(4)}" min="0" step="any" style="width:66px"> s</div>
     <div style="margin:4px 0">${r.n_places ? `<b>${r.n_places.toLocaleString()} place${r.n_places === 1 ? "" : "s"}</b> (${r.n_nodes.toLocaleString()} node${r.n_nodes === 1 ? "" : "s"}) in the way${gain > 1.005 ? `. With ${secs(r.target)} a run takes ${(100 / gain).toFixed(0)}% of the steps` : ""}.` : "Nothing is in the way of it."}</div>
-    ${P.length ? `<div class="tlist">${P.map((p, i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Go there"><i style="background:${p.limit < r.target / 2 ? "#c62828" : "#e08a00"}"></i><b>${secs(p.limit)}</b><span>an edge of ${fmtLen(p.edge)} ${p.depth >= 0.05 ? `in ${p.depth.toFixed(1)} m of water` : p.depth > -0.05 ? "at the waterline" : "on land"}; ${fmtLen(p.needs)} would do${p.nodes > 1 ? ` (${p.nodes.toLocaleString()} nodes)` : ""}</span></div>`).join("")}</div>` : ""}
+    ${P.length ? `<div class="tlist">${P.map((p, i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Look at this place"><i style="background:${p.limit < r.target / 2 ? "#c62828" : "#e08a00"}"></i><b>${secs(p.limit)}</b><span>an edge of ${fmtLen(p.edge)} ${p.depth >= 0.05 ? `in ${p.depth.toFixed(1)} m of water` : p.depth > -0.05 ? "at the waterline" : "on land"}; ${fmtLen(p.needs)} would do${p.nodes > 1 ? ` (${p.nodes.toLocaleString()} nodes)` : ""}</span></div>`).join("")}</div>` : ""}
     ${r.n_places > P.length ? `<div class="small">and ${(r.n_places - P.length).toLocaleString()} more places</div>` : ""}
-    <div class="row"><button id="stepcolour" title="Red: below what you aim for; yellow: just that; green: twice that">Colour the mesh by it</button>${r.n_places ? `<button id="stepmend" title="Removes nodes on the short edges, a few rounds of it; shorelines and other kept lines stay. Ctrl+Z takes it back">Remove nodes to reach it</button>` : ""}</div>
+    ${r.n_places ? `<div class="row"><button id="steplook" class="primary" title="One place at a time: what would change there, and what you can adjust. Nothing changes until you apply it">Look at the places</button><button id="stepall" title="Every place at once, with the settings of the place view. Each is changed as little as possible, and nothing else moves">Fix all of them</button></div>` : ""}<div id="stepdone"></div>
+    <div class="row"><button id="stepcolour" title="Red: below what you aim for; yellow: just that; green: twice that">Colour the mesh by it</button>${r.n_places ? `<button id="stepmend" title="Only removes nodes, on every short edge, and smooths the three rings of nodes round each. Quick on a mesh that is too fine as a whole. Ctrl+Z takes it back">Remove nodes to reach it</button>` : ""}</div>
     <div class="row"><button id="stepuse" title="Checks and thresholds: the time step and the largest Courant number">Check the mesh with ${secs(r.target)}</button></div>`;
   $("stepaim").onchange = () => { const v = +$("stepaim").value; loadSteps(v > 0 ? v : undefined).then(() => { if (S.field === "timestep") setRangeDefault().then(redraw); }); };
-  for (const el of box.querySelectorAll(".trow")) { const go = () => { const p = r.places[+el.dataset.i], h = 12 * p.edge / (40075017 * Math.cos(Math.atan(Math.sinh(Math.PI * (1 - 2 * p.merc[1]))))); fitTo(S.meta.georeferenced ? [p.merc[0] - h, p.merc[1] - h, p.merc[0] + h, p.merc[1] + h] : (([a, b, c, d]) => { const q = Math.max(c - a, d - b) / 60; return [p.merc[0] - q, p.merc[1] - q, p.merc[0] + q, p.merc[1] + q]; })(S.meta.bbox)); }; el.onclick = go; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; }
+  for (const el of box.querySelectorAll(".trow")) { const go = () => openStepFix(+el.dataset.i); el.onclick = go; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; }
+  if ($("steplook")) { $("steplook").onclick = () => openStepFix(0); $("stepall").onclick = fixAllSteps; }
+  renderStepDone();
   $("stepcolour").onclick = async () => { if (S.field === "timestep" && !S.fillOff) return; await setFill("timestep"); };
   if ($("stepmend")) $("stepmend").onclick = async () => { await runOp({ op: "timestep", dt: r.target, cr: r.cr, coast: $("crcoast").checked, turn: $("crturn").value }, "Removing nodes on short edges"); loadSteps(r.target); };
   $("stepuse").onclick = () => { $("dt").value = +r.target.toPrecision(4); $("cfl").value = r.cr; $("applydt").click(); };
 }
 function drawStepPlaces() {       // rings round the places in the list, while the section is open
-  const r = S.dtPlaces; if (!r || !$("i-step").open || S.stage !== 2 || r.version !== S.meta.version) return;
+  const r = S.dtPlaces; if (!r || S.st || !$("i-step").open || S.stage !== 2 || r.version !== S.meta.version) return;
   ov.save(); for (const p of r.places) { const [x, y] = toScreen(p.merc[0], p.merc[1]); if (!(x > -9 && y > -9 && x < S.W + 9 && y < S.H + 9)) continue; ov.beginPath(); ov.arc(x, y, 9, 0, 7); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = 2.4; ov.strokeStyle = p.limit < r.target / 2 ? "#c62828" : "#e08a00"; ov.stroke(); }
   ov.restore();
 }
@@ -7629,6 +7772,8 @@ $("stepcr").onchange = () => loadSteps().then(async () => { if (S.field === "tim
 function trustStale() {           // called whenever the mesh may have changed
   if (S.flowFix && S.flowFix.changed && S.flowFix.version !== S.meta.version) { S.flowFix = null; $("flowdone").innerHTML = ""; }
   if (S.ch && !S.meta.has_mesh) closeChannel(true);
+  if (S.st && !S.st.applying && S.st.version !== S.meta.version) closeStepFix(true);
+  if (S.stepFix && S.stepFix.version !== S.meta.version) { S.stepFix = null; renderStepDone(); }
   if (S.flow && S.flow.version !== S.meta.version) { if (!S.meta.has_mesh) S.flow = null; renderFlow(); } else renderFlowKept();
   if (S.dtSeen === S.meta.version) return;
   const t = S.dtPlaces && !S.dtPlaces.suggested ? S.dtPlaces.target : undefined;
@@ -7813,7 +7958,7 @@ async function openProject(path, recover) {            // recover: the id of a c
   let r; try { r = await post("/api/project/open", recover ? { recover } : { path }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (!r.ok) { busy(false); toast("Could not open the project: " + r.message, "err"); logLine(r.message); return; }
   try {
-    setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot(); closeChannel(true);
+    setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot(); closeChannel(true); closeStepFix(true);
     for (const id of [...S.layerGL.keys()]) dropLayer(id);
     await reloadMesh(false);
     const st = r.state || {}, map = (id) => (id === "extent" || id === null || id === undefined || id === "") ? "extent" : (r.idmap[String(id)] ?? null);
@@ -7906,7 +8051,7 @@ async function clearMesh(everything, sure) {
   let r; try { r = await post("/api/mesh/clear", { everything }); } catch (e) { r = { ok: false, message: String(e) }; }
   busy(false);
   if (!r.ok) { toast(r.message, "err"); return; }
-  setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot(); closeChannel(true);
+  setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot(); closeChannel(true); closeStepFix(true);
   S.walk = null; S.walkTris = null; S.sizeFlags = null; S.picked = null; S.hover = null; S.save = null; S.base = null; S.beforeLast = null; S.lastSum = null;
   dropGenerated(["bc"]); S.recipe = null; S.recipeOnly = false; keepRecipe();
   if (everything) {
