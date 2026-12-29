@@ -9,73 +9,47 @@ fixes the obvious ones for you. It runs on your own computer and needs only Pyth
 *The US East Coast and Gulf of Mexico, from 50 km offshore to 30 m in New York: 111,000 nodes, generated and cleaned by the
 software's automatic steps, in just over a minute on 2 processor cores.*
 
-## Coming in version 1.9
+## What's new
 
-- **Match the mesh to its channels**: a channel that carries too little gets its flow back by small changes of depth, seen and adjusted
-  on the map first; places where the elevation model itself closes a channel are marked
-- **Make a mesh allow a larger time step**: the few places that hold it down are mended one by one or all at once, by moving, flipping
-  or removing as little as it takes, or by a slightly shallower bed; seen and adjusted on the map first
-- **Fix the obvious ones before opening the viewer**: one command for element quality, the time step and the channels. The viewer then
-  shows with signs on the map what was changed, and what was left for you to decide
+- **1.9 (coming)**: match a mesh to the flow its channels should carry, mend the places that hold the time step down, and fix the
+  obvious problems from the command line before opening the viewer.
+- **1.8**: floodplains, levee crests from surveyed points, checks of channels and time step with a report, transects, a sample
+  harbor, projects built from the command line, and large meshes in less than half the time.
+- **1.7**: the whole globe in one mesh, the view on a sphere, smooth joins between nests, and more even elements by default.
 
-## New in version 1.8
+Every version in full: [release notes](https://github.com/krober10nd/OceanMeshStudio/releases).
 
-- **The floodplain, meshed the way you would do it**: only ground that water can reach, sized by the shoreline and not by the
-  floodplain's edge, with its own largest size over land
-- **Levee and weir crests from surveyed points** (.xyz), set again by themselves whenever the mesh is made anew
-- **Can the mesh be relied on?** What every channel carries, what holds the time step down, and a report to hand over with the mesh
-- **A transect tool**: the mesh against the elevation model along any line
-- **Try it in a minute**: a sample harbor with a short tour, nothing to download
-- **Little lost in a crash**: unsaved work is copied every few minutes and offered again at the next start
-- **Projects built from the command line**, with the same mesh as the viewer's, for resolution studies and runs overnight
-- **Large meshes in less than half the time**: 507,000 nodes in about 2 minutes instead of more than 4, on 4 processor cores.
-  The mesh is worked on in tiles, a method that grew out of [SeismicMesh](https://doi.org/10.21105/joss.02687)
-  ([how it works](docs/PARALLEL.md))
-- **A quieter look**: glass boxes over the map and gentle motion, or solid and still if you prefer
-- **Small things**: files dropped onto the map, recent projects, saved views, and the map as a picture for a report
+## A closer look
 
-**The floodplain as it is meshed in practice.** Give an elevation, and the ground below it is filled from the open water, as in a
-bathtub: low ground that water cannot reach stays out. Or use a floodplain boundary you have already drawn. Elements grow away
-from the shoreline, never finer because the floodplain ends there, up to a largest size of their own over land (150 m unless you change it).
+**Floodplains.** Give an elevation, and only the ground below it that water can reach is meshed; or use a boundary you have drawn.
+Elements grow away from the shoreline and are not refined along the floodplain's edge.
 
 ![The sample harbor's mesh: over the land up to 5 m, with the shoreline kept as element edges and a hurricane levee as a weir](docs/floodplain.png)
 
-*The sample harbor that comes with the software, meshed up to 5 m. Red: the shoreline, kept as element edges. Purple: a hurricane
-levee, a weir with paired nodes on its two faces.*
+*The sample harbor, meshed up to 5 m. Red: the shoreline, kept as element edges. Purple: a hurricane levee, a weir with paired nodes.*
 
-**Know what your channels carry.** A mesh can pass every check of its elements and still choke a channel. Cross-sections are placed
-from bank to bank by themselves, and each is compared with the elevation model. Below, the creek in the east is too narrow for
-50 m elements and loses up to half of its conveyance.
+**What the channels carry.** A mesh can pass every check of its elements and still choke a channel. Cross-sections are placed by
+themselves and compared with the elevation model.
 
 ![The channels of the sample harbor checked: 24 cross-sections, 4 of them losing more than a fifth of their conveyance, and one place where the elevation model seems wrong](docs/channels_checked.png)
 
-**And give a channel its flow back, without a new mesh.** Each flagged channel opens with its surroundings. The depths of its nodes are fitted
-together, to follow the elevation model and carry the same flow, and you see the result before anything changes: on the map, along the
-channel and across it. Drag the outline to reach farther or less far, drag the bed to set a depth yourself, then apply it or skip it. Nodes are added only where
-none lies in the channel, and the time step is kept unless you say otherwise. In the sample harbor all four flagged sections come back within the
-limit with 85 depths changed, by 0.6 m at most, and no node added.
+*The creek in the east is too narrow for 50 m elements and loses up to half of its conveyance.*
+
+**Giving a channel its flow back.** The depths around a flagged channel are fitted to the elevation model and the flow. You see and
+adjust the result before anything changes. ([How it works](docs/GUIDE.md#matching-the-mesh-to-its-channels))
 
 ![The mouth of the creek opened: its region, how much deeper each part would get, the bed along the channel, and a cross-section before and after](docs/channel_view.png)
 
-*The mouth of the creek. The elevation model is suddenly shallow here (the question mark), so the view proposes to open the channel to the depth it has on both sides.*
+*The mouth of the creek. The question mark is where the elevation model itself seems to close the channel; you decide whether to open it.*
 
-Sometimes it is the elevation model that is wrong: a road over a culvert, or a gap in the soundings, closes a channel that is open. Such places are
-marked with a question mark, and you decide whether to open the channel there. The elevation file itself is never changed.
-([How it works](docs/GUIDE.md#matching-the-mesh-to-its-channels))
-
-## Since version 1.7
+**The whole globe, on a sphere.** One mesh with no seam at 180&deg; or the North Pole, and finer nests wherever you need detail.
 
 ![One mesh, four views: the world ocean on the sphere, the north-west Atlantic, Long Island and New Jersey, and New York Harbor](docs/sphere_view.png)
 
-*One mesh of 118,000 nodes, from 330 km in the open ocean to 100 m in New York Harbor. Nine of every ten interior nodes have six
-neighbours, and the mean element quality is 0.986 (1 is equilateral). Nothing was edited by hand.*
+*118,000 nodes, from 330 km in the open ocean to 100 m in New York Harbor. Mean element quality 0.986 (1 is equilateral), with
+nothing edited by hand.*
 
-**Mesh the world ocean in one piece, and see any mesh on the sphere.** Set the first nest to *the whole globe*: one mesh with no
-seam, not at 180&deg; and not at the North Pole, with finer nests wherever you need detail. Choose *Sphere (3D)* as the map
-projection and turn the globe with the mouse; every drawing and editing tool works on it.
-
-**You decide how smoothly nests join.** One number for each nest says how fast elements may grow away from it, and the size
-function never grows faster. See the result on the map before you build. Below, only the growth differs.
+**Nests that join smoothly.** One number for each nest says how fast elements may grow away from it. Below, only that number differs.
 
 ![The same domain and nest meshed with growth rates of 5, 12 and 35 percent away from the nest](docs/nest_smoothness.png)
 
