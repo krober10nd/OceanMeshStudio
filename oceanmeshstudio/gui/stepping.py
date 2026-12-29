@@ -162,7 +162,7 @@ class Stepping:
             F = self._stepped[0]
             if not F.changed:
                 return {"ok": False, "message": "There is nothing to apply: the mesh would stay as it is."}
-            msg = f"Time step: the place allows {F.dt:.3g} s now (it was {F.was:.3g} s): " + self._step_words(F)
+            msg = f"Time step: the place allows {F.dt:.3g} s now (it was {F.was:.3g} s): " + F.words()
             r = {"ok": True, "changed": F.changed, "message": msg}
             if self._is_large():
                 r = self._put(F.area, F.mesh, r)
@@ -172,13 +172,6 @@ class Stepping:
                 r = {**r, **self._replace_mesh(F.put(self.mesh), msg), "changed": F.changed}
             self._stepped = None
             return r
-
-    @staticmethod
-    def _step_words(F):
-        s = lambda n, one: f"{n:,} {one}{'s' if n != 1 else ''}"
-        bits = [s(F.moved, "node") + " moved"] * (F.moved > 0) + [s(F.turned, "edge") + " turned"] * (F.turned > 0) + [s(F.removed, "node") + " removed"] * (F.removed > 0) + \
-               [s(F.shallower, "node") + f" shallower (at most {float(F.bed.max()):.2g} m)" if F.shallower else ""] * (F.shallower > 0)
-        return ", ".join(bits)
 
     def step_all(self, req):
         """A fix for every place in the way, without looking at each.  req: target, cr and what may be done, as for step_fit."""

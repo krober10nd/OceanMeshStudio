@@ -136,12 +136,13 @@ def _ok(r, what):
     return r
 
 
-def build_project(project, out=None, settings=None, *, scale=None, depths=True, boundaries=True, overwrite=False, estimate=False, say=print):
+def build_project(project, out=None, settings=None, *, scale=None, depths=True, boundaries=True, overwrite=False, estimate=False, fix=False, target=None, command="", say=print):
     """Build the mesh of a project file.
 
     out: the mesh file, its kind by the extension (default: the mesh's name in the project, beside it; an existing file is not replaced).
     settings: changes for this run, {"harbor.h0": 30, "all.g": 0.15, "itmax": 60}.  scale: multiply every element size.
     depths, boundaries: add depths from the project's elevation models, and ocean, land and island boundaries.
+    fix: then fix the obvious ones (obvious.py): quality, the channels against the project's elevation models, and with a target (seconds) the time step.
     estimate: only work out about how many nodes it will have.
     Returns {"path", "nodes", "elements", "quality", "issues", "seconds", "mesh"} or, with estimate, {"nodes"}.  ProjectError says what is wrong.
     """
@@ -229,12 +230,29 @@ def build_project(project, out=None, settings=None, *, scale=None, depths=True, 
                 say(f"channels: {c['message']}" if c.get("ok") else f"  warning: the channels were not matched: {c['message']}")
         else:
             say("depths: none, because the project has no elevation model")
+    done = None
+    if fix:
+        from . import obvious
+        from .changes import Changes
+        done = Changes().begin(command or "build", project)
+        known = st._real_depth(st.mesh) is not None
+        if target is not None and not known:
+            raise ProjectError("The time step depends on the depth, and this mesh has no depths")
+        try:
+            m, done = obvious.fix(st.mesh, target=target, dems=st._dem_stack() if known else None, thresholds=st.thresholds, done=done, place=None if st.mesh.geographic else st.view.lonlat,
+                                  files=[L.info.get("path") or L.name for L in st._dem_stack(cuts=False)], say=say)
+        except ValueError as e:
+            raise ProjectError(f"Not fixed: {e}") from None
+        obvious.tell(done, say=say)
+        st.set_mesh(m)
     name = gen.get("name") or project.stem
     path = out if out is not None else free_path(project.resolve().parent, mesh_name(name))
     import dataclasses
     mesh = dataclasses.replace(st.mesh, title=path.stem if out is not None else mesh_name(name))
     path = write_mesh(path, mesh, overwrite=overwrite, constraints=True) or path
     path = Path(path[0] if isinstance(path, (list, tuple)) else path)
+    if done is not None and done.save(path):
+        say(f"wrote {path.name}.changes.json: open the mesh in the viewer to see on the map what was done and what is left")
     q, quality = st.report.counts(), float(element_quality(mesh).mean())
     issues = {k: v for k, v in q.items() if v}
     say(f"wrote {path}: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements, mean quality {quality:.3f}, "

@@ -789,7 +789,7 @@ def carry(mesh: Mesh, dems, C=None, *, level=0.0, limit=LIMIT, widest=WIDEST, fl
     C: the check of this mesh (conveyance.check), if there is one already; level, widest, lines, box, wanted, right: as there; limit: percent of the conveyance that is let be; flow, deepest,
     add, shortest, step, place: as for fit; reach: as for regions; only: regions to work on, each a Region or (Region, options for fit), instead of all that are flagged.
     Returns an OpResult; info: message, before and after (Conveyance), regions (how many), left (what is still flagged: dictionaries with at, change, why), nodes (changed: rows, was, now),
-    added (rows), dt (largest time step before and after, seconds)."""
+    added (rows), dt (largest time step before and after, seconds), fits (each Fit)."""
     if mesh.depth is None or not np.any(mesh.depth):
         raise ValueError("matching the channels changes the depths: interpolate the depths first")
     if not limit > 0:
@@ -804,7 +804,7 @@ def carry(mesh: Mesh, dems, C=None, *, level=0.0, limit=LIMIT, widest=WIDEST, fl
     look = lambda m: check(m, dems, lonlat=place(m.xy), level=level, widest=widest, lines=lines, box=box, wanted=wanted, right=right)
     was = look(mesh) if C is None else C
     bad = flagged(was, limit)
-    info = {"before": was, "after": was, "regions": 0, "left": [], "nodes": (np.zeros(0, int), np.zeros(0), np.zeros(0)), "added": np.zeros(0, int), "dt": (None, None), "message": "No channel is flagged: nothing to change."}
+    info = {"before": was, "after": was, "regions": 0, "left": [], "nodes": (np.zeros(0, int), np.zeros(0), np.zeros(0)), "added": np.zeros(0, int), "dt": (None, None), "fits": [], "message": "No channel is flagged: nothing to change."}
     if only is None:
         todo = [(r, {}) for r in regions(was, dems, limit, reach, level) if len(r.rows)]
     else:
@@ -829,6 +829,7 @@ def carry(mesh: Mesh, dems, C=None, *, level=0.0, limit=LIMIT, widest=WIDEST, fl
             if f is not None:
                 ruled += f.ruled
                 fits.append(f)
+                info["fits"].append(f)
         now, todo = _put(now, fits), later
     n0 = mesh.n_nodes
     moved = np.flatnonzero(np.abs(now.depth[:n0] - mesh.depth) > 1e-3)

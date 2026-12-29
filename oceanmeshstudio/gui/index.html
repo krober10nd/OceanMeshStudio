@@ -45,13 +45,13 @@ const LOOK = (() => {
           --top:42px; --left:262px; --right:336px; --status:22px; }
   /* glass: the boxes that float over the map, and the dialogs. Its text is darker, to be read over anything (4.5 to 1 over black). Never on #top or any
      other parent of .menu or .modal: a filter there makes it their frame of reference, and #top would cut the menu off. */
-  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, #chpan, #stpan, .menu, .mbox) {
+  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, #chpan, #stpan, #dopan, .menu, .mbox) {
     --muted:#55544f; --faint:#55544f; --err:#a1251b; --warn:#7a5000; --ok:#176b30; --line:var(--glassline); --hair:var(--glassline);
     background:var(--glass); -webkit-backdrop-filter:blur(18px) saturate(1.6); backdrop-filter:blur(18px) saturate(1.6);
     border:1px solid var(--glassedge); border-radius:var(--r3); box-shadow:var(--rim), var(--lift); }
   :is(#marklegend, #legend, #efxlegend, #tip) { border-radius:var(--r2); }
   html[data-look="solid"] { --glass:#fcfcfd; --glassedge:var(--edge); --rim:0 0 0 0 transparent; }
-  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, #chpan, #stpan, .menu, .mbox) {
+  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, #chpan, #stpan, #dopan, .menu, .mbox) {
     -webkit-backdrop-filter:none; backdrop-filter:none; }
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { :root { --glass:#fcfcfd; --glassedge:var(--edge); } }
   @media (prefers-contrast: more), (forced-colors: active) { :root { --line:#8a8a90; --hair:#a0a0a6; --edge:#55555a; --glassedge:#33333a; --glassline:#8a8a90; --muted:#444448; --faint:#444448; } }
@@ -265,6 +265,10 @@ const LOOK = (() => {
   #lctab { font-size:11px; border-collapse:collapse; width:100%; } #lctab td, #lctab th { padding:1px 2px; } #lctab input { width:54px; font-size:11px; padding:1px 2px; box-sizing:border-box; }
   #lctab td:nth-child(2) { max-width:78px; font-size:10px; }
   #info.min .ibody { display:none; } #info .ihead { display:flex; align-items:center; gap:4px; } #info .ihead b { flex:1; }
+  #dopan { position:absolute; left:12px; bottom:44px; width:390px; max-width:calc(100% - 24px); z-index:5; display:none; padding:6px 10px 8px; font-size:12px; line-height:1.4; border-radius:var(--r2); }
+  #dopan .dh { display:flex; align-items:center; gap:6px; } #dopan .dh b { font-size:13px; } #dopan .dh .grow { flex:1; } #dopan table { border-collapse:collapse; width:100%; margin-top:4px; }
+  #dopan td, #dopan th { padding:2px 6px; text-align:right; border-top:1px solid var(--line); font-weight:normal; } #dopan th { color:var(--muted); border-top:none; } #dopan td:first-child, #dopan th:first-child { text-align:left; } #dopan p { margin:5px 0 0; }
+  .dosym { vertical-align:-3px; flex:none; } #donetab { border-collapse:collapse; width:100%; font-size:12px; } #donetab td { padding:1px 3px; } #donetab button { padding:0 4px; margin:0; font-size:10px; line-height:14px; } #donetab .n { text-align:right; font-variant-numeric:tabular-nums; }
   #marklegend { position:relative; padding:5px 8px; font-size:11px; max-width:250px; }
   #marklegend .mlh { display:flex; align-items:center; gap:6px; } #marklegend .mlh .small { flex:1; color:var(--muted); }
   #marklegend .mlr { display:flex; align-items:center; gap:6px; padding:1px 2px; cursor:pointer; border-radius:6px; }
@@ -480,6 +484,14 @@ const LOOK = (() => {
       <table id="issues"></table>
     </div>
   </div>
+  <div class="lyr" id="ly-done" style="display:none">
+    <div class="lrow"><input type="checkbox" id="showdone" checked><span class="lname">Done on the command line</span><button class="ic" id="donemore" title="Show the list">&#8943;</button></div>
+    <div class="lmore" id="donebox">
+      <div id="donestale" class="csstale small" style="display:none">The mesh file has been changed since this was written down: places may not match any more.</div>
+      <div class="hint">Filled signs were changed before this mesh was opened. Hollow ones were left for you: open one to see why, and go on from there. Arrows step through them; a click on a sign opens it too.</div>
+      <table id="donetab"></table><div id="doneruns" class="small" style="margin-top:4px"></div>
+    </div>
+  </div>
   <div class="lyr" id="ly-mesh">
     <div class="lrow"><input type="checkbox" id="showmesh" checked><span class="chip" style="background:linear-gradient(90deg,#d6302a,#e9d33b,#2e9b4b)"></span><span class="lname" id="meshname">Mesh</span><button class="ic" id="fit" title="Zoom to the mesh">&#8982;</button><button class="ic" id="meshmore" title="Display options">&#8943;</button></div>
     <div class="small" id="meshinfo" style="margin:2px 0 0 20px">Loading...</div>
@@ -576,6 +588,7 @@ const LOOK = (() => {
       <label title="Where no node lies in the channel, a side across it gets one, at its deepest place. Nodes that are there do not move"><input type="checkbox" id="chadd" checked> add nodes</label>
       <label title="Nothing may lower the largest time step the mesh allows. Without it more can be mended, and the line above says what it costs"><input type="checkbox" id="chstep" checked> keep the time step</label><button id="chreset" title="The region and the settings as they were proposed">Start over</button></div>
   </div>
+  <div id="dopan" role="region" aria-label="What was done here on the command line"></div>
   <div id="stpan" role="region" aria-label="Time step at a place">
     <div class="ch chtop"><button class="ic" id="stprev" title="The place before" aria-label="The place before">&#9664;</button><b id="sttitle"></b><button class="ic" id="stnext" title="The next place" aria-label="The next place">&#9654;</button><span id="stres"></span>
       <button id="stwas" title="Shows the mesh as it is for as long as you hold it (or hold V)">Hold: as it is</button><button id="stapply" class="primary" title="Put it into the mesh and go to the next place. Ctrl+Z takes it back">Apply</button><button id="stskip" title="Leave this place as it is">Skip</button><button class="ic" id="stclose" title="Close (Esc)" aria-label="Close the place">&#10005;</button></div>
@@ -2710,7 +2723,7 @@ function drawOverlay() {
   drawPointLayers();
   drawWalk();
   drawWeirs(); drawHf();
-  drawFlow(path); drawChannel(path); drawStepFix(path); drawStepPlaces(); drawHeights(); drawSeeds(); drawSection(path); drawMeasure(path);
+  drawFlow(path); drawChannel(path); drawStepFix(path); drawDone(path); drawStepPlaces(); drawHeights(); drawSeeds(); drawSection(path); drawMeasure(path);
   // scale bar
   if (S.meta && S.meta.georeferenced && !S.noScaleBar) {
     const lat = mercToLonLat(S.cx, S.cy)[1], mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / scale();
@@ -3392,6 +3405,7 @@ window.addEventListener("mousemove", (e) => {
   if (S.cedit && S.cedit.tool !== "draw" && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) mapEl.style.cursor = csNodeHit(sx, sy) >= 0 ? (S.cedit.tool === "move" ? "move" : "pointer") : (csSegHit(sx, sy) >= 0 && S.cedit.tool !== "join" && S.cedit.tool !== "move" ? "pointer" : "default");
   if (!drag && S.nestZone && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = nestHit(sx, sy);
     if (h) { mapEl.style.cursor = "ew-resize"; S.nestHover = true; } else if (S.nestHover) { mapEl.style.cursor = ""; S.nestHover = false; } }
+  if (!S.st && !S.ch && !drag && S.dn && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const on = doneFree() && !!doneHit(sx, sy); if (on || S.dnOver) mapEl.style.cursor = on ? "pointer" : ""; S.dnOver = on; }
   if (S.st && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = outlineHit(S.st, sx, sy); mapEl.style.cursor = !h ? "" : h.corner !== undefined ? "move" : "copy"; }
   if (S.ch && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = chHit(sx, sy); mapEl.style.cursor = !h ? "" : h.corner !== undefined ? "move" : h.section !== undefined ? "pointer" : "copy"; }
   if (!drag) return;
@@ -3451,6 +3465,7 @@ window.addEventListener("mouseup", (e) => {
   }
   if (drag.node) { const d = S.dragNode; S.dragNode = null; drag = null; if (d && (Math.abs(sx - d.sx) + Math.abs(sy - d.sy) > 2)) sendMove(d.want); else redraw(); return; }
   if (!drag.moved && mapEl.contains(e.target)) {
+    if (doneFree() && doneClick(sx, sy)) { drag = null; return; }
     if (S.drawing && S.drawing.kind === "poly") { S.drawing.pts.push(m); updateDrawHint(); redraw(); }
     else if (S.measure) measureClick(m, e);
     else if (S.trans && S.trans.r && S.stage === 1 && !S.shape && !S.vedit && !S.cedit) { S.trans.at = m; scheduleTrans(0); }
@@ -3584,6 +3599,7 @@ window.addEventListener("keydown", (e) => {
   if (S.shape && (e.key === "Escape" || e.key === "Enter")) { e.preventDefault(); if (e.key === "Enter") applyShape(); else cancelShape(); return; }
   if (e.key === "Escape" && S.ch && !S.drawing) { closeChannel(); return; }
   if (e.key === "Escape" && S.st && !S.drawing) { closeStepFix(); return; }
+  if (e.key === "Escape" && S.dn && S.dn.sel && !S.ch && !S.drawing) { closeDone(); return; }
   if (S.st && (e.key === "v" || e.key === "V") && !e.ctrlKey && !e.metaKey && !/^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) { e.preventDefault(); stepWas(true); return; }
   if (e.key === "Escape" && !S.drawing && !S.createNodes.length && $("info").style.display === "block") { closeInfo(); return; }
   if (e.key === "Escape" && S.inspect && !S.drawing) { setInspect(false); return; }
@@ -5146,19 +5162,21 @@ function markerSVG(k, px = 13) {             // the map marker of a category: sh
 function renderMarkLegend() {
   const box = $("marklegend"); if (!box) return;
   const m = S.meta;
-  if (!m || !m.has_mesh || S.stage !== 2 || !$("showmarks").checked) { box.style.display = "none"; return; }
+  const told = doneLegend(), bare = () => { box.style.display = told ? "block" : "none"; box.innerHTML = told; doneLegendOn(box); };
+  if (!m || !m.has_mesh || S.stage !== 2 || !$("showmarks").checked) { bare(); return; }
   const order = m.issue_order || [];
   const on = order.filter(k => S.shown.has(k) && S.issues[k] && S.issues[k].count > 0);
   const offWith = Object.keys(m.categories || {}).filter(k => !S.shown.has(k) && (m.counts || {})[k] > 0);
-  if (!on.length && !offWith.length) { box.style.display = "none"; return; }
+  if (!on.length && !offWith.length) { bare(); return; }
   box.style.display = "block";
   const closed = box.classList.contains("min");
   box.innerHTML = `<div class="mlh"><b>Issue markers</b><span class="small" title="The kinds ticked in the marker list are drawn and checked; click a row to step to the next one">${on.length} kind${on.length === 1 ? "" : "s"} checked</span><button class="ic" id="mlmin" title="${closed ? "Show the legend" : "Fold the legend"}">${closed ? "&#9652;" : "&#9662;"}</button></div>` +
     (closed ? "" : `<div class="mlb">` + on.map(k => { const d = S.issues[k];
       return `<div class="mlr" data-k="${k}" title="${d.label}: click to step to the next one">${markerSVG(k)}<span class="sev-${d.severity}">${d.label}</span><span class="n">${d.count.toLocaleString()}</span></div>`; }).join("") +
     (offWith.length ? `<div class="mlo small">Unticked, so not shown or checked: ${offWith.map(k => `${(m.categories[k] || {}).label || k} (${m.counts[k].toLocaleString()})`).join(", ")}. <a href="#" id="mledit">change</a></div>` : "") + `</div>`);
+  box.insertAdjacentHTML("beforeend", told); doneLegendOn(box);
   $("mlmin").onclick = () => { box.classList.toggle("min"); renderMarkLegend(); };
-  for (const r of box.querySelectorAll(".mlr")) r.onclick = () => stepIssue(r.dataset.k, 1);
+  for (const r of box.querySelectorAll(".mlr[data-k]")) r.onclick = () => stepIssue(r.dataset.k, 1);
   if ($("mledit")) $("mledit").onclick = (e) => { e.preventDefault(); $("marksbox").style.display = "block"; $("g-mesh").classList.remove("closed"); $("ly-marks").scrollIntoView({ block: "nearest" }); $("ly-marks").classList.remove("flash"); void $("ly-marks").offsetWidth; $("ly-marks").classList.add("flash"); };
 }
 function renderWalkReq() {
@@ -7634,6 +7652,10 @@ function openStepFix(k) {
   const p = f.places[k], old = S.st; S.st = { k, at: p, version: S.meta.version, r: null, outline: null, shape: null, was: false, skipped: old ? old.skipped : [], applied: old ? old.applied : 0 };
   $("streach").value = 3; $("stpan").style.display = "block"; $("stres").textContent = ""; $("stwhat").innerHTML = ""; const c = $("stalong"); c.width = c.width; renderStHead(); loadStepFix(true);
 }
+async function stepFixAt(target, cr, at) {   // the place nearest to a point of the map
+  if (S.stage !== 2) setStage(2); $("stepcr").value = cr; await loadSteps(target); openSection("i-step"); const P = S.dtPlaces ? S.dtPlaces.places : []; if (!P.length) return false;
+  let k = 0; P.forEach((p, i) => { if (stNear(p.merc, at) < stNear(P[k].merc, at)) k = i; }); openStepFix(k); return true;
+}
 async function stepFixIn(box) {         // from the walkthrough: the place in a box, for the time step and the limit of the Courant check
   const t = S.meta.thresholds; $("stepcr").value = t.max_courant; await loadSteps(t.dt); openSection("i-step");
   const P = S.dtPlaces ? S.dtPlaces.places : [], k = P.findIndex(p => p.merc[0] >= box[0] - 1e-12 && p.merc[0] <= box[2] + 1e-12 && p.merc[1] >= box[1] - 1e-12 && p.merc[1] <= box[3] + 1e-12);
@@ -7729,6 +7751,106 @@ $("stwas").addEventListener("pointerdown", () => stepWas(true)); for (const ev o
 for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("stpan").addEventListener(ev, (e) => e.stopPropagation());
 window.addEventListener("resize", () => drawStAlong());
 
+// ---------------------------------------------------------------- what was done to this mesh on the command line, and what was left: signs on the map
+S.dn = null;                 // {key, version, r: the server's answer, off: kinds not drawn ("quality.done"), sel: the place that is open, at: its row}
+const DNK = { quality: ["#1f6fd1", "Quality improved", "Quality: left for you"], timestep: ["#d97706", "Time step fixed", "Time step: left for you"], channel: ["#0f8b8d", "Channel matched", "Channel: left for you"] };
+function doneShape(c, kind, x, y, r) { c.beginPath(); if (kind === "quality") c.arc(x, y, r, 0, 7); else { const P = kind === "timestep" ? [[0, -1.2], [1.12, 0.8], [-1.12, 0.8]] : [[0, -1.25], [1.25, 0], [0, 1.25], [-1.25, 0]]; P.forEach((p, i) => c[i ? "lineTo" : "moveTo"](x + r * p[0], y + r * p[1])); c.closePath(); } }
+function doneSVG(kind, state, px = 15) {
+  const col = DNK[kind][0], full = state === "done", a = `fill="${full ? col : "#fff"}" stroke="${full ? "#fff" : col}" stroke-width="${full ? 1 : 2.2}" stroke-linejoin="round"`;
+  return `<svg class="dosym" width="${px}" height="${px}" viewBox="0 0 18 18">${kind === "quality" ? `<circle cx="9" cy="9" r="6.6" ${a}/>` : kind === "timestep" ? `<polygon points="9,1.6 16.4,15 1.6,15" ${a}/>` : `<polygon points="9,0.8 17.2,9 9,17.2 0.8,9" ${a}/>`}</svg>`;
+}
+async function loadDone() {
+  const d = S.meta && S.meta.has_mesh ? S.meta.done : null; if (!d) { if (S.dn) { S.dn = null; renderDone(); renderMarkLegend(); redrawOverlay(); } $("dopan").style.display = "none"; return; }
+  const key = JSON.stringify([d.runs, d.count, S.meta.path]), old = S.dn && S.dn.key === key ? S.dn : null; if (old && old.version === S.meta.version) return;
+  S.dn = { key, version: S.meta.version, r: old ? old.r : null, off: old ? old.off : new Set(), sel: old ? old.sel : null, at: old ? old.at : -1 }; const D = S.dn;
+  let r; try { r = await post("/api/done", {}); } catch (e) { return; } if (S.dn !== D || !r.ok) return; D.r = r; renderDone(); renderMarkLegend(); redrawOverlay();
+  if (!old) greetDone(); else if (D.sel) openDone(D.sel.i, true);
+}
+const doneCount = (state, kind) => S.dn && S.dn.r ? S.dn.r.places.filter(p => p.state === state && (!kind || p.kind === kind)).length : 0;
+const doneRows = () => S.dn && S.dn.r && $("showdone").checked ? S.dn.r.places.filter(p => p.state !== "settled" && !S.dn.off.has(`${p.kind}.${p.state}`)) : [];
+const doneFree = () => S.stage === 2 && !!S.dn && !S.st && !S.ch && !S.drawing && !S.measure && !S.seedPick && !S.bcDel && !S.bcPick && !S.flipMode && !S.addMode && !S.createMode && !S.deleteMode && !S.moveMode && !S.inspect;
+function greetDone() {                  // once, when the mesh is opened
+  const n = doneCount("done"), l = doneCount("left"), D = S.dn, pl = (k) => `${k.toLocaleString()} place${k === 1 ? "" : "s"}`;
+  const t = `On the command line ${n ? `${pl(n)} of this mesh ${n === 1 ? "was" : "were"} fixed` : "nothing was changed"}${l ? `${n ? ", and" : ", but"} ${pl(l)} ${l === 1 ? "is" : "are"} left for you` : ""}.${D.r.stale ? " The mesh file has been changed since." : ""}`;
+  logLine(t); toast(t, ""); const b = document.createElement("button"); b.className = "toastrep"; b.id = "doneshow"; b.style.color = "var(--ink)"; b.textContent = "Show them"; b.onclick = (e) => { e.stopPropagation(); $("toast").style.display = "none"; if (S.stage !== 2) setStage(2); $("showdone").checked = true; $("donebox").style.display = "block"; $("g-mesh").classList.remove("closed"); $("ly-done").scrollIntoView({ block: "nearest" }); stepDone(null, l ? "left" : "done", 1); };
+  $("toast").append(" ", b); clearTimeout(toastTimer); toastTimer = setTimeout(() => { $("toast").style.display = "none"; }, 15000);
+}
+function renderDone() {
+  const D = S.dn, box = $("ly-done"); box.style.display = D && D.r ? "" : "none"; if (!D || !D.r) return; $("donestale").style.display = D.r.stale ? "" : "none"; const rows = [];
+  for (const [k, v] of Object.entries(DNK)) for (const [st, name] of [["done", v[1]], ["left", v[2]]]) { const n = doneCount(st, k); if (n) rows.push(`<tr data-k="${k}" data-s="${st}"><td><input type="checkbox" ${D.off.has(`${k}.${st}`) ? "" : "checked"} aria-label="Show ${name}"></td><td>${doneSVG(k, st)}</td><td style="width:100%">${name}</td><td class="n">${n.toLocaleString()}</td><td style="white-space:nowrap"><button data-d="-1" title="previous" aria-label="previous">&#9664;</button><button data-d="1" title="next" aria-label="next">&#9654;</button></td></tr>`); }
+  const z = doneCount("settled"); $("donetab").innerHTML = rows.join("") + (z ? `<tr><td colspan="5" class="small">${z.toLocaleString()} left for you ${z === 1 ? "is" : "are"} settled since.</td></tr>` : "");
+  for (const tr of $("donetab").querySelectorAll("tr[data-k]")) { const id = `${tr.dataset.k}.${tr.dataset.s}`; tr.querySelector("input").onchange = (e) => { D.off[e.target.checked ? "delete" : "add"](id); renderMarkLegend(); redrawOverlay(); }; for (const b of tr.querySelectorAll("button")) b.onclick = () => stepDone(tr.dataset.k, tr.dataset.s, +b.dataset.d); }
+  $("doneruns").innerHTML = D.r.runs.map(r => `<details><summary>${escHtml(r.when || "")}: ${escHtml(String(r.command || "").split(" ").slice(0, 2).join(" "))}</summary><div style="word-break:break-word"><code>${escHtml(r.command || "")}</code>${r.said.map(s => `<div>${escHtml({ quality: "Quality", timestep: "Time step", channel: "Channels" }[s.kind] || "")}: ${escHtml(s.message || "")}</div>`).join("")}</div></details>`).join("");
+}
+function doneLegend() {
+  if (S.stage !== 2 || !doneRows().length) return ""; const R = doneRows(), rows = [];
+  for (const [k, v] of Object.entries(DNK)) for (const [st, name] of [["done", v[1]], ["left", v[2]]]) { const n = R.filter(p => p.kind === k && p.state === st).length; if (n) rows.push(`<div class="mlr" data-dk="${k}" data-ds="${st}" title="Click to step to the next one">${doneSVG(k, st, 14)}<span>${name}</span><span class="n">${n.toLocaleString()}</span></div>`); }
+  return `<div class="mlb" style="margin-top:5px"><b>Done on the command line</b>${rows.join("")}</div>`;
+}
+function doneLegendOn(box) { for (const r of box.querySelectorAll("[data-dk]")) r.onclick = () => stepDone(r.dataset.dk, r.dataset.ds, 1); }
+function stepDone(kind, state, d) {       // to the next one of a kind (null: any)
+  const D = S.dn; if (!D || !D.r) return; const R = D.r.places.filter(p => p.state === state && (!kind || p.kind === kind)); if (!R.length) return;
+  let k = R.findIndex(p => D.sel && p.i === D.sel.i); if (k < 0) k = d > 0 ? -1 : 0; openDone(R[(k + d + R.length) % R.length].i, false, [kind, state]);
+}
+async function openDone(i, still, among) {
+  const D = S.dn; if (!D) return; let r; try { r = await post("/api/done/one", { i }); } catch (e) { return; } if (S.dn !== D) return; if (!r.ok) { closeDone(); return; }
+  D.sel = r; if (among) D.among = among; else if (!still) D.among = [null, r.state]; $("showdone").checked = true; D.off.delete(`${r.kind}.${r.state}`);
+  if (!still) { const P = r.view; let x0 = Math.min(...P.map(p => p[0]), r.at[0]), x1 = Math.max(...P.map(p => p[0]), r.at[0]), y0 = Math.min(...P.map(p => p[1]), r.at[1]), y1 = Math.max(...P.map(p => p[1]), r.at[1]); const w = Math.max(x1 - x0, y1 - y0, 60 / scale()) * 0.55; fitTo([x0 - w, y0 - w, x1 + w, y1 + w]); }
+  renderDone(); renderMarkLegend(); renderDoneCard(); redraw();
+}
+function closeDone() { if (S.dn) S.dn.sel = null; $("dopan").style.display = "none"; redrawOverlay(); }
+const doneNum = (k, v) => v === null || v === undefined ? "&ndash;" : /\(s\)/.test(k) ? secs(v) : /\(%\)/.test(k) ? pctText(v) : /angle/i.test(k) ? `${v.toFixed(1)}&deg;` : Number.isInteger(v) ? v.toLocaleString() : v.toFixed(2);
+function renderDoneCard() {
+  const D = S.dn, r = D && D.sel, box = $("dopan"); if (!r) { box.style.display = "none"; return; } const [ak, as] = D.among || [null, r.state], R = D.r.places.filter(p => p.state === as && (!ak || p.kind === ak)), k = R.findIndex(p => p.i === r.i), left = r.state !== "done";
+  const rows = Object.keys({ ...r.before, ...r.after }).map(q => `<tr><td>${escHtml(q.replace(/ \((s|%)\)/, ""))}</td><td>${doneNum(q, r.before[q])}</td><td>${doneNum(q, r.after[q])}</td></tr>`).join("");
+  const go = { quality: "Open in the walkthrough", timestep: "Open in Time step", channel: "Open in the channel view" }[r.kind];
+  box.innerHTML = `<div class="dh">${doneSVG(r.kind, left ? "left" : "done", 17)}<b>${DNK[r.kind][left ? 2 : 1]}</b><span class="small">${k >= 0 ? `${k + 1} of ${R.length.toLocaleString()}` : ""}</span><span class="grow"></span><button class="ic" id="doprev" title="The one before" aria-label="The one before">&#9664;</button><button class="ic" id="donext" title="The next one" aria-label="The next one">&#9654;</button><button class="ic" id="doclose" title="Close (Esc)" aria-label="Close">&#10005;</button></div>
+    <p><b>${escHtml(r.what.charAt(0).toUpperCase() + r.what.slice(1))}</b></p>${r.why ? `<p>${left ? escHtml(r.why.charAt(0).toUpperCase() + r.why.slice(1)) : "It was: " + escHtml(r.why)}.</p>` : ""}${rows ? `<table><tr><th></th><th>before</th><th>after</th></tr>${rows}</table>` : ""}
+    ${r.old.length ? `<p class="small">Dashed red: the edges as they were.</p>` : ""}${r.depths.length ? `<p class="small">Dots: nodes that got another depth, the larger the more.</p>` : ""}
+    ${left ? `<p>${r.state === "settled" ? "<b style='color:var(--ok)'>&#10003; Settled since.</b>" : `<button id="doopen" class="primary">${go}</button> <button id="dosettle" title="Takes its sign off the map; saving the mesh keeps that">It is fine as it is</button>`}</p>` : ""}`;
+  box.style.display = "block"; $("doprev").onclick = () => stepDone(ak, as, -1); $("donext").onclick = () => stepDone(ak, as, 1); $("doclose").onclick = closeDone; if ($("doopen")) $("doopen").onclick = () => goDone(r);
+  if ($("dosettle")) $("dosettle").onclick = async () => { await post("/api/done/settle", { i: r.i }); const row = D.r.places.find(p => p.i === r.i); if (row) row.state = "settled"; const n = D.r.places.filter(p => p.state === as && (!ak || p.kind === ak)).length; if (n) stepDone(ak, as, 1); else { closeDone(); renderDone(); renderMarkLegend(); } };
+}
+async function goDone(r) {                // the tool for what was left, at its place
+  closeDone(); if (S.stage !== 2) setStage(2);
+  if (r.kind === "timestep") { if (!await stepFixAt(r.target, r.cr || 0.5, r.at)) toast("Nothing is in the way there any more.", "ok"); return; }
+  if (r.kind === "quality") {
+    openSection("i-walk"); await loadClusters(true); const C = S.walk ? S.walk.clusters : [], far = (c) => Math.hypot(Math.max(c.box[0] - r.at[0], 0, r.at[0] - c.box[2]), Math.max(c.box[1] - r.at[1], 0, r.at[1] - c.box[3])); let k = -1; C.forEach((c, i) => { if (k < 0 || far(c) < far(C[k])) k = i; });
+    if (k >= 0) await goCluster(k); else toast("Nothing is flagged there any more.", "ok"); return;
+  }
+  openSection("i-flow"); if (!S.flow || S.flow.version !== S.meta.version) { if (!demLayers().length) { toast(`Add the elevation model first${r.dems.length ? ` (${r.dems.map(p => p.split(/[\\/]/).pop()).join(", ")})` : ""}, then open this place again.`, ""); return; } if (r.limit) $("flowlimit").value = r.limit; $("flowwhere").value = "all"; await runFlow(); }
+  const G = S.flow ? S.flow.regions : []; if (!G.length) { if (S.flow) toast("No channel is flagged any more.", "ok"); return; } const mid = (g) => [0, 1].map(j => g.outline.reduce((s, p) => s + p[j], 0) / g.outline.length); let k = 0; G.forEach((g, i) => { if (stNear(mid(g), r.at) < stNear(mid(G[k]), r.at)) k = i; }); openChannel(k);
+}
+function doneMarks() {                    // on the screen; those that would lie over each other are drawn as one, with their number
+  const out = new Map(); for (const p of doneRows()) { const [x, y] = toScreen(p.at[0], p.at[1]); if (x < -12 || y < -12 || x > S.W + 12 || y > S.H + 12) continue; const k = `${p.kind}.${p.state}.${Math.floor(x / 26)}.${Math.floor(y / 26)}`, m = out.get(k); if (m) { m.n++; m.x += x; m.y += y; m.rows.push(p); } else out.set(k, { kind: p.kind, state: p.state, x, y, n: 1, rows: [p] }); }
+  for (const m of out.values()) { m.x /= m.n; m.y /= m.n; } return [...out.values()].sort((a, b) => (a.state === "left") - (b.state === "left"));
+}
+function doneHit(sx, sy) { let hit = null; for (const m of S.dnMarks || []) if (Math.hypot(m.x - sx, m.y - sy) < 11) hit = m; return hit; }
+function doneClick(sx, sy) {
+  const m = doneHit(sx, sy); if (!m) return false; if (m.n === 1) { openDone(m.rows[0].i); return true; }
+  const X = m.rows.map(p => p.at[0]), Y = m.rows.map(p => p.at[1]), w = Math.max(Math.max(...X) - Math.min(...X), Math.max(...Y) - Math.min(...Y)); if (w < 1e-12 || S.zoom > 21) { openDone(m.rows[0].i); return true; }
+  fitTo([Math.min(...X) - w * 0.6, Math.min(...Y) - w * 0.6, Math.max(...X) + w * 0.6, Math.max(...Y) + w * 0.6]); redraw(); return true;
+}
+function drawDone(path) {
+  S.dnMarks = []; const D = S.dn; if (!D || !D.r || S.stage !== 2 || !$("showdone").checked || S.st || S.ch) return; const r = D.sel; ov.save(); ov.lineJoin = "round";
+  if (r) {
+    if (r.outline.length) { path(r.outline, true); ov.lineWidth = 4; ov.strokeStyle = "rgba(255,255,255,.9)"; ov.stroke(); ov.lineWidth = 1.8; ov.strokeStyle = DNK[r.kind][0]; ov.stroke(); }
+    if (r.old.length) { ov.beginPath(); for (const q of r.old) { ov.moveTo(...toScreen(q[0], q[1])); ov.lineTo(...toScreen(q[2], q[3])); } ov.setLineDash([5, 4]); ov.lineWidth = 1.6; ov.strokeStyle = STC.gone; ov.stroke(); ov.setLineDash([]); }
+    const most = Math.max(...r.depths.map(q => Math.abs(q[2])), 1e-6); for (const q of r.depths) { const [x, y] = toScreen(q[0], q[1]); ov.beginPath(); ov.arc(x, y, 2 + 5 * Math.sqrt(Math.abs(q[2]) / most), 0, 7); ov.fillStyle = q[2] > 0 ? "rgba(15,139,141,.75)" : "rgba(138,90,43,.75)"; ov.fill(); ov.lineWidth = 1; ov.strokeStyle = "#fff"; ov.stroke(); }
+  }
+  S.dnMarks = doneMarks();
+  for (const m of S.dnMarks) {
+    const col = DNK[m.kind][0], on = r && m.rows.some(p => p.i === r.i), R = on ? 9 : 7; doneShape(ov, m.kind, m.x, m.y, R + 2.2); ov.fillStyle = "rgba(255,255,255,.95)"; ov.fill(); if (on) { ov.lineWidth = 2; ov.strokeStyle = "#111"; ov.stroke(); }
+    doneShape(ov, m.kind, m.x, m.y, m.state === "done" ? R : R - 0.6); if (m.state === "done") { ov.fillStyle = col; ov.fill(); } else { ov.lineWidth = 2.6; ov.strokeStyle = col; ov.stroke(); }
+    if (m.n > 1) { ov.font = "bold 10px Arial"; ov.textAlign = "left"; ov.textBaseline = "middle"; const t = m.n.toLocaleString(), w = ov.measureText(t).width; ov.fillStyle = "rgba(255,255,255,.95)"; ov.fillRect(m.x + R + 2, m.y - 7, w + 6, 14); ov.fillStyle = col; ov.fillText(t, m.x + R + 5, m.y); }
+  }
+  ov.restore();
+}
+$("showdone").onchange = () => { if (!$("showdone").checked) closeDone(); renderMarkLegend(); redrawOverlay(); };
+$("donemore").onclick = () => { const b = $("donebox"); b.style.display = b.style.display === "block" ? "none" : "block"; };
+$("toast").addEventListener("mousedown", (e) => e.stopPropagation());        // a press on the message is not one on the map under it
+for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("dopan").addEventListener(ev, (e) => e.stopPropagation());
+
 S.dtPlaces = null;              // what holds the time step down: the server's answer
 const secs = (t) => t >= 100 ? `${Math.round(t)} s` : `${+t.toPrecision(3)} s`;
 async function loadSteps(target) {
@@ -7770,6 +7892,7 @@ function drawStepPlaces() {       // rings round the places in the list, while t
 $("i-step").addEventListener("toggle", () => { if ($("i-step").open && (!S.dtPlaces || S.dtPlaces.version !== S.meta.version)) loadSteps(); else redrawOverlay(); });
 $("stepcr").onchange = () => loadSteps().then(async () => { if (S.field === "timestep") { await setRangeDefault(); await loadAllChunks(null, false); } });
 function trustStale() {           // called whenever the mesh may have changed
+  loadDone();
   if (S.flowFix && S.flowFix.changed && S.flowFix.version !== S.meta.version) { S.flowFix = null; $("flowdone").innerHTML = ""; }
   if (S.ch && !S.meta.has_mesh) closeChannel(true);
   if (S.st && !S.st.applying && S.st.version !== S.meta.version) closeStepFix(true);

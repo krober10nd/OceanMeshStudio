@@ -42,6 +42,14 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
     await page.evaluate(() => { document.activeElement.blur(); $("tip").style.display = "none"; }); await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(4000); await page.screenshot({ path: `${dir}/step.png` });
     console.error(await page.evaluate(() => $("stres").textContent)); await page.evaluate(() => { $("legend").style.visibility = ""; closeStepFix(true); }); await show();
   }
+  if (JSON.parse(spec).done) {                     // a mesh that was fixed on the command line: a place that was changed, and the signs of the others
+    await page.evaluate(() => { $("basemap").value = "none"; $("basemap").onchange(); });
+    const until = (f) => page.waitForFunction(f, null, { timeout: 60000 }); await until(() => S.dn && S.dn.r); await page.waitForTimeout(500);
+    await page.evaluate(() => { $("toast").style.display = "none"; setStage(2); $("showmarks").checked = false; $("showmarks").dispatchEvent(new Event("change")); $("islandmin").click(); $("labels").value = "off"; $("edgelen").checked = false; $("legend").style.visibility = "hidden"; });
+    const k = await page.evaluate(() => { const R = S.dn.r.places.filter(p => p.kind === "timestep" && p.state === "done"), near = (p) => S.dn.r.places.filter(q => stNear(q.at, p.at) < 1.6e-5).length; return R.sort((a, b) => near(b) - near(a))[0].i; });
+    await page.evaluate((i) => openDone(i), k); await until(() => S.dn.sel); await page.evaluate(() => { S.zoom -= 0.35; redraw(); $("tip").style.display = "none"; }); await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(2500); await page.screenshot({ path: `${dir}/done.png` });
+    console.log(JSON.stringify(await page.evaluate(() => { const b = $("map").getBoundingClientRect(); return { left: b.left, top: b.top, right: b.right, bottom: b.bottom }; }))); await browser.close(); return;
+  }
   await page.addStyleTag({ content: `#map { position:fixed !important; left:0 !important; top:0 !important; width:${size[0]}px !important; height:${size[1]}px !important; z-index:9999; }
     #map > *:not(canvas) { display:none !important; }` });
   await page.evaluate(() => { $("showbase").checked = false; $("showmarks").checked = false; $("labels").value = "off"; $("edgelen").checked = false; document.querySelector('#cmap').value = "viridis"; });

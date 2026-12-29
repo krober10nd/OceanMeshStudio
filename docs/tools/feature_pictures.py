@@ -189,6 +189,25 @@ def sample():
         w.crop([round(facts["map"][k] * sharp) for k in ("left", "top", "right", "bottom")]).save(DOCS / "channel_view.png")
         w = Image.open(Path(tmp) / "step.png").convert("RGB")
         w.crop([round(facts["map"][k] * sharp) for k in ("left", "top", "right", "bottom")]).save(DOCS / "step_view.png")
+        httpd.shutdown()
+        done(s, tmp, size, sharp)
+
+
+def done(s, tmp, size, sharp):
+    """The harbor's mesh after `oceanmeshstudio fix`, opened."""
+    from oceanmeshstudio import read_mesh, timestep, write_mesh
+    from oceanmeshstudio.cli import main
+    dem = next(L for L in s.layers.values() if L.info["kind"] == "raster")
+    a, b = Path(tmp) / "a.14", Path(tmp) / "harbor.14"
+    write_mesh(a, s.mesh)
+    main(["fix", str(a), str(b), "--target", f"{timestep.steps(s.mesh).now * 1.25:.3g}", "--dem", str(dem.info["path"])])
+    t = State(read_mesh(b), b)
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(t))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    r = subprocess.run([os.environ.get("NODE", "node"), str(HERE / "feature_pictures.js"), f"http://127.0.0.1:{httpd.server_address[1]}/", str(tmp),
+                        json.dumps({"done": True, "size": size, "density": sharp})], check=True, capture_output=True, text=True).stdout
+    m = json.loads(r.strip().splitlines()[-1])
+    Image.open(Path(tmp) / "done.png").convert("RGB").crop([round(m[k] * sharp) for k in ("left", "top", "right", "bottom")]).save(DOCS / "done_view.png")
     httpd.shutdown()
 
 

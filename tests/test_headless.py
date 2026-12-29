@@ -123,3 +123,15 @@ def test_command_line(project, tmp_path, capsys):
     assert read_mesh(tmp_path / "c.2dm").n_nodes > 800
     assert main(["build", str(project), str(tmp_path / "c.2dm")]) == 1 and "is there already" in capsys.readouterr().err
     assert main(["build", str(project), "--estimate"]) == 0
+
+
+def test_built_and_fixed(project, tmp_path):
+    from oceanmeshstudio import changes, timestep
+    said = []
+    plain = build_project(project, tmp_path / "a.14", say=lambda m: None)
+    r = build_project(project, tmp_path / "b.14", fix=True, target=round(timestep.steps(plain["mesh"]).now * 1.1, 3), say=said.append)
+    c = changes.read(tmp_path / "b.14")
+    assert not c.stale and [s["kind"] for s in c.runs[0]["steps"]] == ["quality", "timestep", "channel"] and any(s.startswith("Time step: ") for s in said)
+    assert timestep.steps(r["mesh"]).now > timestep.steps(plain["mesh"]).now and r["issues"].get("bridge") == plain["issues"].get("bridge") and "inverted" not in r["issues"]
+    with pytest.raises(ProjectError, match="depths"):
+        build_project(project, tmp_path / "c.14", fix=True, target=2, depths=False, say=lambda m: None)
