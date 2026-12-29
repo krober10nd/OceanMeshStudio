@@ -128,6 +128,7 @@ from . import files as FILES
 from .files import Files
 from .surveyed import Heights
 from .carrying import Carrying
+from .done import Done
 from .stepping import Stepping
 from .trust import Trust
 from .localedit import LocalEdits
@@ -146,7 +147,7 @@ def _build():
 
 
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
-QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
+QUICK_PATHS = {"/api/done", "/api/done/one", "/api/done/settle", "/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
                "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/channels/check", "/api/channels/fit", "/api/timestep", "/api/timestep/fit", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
@@ -195,7 +196,7 @@ def _whole_box(bbox):
     return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
 
 
-class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Heights):
+class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done, Heights):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -248,6 +249,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Heigh
             self.chunk_version = []
             self._full_prepare(first=True)
             self.version += 1
+            self.done_read(path if history is None else None)
 
     def clear_mesh(self, everything=False):
         """Remove the mesh from the viewer (the data layers, nests and size function stay), or, with
@@ -264,7 +266,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Heigh
             for k in ("tree", "chunk_of", "size_flags", "_clusters", "_bcc", "_dist_key", "_dist"):
                 if hasattr(self, k):
                     setattr(self, k, None)
-            self.generated_from = None
+            self.generated_from = self.done = None
             self._drop_generated(("bc",))                      # boundary layers belong to the mesh
             if everything:
                 self.layers.clear()
@@ -587,7 +589,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Heigh
             "map_key": f"mesh:{self.view.utm}" if plane else None, "map_label": crs.label if plane else None,
             "whole_globe": bool(m.geographic and m.crosses and hi[0] - lo[0] > 0.95),
             "title": m.title, "path": str(self.path), "nodes": m.n_nodes, "elements": m.n_elems, "version": self.version,
-            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries), "heights_kept": self.heights_info(), "flow": self.flow_info(), "edge_marked": any(b.back is None and b.kind != "nodestring" for b in m.boundaries),
+            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries), "heights_kept": self.heights_info(), "flow": self.flow_info(), "done": self.done_info(), "edge_marked": any(b.back is None and b.kind != "nodestring" for b in m.boundaries),
             "geographic": bool(m.geographic), "georeferenced": bool(self.view.georef), "utm": self.view.utm,
             "crs_label": ("geographic longitude/latitude" if m.geographic else (self.view.crs.label if self.view.crs else None)),
             "has_depth": m.depth is not None, "real_depth": self._real_depth(m) is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
@@ -1203,6 +1205,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Heigh
             except (ValueError, OSError) as e:
                 return {"ok": False, "message": str(e)}
             self.utm, self.view = view.utm, view
+            self._done_view = view
             self.mesh.crs_text = self.utm
             self._full_prepare(first=True)
             self.version += 1
@@ -1810,6 +1813,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Heigh
                 if req.get("include_mesh", True):
                     mp = p.with_name(p.stem + "_mesh.14")
                     write_mesh(mp, self.mesh, overwrite=True, constraints=True)
+                    self.done_save(mp)
                     mesh = {"file": mp.name, "nodes": self.mesh.n_nodes, "source": str(self.path) if self.path else ""}
                     mesh.update(self._save_nodal(p.with_name(p.stem + "_mesh.13")))
                     if any(RV.flows_to_json(self.mesh)):
@@ -1868,11 +1872,13 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Heigh
                         self.mesh_history = list(doc["mesh_history"])
                     self.earlier_meshes = list(doc.get("earlier_meshes") or [])
                     self.path = Path(m["source"]) if m.get("source") else None if kept else Path(mp)
+                    if kept and m.get("source"):
+                        self.done_read(m["source"])
                     self.save_target = mp
                 else:
                     missing.append(m.get("file") or m.get("path") or "mesh")
             if not m or m and not find(m):
-                self.mesh, self.report, self.path = None, None, None
+                self.mesh, self.report, self.path, self.done = None, None, None, None
                 self.view = ViewTransform(np.zeros((1, 2)), True, None)
                 self.merc = np.zeros((0, 2))
                 self.chunk_elems, self.chunk_box, self.chunk_version = [], [], []
@@ -5521,6 +5527,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Heigh
                 msg = f"Saved WAVEWATCH III grid {p} (Gmsh, longitude/latitude, open boundary nodes as points)"
             else:
                 write_mesh(p, self.mesh, overwrite=overwrite, constraints=constraints)
+                self.done_save(p)
                 msg = f"Saved {p}"
                 if constraints and len(self.mesh.constraints):
                     from ..io import constraints_path
@@ -5645,7 +5652,7 @@ def list_dir(d, kind="data"):
             "drives": drives, "home": str(Path.home()), "sep": os.sep}
 
 
-MESH_PATHS = {"/api/timestep/fit", "/api/timestep/apply", "/api/timestep/all", "/api/channels", "/api/channels/carry", "/api/channels/fit", "/api/channels/apply", "/api/walk/batch", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
+MESH_PATHS = {"/api/done/one", "/api/done/settle", "/api/timestep/fit", "/api/timestep/apply", "/api/timestep/all", "/api/channels", "/api/channels/carry", "/api/channels/fit", "/api/channels/apply", "/api/walk/batch", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/heights", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
               "/api/crs_info", "/api/mesh/title", "/api/inspect", "/api/node_plan", "/api/node_insert"}
@@ -5900,6 +5907,12 @@ def make_handler(state: State):
                     return self._json(state.step_fit(req))
                 if path == "/api/timestep/apply":
                     return self._json(state.step_apply(req))
+                if path == "/api/done":
+                    return self._json(state.done_places())
+                if path == "/api/done/one":
+                    return self._json(state.done_one(req))
+                if path == "/api/done/settle":
+                    return self._json(state.done_settle(req))
                 if path == "/api/timestep/all":
                     return self._json(state.step_all(req))
                 if path == "/api/report/file":

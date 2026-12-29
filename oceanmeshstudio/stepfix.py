@@ -153,6 +153,22 @@ class Fix:
         self.by = np.asarray(b.depth, float) - np.asarray(a.depth, float)[self._row]     # how much deeper; for a node that moved mostly the bed at its new place
         self.moved = int((self.shift > 0).sum())
 
+    @property
+    def start(self):
+        """The largest time step each node of the area allowed, seconds; of those that were not to change, none."""
+        t = steps(self.area.mesh, self.cr, self.velocity).node.copy()
+        k = np.ones(len(t), bool)
+        k[np.unique(self.area.mesh.tri[~self.area.mesh.frozen])] = False
+        t[k] = np.inf
+        return t
+
+    def words(self):
+        """What it does."""
+        s = lambda n, one: f"{n:,} {one}{'s' if n != 1 else ''}"
+        bits = [s(self.moved, "node") + " moved"] * (self.moved > 0) + [s(self.turned, "edge") + " turned"] * (self.turned > 0) + [s(self.removed, "node") + " removed"] * (self.removed > 0) + \
+               [s(self.shallower, "node") + f" shallower (at most {float(self.bed.max()):.2g} m)" if self.shallower else ""] * (self.shallower > 0)
+        return ", ".join(bits)
+
     bed: np.ndarray | None = None                     # how much shallower the bed was made at each node, metres
 
     @property
@@ -601,12 +617,12 @@ def fit(mesh: Mesh, outline, dt, *, cr=LIMIT, velocity="om2d", move=True, flip=T
 def fix_all(mesh: Mesh, dt, *, cr=LIMIT, velocity="om2d", rings=RINGS, only=None, say=None, **options):
     """Make a mesh allow the time step dt: a fix for every place in its way, put into the mesh.  options: as for fit; only(position): places to work on; say(done, of): progress.
 
-    Returns an OpResult; info: before, after (seconds), places (how many there were), fixed, moved, turned, removed, coastal, shallower (how many), left ([{at, limit, why}]), message."""
+    Returns an OpResult; info: before, after (seconds), places (how many there were), fixed, moved, turned, removed, coastal, shallower (how many), left ([{at, limit, why}]), fits (each Fix), message."""
     was = steps(mesh, cr, velocity)
     groups = was.groups(dt)
     wanted = (lambda g: True) if only is None else (lambda g: bool(only(mesh.xy[g[was.node[g].argmin()]])))
     total = sum(1 for g in groups if wanted(g))
-    info = {"before": was.now, "after": was.now, "places": total, "fixed": 0, "moved": 0, "turned": 0, "removed": 0, "coastal": 0, "shallower": 0, "left": []}
+    info = {"before": was.now, "after": was.now, "places": total, "fixed": 0, "moved": 0, "turned": 0, "removed": 0, "coastal": 0, "shallower": 0, "left": [], "fits": []}
     now, gone, why, once, done = mesh, [], [], [], 0           # gone: outlines in which nothing more can be done; once: tried, and tried again with a wider one
     raised = 0.0
     for _ in range(50):
@@ -632,6 +648,7 @@ def fix_all(mesh: Mesh, dt, *, cr=LIMIT, velocity="om2d", rings=RINGS, only=None
             f = fit(now, o, dt, cr=cr, velocity=velocity, area=area, **options)
             if f.changed and f.dt > f.was * (1 + 1e-9):
                 fits.append(f)
+                info["fits"].append(f)
                 raised = max(raised, float(f.bed.max()) if f.bed is not None else 0.0)
                 for k in ("moved", "turned", "removed", "coastal", "shallower"):
                     info[k] += getattr(f, k)

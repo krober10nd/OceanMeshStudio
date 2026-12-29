@@ -67,6 +67,12 @@ def _thresholds(a):
                     dt=a.dt, max_slope=a.max_slope)
 
 
+def _record(done, out):
+    p = done.save(out)
+    if p:
+        print(f"wrote {p.name}: open the mesh in the viewer to see on the map what was done and what is left")
+
+
 def _main(argv=None):
     from . import operators as O
     from .io import read_mesh, write_mesh
@@ -107,8 +113,13 @@ def _main(argv=None):
     p.add_argument("--ops", help="comma separated operator names (default: the standard sequence)")
     p.add_argument("--rounds", type=int, default=4); p.add_argument("--strategy", default="first", choices=["first", "best"])
     p.add_argument("--max-patch-elems", type=int, default=50000); common(p); region(p)
-    p = sub.add_parser("fix", help="Fix the obvious ones: improve every problem area, keep the changes that likely need no review, list the others")
-    p.add_argument("mesh"); p.add_argument("out"); common(p)
+    p = sub.add_parser("fix", help="Fix the obvious ones before opening the viewer: element quality, with --target the time step, with --dem what the channels carry; what needs a look is listed and left")
+    p.add_argument("mesh"); p.add_argument("out", nargs="?"); common(p)
+    p.add_argument("--target", type=float, help="the time step the mesh should allow, seconds: places in its way are changed, without touching the shoreline or the depths")
+    p.add_argument("--cr", type=float, default=0.5, help="largest Courant number, with --target")
+    p.add_argument("--dem", action="append", default=[], help="elevation model (more than one: later ones win): channels that carry too little are matched to it, but not where it seems wrong itself")
+    p.add_argument("--level", type=float, default=0.0, help="water level, metres, with --dem")
+    p.add_argument("--dry-run", action="store_true", help="only list what would be done and what would be left")
     p.add_argument("--keep", type=float, default=12.0, metavar="PERCENT", help="keep a change when it is at most so likely to need review (default 12; 30: also routine ones)")
     p.add_argument("--rounds", type=int, default=4); p.add_argument("--rings", type=int, default=2); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("gui", help="open the viewer (with no mesh: start in the Build stage)"); p.add_argument("mesh", nargs="?"); common(p)
@@ -182,6 +193,8 @@ def _main(argv=None):
                    help="change a setting for this run: harbor.h0=30, 2.max_el=500, all.g=0.15; for the generation itmax=60, quality=0.9, clean=no, even=no")
     p.add_argument("--scale", type=float, help="multiply every element size (0.5: twice as fine)")
     p.add_argument("--estimate", action="store_true", help="only say about how many nodes it will have")
+    p.add_argument("--fix", action="store_true", help="then fix the obvious ones, as the fix command does: quality, the channels against the project's elevation models, and with --target the time step")
+    p.add_argument("--target", type=float, help="with --fix: the time step the mesh should allow, seconds")
     p.add_argument("--no-depths", action="store_true"); p.add_argument("--no-boundaries", action="store_true"); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("transect", help="a section along a line: elevation model against mesh, element sizes and flow area, as a table")
     p.add_argument("mesh"); p.add_argument("out", help="table to write (.csv)")
@@ -236,9 +249,11 @@ def _main(argv=None):
         bad = [s for s in a.settings if "=" not in s]
         if bad:
             ap.error(f"--set {bad[0]}: write it as harbor.h0=30")
+        if a.target is not None and not a.fix:
+            ap.error("build: --target goes with --fix")
         try:
             build_project(a.project, a.out, dict(s.split("=", 1) for s in a.settings), scale=a.scale, depths=not a.no_depths, boundaries=not a.no_boundaries,
-                          overwrite=a.overwrite, estimate=a.estimate, say=lambda m: print(m, flush=True))
+                          overwrite=a.overwrite, estimate=a.estimate, fix=a.fix, target=a.target, command="oceanmeshstudio " + " ".join(argv), say=lambda m: print(m, flush=True))
         except (ProjectError, OSError, ValueError) as e:
             print(f"not built: {e}", file=sys.stderr)
             return 1
@@ -299,6 +314,7 @@ def _main(argv=None):
         if a.out:
             print(f"wrote {C.write(a.out, overwrite=a.overwrite)}")
         if a.fix:
+            from . import changes as CH
             from .carry import carry
             try:
                 r = carry(mesh, dems, C, limit=a.limit, flow=a.flow, deepest=a.deepest, add=not a.depths_only, step=a.step, **how)
@@ -308,8 +324,11 @@ def _main(argv=None):
             print(r.info["message"])
             for q in r.info["left"][:20]:
                 print(f"  {q['change']:+4.0f}%  left at {q['at'][0]:.5f}, {q['at'][1]:.5f}: {q['why']}")
+            done = CH.before(a.mesh).begin("oceanmeshstudio " + " ".join(argv), a.mesh)
+            CH.add_channels(done, r, dems, a.limit, [(q["at"], f"the mesh {CH.against(q['change'])}", q["why"]) for q in r.info["left"]], a.dem)
             write_mesh(a.fix, r.mesh, overwrite=a.overwrite, constraints=True)
             print(f"wrote {a.fix}")
+            _record(done, a.fix)
         return 0
     if a.cmd == "timestep":
         from .timestep import steps
@@ -327,6 +346,7 @@ def _main(argv=None):
         for p in P:
             print(f"  node {p['node'] + 1:,}: {p['limit']:.3g} s, depth {p['depth']:.1f} m, shortest edge {p['edge']:.1f} m (needs {p['needs']:.1f} m)" + (f", {p['nodes']} nodes" if p["nodes"] > 1 else ""))
         if a.fix:
+            from . import changes as CH
             from .stepfix import fix_all
             by = set(a.by)
             try:
@@ -334,6 +354,8 @@ def _main(argv=None):
             except ValueError as e:
                 print(f"not changed: {e}", file=sys.stderr)
                 return 1
+            done = CH.before(a.mesh).begin("oceanmeshstudio " + " ".join(argv), a.mesh)
+            CH.add_steps(done, r, t, a.cr)
             print(r.info["message"])
             for q in r.info["left"][:20]:
                 print(f"  {q['limit']:.3g} s  left at {q['at'][0]:.5f}, {q['at'][1]:.5f}: {q['why']}")
@@ -341,6 +363,7 @@ def _main(argv=None):
                 return 1
             write_mesh(a.fix, r.mesh, overwrite=a.overwrite, constraints=True)
             print(f"wrote {a.fix}")
+            _record(done, a.fix)
             return 0
         if a.mend:
             from .timestep import mend
@@ -467,23 +490,30 @@ def _main(argv=None):
         return 0
 
     if a.cmd == "fix":
-        from .gui.server import State
+        from . import changes as CH
+        from . import obvious as OB
+        from .geodata import load_layer
+        if a.out is None and not a.dry_run:
+            ap.error("fix: say where to write the mesh, or use --dry-run")
         t0 = time.time()
-        s = State(read_mesh(a.mesh), a.mesh, thresholds=_thresholds(a))
-        print(s.report)
-        kept, none, aside, start = 0, 0, [], True
-        while True:
-            r = s.walk_batch({"start": start, "keep": max(a.keep, 0.1) / 100, "skip": True, "max_rounds": a.rounds, "rings": a.rings})
-            start, kept, none, aside = False, kept + r["kept"], none + r["none"], aside + r["aside"]
-            if r["done"]:
-                break
-            print(f"{kept:,} kept, {none:,} with nothing to gain, {len(aside):,} set aside, {r['left']:,} to go")
-        for q in aside:
-            x, y = s.view.from_merc(np.array([[(q["box"][0] + q["box"][2]) / 2, (q["box"][1] + q["box"][3]) / 2]]))[0]
-            print(f"  to review ({100 * q['p']:.0f}%) near {x:.5f}, {y:.5f}: {q['why']}")
-        print(s.report)
-        write_mesh(a.out, s.mesh, overwrite=a.overwrite, constraints=True)
+        th = _thresholds(a)
+        try:
+            mesh = read_mesh(a.mesh).oriented()
+            done = CH.before(a.mesh).begin("oceanmeshstudio " + " ".join(argv), a.mesh)
+            print(f"{a.mesh}: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements, {OB.issues(mesh, th)}", flush=True)
+            mesh, done = OB.fix(mesh, target=a.target, dems=[load_layer(d) for d in a.dem], cr=a.cr, level=a.level, keep=max(a.keep, 0.1) / 100, rounds=a.rounds, rings=a.rings, thresholds=th,
+                                done=done, files=a.dem, say=lambda m: print(m, flush=True))
+        except ValueError as e:
+            print(f"not fixed: {e}", file=sys.stderr)
+            return 1
+        OB.tell(done, 50 if a.dry_run else 20, a.dry_run)
+        print(f"now: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements, {OB.issues(mesh, th)}")
+        if a.dry_run:
+            print(f"nothing written: this was a dry run ({time.time() - t0:.1f} s)")
+            return 0
+        write_mesh(a.out, mesh, overwrite=a.overwrite, constraints=True)
         print(f"wrote {a.out} ({time.time() - t0:.1f} s)")
+        _record(done, a.out)
         return 0
 
     if a.cmd == "channels":

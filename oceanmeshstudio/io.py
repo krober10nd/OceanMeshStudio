@@ -92,7 +92,7 @@ def write_mesh(path, mesh: Mesh, fmt=None, constraints=False, **kw):
     """Write by extension (.2dm, .msh: WAVEWATCH III Gmsh, else fort.14), or fmt 'schism' for hgrid.gr3
     (with hgrid.ll when given lonlat=...).  constraints=True also writes the mesh's constraint edges to
     <file>.constraints.txt (fort.14 and 2dm); without them, a constraints file left from an earlier save of
-    the same file is removed, since it would no longer match."""
+    the same file is removed, since it would no longer match.  So is a record of changes (changes.py)."""
     p = Path(path)
     if fmt == "schism":
         return write_schism(p, mesh, **kw)
@@ -107,6 +107,8 @@ def write_mesh(path, mesh: Mesh, fmt=None, constraints=False, **kw):
         write_constraints(p, mesh)
     elif constraints_path(p).exists():
         constraints_path(p).unlink()
+    from .changes import path_of
+    path_of(p).unlink(missing_ok=True)               # what was done to an earlier mesh of this name (changes.py)
     return out
 
 

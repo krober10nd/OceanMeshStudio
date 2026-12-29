@@ -17,6 +17,7 @@ import numpy as np
 from .. import crew
 from .. import progress as PROGRESS
 from .. import workarea as A
+from ..changes import edges_gone
 from ..mesh import BoundaryString, Mesh
 from ..patch import _gather
 
@@ -77,14 +78,15 @@ def attempt(task):
     state.__dict__.update(path=None, dem_order=None, layers={}, build={}, mesh=types.SimpleNamespace(**task["full"]), **task["state"])
     child = state._child(area)
     look = {"box": task["box"], "rings": task["rings"] + 1, "categories": task["required"]}
-    before = child.patch(look)
+    before = stats(child.patch(look))
     r = child.run({**task["run"], "region": {"type": "elements", "index": task["index"]}, "rings": 0})
     if not r.get("changed"):
         return {"now": None}
-    need = review_need(stats(before), stats(child.patch(look)), r["review"])
+    after = stats(child.patch(look))
+    need = review_need(before, after, r["review"])
     now = child.mesh
     fits = area.lock(now) is None and not area.new_edge(now) and not state._loose_rim(area, now)
-    return {"now": now, "fits": fits, "need": need}
+    return {"now": now, "fits": fits, "need": need, "stats": (before, after)}
 
 
 def key(box):
@@ -165,12 +167,14 @@ class Batch:
 
     def _one_area(self, box, run, look, keep):
         """An area by itself on the full mesh, as "Improve here": (what came of it, its review need, the page's tiles to redraw)."""
-        before = self.patch(look)
+        before, old = stats(self.patch(look)), self.mesh
         r = self.run({**run, "region": {"type": "bbox", "coords": box}})
         if not r.get("changed"):
             return "none", None, []
-        need = review_need(stats(before), stats(self.patch(look)), r["review"]) if r.get("review") else {"p": 0.99, "reasons": [(1, "a change of the whole mesh")]}
+        after = stats(self.patch(look))
+        need = review_need(before, after, r["review"]) if r.get("review") else {"p": 0.99, "reasons": [(1, "a change of the whole mesh")]}
         if need["p"] <= keep:
+            need["stats"], need["old"] = (before, after), old
             return "kept", need, r.get("dirty") or []
         u = self.undo_redo("undo")
         self.redo = []
@@ -179,7 +183,8 @@ class Batch:
     def walk_batch(self, req):
         """One round of "Fix the obvious ones".  start: begin a run (else go on with it); keep: up to which likelihood of needing
         review a change is kept; skip: set the others aside and go on, instead of ending the run at the first; ops, max_rounds,
-        strategy, rings: as for run; required, size_tol: as for issue_clusters.  Call it until `done`."""
+        strategy, rings: as for run; required, size_tol: as for issue_clusters; detail: also tell
+        what was done to each area (`done_areas`: box, stats before and after, the edges that are gone, the issues there).  Call it until `done`."""
         with self.lock:
             if self.mesh is None:
                 return {"ok": False, "message": "There is no mesh."}
@@ -187,7 +192,8 @@ class Batch:
                 self._walk_tried = set()
             tried, keep, rings = self._walk_tried, float(req.get("keep") or 0.12), max(2, int(req.get("rings") or 2))
             pick = {"required": req.get("required"), "size_tol": req.get("size_tol")}
-            boxes = [c["box"] for c in self.issue_clusters(pick).get("clusters", []) if key(c["box"]) not in tried]
+            found = [c for c in self.issue_clusters(pick).get("clusters", []) if key(c["box"]) not in tried]
+            boxes, self._walk_counts = [c["box"] for c in found], {key(c["box"]): c["counts"] for c in found}
             out = {"ok": True, "kept": 0, "none": 0, "aside": [], "changed": 0, "dirty": [], "changed_categories": [], "left": 0, "done": not boxes}
             if not boxes:
                 return {**out, "message": "Every area has been tried."}
@@ -205,11 +211,12 @@ class Batch:
     def _round_done(self, out, boxes, areas, alone, res, near, run, req, keep, rings):
         before, dirty, cats = self.report.counts(), set(), set()
         look = lambda box: {"box": box, "rings": rings + 1, "categories": req.get("required")}
-        good, aside, first = [], [], None
+        good, aside, first, told = [], [], None, [] if req.get("detail") else None
+        tell = lambda i, st, gone: told.append({"box": boxes[i], "before": st[0], "after": st[1], "old": gone, "counts": self._walk_counts.get(key(boxes[i]), {})})
 
         def judged(i, need):
             nonlocal first
-            aside.append((i, {"box": boxes[i], "p": need["p"], "why": "; ".join(w for bad, w in need["reasons"] if bad)}))
+            aside.append((i, {"box": boxes[i], "p": need["p"], "why": "; ".join(w for bad, w in need["reasons"] if bad), "counts": self._walk_counts.get(key(boxes[i]), {})}))
             first = i if first is None else min(first, i)
         for (i, area, _), r in zip(areas, res):
             if r["now"] is None:
@@ -219,6 +226,8 @@ class Batch:
                 continue
             elif r["need"]["p"] <= keep:
                 good.append((area, r["now"]))
+                if told is not None:
+                    tell(i, r["stats"], edges_gone(area.mesh, r["now"]))
             else:
                 judged(i, r["need"])
             self._walk_tried.add(key(boxes[i]))
@@ -236,8 +245,12 @@ class Batch:
                 judged(i, need)
             else:
                 out[what] += 1
+                if what == "kept" and told is not None and "stats" in need:
+                    tell(i, need["stats"], edges_gone(need["old"], self.mesh))
         after = self.report.counts()
         skip = bool(req.get("skip"))
+        if told is not None:
+            out["done_areas"] = told
         out["aside"] = [a for _, a in sorted(aside, key=lambda q: q[0])]
         diff = {k: [before.get(k, 0), after.get(k, 0)] for k in set(before) | set(after) if before.get(k, 0) != after.get(k, 0)}
         msg = (f"Fix the obvious ones: {out['kept']:,} kept, {out['none']:,} with nothing to gain, {len(aside):,} "

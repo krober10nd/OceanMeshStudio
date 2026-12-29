@@ -613,3 +613,8 @@ def test_matching_the_mesh_to_its_channels():
 def test_making_the_mesh_allow_a_time_step():
     from oceanmeshstudio.gui.server import State
     run_part("stepfix", State(None, None))
+
+
+def test_what_the_command_line_did(tmp_path):
+    from test_changes import fixed_on_the_command_line
+    run_part("done", fixed_on_the_command_line(tmp_path))

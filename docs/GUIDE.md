@@ -667,13 +667,13 @@ in about 12 s on 2 cores: 241 changes were kept, 6 areas had nothing to gain and
 
 ```
 oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918 [--crs "utm 18N"]
-oceanmeshstudio build    project.om2c [out.14] [--set harbor.h0=30] [--scale 0.5] [--estimate]
+oceanmeshstudio build    project.om2c [out.14] [--set harbor.h0=30] [--scale 0.5] [--estimate] [--fix [--target 2]]
 oceanmeshstudio transect fort.14 section.csv --line "x,y x,y" [--dem dem.tif] [--level 0]
 oceanmeshstudio conveyance, timestep, quality          # see "Can the mesh be relied on?" below
 oceanmeshstudio conveyance fort.14 --dem dem.tif --fix better.14      # see "Matching the mesh to its channels" below
 oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
 oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
-oceanmeshstudio fix      fort.14 out.14 --keep 30          # Fix the obvious ones: keep changes at most 30% likely to need review
+oceanmeshstudio fix      fort.14 out.14 [--target 2] [--dem dem.tif] [--keep 30] [--dry-run]      # the obvious ones: quality, time step, channels; see below
 oceanmeshstudio apply    fort.14 out.14 direct_smooth --issues --rings 2
 oceanmeshstudio interp   fort.14 dem.tif out.14 --method ca --N 1
 oceanmeshstudio bc       fort.14 out.14 --depth 10
@@ -882,6 +882,50 @@ oceanmeshstudio timestep fort.14 --target 2 --fix better.14 --by move,flip,bed -
 ```
 
 In Python: `stepfix.fix_all(mesh, 2.0)`, or one place at a time with `stepfix.fit(mesh, stepfix.outline_of(mesh, nodes), 2.0)`; see `stepfix.py`.
+
+### Fixing the obvious ones before opening the viewer
+
+`oceanmeshstudio fix` does on the command line what needs no person, writes the mesh, and leaves the rest to you. The viewer then shows on the map what was done and what is left.
+
+```
+oceanmeshstudio fix fort.14 better.14                                   # element quality only
+oceanmeshstudio fix fort.14 better.14 --target 2 --dem dem.tif          # quality, then the time step, then the channels
+oceanmeshstudio fix fort.14 --target 2 --dem dem.tif --dry-run          # only list what would be done; writes nothing
+oceanmeshstudio build harbor.om2c --fix --target 2                      # a project built and fixed in one go, with its own elevation models
+oceanmeshstudio gui better.14                                           # see what was done
+```
+
+The steps come in this order, because raising the quality and mending the time step both move nodes in and out of channels. The channels come last, and matching them keeps the time step.
+
+| Step | What is changed | What is left for you |
+|---|---|---|
+| Quality | as *Fix the obvious ones* in the viewer (`--keep`, 12% unless you change it) | changes that likely need a look, such as those that touch the shoreline |
+| Time step, with `--target` | nodes moved, edges flipped, nodes removed ([how](#making-the-mesh-allow-a-time-step)) | places where only the shoreline or the bed could give way |
+| Channels, with `--dem` | depths matched, nodes added where they are needed ([how](#matching-the-mesh-to-its-channels)) | places where the elevation model itself seems wrong, and what could not be matched |
+
+- The mesh you started from is never changed: the result is a new file.
+- When more than a fifth of the nodes are in the way of the time step, that step changes nothing and says so. Such a mesh wants larger elements, or a smaller target.
+- The time step and the channels can leave a few more warnings about neighbouring elements of different size than there were after the first step. The numbers before and after are printed, and the viewer marks them as usual.
+
+#### What you see in the viewer
+
+![A mesh fixed on the command line: signs for what was changed and what was left, and one place opened with its edges as they were](done_view.png)
+
+When the mesh is opened, a message says how many places were fixed and how many are left. The layer **Done on the command line** (*Layers*, under the mesh) shows them:
+
+- **Blue circle**: quality. **Orange triangle**: time step. **Teal diamond**: channel.
+- **Filled**: changed. **Hollow**: left for you. Signs that would lie over each other are drawn as one, with their number; a click goes closer.
+- **Click a filled sign** for what was done and why, the numbers before and after, and the edges as they were (dashed).
+- **Click a hollow one** for the reason, and to open the tool for it at that place: the walkthrough, *Time step* or the channel view. For a channel, add the elevation model first.
+- **It is fine as it is** takes a sign off. Signs of quality and time step go by themselves once nothing is in the way there any more.
+- The arrows in the layer step through one kind; its ticks hide it.
+
+A single change cannot be taken back in the viewer. To do without one, start again from the mesh as it was.
+
+This is kept beside the mesh, in `better.14.changes.json`: copy it along with the mesh. It holds the command as you typed it, with the paths in it. `timestep --fix` and `conveyance --fix` write it too, and go on from what is there. Saving the mesh in the viewer keeps
+it. If another program has changed the mesh since, the layer says that places may not match any more.
+
+In Python: `mesh, done = obvious.fix(mesh, target=2.0, dems=[...])`, then `done.save("better.14")` after writing the mesh; see `obvious.py` and `changes.py`.
 
 ### Building a project without the viewer
 
@@ -1364,11 +1408,11 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             meshgen.py (generation)  delaunay.py (kept triangulation, edge flips, merges and splits)
             globe.py (whole-globe domain and sizes)  constraints.py (high-fidelity constraints, edge recovery)  grid.py (grids, gradation, filters)  contour.py (elevation contours)
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
-            conveyance.py (what the channels carry)  carry.py (matching the mesh to them)  transect.py  timestep.py  stepfix.py (making the mesh allow a time step)  quality_report.py
+            conveyance.py (what the channels carry)  carry.py (matching the mesh to them)  transect.py  timestep.py  stepfix.py (making the mesh allow a time step)  obvious.py (all the obvious ones)  changes.py (what was done, for the viewer)  quality_report.py
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/trust.py  gui/carrying.py (the channel view)  gui/index.html
-tests/      python -m pytest -q   (652 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (679 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

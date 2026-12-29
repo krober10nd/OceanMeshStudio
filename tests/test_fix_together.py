@@ -192,5 +192,6 @@ def test_command_line(tmp_path, capsys):
     from oceanmeshstudio.io import read_mesh, write_mesh
     write_mesh(tmp_path / "a.14", spoiled())
     assert main(["fix", str(tmp_path / "a.14"), str(tmp_path / "b.14"), "--keep", "30"]) == 0
-    assert "kept" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "places improved" in out and "left for review" in out
     assert find_issues(read_mesh(tmp_path / "b.14")).total() < 0.5 * find_issues(read_mesh(tmp_path / "a.14")).total()

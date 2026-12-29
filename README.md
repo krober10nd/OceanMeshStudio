@@ -15,6 +15,8 @@ software's automatic steps, in just over a minute on 2 processor cores.*
   on the map first; places where the elevation model itself closes a channel are marked
 - **Make a mesh allow a larger time step**: the few places that hold it down are mended one by one or all at once, by moving, flipping
   or removing as little as it takes, or by a slightly shallower bed; seen and adjusted on the map first
+- **Fix the obvious ones before opening the viewer**: one command for element quality, the time step and the channels. The viewer then
+  shows with signs on the map what was changed, and what was left for you to decide
 
 ## New in version 1.8
 
@@ -103,6 +105,8 @@ function never grows faster. See the result on the map before you build. Below, 
   All your processor cores are used, or as many as you choose, and the mesh is the same whatever the number
   ([how the cores are used](docs/PARALLEL.md)).
 - **Estimate it first**: how many nodes a design will have, in seconds, before building it.
+- **Fix the obvious ones on the command line**: `oceanmeshstudio fix fort.14 better.14 --target 2 --dem dem.tif`, then open the mesh to see
+  on the map what was done and what is left.
 - **Build it again without the viewer**: `oceanmeshstudio build project.om2c` makes the same mesh as the viewer, for resolution studies and
   runs overnight. Change a setting for one run by the name of its nest: `--set harbor.h0=30` gives the nest called *harbor* a smallest
   element of 30 m.
