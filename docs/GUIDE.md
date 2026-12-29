@@ -1179,6 +1179,10 @@ Make_f15 options `NWS` and `WTIMNC`:
 (NOUTM, NOUTGM) are written too; edit them in the file. The surface canopy coefficient and directional wind
 roughness from land cover (nodal attributes) go with these winds.
 
+<a id="checking-vector-data"></a>
+
+![New York's shoreline checked for 35 m elements: the list of problems on the left, and each one marked on the map](shoreline_checked.png)
+
 **Checking and fixing vector data.** Every shoreline, outline or line layer has *Check for meshing* in its
 details (&#8943;). At a given h0 it finds, in the view or the whole layer: lines that cross themselves or each
 other, repeated parts, rings that are nearly closed but open, gaps between line ends that nearly meet (within
