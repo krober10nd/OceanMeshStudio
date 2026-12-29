@@ -173,16 +173,34 @@ def test_a_mesh_that_cannot_be_saved_stays_open(state, monkeypatch):
     assert j["messages"][-1]["kind"] == "done" and j["messages"][-1]["text"].endswith("1 warning")
 
 
-def test_messages_live_line_and_time_left(state):
+def test_messages_live_line_and_time_left(state, monkeypatch):
+    """The clock is the test's own, one second for each iteration reported, and the estimate is read after each: nothing depends on the computer's speed."""
+    from oceanmeshstudio.gui import server
+    real, now, left = server.MG.generate, [1.0e9], []
+
+    class Clock:
+        time = staticmethod(lambda: now[0])
+
+        def __getattr__(self, name):
+            return getattr(time, name)
+
+    def generate(*a, on_iteration, **k):
+        def step(it, n, *rest):
+            now[0] += 1.0
+            on_iteration(it, n, *rest)
+            left.append((it, n, state.job["eta"]))
+        return real(*a, on_iteration=step, **k)
+    monkeypatch.setattr(server, "time", Clock())
+    monkeypatch.setattr(server.MG, "generate", generate)
+    monkeypatch.setattr(server.SPEED, "rates", lambda nodes=None: ({"iteration": 1e-4, "final": 1e-4, "clean": 2e-4, "even": 5e-4}, True))
+    monkeypatch.setattr(server.SPEED, "record", lambda *a: None)             # the made-up times are not kept for later estimates
     state.build_generate({"itmax": 40, "qual_tol": 0.999, "clean": True, "name": "x", "folder": state.folder})
-    etas = []
-    while state.job["running"]:
-        if state.job["eta"] is not None:
-            etas.append(state.job["eta"])
-        time.sleep(0.005)
-    j = state.job
+    j = wait(state)
+    assert j["done"] and not j["error"]
     assert not any(m["text"].startswith("iteration ") and "/" in m["text"].split(":")[0] for m in j["messages"])      # one live line instead
-    assert j["live"]["iteration"] == 40 and j["live"]["target"] == 0.999 and len(etas) > 20 and np.median(etas[-5:]) < np.median(etas[:5])
+    assert j["live"]["iteration"] == 40 and j["live"]["target"] == 0.999
+    assert {it for it, _, _ in left} >= {it for it in range(1, 41) if it % 10} | {40}         # (every tenth may add or remove nodes, and is then not reported)
+    assert all(eta == pytest.approx((40 - it) * 1.0 + n * 3e-4) for it, n, eta in left)      # the iterations left, finishing and cleaning
     assert {m["kind"] for m in j["messages"]} <= {"progress", "warning", "done"}
 
 
