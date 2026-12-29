@@ -15,6 +15,8 @@ software's automatic steps, in just over a minute on 2 processor cores.*
   floodplain's edge, with its own largest size over land
 - **Levee and weir crests from surveyed points** (.xyz), set again by themselves whenever the mesh is made anew
 - **Can the mesh be relied on?** What every channel carries, what holds the time step down, and a report to hand over with the mesh
+- **Match the mesh to its channels**: a channel that carries too little gets its flow back by small changes of depth, seen and adjusted
+  on the map first; places where the elevation model itself closes a channel are marked
 - **A transect tool**: the mesh against the elevation model along any line
 - **Try it in a minute**: a sample harbor with a short tour, nothing to download
 - **Little lost in a crash**: unsaved work is copied every few minutes and offered again at the next start
@@ -36,9 +38,23 @@ levee, a weir with paired nodes on its two faces.*
 
 **Know what your channels carry.** A mesh can pass every check of its elements and still choke a channel. Cross-sections are placed
 from bank to bank by themselves, and each is compared with the elevation model. Below, the creek in the east is too narrow for
-50 m elements and loses up to half of its conveyance; with 25 m elements no section loses more than a fifth.
+50 m elements and loses up to half of its conveyance.
 
-![The channels of the sample harbor checked: 23 cross-sections, 3 of them losing more than a fifth of their conveyance](docs/channels_checked.png)
+![The channels of the sample harbor checked: 24 cross-sections, 4 of them losing more than a fifth of their conveyance, and one place where the elevation model seems wrong](docs/channels_checked.png)
+
+**And give a channel its flow back, without a new mesh.** Each flagged channel opens with its surroundings. The depths of its nodes are fitted
+together, to follow the elevation model and carry the same flow, and you see the result before anything changes: on the map, along the
+channel and across it. Drag the outline to reach farther or less far, drag the bed to set a depth yourself, then apply it or skip it. Nodes are added only where
+none lies in the channel, and the time step is kept unless you say otherwise. In the sample harbor all four flagged sections come back within the
+limit with 85 depths changed, by 0.6 m at most, and no node added.
+
+![The mouth of the creek opened: its region, how much deeper each part would get, the bed along the channel, and a cross-section before and after](docs/channel_view.png)
+
+*The mouth of the creek. The elevation model is suddenly shallow here (the question mark), so the view proposes to open the channel to the depth it has on both sides.*
+
+Sometimes it is the elevation model that is wrong: a road over a culvert, or a gap in the soundings, closes a channel that is open. Such places are
+marked with a question mark, and you decide whether to open the channel there. The elevation file itself is never changed.
+([How it works](docs/GUIDE.md#matching-the-mesh-to-its-channels))
 
 ## Since version 1.7
 
@@ -88,6 +104,10 @@ function never grows faster. See the result on the map before you build. Below, 
 - **See what the mesh keeps**: draw a transect to compare the elevation model with the mesh along it, with the flow area of both.
 - **Know where it falls short**: every channel is compared with the elevation model, bank to bank, and those that lose too much of their
   flow are listed; and the few places that hold the time step down are shown, with what mending them gains.
+- **Give a channel its flow back**: the depths around a flagged channel are fitted to the elevation model and the flow, with a node added only where
+  none lies in the channel. Adjust the region and the depths, apply or skip, one channel at a time or all at once. It is done again whenever the mesh takes its depths.
+- **Find where the elevation model is wrong**: channels closed by a road, a bridge or a gap in the soundings are marked, and can be opened without
+  changing the file.
 - **Hand it over with a report**: one page with the numbers, pictures, checks, settings and data sources.
 - **Make pictures for a report**: the map at up to four times the size of the screen, with title, colour bar and scale bar.
 - **Get in and out quickly**: drop files onto the map, reopen recent projects, and save views to return to.

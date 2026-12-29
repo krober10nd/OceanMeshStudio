@@ -45,13 +45,13 @@ const LOOK = (() => {
           --top:42px; --left:262px; --right:336px; --status:22px; }
   /* glass: the boxes that float over the map, and the dialogs. Its text is darker, to be read over anything (4.5 to 1 over black). Never on #top or any
      other parent of .menu or .modal: a filter there makes it their frame of reference, and #top would cut the menu off. */
-  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, .menu, .mbox) {
+  :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, #chpan, .menu, .mbox) {
     --muted:#55544f; --faint:#55544f; --err:#a1251b; --warn:#7a5000; --ok:#176b30; --line:var(--glassline); --hair:var(--glassline);
     background:var(--glass); -webkit-backdrop-filter:blur(18px) saturate(1.6); backdrop-filter:blur(18px) saturate(1.6);
     border:1px solid var(--glassedge); border-radius:var(--r3); box-shadow:var(--rim), var(--lift); }
   :is(#marklegend, #legend, #efxlegend, #tip) { border-radius:var(--r2); }
   html[data-look="solid"] { --glass:#fcfcfd; --glassedge:var(--edge); --rim:0 0 0 0 transparent; }
-  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, .menu, .mbox) {
+  html[data-look="solid"] :is(#island, #info, #marklegend, #legend, #efxlegend, #demwin, #shapecard, #tip, #keys, #empty, #tour, #secpan, #chpan, .menu, .mbox) {
     -webkit-backdrop-filter:none; backdrop-filter:none; }
   @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) { :root { --glass:#fcfcfd; --glassedge:var(--edge); } }
   @media (prefers-contrast: more), (forced-colors: active) { :root { --line:#8a8a90; --hair:#a0a0a6; --edge:#55555a; --glassedge:#33333a; --glassline:#8a8a90; --muted:#444448; --faint:#444448; } }
@@ -123,10 +123,15 @@ const LOOK = (() => {
   /* lists of places: worst channels, tightest places for the time step */
   .tlist { max-height:236px; overflow:auto; border:1px solid var(--line); border-radius:var(--r1); margin:4px 0 6px; }
   .trow { display:grid; grid-template-columns:9px 52px 1fr; gap:7px; align-items:baseline; padding:4px 7px; cursor:pointer; font-size:12px; } .trow + .trow { border-top:1px solid var(--line); } .trow:hover, .trow:focus-visible { background:rgba(31,95,139,.09); }
+  .drow { padding:5px 7px; font-size:12px; } .drow + .drow { border-top:1px solid var(--line); } .drow .row { margin:3px 0 0; }
   .trow i { width:9px; height:9px; border-radius:2px; align-self:center; } .trow span { color:var(--muted); }
   /* the transect: plot along the bottom of the map */
   #secpan { position:absolute; left:12px; right:12px; bottom:10px; height:min(300px, 46%); display:none; z-index:6; padding:6px 10px 8px; }
   #secpan .sh { display:flex; align-items:center; gap:10px; height:26px; white-space:nowrap; overflow:hidden; } #secpan .sh b { font-size:13px; } #secpan .sh .grow { flex:1; } #secsum { height:17px; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--muted); font-size:12px; } body:has(#secpan[style*="block"]) #toast { bottom:calc(min(300px, 46%) + 18px); }
+  #chpan { position:absolute; left:12px; right:12px; bottom:10px; height:min(390px, 58%); display:none; z-index:6; padding:6px 10px 8px; flex-direction:column; gap:4px; } #chpan[style*="block"] { display:flex !important; }
+  #chpan .ch { display:flex; align-items:center; gap:8px; flex-wrap:wrap; font-size:12px; } #chpan .ch.chtop { flex-wrap:nowrap; align-items:flex-start; } #chpan .chtop > * { flex:none; } #chpan .chtop #chres { flex:1 1 0; min-width:0; padding-top:3px; } #chpan .chtop b { padding-top:3px; } #chpan .ch { gap:3px 12px; } #chpan .chtop { gap:8px; } #chpan .ch b { font-size:13px; } #chpan .ch label { display:inline-flex; align-items:center; gap:4px; margin:0; white-space:nowrap; } #chpan .ch input[type=number] { width:58px; } #chpan .ch input[type=range] { width:110px; }
+  #chpan .plots { flex:1; min-height:0; display:flex; gap:8px; } #chpan .plots > div { position:relative; min-width:0; } #chpan .plots > div:first-child { flex:3; } #chpan .plots > div:last-child { flex:2; } #chpan canvas { position:absolute; inset:0; width:100%; height:100%; background:var(--field); border-radius:var(--r1); cursor:crosshair; }
+  #chres { min-height:17px; } #chres .good { color:var(--ok); font-weight:bold; } #chres .loss { color:var(--err); font-weight:bold; } #chdoubt { color:#00798c; } body:has(#chpan[style*="block"]) #toast { bottom:calc(min(390px, 58%) + 18px); }
   #secpan .sh input { width:56px; } #secpan .loss { color:var(--err); font-weight:bold; } #secpan canvas { position:absolute; left:10px; top:54px; width:calc(100% - 20px); height:calc(100% - 62px); cursor:crosshair; background:var(--field); border-radius:var(--r1); }      /* a chart keeps an opaque ground */
   /* the tour of the sample: a card on the map, and a ring round the control the step is about */
   #tour { position:absolute; right:12px; bottom:92px; width:322px; max-width:calc(100% - 24px); padding:11px 14px 12px; display:none; z-index:6; font-size:13px; line-height:1.45; }
@@ -384,9 +389,9 @@ const LOOK = (() => {
   .menu.open { pointer-events:auto; opacity:1; scale:1; transition:opacity .14s, scale var(--t-menu) var(--spring), display .14s allow-discrete; }
   @starting-style { .menu.open { opacity:0; scale:var(--small); } }
   /* boxes and messages over the map rise into place (not scaled: some are centred with a transform) */
-  :is(#info, #demwin, #shapecard, #tour, #secpan, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
-  :is(#info, #demwin, #shapecard, #tour, #secpan, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
-  @starting-style { :is(#info, #demwin, #shapecard, #tour, #secpan, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
+  :is(#info, #demwin, #shapecard, #tour, #secpan, #chpan, #keys, #toast, #busy, #drawhint) { transition:opacity var(--t-out), translate var(--t-box) ease-out, display var(--t-out) allow-discrete; }
+  :is(#info, #demwin, #shapecard, #tour, #secpan, #chpan, #keys, #toast, #busy, #drawhint)[style*="none"] { pointer-events:none; opacity:0; translate:0 var(--rise); }
+  @starting-style { :is(#info, #demwin, #shapecard, #tour, #secpan, #chpan, #keys, #toast, #busy, #drawhint) { opacity:0; translate:0 var(--rise); } }
   #busy, #drawhint { --rise:0px; }                       /* these come and go often: they only fade */
   /* presses: a button gives under the pointer. While it is small an unseen border keeps its edges, or a release there would miss it and the click be lost.
      Buttons that touch others, in lists and small ones darken instead */
@@ -559,6 +564,17 @@ const LOOK = (() => {
     <div class="recent" id="startrecent" style="display:none"></div></div>
   <div id="dropbox"><div>Drop to add data, or to open a mesh or a project</div></div>
   <div id="secpan" role="region" aria-label="Transect"><div class="sh"><b>Transect</b><span class="grow"></span><label title="The flow area is what lies below this level, metres">water level <input type="number" id="seclevel" value="0" step="0.5"> m</label><button id="secagain" title="Draw another line (T)">New line</button><button id="secsave">Save table&hellip;</button><button class="ic" id="secclose" title="Close (Esc)" aria-label="Close the transect">&#10005;</button></div><div id="secsum"></div><canvas id="seccv"></canvas></div>
+  <div id="chpan" role="region" aria-label="Channel">
+    <div class="ch chtop"><button class="ic" id="chprev" title="The channel before" aria-label="The channel before">&#9664;</button><b id="chtitle"></b><button class="ic" id="chnext" title="The next channel" aria-label="The next channel">&#9654;</button><span id="chres"></span>
+      <button id="chapply" class="primary" title="Put it into the mesh and go to the next channel. Ctrl+Z takes it back">Apply</button><button id="chskip" title="Leave this channel as it is">Skip</button><button class="ic" id="chclose" title="Close (Esc)" aria-label="Close the channel">&#10005;</button></div>
+    <div class="ch" id="chdoubt" style="display:none"></div>
+    <div class="plots"><div><canvas id="chalong" title=""></canvas></div><div><canvas id="chsec"></canvas></div></div>
+    <div class="ch"><label title="Left: the mesh's surface follows the elevation model as closely as its elements can. Right: the cross-sections carry what they should">follow the bed <input type="range" id="chflow" min="0" max="1" step="0.05" value="0.7"> match the flow</label>
+      <label title="Channel widths that the region goes on past the flagged part, at each end">reach <input type="number" id="chreach" value="2" min="0" max="20" step="0.5" style="width:46px"> widths</label>
+      <label title="No node goes deeper than this many times the deepest water in its elements. A few nodes make a channel pointed: it needs to be a little deeper than the real one to carry the same">depth limit <input type="number" id="chdeep" value="1.25" min="1" step="0.05" style="width:52px"> &times; channel</label>
+      <label title="Where no node lies in the channel, a side across it gets one, at its deepest place. Nodes that are there do not move"><input type="checkbox" id="chadd" checked> add nodes</label>
+      <label title="Nothing may lower the largest time step the mesh allows. Without it more can be mended, and the line above says what it costs"><input type="checkbox" id="chstep" checked> keep the time step</label><button id="chreset" title="The region and the settings as they were proposed">Start over</button></div>
+  </div>
   <div id="tour" role="region" aria-label="Tour of the sample harbor" aria-live="polite"></div>
   <div id="attrib"></div>
 </div>
@@ -775,7 +791,10 @@ const LOOK = (() => {
       <div class="row">up to <input type="number" id="flowwidest" value="2000" min="1" step="100" style="width:66px"> m wide, water level <input type="number" id="flowlevel" value="0" step="0.5" style="width:52px"> m</div>
       <div class="row">flag a loss of more than <input type="number" id="flowlimit" value="20" min="1" step="5" style="width:48px"> %</div>
       <div class="row"><button id="flowrun" class="primary">Check the channels</button><button id="flowclear" style="display:none">Clear</button></div>
+      <div id="flowfix"></div>
+      <div id="flowdone"></div>
       <div id="flowout"></div>
+      <div id="flowkept" class="small"></div>
     </div></details>
     <details class="acc" id="i-step"><summary>Time step<span class="state" id="stepstate"></span></summary><div class="body">
       <div class="hint">The largest time step a mesh allows is set by its tightest place: a short edge in deep water. Often a handful of them hold the whole run back.</div>
@@ -2676,7 +2695,7 @@ function drawOverlay() {
   drawPointLayers();
   drawWalk();
   drawWeirs(); drawHf();
-  drawFlow(path); drawStepPlaces(); drawHeights(); drawSeeds(); drawSection(path); drawMeasure(path);
+  drawFlow(path); drawChannel(path); drawStepPlaces(); drawHeights(); drawSeeds(); drawSection(path); drawMeasure(path);
   // scale bar
   if (S.meta && S.meta.georeferenced && !S.noScaleBar) {
     const lat = mercToLonLat(S.cx, S.cy)[1], mpp = 40075016.686 * Math.cos(lat * Math.PI / 180) / scale();
@@ -3310,6 +3329,7 @@ mapEl.addEventListener("mousedown", (e) => {
   const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, m = toMerc(sx, sy);
   if (S.spacePan) { e.preventDefault(); drag = { sx, sy, V: view(), moved: false, spacePan: true }; mapEl.classList.add("grabbing"); return; }
   if (e.button === 0) { const h = nestHit(sx, sy); if (h) { e.preventDefault(); S.nestDrag = h; drag = { nestDrag: true, sx, sy, moved: false }; redrawOverlay(); return; } }
+  if (S.ch && e.button === 0 && chDown(sx, sy, m, e)) { e.preventDefault(); drag = { channel: true }; redrawOverlay(); return; }
   if (S.drawing && S.drawing.kind === "box") { S.drawing.pts = [m, m]; drag = { box: true }; return; }
   if (e.button === 0 && transEdgeHit(m)) { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); S.trans.drag = transGrab(m); drag = { trans: true }; redrawOverlay(); return; }
   if (S.shape && e.button === 0) { const d = shapeDown(sx, sy, m, e); if (d) { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); S.shapeDrag = d; drag = { shape: true }; redrawOverlay(); return; } }
@@ -3356,7 +3376,9 @@ window.addEventListener("mousemove", (e) => {
   if (S.cedit && S.cedit.tool !== "draw" && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) mapEl.style.cursor = csNodeHit(sx, sy) >= 0 ? (S.cedit.tool === "move" ? "move" : "pointer") : (csSegHit(sx, sy) >= 0 && S.cedit.tool !== "join" && S.cedit.tool !== "move" ? "pointer" : "default");
   if (!drag && S.nestZone && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = nestHit(sx, sy);
     if (h) { mapEl.style.cursor = "ew-resize"; S.nestHover = true; } else if (S.nestHover) { mapEl.style.cursor = ""; S.nestHover = false; } }
+  if (S.ch && !drag && sx >= 0 && sy >= 0 && sx <= S.W && sy <= S.H) { const h = chHit(sx, sy); mapEl.style.cursor = !h ? "" : h.corner !== undefined ? "move" : h.section !== undefined ? "pointer" : "copy"; }
   if (!drag) return;
+  if (drag.channel) { chDragTo(m); return; }
   if (drag.nestDrag) { if (Math.abs(sx - drag.sx) + Math.abs(sy - drag.sy) > 2) { drag.moved = true; nestDragTo(m); } return; }
   if (drag.trans) { if (S.trans && S.trans.drag) transDragTo(m); return; }
   if (drag.vclick) return;
@@ -3376,6 +3398,7 @@ window.addEventListener("mousemove", (e) => {
 window.addEventListener("mouseup", (e) => {
   if (!drag) return;
   if (drag.spacePan) { drag = null; mapEl.classList.remove("grabbing"); return; }   // a pan only: no click
+  if (drag.channel) { drag = null; chDrop(); redrawOverlay(); return; }
   if (drag.nestDrag) { drag = null; S.nestDrag = null; scheduleNestZone(0); redrawOverlay(); return; }
   const r = mapEl.getBoundingClientRect(), sx = e.clientX - r.left, sy = e.clientY - r.top, m = toMerc(sx, sy);
   if (drag.box) { finishBox(); drag = null; return; }
@@ -3540,6 +3563,7 @@ window.addEventListener("keydown", (e) => {
     }
   }
   if (S.shape && (e.key === "Escape" || e.key === "Enter")) { e.preventDefault(); if (e.key === "Enter") applyShape(); else cancelShape(); return; }
+  if (e.key === "Escape" && S.ch && !S.drawing) { closeChannel(); return; }
   if (e.key === "Escape" && !S.drawing && !S.createNodes.length && $("info").style.display === "block") { closeInfo(); return; }
   if (e.key === "Escape" && S.inspect && !S.drawing) { setInspect(false); return; }
   if (e.key === "Escape") { if (S.sec && !S.drawing && !S.createNodes.length && !S.moveMode && !S.flipMode && !S.createMode && !S.deleteMode && !S.addMode) closeSectionPlot();
@@ -6644,6 +6668,7 @@ $("irun").onclick = async () => {
       if (!hadDepth) buildControls();
       await Promise.all([loadAllChunks(null, false), loadIssues(r.changed_categories), updateIsland()]);
       if (S.field === "depth") await setRangeDefault();
+      if (S.meta.flow && (S.meta.flow.again || S.meta.flow.kept.length)) await carryFlow(true);
     }
   } finally { busy(false); }
 };
@@ -7313,7 +7338,7 @@ $("xyzto").onchange = () => { $("xyzclearrow").style.display = $("xyzto").value 
 // ---------------------------------------------------------------- can the mesh be relied on: channels, time step, report
 S.flow = null;               // the last check of the channels: the server's answer
 const flowColour = (c, limit) => c < -limit ? "#c62828" : c > limit ? "#6a3fb5" : c < -limit / 2 ? "#e08a00" : "#2e7d32";
-const pctText = (v) => `${v < 0 ? "\u2212" : "+"}${Math.abs(v).toFixed(0)}%`;
+const pctText = (v) => Math.abs(v) < 0.5 ? "0%" : `${v < 0 ? "\u2212" : "+"}${Math.abs(v).toFixed(0)}%`;
 function flowLineOptions() {
   const f = $("flowlines"), was = f.value; f.length = 1;
   const L = [...S.layerGL.values()].filter(l => l.info.kind === "lines" && !l.info.generated && !["shoreline", "domain", "boundary"].includes(l.role)).sort((a, b) => (b.role === "channel") - (a.role === "channel"));
@@ -7324,44 +7349,245 @@ async function runFlow() {
   if (!S.meta.has_mesh) { toast("There is no mesh yet.", "err"); return; }
   const w = $("flowwhere").value; if (w === "area" && !S.sel) { toast("Draw an area first (Select an area).", "err"); return; }
   const region = w === "all" ? null : w === "area" ? S.sel : { type: "bbox", coords: (([a, b, c, d]) => [[a, b], [c, d]])(viewBox()) };
+  const ask = { region: region && region.type === "bbox" && !Array.isArray(region.coords[0]) ? { type: "bbox", coords: [region.coords.slice(0, 2), region.coords.slice(2)] } : region,
+    level: +$("flowlevel").value || 0, widest: +$("flowwidest").value || 2000, limit: +$("flowlimit").value || 20, lines: $("flowlines").value ? [+$("flowlines").value] : null };
+  S.flowFix = null; await askFlow(ask);
+}
+async function askFlow(ask) {          // ask: what is looked at, kept with the answer so that matching and checking again look at the same
   busy(true, "Comparing the channels with the elevation models...");
-  let r; try { r = await post("/api/channels/check", { region: region && region.type === "bbox" && !Array.isArray(region.coords[0]) ? { type: "bbox", coords: [region.coords.slice(0, 2), region.coords.slice(2)] } : region,
-    level: +$("flowlevel").value || 0, widest: +$("flowwidest").value || 2000, limit: +$("flowlimit").value || 20, lines: $("flowlines").value ? [+$("flowlines").value] : null }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  let r; try { r = await post("/api/channels/check", ask); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
   if (!r.ok) { toast(r.message, "err"); return; }
-  S.flow = r; renderFlow(); redrawOverlay(); logLine("Channels: " + r.message);
+  r.ask = ask; S.flow = r; S.meta.flow = r.flow; renderFlow(); redrawOverlay(); logLine("Channels: " + r.message);
+}
+const chSettings = () => ({ flow: +$("chflow").value, deepest: +$("chdeep").value || 1.25, add: $("chadd").checked, keep_step: $("chstep").checked });
+async function carryFlow(again) {       // every flagged channel, without looking at each (again: what is kept with the project)
+  const f = S.flow; if (!again && !f) return;
+  busy(true, "Matching the mesh to its channels...");
+  let r; try { r = await post("/api/channels/carry", again ? { again: true } : { ...f.ask, ...chSettings(), keep: !f.ask.region }); }
+  catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { logLine(r.message); toast(r.message, "err"); return; }
+  S.flowFix = r; await afterWholeMeshEdit(r); if (r.flow) S.meta.flow = r.flow;
+  if (f && (r.changed || !again)) await askFlow(f.ask); else renderFlow();
+  if (S.field === "depth" && r.changed) await setRangeDefault(); redrawOverlay();
+}
+async function settleDoubt(body) {
+  let r; try { r = await post("/api/channels/doubt", body); } catch (e) { r = { ok: false, message: String(e) }; }
+  if (!r.ok) { toast(r.message, "err"); return; }
+  logLine(r.message); toast(r.message, "ok"); S.meta.flow = r.flow; if (S.flow) await askFlow(S.flow.ask); else renderFlow();
 }
 function renderFlow() {
-  const r = S.flow, box = $("flowout"); $("flowclear").style.display = r ? "" : "none"; if (!r) { box.innerHTML = ""; $("flowstate").textContent = ""; return; }
+  const r = S.flow, box = $("flowout"); $("flowclear").style.display = r ? "" : "none"; renderFlowKept(); if (!r) { for (const k of ["flowout", "flowfix", "flowdone"]) $(k).innerHTML = ""; $("flowstate").textContent = ""; return; }
   const bad = r.change.filter(c => c < -r.limit).length, old = r.version !== S.meta.version, N = Math.min(r.change.length, 40);
   $("flowstate").textContent = old ? "mesh changed" : bad ? `${bad} flagged` : "";
-  const row = (i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Go there and draw the section"><i style="background:${flowColour(r.change[i], r.limit)}"></i><b>${pctText(r.change[i])}</b><span>${fmtLen(r.width[i])} wide, ${r.across[i].toFixed(1)} element${r.across[i] === 1 ? "" : "s"} across; deepest ${r.deep_model[i].toFixed(1)} m, in the mesh ${r.deep_mesh[i].toFixed(1)} m${r.outside[i] > 5 ? `; ${r.outside[i].toFixed(0)}% lies outside the mesh` : ""}</span></div>`;
-  box.innerHTML = (old ? `<div class="small sev-warning">The mesh has changed since: check again.</div>` : "") + `<div style="margin:6px 0">${escHtml(r.message)}</div>`
-    + (N ? `<div class="small">Conveyance of the mesh against the elevation model, worst first. <span style="color:#c62828">&#9632;</span> flagged <span style="color:#e08a00">&#9632;</span> half of that <span style="color:#2e7d32">&#9632;</span> less <span style="color:#6a3fb5">&#9632;</span> a gain</div><div class="tlist">${Array.from({ length: N }, (_, i) => row(i)).join("")}</div>` : "")
+  const row = (i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Go there and draw the section"><i style="background:${flowSection(r, i)}"></i><b>${pctText(r.change[i])}</b><span>${fmtLen(r.width[i])} wide, ${r.across[i].toFixed(1)} element${r.across[i] === 1 ? "" : "s"} across; deepest ${r.deep_model[i].toFixed(1)} m, in the mesh ${r.deep_mesh[i].toFixed(1)} m${r.outside[i] > 5 ? `; ${r.outside[i].toFixed(0)}% lies outside the mesh` : ""}${r.doubt[i] < 0 ? "" : "; the elevation model itself seems wrong here"}</span></div>`;
+  renderChannels(old); renderFlowDone();
+  box.innerHTML = (old ? `<div class="small sev-warning">${S.ch ? "The mesh has changed since: checked again when the channel view closes." : "The mesh has changed since: check again."}</div>` : "") + `<div style="margin:6px 0">${escHtml(r.message)}</div>`
+    + (N ? `<div class="small">Conveyance of the mesh against the elevation model, worst first. <span style="color:#c62828">&#9632;</span> flagged <span style="color:#e08a00">&#9632;</span> half of that <span style="color:#2e7d32">&#9632;</span> less <span style="color:#6a3fb5">&#9632;</span> a gain${r.doubts.length ? ` <span style="color:${DOUBT}">&#9632;</span> the elevation model seems wrong` : ""}</div><div class="tlist">${Array.from({ length: N }, (_, i) => row(i)).join("")}</div>` : "")
     + (r.change.length > N ? `<div class="small">and ${(r.change.length - N).toLocaleString()} more on the map and in the table</div>` : "")
-    + (bad ? `<div class="small">To keep more of a channel: a smaller h0 or more elements across a feature there (stage 1), or remesh the area at about a third of its width or less.</div>` : "")
+    + (bad ? `<div class="small">Many of them in one place? Then the elements are too coarse there: a smaller h0 or more elements across a feature (stage 1), or remesh the area at about a third of the channel's width.</div>` : "")
     + (r.source !== "the mesh's depths" ? `<div class="small">The mesh has no depths yet: taken from ${escHtml(r.source)}.</div>` : "") + (r.change.length ? `<div class="row"><button id="flowsave">Save table&hellip;</button></div>` : "");
   for (const el of box.querySelectorAll(".trow")) { const go = () => flowGo(+el.dataset.i); el.onclick = go; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; }
   if ($("flowsave")) $("flowsave").onclick = () => openBrowser({ kind: "table", mode: "save", title: "Save the cross-sections", okLabel: "Save", name: "channels.csv",
     extra: `<label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">.csv: a table, worst first. .geojson or .shp: the sections as lines with the same numbers.</div>`,
     onOk: async (path) => { const q = await post("/api/channels/check", { path, overwrite: $("overwrite").checked }); toast(q.message, q.ok ? "ok" : "err"); logLine(q.message); } });
 }
+const DOUBT = "#00798c", flowSection = (r, i) => r.doubt[i] >= 0 && r.change[i] >= -r.limit ? DOUBT : flowColour(r.change[i], r.limit);       // a loss is one also where the elevation model seems wrong
+function renderChannels(old) {         // the flagged stretches, each with its region
+  const r = S.flow, G = old ? [] : r.regions, box = $("flowfix"), n = G.filter(g => g.doubts.length).length, some = G.some(g => g.flagged);
+  if (!G.length) { box.innerHTML = !old && r.change.some(c => c < -r.limit) ? `<div class="small">Interpolate the depths (<i>Bathymetry from an elevation model</i>) to match the mesh to these channels.</div>` : ""; return; }
+  box.innerHTML = `<div style="margin:8px 0 2px"><b>${G.length} channel${G.length === 1 ? "" : "s"} to look at</b></div><div class="small">Each opens with its surroundings, the depths it would get, and what you can adjust. Nothing changes until you apply it.${n ? ` <span style="color:${DOUBT}">The elevation model itself seems wrong in ${n}.</span>` : ""}</div>
+    <div class="tlist">${G.slice(0, 200).map((g, i) => `<div class="trow" data-g="${i}" role="button" tabindex="0" title="Look at this channel"><i style="background:${g.flagged ? flowColour(g.worst, r.limit) : DOUBT}"></i><b>${g.flagged ? pctText(g.worst) : "?"}</b><span>${fmtLen(g.length)} of a channel ${fmtLen(g.width)} wide${g.flagged ? `, ${g.flagged} section${g.flagged === 1 ? "" : "s"} flagged` : ""}${g.doubts.length ? `; <span style="color:${DOUBT}">the elevation model has ${escHtml(g.doubts[0].words)}</span>` : ""}</span></div>`).join("")}</div>
+    <div class="row"><button id="chlook" class="primary">Look at the channels</button>${some ? `<button id="flowcarry" title="Every flagged channel at once, with the settings of the channel view. Where the elevation model seems wrong it is matched as it is">Match all of them</button>` : ""}</div>`;
+  for (const el of box.querySelectorAll("[data-g]")) { const go = () => openChannel(+el.dataset.g); el.onclick = go; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; }
+  $("chlook").onclick = () => openChannel(0); if ($("flowcarry")) $("flowcarry").onclick = () => carryFlow(false);
+}
+function renderFlowDone() {            // what matching did, until the next check
+  const f = S.flowFix, why = {}; if (!f) { $("flowdone").innerHTML = ""; return; }
+  for (const q of f.left || []) why[q.why] = (why[q.why] || 0) + 1;
+  const step = Object.keys(why).some(w => /time step/.test(w));
+  $("flowdone").innerHTML = `<div style="margin:8px 0">${f.changed ? '<b style="color:var(--ok)">&#10003;</b> ' : ""}${escHtml(f.message)}${f.changed ? " Ctrl+Z takes it back." : ""}</div>`
+    + (Object.keys(why).length ? `<div class="small">Still flagged: ${Object.entries(why).map(([w, n]) => `${n} (${escHtml(w)})`).join(", ")}.${step ? " Without <i>keep the time step</i> more can be mended." : ""}</div>` : "");
+}
+function renderFlowKept() {            // what stays with the project: corrections, places taken as right, matching again
+  const K = (S.meta && S.meta.flow) || { cuts: [], right: [], kept: [], again: null }, x = (d, t) => `<button class="ic" ${d} title="${t}" aria-label="${t}">&#10005;</button>`;
+  $("flowkept").innerHTML = K.cuts.map((c, i) => `<div class="row"><a href="#" data-cut="${i}">Channel laid over the elevation model</a>: ${fmtLen(c.width)} wide, ${c.depth.toFixed(1)} m deep ${x(`data-nocut="${i}"`, "Take it off the elevation model")}</div>`).join("")
+    + K.right.map((p, i) => `<div class="row">A place where the elevation model is right ${x(`data-noright="${i}"`, "Doubt it again")}</div>`).join("")
+    + (K.kept.length ? `<div class="row">Matched again whenever the mesh takes its depths, as you applied ${K.kept.length === 1 ? "it" : "them"}:</div>` + K.kept.map((c, i) => `<div class="row"><a href="#" data-kept="${i}">channel ${i + 1}, ${fmtLen(c.width)} wide</a> ${x(`data-nokept="${i}"`, "Do not match it again; the mesh keeps what it has")}</div>`).join("") : "")
+    + (K.again ? `<div class="row">All flagged channels are matched again whenever the mesh takes its depths ${x('data-noagain="1"', "Do not do it again; the mesh keeps what it has")}</div>` : "");
+  const q = (sel, fn) => { for (const b of $("flowkept").querySelectorAll(sel)) b.onclick = (e) => { e.preventDefault(); fn(b.dataset); }; };
+  q("[data-cut]", (d) => { const p = K.cuts[+d.cut].path, h = 2 * Math.hypot(p[0][0] - p[p.length - 1][0], p[0][1] - p[p.length - 1][1]), m = p[p.length >> 1]; fitTo([m[0] - h, m[1] - h, m[0] + h, m[1] + h]); });
+  q("[data-kept]", (d) => fitTo(chBox(K.kept[+d.kept].outline, 0.3, 0.3))); q("[data-nokept]", (d) => settleDoubt({ do: "forget", kept: +d.nokept }));
+  q("[data-nocut]", (d) => settleDoubt({ do: "forget", cut: +d.nocut })); q("[data-noright]", (d) => settleDoubt({ do: "forget", right: +d.noright })); q("[data-noagain]", () => settleDoubt({ do: "forget", again: true }));
+}
 function flowGo(i) {
   const r = S.flow, a = r.a[i], b = r.b[i], c = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], h = 3 * Math.hypot(a[0] - b[0], a[1] - b[1]);
   fitTo([c[0] - h, c[1] - h, c[0] + h, c[1] + h]); $("seclevel").value = r.level; openSectionPlot([a, b]);
 }
 function drawFlow(path) {
-  const r = S.flow; if (!r) return; ov.save(); if (r.version !== S.meta.version) ov.globalAlpha = 0.45;
+  const r = S.flow; if (!r || S.ch) return; ov.save(); if (r.version !== S.meta.version) ov.globalAlpha = 0.45;
   for (let i = r.change.length - 1; i >= 0; i--) {                  // the worst on top
-    const c = flowColour(r.change[i], r.limit), bad = Math.abs(r.change[i]) > r.limit;
+    const c = flowSection(r, i), bad = Math.abs(r.change[i]) > r.limit;
     path([r.a[i], r.b[i]], false); ov.lineCap = "round"; ov.lineWidth = bad ? 6 : 5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = bad ? 3.2 : 2.4; ov.strokeStyle = c; ov.stroke();
     if (!bad) continue;
     const [x, y] = toScreen((r.a[i][0] + r.b[i][0]) / 2, (r.a[i][1] + r.b[i][1]) / 2), t = pctText(r.change[i]);
     if (!(x > 0 && y > 0 && x < S.W && y < S.H)) continue;
     ov.font = "bold 12px Arial"; ov.textAlign = "center"; ov.textBaseline = "middle"; ov.lineWidth = 4; ov.lineJoin = "round"; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.strokeText(t, x, y - 13); ov.fillStyle = c; ov.fillText(t, x, y - 13);
   }
+  if (r.version === S.meta.version) for (const d of r.doubts) {       // along the channel, through what closes it
+    ov.setLineDash([]); path(d.path, false); ov.lineWidth = 6; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.setLineDash([7, 5]); ov.lineWidth = 3; ov.strokeStyle = DOUBT; ov.stroke(); ov.setLineDash([]);
+    const [x, y] = toScreen(d.at[0], d.at[1]); if (!(x > -12 && y > -12 && x < S.W + 12 && y < S.H + 12)) continue;
+    ov.beginPath(); ov.arc(x, y, 9, 0, 7); ov.fillStyle = DOUBT; ov.fill(); ov.lineWidth = 2; ov.strokeStyle = "#fff"; ov.stroke(); ov.font = "bold 13px Arial"; ov.textAlign = "center"; ov.textBaseline = "middle"; ov.fillStyle = "#fff"; ov.fillText("?", x, y + 0.5);
+  }
   ov.restore();
 }
-$("flowrun").onclick = runFlow; $("flowclear").onclick = () => { S.flow = null; renderFlow(); redrawOverlay(); };
+S.flowFix = null;            // what matching the mesh did: the server's answer
+$("flowrun").onclick = () => { closeChannel(true); runFlow(); }; $("flowclear").onclick = () => { closeChannel(true); S.flow = S.flowFix = null; renderFlow(); redrawOverlay(); };
+
+// ---------------------------------------------------------------- one channel with its surroundings: what it would become, and what can be adjusted
+S.ch = null;                 // {k: which region, r: the server's answer, outline, pins, cut, reach, sec: which cross-section, drag, done: regions settled, applied}
+const CHC = { model: "#8a5a2b", mesh: "#6f8fa8", fresh: "#0b7a4b", deeper: [31, 95, 139], up: [201, 138, 27] };
+const chBox = (pts, pad, below) => { const x = pts.map(p => p[0]), y = pts.map(p => p[1]), a = Math.min(...x), b = Math.max(...x), c = Math.min(...y), d = Math.max(...y), h = pad * Math.max(b - a, d - c); return [a - h, c - h, b + h, d + h + below * Math.max(b - a, d - c)]; };
+function chShow(pts) {                 // the region above the panel
+  const [a, b, c, d] = chBox(pts, 0, 0), q = Math.max((c - a) / (0.8 * S.W), (d - b) / (0.32 * S.H)), y = (b + d) / 2 - 0.215 * S.H * q; fitTo([(a + c) / 2 - q * S.W / 2, y, (a + c) / 2 + q * S.W / 2, y + q * S.H]);
+}
+function openChannel(k) {
+  const f = S.flow; if (!f || !f.regions.length) return; if (S.sec) closeSectionPlot(); if (S.tour) endTour();
+  const g = f.regions[k], old = S.ch;
+  S.ch = { k, r: null, outline: null, pins: [], cut: g.doubts.length ? { row: g.doubts[0].row, width: g.doubts[0].width, depth: g.doubts[0].depth, on: true } : null, sec: null, drag: null, done: old ? old.done : new Set(), applied: old ? old.applied : 0, at: g };
+  $("chreach").value = 2; $("chpan").style.display = "block"; $("chres").textContent = ""; chShow(g.outline); renderChHead(); chBlank(); loadChannel(true);
+}
+async function closeChannel(quiet) {
+  const C = S.ch; if (!C) return; S.ch = null; clearTimeout(chTimer); $("chpan").style.display = "none"; mapEl.style.cursor = ""; redrawOverlay();
+  if (C.applied && !quiet && S.flow) await askFlow(S.flow.ask);        // what the channels carry now
+}
+let chTimer = null;
+function chLater() { clearTimeout(chTimer); chTimer = setTimeout(() => loadChannel(false), 120); }
+async function loadChannel(first) {
+  const C = S.ch; if (!C) return; if (C.busy) { C.more = true; return; } C.busy = true; C.more = false; if (first) busy(true, "Working out the channel...");
+  let r; try { r = await post("/api/channels/fit", { row: C.k, outline: C.outline, reach: C.outline ? null : +$("chreach").value, pins: C.pins, cut: C.cut && C.cut.on ? C.cut : null, widest: S.flow && S.flow.ask.widest, ...chSettings() }); }
+  catch (e) { r = { ok: false, message: String(e) }; } finally { if (first) busy(false); C.busy = false; }
+  if (S.ch !== C) return; if (C.more) { loadChannel(false); return; }
+  if (!r.ok) { if (r.stale) { closeChannel(true); toast(r.message, "err"); return; } $("chres").innerHTML = `<span class="loss">${escHtml(r.message)}</span>`; $("chapply").disabled = true; return; }
+  const at = C.r && C.sec !== null && C.r.sections[C.sec] ? C.r.sections[C.sec].s / C.r.along.s[C.r.along.s.length - 1] : null, len = r.along.s[r.along.s.length - 1];
+  C.r = r; C.shape = r.outline.map(p => p.slice());
+  C.sec = !r.sections.length ? null : at !== null ? r.sections.reduce((b, q, i) => Math.abs(q.s / len - at) < Math.abs(r.sections[b].s / len - at) ? i : b, 0) : r.sections.reduce((b, q, i) => q.was < r.sections[b].was ? i : b, 0);
+  renderChHead(); renderChDoubt(); drawAlong(); drawChSection(); redrawOverlay();
+}
+function renderChHead() {
+  const C = S.ch, G = S.flow.regions, g = G[C.k], r = C.r; $("chtitle").textContent = `Channel ${C.k + 1} of ${G.length}`; $("chprev").disabled = C.k <= 0; $("chnext").disabled = C.k >= G.length - 1;
+  if (!r) { $("chres").textContent = `${fmtLen(g.length)}, ${fmtLen(g.width)} wide`; $("chapply").disabled = true; return; }
+  const [w0, w1] = r.worst, ok = r.flagged[1] === 0, step = Math.abs(r.dt[1] / r.dt[0] - 1) < 0.005 ? "time step as before" : `<span class="${r.dt[1] < r.dt[0] ? "loss" : ""}">time step ${secs(r.dt[1])}, was ${secs(r.dt[0])}</span>`;
+  const n = r.deeper + r.shallower, most = Math.max(...r.most);
+  $("chres").innerHTML = (w0 === null ? "no cross-sections here" : `largest difference <span class="${Math.abs(w0) > r.limit ? "loss" : ""}">${pctText(w0)}</span> &rarr; <span class="${ok ? "good" : "loss"}">${pctText(w1)}</span>; ${r.flagged[0]} flagged &rarr; <span class="${ok ? "good" : "loss"}">${r.flagged[1]}</span>`)
+    + `; ${n.toLocaleString()} node${n === 1 ? "" : "s"} change depth${n ? ` (at most ${most.toFixed(1)} m)` : ""}${r.n_added ? `, ${r.n_added} new` : ""}; ${step}${!ok && r.ruled ? `; <span title="Untick 'keep the time step' to see what more would do">the time step holds it back</span>` : ""}`;
+  $("chapply").disabled = !(r.changed || (C.cut && C.cut.on));
+}
+function renderChDoubt() {             // where the elevation model closes this channel
+  const C = S.ch, D = S.flow.regions[C.k].doubts, box = $("chdoubt"); box.style.display = D.length ? "" : "none"; if (!D.length || box.contains(document.activeElement)) return; const d = D.find(q => q.row === C.cut.row);
+  box.innerHTML = `<b>?</b> The elevation model has ${escHtml(d.words)}. <label><input type="radio" name="chcut" value="open" ${C.cut.on ? "checked" : ""}> open it:</label><label><input type="number" id="chcutw" min="1" step="5" value="${C.cut.width}" ${C.cut.on ? "" : "disabled"}> m wide</label><label><input type="number" id="chcutd" min="0.1" step="0.5" value="${C.cut.depth}" ${C.cut.on ? "" : "disabled"}> m deep</label>
+    <label><input type="radio" name="chcut" value="as" ${C.cut.on ? "" : "checked"}> leave it as it is</label><button id="chright" title="It is like that: do not doubt this place again">The model is right</button>${D.length > 1 ? `<label>place <select id="chwhich">${D.map((q, i) => `<option value="${q.row}" ${q.row === C.cut.row ? "selected" : ""}>${i + 1} of ${D.length}</option>`).join("")}</select></label>` : ""}`;
+  for (const el of box.querySelectorAll("[name=chcut]")) el.onchange = () => { C.cut.on = el.value === "open"; $("chcutw").disabled = $("chcutd").disabled = !C.cut.on; loadChannel(false); };
+  $("chcutw").onchange = () => { C.cut.width = +$("chcutw").value || d.width; loadChannel(false); }; $("chcutd").onchange = () => { C.cut.depth = +$("chcutd").value || d.depth; loadChannel(false); };
+  $("chright").onclick = async () => { closeChannel(true); await settleDoubt({ do: "right", which: [C.cut.row] }); };
+  if ($("chwhich")) $("chwhich").onchange = () => { const q = D.find(v => v.row === +$("chwhich").value); C.cut = { row: q.row, width: q.width, depth: q.depth, on: true }; $("chwhich").blur(); loadChannel(false); };
+}
+async function applyChannel() {
+  const C = S.ch; if (!C || !C.r || C.busy) return; busy(true, "Putting it into the mesh...");
+  let r; try { r = await post("/api/channels/apply", {}); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
+  if (!r.ok) { toast(r.message, "err"); if (r.stale) closeChannel(true); return; }
+  C.applied++; C.done.add(C.k); if (r.changed) await afterWholeMeshEdit(r); else { logLine(r.message); toast(r.message, "ok"); } S.meta.flow = r.flow; if (S.field === "depth") setRangeDefault();
+  nextChannel();
+}
+function nextChannel() {
+  const C = S.ch, n = S.flow.regions.length; for (let i = 1; i <= n; i++) { const k = (C.k + i) % n; if (!C.done.has(k)) { openChannel(k); return; } }
+  toast("That was the last channel.", "ok"); closeChannel();
+}
+// the two plots: along the channel, and across it
+function chAxes(cv, len, zs, level) {
+  const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight; cv.width = W * dpr; cv.height = H * dpr; const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const v = zs.flat().filter(q => q !== null), lo = v.length ? Math.min(...v) : -1, top = Math.min(v.length ? Math.max(...v) : 1, level + Math.max(1.5, 0.35 * (level - lo))), span = Math.max(top - lo, 0.5), z1 = Math.max(top, level) + 0.06 * span, z0 = lo - 0.1 * span, L = 44, R = 10, T = 22, B = 17;
+  const k = { g, W, H, L, R, T, B, len, z0, z1, x: (s) => L + s / len * (W - L - R), y: (z) => T + (z1 - z) / (z1 - z0) * (H - T - B), s: (px) => Math.max(0, Math.min(len, (px - L) / (W - L - R) * len)), z: (py) => z1 - (py - T) / (H - T - B) * (z1 - z0) };
+  g.font = "11px Arial"; g.textBaseline = "middle"; g.lineJoin = "round"; g.textAlign = "right"; const st = niceStep(z1 - z0, Math.max(2, (H - T - B) / 32));
+  for (let z = Math.ceil(z0 / st) * st; z <= z1; z += st) { g.beginPath(); g.moveTo(L, k.y(z)); g.lineTo(W - R, k.y(z)); g.strokeStyle = "#eceae4"; g.lineWidth = 1; g.stroke(); g.fillStyle = "#6b6a65"; g.fillText(+z.toPrecision(4) + (Math.abs(z) < 1e-9 ? " m" : ""), L - 5, k.y(z)); }
+  g.textAlign = "center"; const ds = niceStep(len, Math.max(2, (W - L) / 100)); for (let s = 0; s <= len * 1.0001; s += ds) { g.fillStyle = "#6b6a65"; g.fillText(s === 0 ? "0" : fmtLen(s), Math.min(k.x(s), W - 20), H - 7); }
+  g.beginPath(); g.moveTo(L, k.y(level)); g.lineTo(W - R, k.y(level)); g.setLineDash([5, 4]); g.strokeStyle = "#4a8fc4"; g.stroke(); g.setLineDash([]);
+  k.line = (ss, zz, c, w, dash = []) => { g.save(); g.beginPath(); g.rect(L, T, W - L - R, H - T - B); g.clip(); g.beginPath(); let on = false; for (let i = 0; i < ss.length; i++) { if (zz[i] === null) { on = false; continue; } on ? g.lineTo(k.x(ss[i]), k.y(zz[i])) : g.moveTo(k.x(ss[i]), k.y(zz[i])); on = true; } g.strokeStyle = c; g.lineWidth = w; g.setLineDash(dash); g.stroke(); g.restore(); };
+  k.key = (items) => { g.textAlign = "left"; let x = L; for (const [t, c, d] of items) { if (c) { g.beginPath(); g.moveTo(x, 11); g.lineTo(x + 18, 11); g.strokeStyle = c; g.lineWidth = 2.4; g.setLineDash(d || []); g.stroke(); g.setLineDash([]); x += 22; } g.fillStyle = "#1d1d1b"; g.fillText(t, x, 11); x += g.measureText(t).width + 14; } };
+  return k;
+}
+function chBlank() { for (const id of ["chalong", "chsec"]) { const c = $(id); c.width = c.width; } S.chK = null; }
+function drawAlong() {
+  const C = S.ch; if (!C || !C.r) return; const a = C.r.along, len = Math.max(a.s[a.s.length - 1], 1), k = S.chK = chAxes($("chalong"), len, [a.model, a.mesh, a.new], C.r.level), g = k.g;
+  if (C.sec !== null) { const s = C.r.sections[C.sec].s; g.beginPath(); g.moveTo(k.x(s), k.T); g.lineTo(k.x(s), k.H - k.B); g.strokeStyle = "#111"; g.lineWidth = 1; g.stroke(); }
+  k.line(a.s, a.model, CHC.model, 1.6); k.line(a.s, a.mesh, CHC.mesh, 1.8, [5, 3]); k.line(a.s, a.new, CHC.fresh, 2.4);
+  C.r.sections.forEach((q, i) => { g.beginPath(); g.arc(k.x(q.s), k.H - k.B - 5, i === C.sec ? 4.5 : 3, 0, 7); g.fillStyle = flowColour(q.now, C.r.limit); g.fill(); });
+  for (const p of C.pins) { g.fillStyle = CHC.fresh; g.fillRect(k.x(p.s) - 4.5, k.y(C.r.level - p[2]) - 4.5, 9, 9); g.strokeStyle = "#fff"; g.lineWidth = 1.5; g.strokeRect(k.x(p.s) - 4.5, k.y(C.r.level - p[2]) - 4.5, 9, 9); }
+  k.key([["elevation model", CHC.model], ["mesh now", CHC.mesh, [5, 3]], ["proposed", CHC.fresh], [k.W > 560 ? "drag the green line to set a depth" : "", null]]);
+}
+function drawChSection() {
+  const C = S.ch; if (!C || !C.r) return; const cv = $("chsec"); if (C.sec === null) { cv.width = cv.width; return; }
+  const q = C.r.sections[C.sec], n = q.model.length, s = q.model.map((_, i) => i / (n - 1) * q.length), k = chAxes(cv, Math.max(q.length, 1), [q.model, q.mesh, q.new], C.r.level);
+  k.line(s, q.model, CHC.model, 1.6); k.line(s, q.mesh, CHC.mesh, 1.8, [5, 3]); k.line(s, q.new, CHC.fresh, 2.4);
+  k.key([[`Across, at ${fmtLen(q.s)}: carries ${pctText(q.was)} \u2192 ${pctText(q.now)}${q.doubt ? " (the elevation model is in doubt)" : ""}`, null]]);
+}
+const chAt = (s) => { const a = S.ch.r.along; let i = 0; while (i < a.s.length - 2 && a.s[i + 1] < s) i++; const f = (s - a.s[i]) / Math.max(a.s[i + 1] - a.s[i], 1e-9), z = a.new[i] === null || a.new[i + 1] === null ? null : a.new[i] + f * (a.new[i + 1] - a.new[i]); return { z, at: [0, 1].map(j => a.at[i][j] + f * (a.at[i + 1][j] - a.at[i][j])) }; };
+const chPin = (x, y) => { const C = S.ch, k = S.chK; return C.pins.findIndex(p => Math.hypot(k.x(p.s) - x, k.y(C.r.level - p[2]) - y) < 9); };
+function chPick(s) { const C = S.ch, Q = C.r.sections; if (!Q.length) return; C.sec = Q.reduce((b, q, i) => Math.abs(q.s - s) < Math.abs(Q[b].s - s) ? i : b, 0); drawAlong(); drawChSection(); redrawOverlay(); }
+$("chalong").addEventListener("mousedown", (e) => {
+  const C = S.ch, k = S.chK; if (!C || !C.r || !k || e.button) return; e.preventDefault(); const x = e.offsetX, y = e.offsetY, s = k.s(x), h = chAt(s); let i = chPin(x, y), fresh = false;
+  if (i >= 0 && e.altKey) { C.pins.splice(i, 1); loadChannel(false); return; }
+  if (i < 0 && h.z !== null && Math.abs(k.y(h.z) - y) < 9) { const p = [h.at[0], h.at[1], C.r.level - h.z]; p.s = s; C.pins.push(p); i = C.pins.length - 1; fresh = true; }
+  if (i < 0) { chPick(s); C.drag = { pick: true }; return; }
+  C.drag = { pin: i, moved: false, fresh };
+});
+$("chalong").addEventListener("dblclick", (e) => { const C = S.ch, i = C && S.chK ? chPin(e.offsetX, e.offsetY) : -1; if (i >= 0) { C.pins.splice(i, 1); loadChannel(false); } });
+$("chalong").addEventListener("mousemove", (e) => { const C = S.ch, k = S.chK; if (!C || !C.r || !k || C.drag) return; const h = chAt(k.s(e.offsetX)); $("chalong").style.cursor = chPin(e.offsetX, e.offsetY) >= 0 || (h.z !== null && Math.abs(k.y(h.z) - e.offsetY) < 9) ? "ns-resize" : "crosshair"; });
+window.addEventListener("mousemove", (e) => { const C = S.ch; if (!C || !C.drag) return; const b = $("chalong").getBoundingClientRect(), k = S.chK;
+  if (C.drag.pick) { chPick(k.s(e.clientX - b.left)); return; }
+  if (C.drag.pin !== undefined) { const p = C.pins[C.drag.pin]; p[2] = Math.max(0.05, C.r.level - k.z(e.clientY - b.top)); C.drag.moved = true; drawAlong(); chLater(); } });
+window.addEventListener("mouseup", () => { const C = S.ch; if (!C || !C.drag) return; const d = C.drag; C.drag = null; if (d.pin !== undefined) { if (d.moved) loadChannel(false); else if (d.fresh) { C.pins.splice(d.pin, 1); drawAlong(); } } });
+// the region on the map: corners and sides can be dragged
+function chHit(sx, sy) {
+  const C = S.ch; if (!C || !C.shape || S.drawing) return null; const P = C.shape.map(p => toScreen(p[0], p[1])); let k = P.findIndex(p => Math.hypot(p[0] - sx, p[1] - sy) < 9); if (k >= 0) return { corner: k };
+  for (k = 0; k < P.length; k++) { const a = P[k], b = P[(k + 1) % P.length], u = [b[0] - a[0], b[1] - a[1]], t = ((sx - a[0]) * u[0] + (sy - a[1]) * u[1]) / Math.max(u[0] ** 2 + u[1] ** 2, 1e-9); if (t > 0 && t < 1 && Math.hypot(a[0] + t * u[0] - sx, a[1] + t * u[1] - sy) < 6) return { side: k }; }
+  if (C.r) for (k = 0; k < C.r.sections.length; k++) { const q = C.r.sections[k], a = toScreen(...q.a), b = toScreen(...q.b), u = [b[0] - a[0], b[1] - a[1]], t = Math.max(0, Math.min(1, ((sx - a[0]) * u[0] + (sy - a[1]) * u[1]) / Math.max(u[0] ** 2 + u[1] ** 2, 1e-9))); if (Math.hypot(a[0] + t * u[0] - sx, a[1] + t * u[1] - sy) < 6) return { section: k }; }
+  return null;
+}
+function chDown(sx, sy, m, e) {
+  const C = S.ch, h = chHit(sx, sy); if (!h) return false;
+  if (h.corner !== undefined && e.altKey) { if (C.shape.length > 3) { C.shape.splice(h.corner, 1); C.outline = C.shape; loadChannel(false); } return true; }
+  if (h.section !== undefined) { C.sec = h.section; drawAlong(); drawChSection(); return true; }
+  if (h.side !== undefined) { C.shape.splice(h.side + 1, 0, m); h.corner = h.side + 1; }
+  C.grab = { k: h.corner, moved: false }; return true;
+}
+function chDragTo(m) { const C = S.ch; if (!C || !C.grab) return; C.shape[C.grab.k] = m; C.grab.moved = true; redrawOverlay(); }
+function chDrop() { const C = S.ch; if (!C || !C.grab) return; const moved = C.grab.moved; C.grab = null; if (moved) { C.outline = C.shape.map(p => p.slice()); loadChannel(false); } }
+function drawChannel(path) {
+  const C = S.ch; if (!C) return; const r = C.r; ov.save(); ov.lineJoin = "round";
+  if (r) {
+    const P = r.nodes.map(p => toScreen(p[0], p[1])), top = Math.max(0.1, ...r.by.map(Math.abs));
+    for (const t of r.tri) { const [a, b, c] = t.map(i => P[i]), v = (r.by[t[0]] + r.by[t[1]] + r.by[t[2]]) / 3, q = Math.min(1, Math.abs(v) / top * 1.6); if (Math.max(a[0], b[0], c[0]) < 0 || Math.min(a[0], b[0], c[0]) > S.W || Math.max(a[1], b[1], c[1]) < 0 || Math.min(a[1], b[1], c[1]) > S.H) continue;
+      ov.beginPath(); ov.moveTo(...a); ov.lineTo(...b); ov.lineTo(...c); ov.closePath(); ov.fillStyle = Math.abs(v) < 0.005 ? "rgba(255,255,255,.8)" : `rgba(${(v > 0 ? CHC.deeper : CHC.up).join(",")},${0.25 + 0.65 * q})`; if (Math.abs(v) >= 0.005) { ov.save(); ov.fillStyle = "#fff"; ov.fill(); ov.restore(); } ov.fill(); ov.lineWidth = 0.7; ov.strokeStyle = "rgba(20,30,40,.45)"; ov.stroke(); }
+    r.sections.forEach((q, i) => { path([q.a, q.b], false); const on = i === C.sec; ov.lineCap = "round"; ov.lineWidth = on ? 6.5 : 4; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = on ? 3.6 : 1.8; ov.strokeStyle = flowColour(q.now, r.limit); ov.stroke(); });
+    path(r.axis, false); ov.lineWidth = 1.4; ov.strokeStyle = "rgba(0,0,0,.6)"; ov.setLineDash([2, 4]); ov.stroke(); ov.setLineDash([]);
+    for (const p of r.added) { const [x, y] = toScreen(p[0], p[1]); ov.beginPath(); ov.arc(x, y, 3.6, 0, 7); ov.fillStyle = "#fff"; ov.fill(); ov.lineWidth = 1.6; ov.strokeStyle = "#111"; ov.stroke(); }
+    for (const p of C.pins) { const [x, y] = toScreen(p[0], p[1]); ov.fillStyle = CHC.fresh; ov.fillRect(x - 5, y - 5, 10, 10); ov.lineWidth = 1.6; ov.strokeStyle = "#fff"; ov.strokeRect(x - 5, y - 5, 10, 10); }
+  }
+  const O = C.shape || C.at.outline; path(O, true); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = 2; ov.strokeStyle = "#111"; ov.stroke();
+  if (C.shape) for (const p of O) { const [x, y] = toScreen(p[0], p[1]); ov.beginPath(); ov.arc(x, y, 4.5, 0, 7); ov.fillStyle = "#fff"; ov.fill(); ov.lineWidth = 1.8; ov.strokeStyle = "#111"; ov.stroke(); }
+  for (const d of C.at.doubts) { const [x, y] = toScreen(d.at[0], d.at[1]); ov.beginPath(); ov.arc(x, y, 9, 0, 7); ov.fillStyle = DOUBT; ov.fill(); ov.lineWidth = 2; ov.strokeStyle = "#fff"; ov.stroke(); ov.font = "bold 13px Arial"; ov.textAlign = "center"; ov.textBaseline = "middle"; ov.fillStyle = "#fff"; ov.fillText("?", x, y + 0.5); }
+  if (r) {                                                                     // what the colours mean
+    const t = [["deeper", CHC.deeper, r.most[0]], ["shallower", CHC.up, r.most[1]]].filter(q => q[2] >= 0.05); let y = 64; ov.font = "12px Arial"; ov.textAlign = "left"; ov.textBaseline = "middle";
+    for (const [w, c, v] of t.concat(r.n_added ? [["new node", null, null]] : [])) { const txt = v === null ? w : `${w}, up to ${v.toFixed(1)} m`, W = ov.measureText(txt).width; ov.fillStyle = "rgba(255,255,255,.92)"; ov.fillRect(12, y - 10, W + 32, 20); if (c) { ov.fillStyle = `rgb(${c.join(",")})`; ov.fillRect(18, y - 5, 11, 11); } else { ov.beginPath(); ov.arc(23, y, 3.6, 0, 7); ov.strokeStyle = "#111"; ov.lineWidth = 1.6; ov.stroke(); } ov.fillStyle = "#1d1d1b"; ov.fillText(txt, 36, y); y += 21; }
+  }
+  ov.restore();
+}
+$("chflow").oninput = chLater; for (const id of ["chdeep", "chadd", "chstep"]) $(id).onchange = () => loadChannel(false);
+$("chreach").onchange = () => { if (S.ch) { S.ch.outline = null; loadChannel(false); } };
+$("chreset").onclick = () => { setFormValues({ chflow: "0.7", chdeep: "1.25", chadd: true, chstep: true }); if (S.ch) openChannel(S.ch.k); };
+$("chapply").onclick = applyChannel; $("chskip").onclick = () => { S.ch.done.add(S.ch.k); nextChannel(); }; $("chclose").onclick = () => closeChannel(); $("chprev").onclick = () => openChannel(S.ch.k - 1); $("chnext").onclick = () => openChannel(S.ch.k + 1);
+for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("chpan").addEventListener(ev, (e) => e.stopPropagation());
+window.addEventListener("resize", () => { if (S.ch && S.ch.r) { drawAlong(); drawChSection(); } });
 
 S.dtPlaces = null;              // what holds the time step down: the server's answer
 const secs = (t) => t >= 100 ? `${Math.round(t)} s` : `${+t.toPrecision(3)} s`;
@@ -7401,7 +7627,9 @@ function drawStepPlaces() {       // rings round the places in the list, while t
 $("i-step").addEventListener("toggle", () => { if ($("i-step").open && (!S.dtPlaces || S.dtPlaces.version !== S.meta.version)) loadSteps(); else redrawOverlay(); });
 $("stepcr").onchange = () => loadSteps().then(async () => { if (S.field === "timestep") { await setRangeDefault(); await loadAllChunks(null, false); } });
 function trustStale() {           // called whenever the mesh may have changed
-  if (S.flow && S.flow.version !== S.meta.version) { if (!S.meta.has_mesh) S.flow = null; renderFlow(); }
+  if (S.flowFix && S.flowFix.changed && S.flowFix.version !== S.meta.version) { S.flowFix = null; $("flowdone").innerHTML = ""; }
+  if (S.ch && !S.meta.has_mesh) closeChannel(true);
+  if (S.flow && S.flow.version !== S.meta.version) { if (!S.meta.has_mesh) S.flow = null; renderFlow(); } else renderFlowKept();
   if (S.dtSeen === S.meta.version) return;
   const t = S.dtPlaces && !S.dtPlaces.suggested ? S.dtPlaces.target : undefined;
   if ($("i-step").open && S.stage === 2) loadSteps(t); else if (S.dtPlaces) { S.dtPlaces = null; renderTimeStep(); }
@@ -7585,7 +7813,7 @@ async function openProject(path, recover) {            // recover: the id of a c
   let r; try { r = await post("/api/project/open", recover ? { recover } : { path }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (!r.ok) { busy(false); toast("Could not open the project: " + r.message, "err"); logLine(r.message); return; }
   try {
-    setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot();
+    setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot(); closeChannel(true);
     for (const id of [...S.layerGL.keys()]) dropLayer(id);
     await reloadMesh(false);
     const st = r.state || {}, map = (id) => (id === "extent" || id === null || id === undefined || id === "") ? "extent" : (r.idmap[String(id)] ?? null);
@@ -7678,7 +7906,7 @@ async function clearMesh(everything, sure) {
   let r; try { r = await post("/api/mesh/clear", { everything }); } catch (e) { r = { ok: false, message: String(e) }; }
   busy(false);
   if (!r.ok) { toast(r.message, "err"); return; }
-  setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot();
+  setMode(null); if (S.measure) setMeasure(false); stopBcPick(); closeSectionPlot(); closeChannel(true);
   S.walk = null; S.walkTris = null; S.sizeFlags = null; S.picked = null; S.hover = null; S.save = null; S.base = null; S.beforeLast = null; S.lastSum = null;
   dropGenerated(["bc"]); S.recipe = null; S.recipeOnly = false; keepRecipe();
   if (everything) {

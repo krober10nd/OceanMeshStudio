@@ -1086,7 +1086,8 @@ def _stack_values(mesh, stack, mesh_crs, nodes, getter):
     K = np.arange(mesh.n_nodes) if nodes is None else np.asarray(nodes, np.int64)
     z = np.full(len(K), np.nan)
     pos = {int(k): j for j, k in enumerate(K)} if nodes is not None else None
-    for L in reversed(list(stack.members)):
+    cuts = [L for L in stack.members if getattr(L, "correction", False)]
+    for L in reversed([L for L in stack.members if not getattr(L, "correction", False)]):
         miss = np.flatnonzero(~np.isfinite(z))
         if not len(miss):
             break
@@ -1097,6 +1098,11 @@ def _stack_values(mesh, stack, mesh_crs, nodes, getter):
         slots = np.asarray(k, np.int64) if pos is None else np.fromiter((pos[int(i)] for i in k), np.int64, len(k))
         fill = np.isfinite(v) & ~np.isfinite(z[slots])
         z[slots[fill]] = v[fill]
+    for L in cuts:                                                # a channel correction only makes deeper
+        k, v = getter(L, K)
+        if len(k):
+            slots = np.asarray(k, np.int64) if pos is None else np.fromiter((pos[int(i)] for i in k), np.int64, len(k))
+            z[slots] = np.fmin(z[slots], np.asarray(v, float))
     return K, z
 
 
@@ -1111,8 +1117,9 @@ def interp_depth(mesh, raster: RasterLayer, mesh_crs: CRS, nodes=None, method="l
     that has one, as OceanMesh2D's 'fillinside' does.  Nodes outside the grid keep their depth.
     Returns (new mesh, info).
     """
-    one = (lambda L, nd: grid_data(mesh, L, mesh_crs, nd, method, N)) if not ignore_overland else \
-        (lambda L, nd: _grid_data_ignore_overland(mesh, L, mesh_crs, nd, method, N, elevation, offset))
+    how = lambda L: "linear" if getattr(L, "correction", False) else method          # a channel correction (conveyance.Cut) is for the nodes that lie in it
+    one = (lambda L, nd: grid_data(mesh, L, mesh_crs, nd, how(L), N)) if not ignore_overland else \
+        (lambda L, nd: _grid_data_ignore_overland(mesh, L, mesh_crs, nd, how(L), N, elevation, offset))
     if getattr(raster, "kind", None) == "stack":     # each member at its own cell size, finest wins
         K, z = _stack_values(mesh, raster, mesh_crs, nodes, one)
     else:

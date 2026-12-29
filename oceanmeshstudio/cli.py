@@ -202,6 +202,10 @@ def _main(argv=None):
     p.add_argument("--lines", help="lines that follow the channels: sections go square across them (without it the channels are found)")
     p.add_argument("--box", type=float, nargs=4, metavar=("W", "S", "E", "N"), help="stay in this box"); p.add_argument("--level", type=float, default=0.0, help="water level, metres")
     p.add_argument("--widest", type=float, default=2000.0, help="banks farther apart than this make no channel, metres"); p.add_argument("--limit", type=float, default=20.0, help="list losses above this, percent")
+    p.add_argument("--fix", metavar="OUT", help="make the mesh carry the flagged channels, by depths and, where they are not enough, added nodes, and write it here")
+    p.add_argument("--open", action="store_true", help="lay an open channel over the elevation model where it seems wrong (dry ground, or almost, across a channel) before anything else")
+    p.add_argument("--deepest", type=float, default=1.25, help="with --fix: no node deeper than this many times the channel's deepest point"); p.add_argument("--flow", type=float, default=0.7, help="with --fix: 0 follows the elevation model's bed as closely as the elements can, 1 matches the flow (default 0.7)"); p.add_argument("--depths-only", action="store_true", help="with --fix: add no nodes")
+    p.add_argument("--step", type=float, help="with --fix: the time step (s) that new nodes must allow (default: what the mesh allows now; 0: any)")
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("timestep", help="the largest time step the mesh allows, and the places that hold it down")
     p.add_argument("mesh"); p.add_argument("--cr", type=float, default=0.5, help="largest Courant number"); p.add_argument("--target", type=float, help="the time step wanted, seconds")
@@ -267,7 +271,18 @@ def _main(argv=None):
         from . import conveyance as CV
         from .geodata import load_layer
         try:
-            C = CV.check(read_mesh(a.mesh).oriented(), [load_layer(d) for d in a.dem], box=a.box, lines=load_layer(a.lines).parts if a.lines else None, level=a.level, widest=a.widest)
+            mesh, dems = read_mesh(a.mesh).oriented(), [load_layer(d) for d in a.dem]
+            how = dict(box=a.box, lines=load_layer(a.lines).parts if a.lines else None, level=a.level, widest=a.widest)
+            C = CV.check(mesh, dems, **how)
+            if a.open and C.doubts:
+                print(f"opened the channel in the elevation model at {len(C.doubts)} place{'s' if len(C.doubts) != 1 else ''}:")
+                for d in C.doubts:
+                    print(f"  at {d.at[0]:.5f}, {d.at[1]:.5f}: {d.words()}; now {d.width:,.0f} m wide and {d.depth:.1f} m deep")
+                cuts = [d.cut() for d in C.doubts]
+                dems = CV.corrected(dems, cuts)
+                if mesh.depth is not None and np.any(mesh.depth):
+                    mesh, _ = CV.lay(mesh, cuts)
+                C = CV.check(mesh, dems, **how)
         except ValueError as e:
             print(f"not checked: {e}", file=sys.stderr)
             return 1
@@ -275,8 +290,22 @@ def _main(argv=None):
         for k in C.worst(a.limit)[:20]:
             x, y = (C.a[k] + C.b[k]) / 2
             print(f"  {C.change[k]:+4.0f}%  at {x:.5f}, {y:.5f}: {C.width[k]:,.0f} m wide, {C.across[k]:.1f} elements across, deepest {C.deep_model[k]:.1f} m, in the mesh {C.deep_mesh[k]:.1f} m")
+        for d in C.doubts:
+            print(f"  the elevation model seems wrong at {d.at[0]:.5f}, {d.at[1]:.5f}: {d.words()}")
         if a.out:
             print(f"wrote {C.write(a.out, overwrite=a.overwrite)}")
+        if a.fix:
+            from .carry import carry
+            try:
+                r = carry(mesh, dems, C, limit=a.limit, flow=a.flow, deepest=a.deepest, add=not a.depths_only, step=a.step, **how)
+            except ValueError as e:
+                print(f"not matched: {e}", file=sys.stderr)
+                return 1
+            print(r.info["message"])
+            for q in r.info["left"][:20]:
+                print(f"  {q['change']:+4.0f}%  left at {q['at'][0]:.5f}, {q['at'][1]:.5f}: {q['why']}")
+            write_mesh(a.fix, r.mesh, overwrite=a.overwrite, constraints=True)
+            print(f"wrote {a.fix}")
         return 0
     if a.cmd == "timestep":
         from .timestep import steps

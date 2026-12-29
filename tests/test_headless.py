@@ -52,6 +52,25 @@ def test_builds_with_depths_and_boundaries(project, tmp_path):
     assert np.array_equal(m.xy, m2.xy) and np.array_equal(m.tri, m2.tri) and not m2.boundaries and not m2.depth.any()
 
 
+def test_channels_are_matched_as_kept_in_the_project(project, tmp_path):
+    from oceanmeshstudio import carry as CA
+    from oceanmeshstudio import conveyance as CV
+    from oceanmeshstudio import load_layer
+    dem = load_layer(next((project.parent / "data").glob("*elevation*.tif")))
+    r, _ = quiet(project, tmp_path / "a.14")
+    C = CV.check(r["mesh"], [dem])
+    n = len(CA.flagged(C))
+    assert n > 1
+    doc = json.loads(project.read_text())
+    q = CA.regions(C, [dem])[0]
+    one = {"outline": q.outline.tolist(), "axis": q.axis.tolist(), "width": q.width, "flow": 0.7, "deepest": 1.25, "add": True, "keep_step": False, "limit": 20.0, "level": 0.0, "pins": []}
+    p = project.with_name("matched.om2c")
+    for kept, again in (([one], None), ([], {"limit": 20, "keep_step": False})):
+        p.write_text(json.dumps({**doc, "channels": {"cuts": [], "right": [], "kept": kept, "again": again}}))
+        s, said = quiet(p, tmp_path / "b.14", overwrite=True)
+        assert "channels: " in said and "after" in said and len(CA.flagged(CV.check(s["mesh"], [dem]))) < n and not np.array_equal(s["mesh"].depth[:r["nodes"]], r["mesh"].depth)
+
+
 def test_settings_and_scale(project, tmp_path):
     e, said = quiet(project, estimate=True)
     fine, _ = quiet(project, settings={"harbor.h0": 50}, estimate=True)

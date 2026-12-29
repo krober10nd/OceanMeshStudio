@@ -127,6 +127,7 @@ from .batch import Batch
 from . import files as FILES
 from .files import Files
 from .surveyed import Heights
+from .carrying import Carrying
 from .trust import Trust
 from .localedit import LocalEdits
 
@@ -146,7 +147,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/channels/check", "/api/timestep", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/channels/check", "/api/channels/fit", "/api/timestep", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -193,7 +194,7 @@ def _whole_box(bbox):
     return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
 
 
-class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
+class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Heights):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -269,6 +270,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
                 self.build = {"domain": None, "efx": None, "invert": False}
                 self.project_path = None
                 self.heights_kept = ()
+                self.flow_forget()
             self.version += 1
             msg = ("Started over: no mesh, no layers" if everything
                    else (f"Cleared the mesh ({n_nodes:,} nodes); the data layers, nests and size function stay" if had else "There was no mesh to clear"))
@@ -371,7 +373,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
     HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/walk/batch": "improved", "/api/meshop": "mesh operation", "/api/heights": "heights",
                "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit", "/api/node_insert": "edit",
                "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
-               "/api/mesh/title": "renamed", "/api/patch": "patch", "/api/channels": "channels"}
+               "/api/mesh/title": "renamed", "/api/patch": "patch", "/api/channels": "channels", "/api/channels/carry": "channels", "/api/channels/apply": "channels"}
 
     def note_history(self, path, req, res):
         """Add a step to the mesh's history after an action that changed it (hand edits are counted together)."""
@@ -454,9 +456,14 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
             code[hit] = ISSUE_ORDER.index(k) + 1
         return code
 
-    def _dem_stack(self, ids=None):
+    def _dem_stack(self, ids=None, cuts=True):
         """The elevation models of the stack in order (coarsest first by default; later ones take precedence):
-        the given layer ids, else the stack as last set by the viewer, else every elevation model coarsest first."""
+        the given layer ids, else the stack as last set by the viewer, else every elevation model coarsest first.
+        cuts: with the channel corrections (trust.py) laid over them."""
+        Ls = self._dem_layers(ids)
+        return self._with_cuts(Ls) if cuts else Ls
+
+    def _dem_layers(self, ids):
         R = {i: L for i, L in self.layers.items() if L.kind == "raster" and not getattr(L, "generated", None)}
         if ids is not None:
             return [R[int(i)] for i in ids if int(i) in R]
@@ -579,7 +586,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
             "map_key": f"mesh:{self.view.utm}" if plane else None, "map_label": crs.label if plane else None,
             "whole_globe": bool(m.geographic and m.crosses and hi[0] - lo[0] > 0.95),
             "title": m.title, "path": str(self.path), "nodes": m.n_nodes, "elements": m.n_elems, "version": self.version,
-            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries), "heights_kept": self.heights_info(), "edge_marked": any(b.back is None and b.kind != "nodestring" for b in m.boundaries),
+            "planar_span": None if self.view.georef else float(self.view.span), "has_boundaries": bool(m.boundaries), "heights_kept": self.heights_info(), "flow": self.flow_info(), "edge_marked": any(b.back is None and b.kind != "nodestring" for b in m.boundaries),
             "geographic": bool(m.geographic), "georeferenced": bool(self.view.georef), "utm": self.view.utm,
             "crs_label": ("geographic longitude/latitude" if m.geographic else (self.view.crs.label if self.view.crs else None)),
             "has_depth": m.depth is not None, "real_depth": self._real_depth(m) is not None, "bbox": [float(lo[0]), float(lo[1]), float(hi[0]), float(hi[1])],
@@ -1490,7 +1497,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
         """Whether the mesh is much coarser than the elevation model chosen: bilinear then skips what lies between nodes."""
         with self.lock:
             try:
-                Ls = self._dem_stack(req.get("layers")) if req.get("layers") is not None or req.get("layer") in ("stack", None, "") \
+                Ls = self._dem_stack(req.get("layers"), cuts=False) if req.get("layers") is not None or req.get("layer") in ("stack", None, "") \
                     else [self.layers[int(req["layer"])]]
             except (KeyError, ValueError):
                 Ls = []
@@ -1544,7 +1551,8 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
             self.report.issues.update(find_issues(new, th).issues)
             self.version += 1
             after = self.report.counts()
-            src = layer.name if layer.kind != "stack" else "the stack (" + ", then ".join(L.name for L in layer.members) + ", later ones taking precedence)"
+            src = layer.name if layer.kind != "stack" else "the stack (" + ", then ".join(L.name for L in layer.members if not getattr(L, "correction", False)) + ", later ones taking precedence)" + \
+                (f" with {len(self.flow_cuts)} channel correction{'s' if len(self.flow_cuts) != 1 else ''}" if any(getattr(L, "correction", False) for L in layer.members) else "")
             msg = (f"depth from {src} by {info['method']} at {info['set']:,} of {info['nodes']:,} nodes"
                    f" ({info['outside_or_missing']:,} outside the model or without data"
                    + (f", {info['filled']:,} filled from the nearest node" if info["filled"] else "")
@@ -1778,7 +1786,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
                   "edited": int(r.get("edited", 0))} for r in C.get("sets", [])]
         return {"format": self.PROJECT_FORMAT, "version": 1, "software": f"OceanMeshStudio {__version__}",
                 "commit": build_info()["commit"],
-                "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh, "heights": self.heights_doc(),
+                "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh, "heights": self.heights_doc(), "channels": self.flow_doc(),
                 "state": req.get("state") or {}, "constraint_sets": csets,
                 "mesh_history": self.mesh_history if self.mesh is not None else [], "earlier_meshes": self.earlier_meshes,
                 "constraint_settings": {k: C.get(k) for k in ("collar", "clean", "none")}}
@@ -1941,6 +1949,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
                             s[k] = out
                     if names:
                         s["names"] = newnames
+            self.flow_load(doc, idmap)
             remap(self.mesh_history)
             for e in self.earlier_meshes:
                 remap(e.get("history"))
@@ -5451,6 +5460,10 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Heights):
             src, dst = (self.undo, self.redo) if which == "undo" else (self.redo, self.undo)
             if not src:
                 return {"ok": False, "message": f"Nothing to {which}."}
+            return self._flow_back(src, dst, lambda: self._undo_redo(which, src, dst))
+
+    def _undo_redo(self, which, src, dst):
+        with self.lock:
             if isinstance(src[-1][0], A.Change):
                 return self._step(src, dst, which)
             self.mesh._f13_state = (dict(self.f13_meta), set(self.f13_default_set))
@@ -5631,7 +5644,7 @@ def list_dir(d, kind="data"):
             "drives": drives, "home": str(Path.home()), "sep": os.sep}
 
 
-MESH_PATHS = {"/api/channels", "/api/walk/batch", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
+MESH_PATHS = {"/api/channels", "/api/channels/carry", "/api/channels/fit", "/api/channels/apply", "/api/walk/batch", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/heights", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
               "/api/crs_info", "/api/mesh/title", "/api/inspect", "/api/node_plan", "/api/node_insert"}
@@ -5872,6 +5885,14 @@ def make_handler(state: State):
                     return self._json(state.layer_from_polygon(req))
                 if path == "/api/channels/check":
                     return self._json(state.check_channels(req))
+                if path == "/api/channels/carry":
+                    return self._json(state.carry_channels(req))
+                if path == "/api/channels/fit":
+                    return self._json(state.channel_fit(req))
+                if path == "/api/channels/apply":
+                    return self._json(state.channel_apply(req))
+                if path == "/api/channels/doubt":
+                    return self._json(state.flow_doubt(req))
                 if path == "/api/timestep":
                     return self._json(state.time_steps(req))
                 if path == "/api/report/file":

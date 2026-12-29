@@ -171,7 +171,7 @@ def panel(land, dem):
 
 
 def sample():
-    """The sample harbor as its tour builds it: the floodplain by elevation, and what its channels carry."""
+    """The sample harbor as its tour builds it: the floodplain by elevation, and what its channels carry, and one of them opened."""
     s, size, sharp = State(None, None), [1500, 900], 1.6
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(s))
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
@@ -185,6 +185,8 @@ def sample():
         Image.open(Path(tmp) / "0.png").convert("RGB").resize((2250, 1350), Image.LANCZOS).save(DOCS / "floodplain.png")
         w = Image.open(Path(tmp) / "viewer.png").convert("RGB")
         w.crop([round(facts["map"]["left"] * sharp), round(facts["map"]["top"] * sharp), w.width, round(facts["map"]["bottom"] * sharp)]).save(DOCS / "channels_checked.png")
+        w = Image.open(Path(tmp) / "channel.png").convert("RGB")
+        w.crop([round(facts["map"][k] * sharp) for k in ("left", "top", "right", "bottom")]).save(DOCS / "channel_view.png")
     httpd.shutdown()
 
 
