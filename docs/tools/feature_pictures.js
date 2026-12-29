@@ -17,6 +17,17 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
     await page.screenshot({ path: `${dir}/panel.png` }); await page.locator('#bestinfo').screenshot({ path: `${dir}/estimate.png` });
     await browser.close(); return;
   }
+  if (JSON.parse(spec).shoreline) {                  // a shoreline checked for meshing: its panel, and the problems on the map
+    await page.evaluate(() => { $("basemap").value = "none"; $("basemap").onchange(); });
+    const id = await page.evaluate(async (p) => (await addLayerPath(p, null, "shoreline")).id, JSON.parse(spec).shoreline); await page.waitForTimeout(1500);
+    await page.evaluate((id) => { const L = S.layerGL.get(id); L.open = true; L.vh0 = 35; L.vwhere = "all"; L.colour = "#1f5c8b"; L.width = 1.5; renderLayerList();
+      fitTo([...llToMerc(-74.10, 40.885), ...llToMerc(-73.72, 40.570)]); }, id);
+    await page.click(".vchk"); await page.waitForFunction(() => S.vmarks, null, { timeout: 60000 }); await page.waitForTimeout(1500);
+    await page.evaluate(() => { document.activeElement.blur(); for (const i of ["tip", "toast", "island", "marklegend", "attrib"]) if ($(i)) $(i).style.display = "none";
+      const row = document.querySelector(".vchk").closest(".lyr"); row.querySelector(".notes").style.display = "none"; row.scrollIntoView({ block: "start" }); redraw(); });
+    await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(2500); await page.screenshot({ path: `${dir}/shoreline.png` });
+    console.log(await page.evaluate((id) => JSON.stringify({ map: $("map").getBoundingClientRect(), found: S.layerGL.get(id).vres.replace(/<div.*/, "").replace(/<[^>]*>/g, "|") }), id)); await browser.close(); return;
+  }
   if (JSON.parse(spec).sample) {                     // the sample harbor, built by its own tour, with the obvious ones fixed
     const until = (f, a) => page.waitForFunction(f, a, { timeout: 180000 });
     await page.evaluate(() => { $("basemap").value = "none"; $("basemap").onchange(); }); await page.click('#startsample'); await until(() => S.tour);

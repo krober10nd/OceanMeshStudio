@@ -1,13 +1,51 @@
 ![OceanMeshStudio](docs/logo/oceanmeshstudio_logo_universal.png)
 
-**Build, check and fix coastal ocean meshes in your web browser.** OceanMeshStudio makes multiscale
-triangular meshes with the OceanMesh2D sizing functions, then walks you through every problem area and
-fixes the obvious ones for you. It runs on your own computer and needs only Python, numpy and scipy.
+**Build, check and fix coastal ocean meshes in your web browser.** OceanMeshStudio repairs your shorelines, makes multiscale
+triangular meshes from them with the OceanMesh2D sizing functions on all your processor cores, then walks you through every
+problem area and fixes the obvious ones for you. It runs on your own computer and needs only Python, numpy and scipy.
 
 ![A finished mesh in the viewer: the US East Coast and Gulf of Mexico, 1 km to 50 km, with New York at 30 m](docs/hero.png)
 
 *The US East Coast and Gulf of Mexico, from 50 km offshore to 30 m in New York: 111,000 nodes, generated and cleaned by the
 software's automatic steps, in just over a minute on 2 processor cores.*
+
+## Start with a shoreline you can mesh
+
+A mesh is only as good as its shoreline. Give the smallest element size you want, and every shoreline, outline or line is
+checked for it: lines that cross themselves or each other, gaps, spikes, rings left open, repeated parts, and islands too small or
+too narrow to mesh. Each problem is marked on the map.
+
+- **Fixed copy** repairs them in one press and keeps your original. Crossings between two lines, and islands too narrow, are left for you to decide.
+- **Edit by hand**: move points one by one or as a group, add them, or cut out a section or an area.
+- **Save** as a shapefile or GeoJSON, in the file's own coordinate system and with its attributes.
+
+![New York's shoreline checked for 35 m elements: the list of problems on the left, and each one marked on the map](docs/shoreline_checked.png)
+
+*New York's shoreline, 43,820 points, checked for 35 m elements: 6 places where a line crosses itself (red), 15 spikes (orange) and
+79 islands too small to mesh (grey). The fixed copy has none of them.* ([How it works](docs/GUIDE.md#checking-vector-data))
+
+## Build the mesh, on all your processor cores
+
+Building goes step by step, and each step shows whether it is up to date:
+
+1. **Domain**: draw it or read it from a file, with finer nests inside it, each with its own shoreline and elevation models.
+2. **Element sizes**: from distance to shore, feature size, wavelength, slope and channels, with limits on growth and on the time step.
+3. **Lines to keep**: shorelines, channels or any other line that must stay as element edges.
+4. **Mesh**: generated, evened out and cleaned, ready for its depths and boundaries.
+
+**Large meshes are made in tiles, several at a time.** The mesh is split into tiles with about the same number of nodes. Every
+processor core works on a tile of its own, and the tiles are cut elsewhere every ten iterations, so that no seam is left. A mesh of 507,000 nodes
+takes about 2 minutes on 4 cores, and it is the same mesh whatever the number of cores.
+
+![New York Harbor and its rivers in a mesh of the US East Coast and Gulf of Mexico, one colour for each tile, with a close-up of the boundary between two tiles in the East River](docs/parallel_hero.png)
+
+*Part of a mesh of 194,000 nodes, from 35 m in New York Harbor to 60 km in the open Atlantic. Each colour is one tile.*
+
+**Built on SeismicMesh.** The tiles descend from [SeismicMesh](https://github.com/krober10nd/SeismicMesh), the parallel mesh generator for
+seismology by Keith Roberts, Rafael dos Santos Gioria and William Pringle
+([Journal of Open Source Software, 2021](https://doi.org/10.21105/joss.02687)). It splits the domain into strips that exchange points after every
+iteration. OceanMeshStudio takes that idea to coastal meshes, where most of the nodes crowd into a few harbors: it cuts in both
+directions, by number of nodes, and exchanges points every ten iterations. ([How the cores are used](docs/PARALLEL.md))
 
 ## What's new
 
@@ -55,14 +93,16 @@ nothing edited by hand.*
 
 ## What it does
 
+- **Check your data**: shorelines and outlines checked for meshing (crossings, gaps, spikes, specks), fixed
+  copies, editing points one by one or as a group, and saving as shapefile or GeoJSON.
+- **Build a mesh**: shorelines, a domain you draw (boxes you can rotate, edges you can bow into arcs) and
+  nested finer regions; distance, feature size, wavelength, slope and channel sizing; gradation and a
+  Courant number limit; lines kept as mesh edges; boundary conditions made for you.
 - **Try it in a minute**: a small made-up harbor comes with it, with a tour from the data to a mesh that runs over the land to
   5 m wherever water can reach, keeps the shoreline as element edges and has a hurricane levee as a weir. Nothing to download.
 - **Lose little to a crash**: unsaved work is copied every few minutes and offered again at the next start.
 - **Mesh the whole globe**: one mesh joined across 180&deg; and the North Pole, 4 km and up as usual, with finer nests on top.
 - **See it on a sphere**, or on a map laid out in the mesh's own coordinate system.
-- **Build a mesh**: shorelines, a domain you draw (boxes you can rotate, edges you can bow into arcs) and
-  nested finer regions; distance, feature size, wavelength, slope and channel sizing; gradation and a
-  Courant number limit; lines kept as mesh edges; boundary conditions made for you.
 - **Mesh the floodplain**: up to an elevation, only where water can reach (a bathtub fill from the open water and seeds you add), or inside a boundary
   you have drawn; sizes grow from the shoreline, with their own largest size over land.
 - **Put in weirs**: two faces of paired nodes with no element between them, however narrow the weir; crossings and sharp
@@ -96,8 +136,6 @@ nothing edited by hand.*
 - **Hand it over with a report**: one page with the numbers, pictures, checks, settings and data sources.
 - **Make pictures for a report**: the map at up to four times the size of the screen, with title, colour bar and scale bar.
 - **Get in and out quickly**: drop files onto the map, reopen recent projects, and save views to return to.
-- **Check your data**: shorelines and outlines checked for meshing (crossings, gaps, spikes, specks), fixed
-  copies, editing points one by one or as a group, and saving as shapefile or GeoJSON.
 - **Finish it**: interpolate topography and bathymetry from a stack of elevation models (coarsest to
   finest, the finest winning, nothing mosaicked), set or delete boundaries by clicking, remesh or extract regions,
   nest finished meshes into a parent with blend zones you see and drag on the map, project to any
@@ -158,9 +196,12 @@ leave it, with evening out and cleaning turned off, so that there is something t
 111,000 nodes. On a 2-core machine the data and the domain take about 20 s, the size function about 15 s and the mesh about 35 s. The
 pictures of the floodplain and the channels show the sample harbor, a made-up place.
 
+The shoreline picture and the one of the tiles show New York from the shorelines of New York City, New York State and NOAA (National Oceanic and
+Atmospheric Administration), as they come with the [scaling test](docs/PARALLEL.md#scaling-test).
+
 Shorelines: GSHHS (Global Self-consistent, Hierarchical, High-resolution Geography; Wessel and Smith 1996), full resolution.
 Depths: ETOPO2 (2-minute global relief, NOAA National Centers for Environmental Information). The scripts that make the pictures are
-in `docs/tools/` (`feature_pictures.py` and `front_page.js`).
+in `docs/tools/` (`feature_pictures.py`, `front_page.js` and `parallel_pictures.py`).
 
 ## Coming next
 

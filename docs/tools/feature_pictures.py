@@ -3,6 +3,7 @@
     python docs/tools/feature_pictures.py GSHHS_f_L1.shp etopo2.tif [ocean] [nests] [panel] [--also GSHHS_f_L6.shp]
 
     python docs/tools/feature_pictures.py sample                 (the floodplain and the channels of the sample harbor: no data needed)
+    python docs/tools/feature_pictures.py shoreline              (New York's shoreline checked for meshing: no data needed)
 
 The shoreline is GSHHS at full resolution (Wessel and Smith; levels 1 and 5 or 6, so that Antarctica is there), the depths are ETOPO2 (NOAA,
 public domain) or any elevation model of the whole globe.  Needs Pillow, node, Playwright and Chrome (PLAYWRIGHT and CHROME name
@@ -193,6 +194,24 @@ def sample():
         done(s, tmp, size, sharp)
 
 
+def shoreline():
+    """New York's shoreline, as it comes with the scaling test, checked for elements of 35 m: the layer's panel, and the problems on the map."""
+    from parallel_scaling import shorelines
+    s, size, sharp, L = State(None, None), [1500, 760], 1.6, shorelines()["new_york"]
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(s))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory() as tmp:
+        f = Path(tmp) / "new_york.shp"
+        G.write_features(f, [([p], {}) for p in L.parts])
+        r = subprocess.run([os.environ.get("NODE", "node"), str(HERE / "feature_pictures.js"), f"http://127.0.0.1:{httpd.server_address[1]}/", tmp,
+                            json.dumps({"shoreline": str(f), "size": size, "density": sharp})], check=True, capture_output=True, text=True).stdout
+        facts = json.loads(r.strip().splitlines()[-1])
+        print(facts)
+        w = Image.open(Path(tmp) / "shoreline.png").convert("RGB")
+        w.crop([0, round(facts["map"]["top"] * sharp), round(facts["map"]["right"] * sharp), round(facts["map"]["bottom"] * sharp)]).save(DOCS / "shoreline_checked.png")
+    httpd.shutdown()
+
+
 def done(s, tmp, size, sharp):
     """The harbor's mesh after `oceanmeshstudio fix`, opened."""
     from oceanmeshstudio import read_mesh, timestep, write_mesh
@@ -215,6 +234,9 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args == ["sample"]:
         sample()
+        raise SystemExit
+    if args == ["shoreline"]:
+        shoreline()
         raise SystemExit
     more = args[args.index("--also") + 1:] if "--also" in args else []
     args = args[:args.index("--also")] if more else args
