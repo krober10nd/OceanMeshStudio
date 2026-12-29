@@ -651,7 +651,7 @@ window cut around the region and saved as a GeoTIFF; the whole global file gives
 | Edit by hand: Add node | Point at the mesh to see the elements a new node would make, coloured by quality; click to add it. Inside an element it makes three of it; close to an edge it goes on the edge, which makes four of two; on the mesh's edge it makes two of one, and a labelled boundary or constraint line along that edge gains the node in order. *Flip edges nearby* (on) improves the elements around without moving any node. Depths and nodal attributes are interpolated. A node on a weir's face is refused, because its nodes are in pairs. One node is one undo step. In Python: `operators.insert_node(mesh, xy)`. |
 | Bathymetry | Interpolate from an elevation model, bilinearly (the default) or by OceanMesh2D's GridData cell averaging. Bilinear reads the model at each node only: when the elements are more than four cells wide the panel says that what lies between nodes is skipped, and offers cell averaging. The mesh's history records the method, a project keeps it, and nodes added by Patch use it too. |
 | Boundaries | OceanMesh2D make_bc: ocean where deeper than a depth, or on a nest outline for meshes built here; open boundaries (type 0), mainland (20), islands (21) and weir pairs (24). Mark a drawn area ocean or land to override. Or **set them by clicking**: pick a type (ocean, mainland, island, river inflow with type 22, or none), click a boundary node and then another; the boundary between them, the shorter way round, takes the type (Shift for the other way, the same node twice for a whole loop such as an island), with the path and its length shown as you move. The rest keeps its types; **Make the rest land** gives any edge still without a type mainland or island. Boundaries are shown as layers, rivers in blue. **Labelled boundaries** lists them by type with their nodes and length: click a row to see it on the map, press its cross to delete it, or delete a whole type or all of them (weir pairs are kept unless *weirs too* is ticked). **Delete a boundary** does it by clicking on the map. Deleting removes the label, never nodes or elements, and Ctrl+Z brings it back. Command line: `oceanmeshstudio bc-delete mesh.14 out.14 --type island`; with no option it lists them. |
-| Mesh operations | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge; the same code as the Patch tool's *remesh*), **extract** (keep or remove the drawn area; a cut through water becomes open boundary), **merge** other meshes (see *Nest meshes* below), **Courant number limit** (remove nodes on edges that are too short for the time step, as CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
+| Mesh operations | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge; the same code as the Patch tool's *remesh*), **extract** (keep or remove the drawn area; a cut through water becomes open boundary), **merge** other meshes (see *Nest meshes* below), **Courant number limit** (see also *Time step*, which changes less; this removes nodes on edges that are too short for the time step, as CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
 | Can the mesh be relied on? | [What the channels carry](#can-the-mesh-be-relied-on), with [matching the mesh to a channel](#matching-the-mesh-to-its-channels); the time step and what holds it down; a quality report. |
 | Checks and thresholds, Detailed statistics | Courant check for a time step, issue thresholds, the OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
 
@@ -678,6 +678,7 @@ oceanmeshstudio apply    fort.14 out.14 direct_smooth --issues --rings 2
 oceanmeshstudio interp   fort.14 dem.tif out.14 --method ca --N 1
 oceanmeshstudio bc       fort.14 out.14 --depth 10
 oceanmeshstudio merge    parent.14 nest1.14 [nest2.14 ...] out.14 --zone 3 [--zone-m 2000] [--lock 2 | --lock-m 5000] --grade 0.15 --smooth 6
+oceanmeshstudio timestep fort.14 --target 2 --fix better.14          # see "Making the mesh allow a time step" below
 oceanmeshstudio courant  fort.14 out.14 --dt 2 --cr 0.5
 oceanmeshstudio patch    fort.14 out.14 --polygon area.csv --mode fill|remesh|both [--size 200] [--allow-large]   # sizes: --size or the neighbours
 oceanmeshstudio renumber fort.14 out.14
@@ -734,9 +735,11 @@ Three things under the heading of that name in *Improve mesh* answer that. All t
 **Time step** (under *Improve mesh*) shows the largest time step the mesh allows for a Courant number (0.5), and which places hold it down: a short edge in deep water, often only a handful of them.
 
 - **The curve** is the time step the mesh would allow without its tightest nodes: 1, 10, 100 and so on. Where it climbs steeply, a little work gains a lot.
-- **Aim for** a time step, and the list shows every place in its way, with the edge there and the length that would do. Rings mark them on the map; a click goes there.
+- **Aim for** a time step, and the list shows every place in its way, with the edge there and the length that would do. Rings mark them on the map.
+- **Look at the places**, or a click on one in the list, shows what would mend it: see [Making the mesh allow a time step](#making-the-mesh-allow-a-time-step). **Fix all of them** does it for the whole list.
 - **Colour the mesh by it** shows it everywhere: red is below what you aim for, yellow just that, green twice that.
-- **Remove nodes to reach it** takes nodes off the short edges, a few rounds of it, because the smoothing after one can shorten an edge again. Shorelines, weirs and other kept lines stay. It says what is left, and Ctrl+Z takes it back.
+- **Remove nodes to reach it** only takes nodes off the short edges, a few rounds of it, because the smoothing after one can shorten an edge again. The three rings of nodes round a removed one are smoothed, and nothing beyond them moves. Shorelines, weirs and other
+  kept lines stay. It is the quick way for a mesh that is too fine as a whole. It says what is left, and Ctrl+Z takes it back.
 - Depths under 1 m count as 1 m, as in the Courant check. What a model really allows depends on its scheme as well: treat the number as a guide.
 
 **Quality report** (there too, and under *File*) writes one page to keep with the mesh, or to send to someone who has to rely on it.
@@ -750,7 +753,7 @@ Three things under the heading of that name in *Improve mesh* answer that. All t
 
 ```
 oceanmeshstudio conveyance fort.14 channels.csv --dem dem.tif [--lines thalwegs.shp] [--box W S E N] [--level 0] [--widest 2000] [--limit 20]
-oceanmeshstudio timestep   fort.14 [--cr 0.5] [--target 2] [--mend better.14]
+oceanmeshstudio timestep   fort.14 [--cr 0.5] [--target 2] [--fix better.14 [--by move,flip,remove,bed] [--shallower 20] [--quality 0.3] [--keep-shoreline]] [--mend better.14]
 oceanmeshstudio quality    fort.14 report.html [--dem dem.tif] [--title "..."] [--by "..."] [--note "..."] [--draft] [--dt 2]
 ```
 
@@ -831,6 +834,54 @@ C = conveyance.check(m, dems)             # C.doubts: where the elevation model 
 r = carry(m, dems, C)                     # every flagged channel: r.mesh, r.info["message"], r.info["left"]
 F = fit(m, dems, regions(C, dems)[0])     # or one: F.before, F.after, and F.put(m) gives the mesh with it
 ```
+
+### Making the mesh allow a time step
+
+A short edge in deep water holds the time step of the whole run down. It often takes only a few nodes moved a little to mend it. That is done here for one place at a time, with its surroundings in view, or for all of them.
+
+1. Interpolate the depths, open **Time step** (*Improve mesh*) and say what you **aim for**.
+2. Press **Look at the places**, or click one in the list. The map goes to it and shows what would change. Nothing in the mesh has changed yet.
+3. Adjust what you like: the outline, the reach, what may be done, or the limits.
+4. **Apply** puts it into the mesh and goes on to the next place, **Skip** leaves this one as it is. **Fix all of them** does every place with the settings you see there.
+
+![A place in the sample harbor that holds the time step down: the nodes that would move, the time step each element would allow, and the bed before and after](step_view.png)
+
+From the walkthrough of the issues, **Fix the time step here** opens the same view at a place that is over the limit of the Courant check, with the time step and the limit of that check.
+
+#### What may be done, in this order
+
+- **Move nodes** apart, no farther than it takes, and not more than half an edge from where they were unless nothing else helps. Shorelines, weirs, kept lines and fixed nodes stay.
+- **Flip edges**: a short edge between two elements gives way to the other diagonal.
+- **Remove nodes**: a short edge closes up. On a shoreline only where it turns less than 25 degrees, and not at all without *on the shoreline too*.
+- **Make the bed shallower**, off until you tick it, and only for what the others leave: the time step a place allows grows as the water gets shallower. To change the bed alone, untick the other three.
+
+Each is tried only where the ones before it are not enough. *Quality at least* (0.3) is the worst that an element may become; where one was worse to begin with, it gets no worse than that.
+
+#### What the bed gets
+
+- A node over a short edge comes up just as far as the time step needs, but no more than the limit (20% of its depth). The change fades out over a distance you can set, twice the usual edge there to begin with.
+- Under 1 m of water nothing is gained: the check counts less as 1 m.
+- If the limit keeps one node from reaching the time step, the others come up only as far as helps with that one. Where that gains less than 0.5%, the bed is left alone.
+- **Interpolating the depths again takes the change away**: do this last, or once more afterwards. Moved and removed nodes stay as they are.
+
+#### What to look at before applying
+
+- **The colours**: red elements are still below the time step, yellow ones just reach it, green ones have room to spare. Hold the button *as it is*, or V, to see the mesh now.
+- **What the channel carries**: its cross-sections before and after, against the mesh as it is now. Fewer or shifted nodes can cost flow too, not only a shallower bed. After a change of the mesh, [match the channel again](#matching-the-mesh-to-its-channels): that keeps the time step.
+  After a change of the bed there is nothing to match, since the flow would need the depth that was taken away. The view also says when you had matched a channel there.
+- **Not reached** comes with the reason: both ends of the edge on the shoreline or on a kept line, elements that would get worse than allowed, the limit of the bed, or too many short edges for small changes. The last one wants larger elements: remesh the area,
+  or limit the time step when the mesh sizes are built.
+
+#### What stays as it was
+
+Nodes outside the outline keep their place, their depth and their elements. Nodes that moved take their depth, and the nodal attributes, from the mesh as it was and not from the elevation model, so depths matched to a channel go along. Each place is one step of Undo.
+
+```
+oceanmeshstudio timestep fort.14 --target 2 --fix better.14                          # moving, flipping, removing
+oceanmeshstudio timestep fort.14 --target 2 --fix better.14 --by move,flip,bed --shallower 15
+```
+
+In Python: `stepfix.fix_all(mesh, 2.0)`, or one place at a time with `stepfix.fit(mesh, stepfix.outline_of(mesh, nodes), 2.0)`; see `stepfix.py`.
 
 ### Building a project without the viewer
 
@@ -1313,7 +1364,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             meshgen.py (generation)  delaunay.py (kept triangulation, edge flips, merges and splits)
             globe.py (whole-globe domain and sizes)  constraints.py (high-fidelity constraints, edge recovery)  grid.py (grids, gradation, filters)  contour.py (elevation contours)
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
-            conveyance.py (what the channels carry)  carry.py (matching the mesh to them)  transect.py  timestep.py  quality_report.py
+            conveyance.py (what the channels carry)  carry.py (matching the mesh to them)  transect.py  timestep.py  stepfix.py (making the mesh allow a time step)  quality_report.py
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/trust.py  gui/carrying.py (the channel view)  gui/index.html

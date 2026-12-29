@@ -22,7 +22,7 @@ from scipy.sparse import coo_matrix
 from scipy.sparse.csgraph import connected_components
 
 from .mesh import Mesh
-from .quality import courant_number, node_min_edge
+from .quality import GRAVITY, courant_number, node_min_edge
 
 LIMIT = 0.5                                          # largest Courant number, as OceanMesh2D
 
@@ -62,20 +62,34 @@ class Steps:
         p = 10.0 ** (np.floor(np.log10(t)) - 1)
         return float(max(round(np.floor(t / p * (1 + 1e-9)) * p, 10), self.now))
 
+    def _groups(self, dt):
+        """Groups of joined nodes that do not allow dt: (the nodes, the group of each, for every group the row of its tightest node: tightest group first)."""
+        bad = np.flatnonzero(self.node < dt * (1 - 1e-9))
+        if not len(bad):
+            return bad, np.zeros(0, int), np.zeros(0, int)
+        at = np.full(self.mesh.n_nodes, -1)
+        at[bad] = np.arange(len(bad))
+        e = at[self.mesh.edges]
+        e = e[(e >= 0).all(axis=1)]
+        lab = connected_components(coo_matrix((np.ones(len(e), np.int8), e.T), (len(bad),) * 2), directed=False)[1]
+        o = np.argsort(self.node[bad], kind="stable")
+        return bad, lab, o[np.sort(np.unique(lab[o], return_index=True)[1])]
+
+    def groups(self, dt):
+        """The nodes of every place in the way of dt, in the order of places()."""
+        bad, lab, first = self._groups(dt)
+        o = np.argsort(lab, kind="stable")
+        parts = np.split(bad[o], np.cumsum(np.bincount(lab))[:-1]) if len(bad) else []
+        return [parts[lab[i]] for i in first]
+
     def places(self, dt, most=200):
         """What stands in the way of a time step dt: groups of joined nodes that do not allow it, tightest first.  Each is a dictionary: node (its tightest one,
         from 0), xy, limit (seconds), edge (metres, the shortest there), needs (metres: how long that edge would have to be), depth, nodes (how many).
         Returns (the first `most`, how many there are, how many nodes)."""
-        bad = np.flatnonzero(self.node < dt * (1 - 1e-9))
+        bad, lab, first = self._groups(dt)
         if not len(bad):
             return [], 0, 0
-        m, at = self.mesh, np.full(self.mesh.n_nodes, -1)
-        at[bad] = np.arange(len(bad))
-        e = at[m.edges]
-        e = e[(e >= 0).all(axis=1)]
-        n, lab = connected_components(coo_matrix((np.ones(len(e), np.int8), e.T), (len(bad),) * 2), directed=False)
-        o = np.argsort(self.node[bad], kind="stable")
-        first = o[np.sort(np.unique(lab[o], return_index=True)[1])]
+        m, n = self.mesh, len(first)
         many = np.bincount(lab, minlength=n)
         out = []
         for i in first[:most]:
@@ -83,6 +97,21 @@ class Steps:
             out.append({"node": v, "xy": m.xy[v].tolist(), "limit": float(self.node[v]), "edge": float(self.edge[v]), "needs": float(self.edge[v] * dt / self.node[v]),
                         "depth": float(m.depth[v]) if m.depth is not None else 0.0, "nodes": int(many[lab[i]])})
         return out, int(n), int(len(bad))
+
+
+def side_for(depth, dt, cr=LIMIT, velocity="om2d"):
+    """Metres an edge must have to allow a time step in water of some depth (positive down; under 1 m counts as 1 m)."""
+    h = np.maximum(depth, 1.0)
+    return dt * (np.sqrt(GRAVITY * h) + (np.sqrt(GRAVITY / h) if velocity == "om2d" else float(velocity))) / cr
+
+
+def depth_for(side, dt, cr=LIMIT, velocity="om2d"):
+    """The other way round: the deepest water in which an edge allows a time step.  Less than 1 where it does not even in 1 m."""
+    u = np.asarray(side, float) * cr / dt
+    if velocity != "om2d":
+        return np.maximum(u - float(velocity), 0) ** 2 / GRAVITY
+    u = u / np.sqrt(GRAVITY)                          # sqrt(h) + 1 / sqrt(h), which is 2 at 1 m
+    return np.where(u >= 2, ((u + np.sqrt(np.maximum(u * u - 4, 0))) / 2) ** 2, (u / 2) ** 2)
 
 
 def steps(mesh: Mesh, cr=LIMIT, velocity="om2d"):

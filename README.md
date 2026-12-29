@@ -9,14 +9,19 @@ fixes the obvious ones for you. It runs on your own computer and needs only Pyth
 *The US East Coast and Gulf of Mexico, from 50 km offshore to 30 m in New York: 111,000 nodes, generated and cleaned by the
 software's automatic steps, in just over a minute on 2 processor cores.*
 
+## Coming in version 1.9
+
+- **Match the mesh to its channels**: a channel that carries too little gets its flow back by small changes of depth, seen and adjusted
+  on the map first; places where the elevation model itself closes a channel are marked
+- **Make a mesh allow a larger time step**: the few places that hold it down are mended one by one or all at once, by moving, flipping
+  or removing as little as it takes, or by a slightly shallower bed; seen and adjusted on the map first
+
 ## New in version 1.8
 
 - **The floodplain, meshed the way you would do it**: only ground that water can reach, sized by the shoreline and not by the
   floodplain's edge, with its own largest size over land
 - **Levee and weir crests from surveyed points** (.xyz), set again by themselves whenever the mesh is made anew
 - **Can the mesh be relied on?** What every channel carries, what holds the time step down, and a report to hand over with the mesh
-- **Match the mesh to its channels**: a channel that carries too little gets its flow back by small changes of depth, seen and adjusted
-  on the map first; places where the elevation model itself closes a channel are marked
 - **A transect tool**: the mesh against the elevation model along any line
 - **Try it in a minute**: a sample harbor with a short tour, nothing to download
 - **Little lost in a crash**: unsaved work is copied every few minutes and offered again at the next start
@@ -106,6 +111,8 @@ function never grows faster. See the result on the map before you build. Below, 
   flow are listed; and the few places that hold the time step down are shown, with what mending them gains.
 - **Give a channel its flow back**: the depths around a flagged channel are fitted to the elevation model and the flow, with a node added only where
   none lies in the channel. Adjust the region and the depths, apply or skip, one channel at a time or all at once. It is done again whenever the mesh takes its depths.
+- **Make a mesh allow a larger time step**: at each place that holds it down, nodes are moved apart no farther than it takes, then edges flipped,
+  then a node removed; or the bed made a little shallower, if you ask for it. See and adjust it on the map first, with what it costs the channel's flow, one place at a time or all at once.
 - **Find where the elevation model is wrong**: channels closed by a road, a bridge or a gap in the soundings are marked, and can be opened without
   changing the file.
 - **Hand it over with a report**: one page with the numbers, pictures, checks, settings and data sources.

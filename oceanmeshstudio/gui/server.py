@@ -128,6 +128,7 @@ from . import files as FILES
 from .files import Files
 from .surveyed import Heights
 from .carrying import Carrying
+from .stepping import Stepping
 from .trust import Trust
 from .localedit import LocalEdits
 
@@ -147,7 +148,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/channels/check", "/api/channels/fit", "/api/timestep", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/channels/check", "/api/channels/fit", "/api/timestep", "/api/timestep/fit", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -194,7 +195,7 @@ def _whole_box(bbox):
     return [d if v is None else v for v, d in zip(bbox, (-1e30, -1e30, 1e30, 1e30))]
 
 
-class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Heights):
+class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Heights):
     """The mesh being viewed, its issue report, and the derived data the page needs.  Node moves and patch
     edits update everything locally (issues, colour values, chunks); only loading and undo/redo redo the
     whole mesh."""
@@ -373,7 +374,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Heights):
     HISTORY = {"/api/interp": "bathymetry", "/api/bc": "boundaries", "/api/run": "improved", "/api/walk/batch": "improved", "/api/meshop": "mesh operation", "/api/heights": "heights",
                "/api/move": "edit", "/api/delete": "edit", "/api/flip": "edit", "/api/add_node": "edit", "/api/node_insert": "edit",
                "/api/add_element": "edit", "/api/renumber": "renumbered", "/api/reproject": "projected",
-               "/api/mesh/title": "renamed", "/api/patch": "patch", "/api/channels": "channels", "/api/channels/carry": "channels", "/api/channels/apply": "channels"}
+               "/api/mesh/title": "renamed", "/api/patch": "patch", "/api/channels": "channels", "/api/channels/carry": "channels", "/api/channels/apply": "channels", "/api/timestep/apply": "time step", "/api/timestep/all": "time step"}
 
     def note_history(self, path, req, res):
         """Add a step to the mesh's history after an action that changed it (hand edits are counted together)."""
@@ -5644,7 +5645,7 @@ def list_dir(d, kind="data"):
             "drives": drives, "home": str(Path.home()), "sep": os.sep}
 
 
-MESH_PATHS = {"/api/channels", "/api/channels/carry", "/api/channels/fit", "/api/channels/apply", "/api/walk/batch", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
+MESH_PATHS = {"/api/timestep/fit", "/api/timestep/apply", "/api/timestep/all", "/api/channels", "/api/channels/carry", "/api/channels/fit", "/api/channels/apply", "/api/walk/batch", "/api/bc", "/api/bc/snap", "/api/bc/path", "/api/bc/assign", "/api/bc/list", "/api/bc/at", "/api/bc/delete", "/api/rivers", "/api/rivers/set", "/api/rivers/assign", "/api/edge_labels", "/api/meshop", "/api/pick", "/api/run", "/api/undo", "/api/redo", "/api/save", "/api/move", "/api/node_at", "/api/hover",
               "/api/stats", "/api/labels", "/api/edge_at", "/api/flip", "/api/select", "/api/interp", "/api/heights", "/api/delete",
               "/api/renumber", "/api/add_node", "/api/add_element", "/api/thresholds", "/api/crs", "/api/reproject",
               "/api/crs_info", "/api/mesh/title", "/api/inspect", "/api/node_plan", "/api/node_insert"}
@@ -5895,6 +5896,12 @@ def make_handler(state: State):
                     return self._json(state.flow_doubt(req))
                 if path == "/api/timestep":
                     return self._json(state.time_steps(req))
+                if path == "/api/timestep/fit":
+                    return self._json(state.step_fit(req))
+                if path == "/api/timestep/apply":
+                    return self._json(state.step_apply(req))
+                if path == "/api/timestep/all":
+                    return self._json(state.step_all(req))
                 if path == "/api/report/file":
                     return self._json(state.report_file(req))
                 if path == "/api/transect":
