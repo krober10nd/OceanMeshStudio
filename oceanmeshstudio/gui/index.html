@@ -124,6 +124,7 @@ const LOOK = (() => {
   .tlist { max-height:236px; overflow:auto; border:1px solid var(--line); border-radius:var(--r1); margin:4px 0 6px; }
   .trow { display:grid; grid-template-columns:9px 52px 1fr; gap:7px; align-items:baseline; padding:4px 7px; cursor:pointer; font-size:12px; } .trow + .trow { border-top:1px solid var(--line); } .trow:hover, .trow:focus-visible { background:rgba(31,95,139,.09); }
   .drow { padding:5px 7px; font-size:12px; } .drow + .drow { border-top:1px solid var(--line); } .drow .row { margin:3px 0 0; }
+  .trow:has(.fineone) { grid-template-columns:9px 34px 1fr auto; } .trow .fineone { padding:1px 7px; font-size:11px; align-self:center; }
   .trow i { width:9px; height:9px; border-radius:2px; align-self:center; } .trow span { color:var(--muted); }
   /* the transect: plot along the bottom of the map */
   #secpan { position:absolute; left:12px; right:12px; bottom:10px; height:min(300px, 46%); display:none; z-index:6; padding:6px 10px 8px; }
@@ -825,8 +826,9 @@ const LOOK = (() => {
       <div id="flowkept" class="small"></div>
     </div></details>
     <details class="acc" id="i-step"><summary>Time step<span class="state" id="stepstate"></span></summary><div class="body">
-      <div class="hint">The largest time step a mesh allows is set by its tightest place: a short edge in deep water. Often a handful of them hold the whole run back.</div>
-      <div class="row">Largest Courant number <input type="number" id="stepcr" value="0.5" min="0.01" step="0.05" style="width:56px"></div>
+      <div class="row"><label for="stepmodel">The mesh is for</label> <select id="stepmodel" title="An explicit model, such as ADCIRC (Advanced Circulation model), needs a Courant number below a limit: elements may not be too small. SCHISM (Semi-implicit Cross-scale Hydroscience Integrated System Model) follows the water back along its path, and needs one above a limit: elements may not be too large"><option value="adcirc">ADCIRC, or another explicit model</option><option value="schism">SCHISM, or another Eulerian-Lagrangian model</option></select></div>
+      <div class="hint" id="stephint">The largest time step a mesh allows is set by its tightest place: a short edge in deep water. Often a handful of them hold the whole run back.</div>
+      <div class="row"><span id="stepcrsay">Largest Courant number</span> <input type="number" id="stepcr" value="0.5" min="0.01" step="0.05" style="width:56px" aria-labelledby="stepcrsay"></div>
       <div id="stepout"></div>
     </div></details>
     <details class="acc" id="i-report"><summary>Quality report</summary><div class="body">
@@ -940,7 +942,8 @@ const LOOK = (() => {
       <div id="npreport" class="small"></div>
     </div></details>
     <details class="acc" id="i-checks"><summary>Checks and thresholds</summary><div class="body">
-      <div class="row">Courant: time step <input type="number" id="dt" min="0" step="any" style="width:60px"> s, limit <input type="number" id="cfl" min="0" step="0.05" style="width:50px"> <button id="applydt">Apply</button></div>
+      <div class="row"><label for="ckmodel">The mesh is for</label> <select id="ckmodel" title="What the Courant number is checked for. The same choice as under Time step"><option value="adcirc">ADCIRC, or another explicit model</option><option value="schism">SCHISM, or another Eulerian-Lagrangian model</option></select></div>
+      <div class="row">Courant: time step <input type="number" id="dt" min="0" step="any" style="width:60px"> s, <span id="cflsay">at most</span> <input type="number" id="cfl" min="0" step="0.05" style="width:50px"> <button id="applydt">Apply</button></div>
       <div class="grid2 params" id="thresholds" style="margin-top:6px"></div>
       <button id="applyth">Apply and recheck</button>
       <div class="opts sizeops" style="margin-top:6px"><b>Against the size function</b> <span class="small">(build it in stage 1)</span>
@@ -1052,7 +1055,7 @@ const CAT_STYLE = {   // colour, marker shape (0 circle 1 square 2 triangle 3 di
   inverted:[0.70,0.00,0.00,4], nonmanifold_edge:[0.55,0.00,0.35,4], pinched_boundary:[0.85,0.10,0.55,3], dangling:[0.90,0.20,0.10,2],
   one_element_hole:[0.95,0.45,0.00,1], duplicate_node:[0.45,0.10,0.10,4], duplicate_elem:[0.45,0.10,0.10,4], disconnected:[0.30,0.30,0.30,1],
   bridge:[0.60,0.35,0.85,2], tiny_island:[0.20,0.55,0.20,1], low_quality:[0.85,0.00,0.00,0], small_angle:[1.00,0.55,0.00,0],
-  large_angle:[0.80,0.45,0.10,3], high_valence:[0.10,0.35,0.85,2], low_valence:[0.30,0.70,0.95,2], courant:[0.95,0.10,0.75,1],
+  large_angle:[0.80,0.45,0.10,3], high_valence:[0.10,0.35,0.85,2], low_valence:[0.30,0.70,0.95,2], courant:[0.95,0.10,0.75,1], too_coarse:[0.95,0.10,0.75,3],
   area_change:[0.95,0.80,0.10,0], steep_slope:[0.45,0.30,0.15,3], unused_node:[0.5,0.5,0.5,4],
 };
 
@@ -1938,7 +1941,7 @@ async function refreshFields() {
   const m = await (await fetch("/api/meta")).json();
   S.meta.fields = m.fields; S.meta.topobathy = m.topobathy;
   const f = $("field"); f.innerHTML = "";
-  for (const [k, v] of Object.entries(m.fields)) { if (["depth", "slope", "courant", "timestep"].includes(k) && !m.has_depth) continue; f.add(new Option(v, k)); }
+  for (const [k, v] of Object.entries(m.fields)) { if (["depth", "slope", "courant", "timestep", "fine"].includes(k) && !m.has_depth) continue; f.add(new Option(v, k)); }
   if (![...f.options].some(o => o.value === S.field)) { S.field = "quality"; f.value = "quality"; await setRangeDefault(); await loadAllChunks(null, false); }
   else { f.value = S.field; if (S.field === "elevation") { await setRangeDefault(); await loadAllChunks(null, false); } }
   updateFillButtons(); legend(); redraw();
@@ -4351,7 +4354,7 @@ const ISLAND_ROWS = [   // label, key, digits, which way is better (+1 up, -1 do
   ["nodes", "nodes", 0, 0], ["elements", "elements", 0, 0],
   ["quality mean", "q_mean", 4, 1], ["mean \u2212 3 std. dev.", "q_m3s", 4, 1], ["minimum quality", "q_min", 4, 1],
   ["% elements under 0.3", "pct_below_03", 3, -1], ["smallest angle (\u00b0)", "min_angle", 2, 1], ["largest interior valence", "max_valence", 0, -1],
-  ["invalid (errors)", "errors", 0, -1], ["warnings", "warnings", 0, -1], ["Courant number max", "courant_max", 3, -1],
+  ["invalid (errors)", "errors", 0, -1], ["warnings", "warnings", 0, -1], ["Courant number max", "courant_max", 3, -1], ["Courant number min", "courant_min", 3, 1],
 ];
 // small charts for the quality panel: a histogram (with the starting mesh as a grey outline) above a
 // box-and-whisker plot (whiskers 5th to 95th percentile, box 25th to 75th, median line, mean diamond, min and max dots)
@@ -4458,7 +4461,7 @@ async function updateIsland() {
     `<span class="chip2${s.errors ? " err" : ""}" title="invalid elements and other errors">${s.errors ? "\u26a0 " + s.errors.toLocaleString() + " invalid" : "\u2713 no invalid elements"}</span>` +
     `<span class="chip2${s.warnings ? " warn" : ""}">${s.warnings.toLocaleString()} warnings</span>` +
     `<span class="chip2" title="share of elements with quality under 0.3">${s.pct_below_03.toFixed(2)}% under 0.3</span>` +
-    (s.courant_max !== undefined ? `<span class="chip2${s.courant_max > 1 ? " err" : ""}">Courant max ${s.courant_max.toFixed(2)}</span>` : "") + `</div>`;
+    (s.courant_max !== undefined ? `<span class="chip2${s.courant_max > 1 ? " err" : ""}">Courant max ${s.courant_max.toFixed(2)}</span>` : "") + (s.courant_min !== undefined ? `<span class="chip2${s.courant_min < S.meta.thresholds.min_courant ? " err" : ""}">Courant min ${s.courant_min.toFixed(2)}</span>` : "") + `</div>`;
   if (D.quality) h += `<div class="qv"><div class="qt"><b>Element quality</b><span class="qn">mean ${s.q_mean.toFixed(3)}${since("q_mean", 3, 1)} &middot; &mu;&minus;3&sigma; ${s.q_m3s.toFixed(3)} &middot; min ${s.q_min.toFixed(2)}</span></div><canvas id="qc-q"></canvas></div>`;
   if (D.min_angle) h += `<div class="qv"><div class="qt"><b>Smallest angle</b><span class="qn">median ${D.min_angle.box[3].toFixed(1)}&deg; &middot; min ${s.min_angle.toFixed(1)}&deg;${since("min_angle", 1, 1)}</span></div><canvas id="qc-a"></canvas></div>`;
   if (D.size) h += `<div class="qv"><div class="qt"><b>Element size</b><span class="qn">median ${fmtLen(D.size.box[3])} &middot; ${fmtLen(D.size.box[0])} to ${fmtLen(D.size.box[6])}</span></div><canvas id="qc-s"></canvas></div>`;
@@ -4642,7 +4645,7 @@ function drawDemFootprints() {
 function defaultSize(h0) {
   return { use_dis: true, dis: 0.15, use_fs: false, fs: 3, fs_auto: false, use_wl: false, wl: 30, period: 12.42, use_slp: false, slp: 15,
            fl: "none", flarg: "", use_ch: false, ch: 0.5, angle: 60, min_el_ch: 100, max_el: "", max_el_ns: "", max_el_land: "", land_from: "", g: 0.2, bounds: "",
-           dt: "", cr_max: 0.5, cr_min: "" };
+           dt: "", cr_max: 0.5, cr_min: "", model: "adcirc" };
 }
 function makeGlobe(n) {                       // the first nest covers the whole globe
   n.globe = true; n.outline = "extent"; if (!(+n.h0 >= 4000)) { n.h0 = 4000; n.size = { ...n.size, h0: "" }; }
@@ -5127,7 +5130,7 @@ const FIX_HINT = {
   disconnected: "delete the group", low_quality: "Improve here (smoothing and flips), or move nodes", small_angle: "Improve here, or flip the long edge",
   large_angle: "flip the edge opposite the large angle, or Improve here", area_change: "Improve here (smoothing evens sizes)",
   high_valence: "Improve here (valence reduction), or collapse an edge", low_valence: "Improve here, or merge nearby nodes",
-  courant: "Fix the time step here, or use a smaller one", steep_slope: "refine here (remesh) or smooth the depths",
+  courant: "Fix the time step here, or use a smaller one", too_coarse: "Refine here, or use a longer time step", steep_slope: "refine here (remesh) or smooth the depths",
   unused_node: "delete unused nodes (Improve here)", size_mismatch: "remesh the area (Mesh operations) so sizes follow the size function" };
 // One setting per issue category: ticked = its markers are drawn AND it is checked (the walkthrough, the
 // ready-to-simulate badge, Save); unticked = accepted as it is. The marker list and "Required before
@@ -5237,9 +5240,10 @@ function renderWalk() {
   const items = Object.entries(c.counts).sort((a, b) => b[1] - a[1]);
   card.innerHTML = `<div class="wc${c.errors ? "" : " warn"}"><b>${c.errors ? "Errors" : "Warnings"}</b> &middot; ${c.elements.toLocaleString()} element${c.elements === 1 ? "" : "s"}${c.worst_quality !== null ? ` &middot; worst quality ${c.worst_quality.toFixed(3)}` : ""}
     <ul class="wl">${items.map(([k, n]) => `<li>${markerSVG(k)} <b>${W.labels[k] || k}</b>: ${n.toLocaleString()} &mdash; <span class="small">${FIX_HINT[k] || ""}</span></li>`).join("")}</ul>
-    <div class="row"><button id="walkfix" class="primary" title="Hill climb on this area and two node rings around it (R)">Improve here</button>${c.counts.courant ? `<button id="walkstep" title="Opens this place in the Time step section, with the time step and the limit of the check: move, flip or remove, or a shallower bed">Fix the time step here</button>` : ""}${["inverted", "dangling", "bridge", "duplicate_elem", "disconnected", "nonmanifold_edge"].some(k => c.counts[k]) ? `<button id="walkdel" title="Delete the elements here whose deletion is the fix (inverted, dangling, bridge, duplicate, disconnected)">Delete flagged</button>` : ""}<button id="walkzoom" title="Zoom to it again">&#8982;</button></div>${c.counts.bridge ? `<div class="row" id="walkchan"><span class="small">Narrow channel: looking...</span></div>` : ""}</div>`;
+    <div class="row"><button id="walkfix" class="primary" title="Hill climb on this area and two node rings around it (R)">Improve here</button>${c.counts.courant ? `<button id="walkstep" title="Opens this place in the Time step section, with the time step and the limit of the check: move, flip or remove, or a shallower bed">Fix the time step here</button>` : ""}${c.counts.too_coarse ? `<button id="walkfine" title="Refines this place, round by round, until it is fine enough for the time step. Ctrl+Z takes it back">Refine here</button>` : ""}${["inverted", "dangling", "bridge", "duplicate_elem", "disconnected", "nonmanifold_edge"].some(k => c.counts[k]) ? `<button id="walkdel" title="Delete the elements here whose deletion is the fix (inverted, dangling, bridge, duplicate, disconnected)">Delete flagged</button>` : ""}<button id="walkzoom" title="Zoom to it again">&#8982;</button></div>${c.counts.bridge ? `<div class="row" id="walkchan"><span class="small">Narrow channel: looking...</span></div>` : ""}</div>`;
   if (c.counts.bridge) chanCard(c);
   if ($("walkstep")) $("walkstep").onclick = () => stepFixIn(c.box);
+  if ($("walkfine")) $("walkfine").onclick = () => refineIn(c.box);
   $("walkfix").onclick = () => walkImprove(); $("walkzoom").onclick = () => goCluster(W.k);
   if ($("walkdel")) $("walkdel").onclick = async () => {
     if (!$("walkpreview").checked && !confirm("Delete this area's inverted, dangling, bridge, duplicate or disconnected elements?")) return;
@@ -5716,7 +5720,7 @@ const EFX_FIELDS = [
   ["Slope (slp)", "use_slp", [["nodes per slope length &#8597;", "slp", "text"], ["filter first", "fl", "filter"], ["filter value", "flarg", "text"]]],
   ["Channels (ch)", "use_ch", [["ch (depth / h)", "ch", 0.05], ["bank angle (&deg;)", "angle", 1], ["smallest channel h (m)", "min_el_ch", 1]]],
   ["Bounds and gradation", null, [["max_el, largest h (m) &#8597;", "max_el", "text"], ["max_el_ns, nearshore (m)", "max_el_ns", 1], ["largest over land (m)", "max_el_land", 1], ["land starts at elevation (m; empty: the shoreline)", "land_from", 1], ["gradation g &#8597;", "g", "text"], ["size bounds by elevation: min max zmin zmax; &hellip;", "bounds", "text"]]],
-  ["Courant number (dt)", null, [["time step dt (s, or auto)", "dt", "text"], ["largest Courant number", "cr_max", 0.05], ["smallest Courant number", "cr_min", 0.05]]],
+  ["Courant number (dt)", null, [["time step dt (s, or auto)", "dt", "text"], ["largest Courant number", "cr_max", 0.05], ["smallest Courant number", "cr_min", 0.05], ["the mesh is for", "model", "model"]]],
 ];
 function renderEfxNestSelect() {
   const sel = $("efxnest"); sel.innerHTML = "";
@@ -5736,7 +5740,8 @@ function renderEfxForm() {
   if (!n) { box.innerHTML = "<div class='small'>Add a nest first.</div>"; return; }
   normaliseShore(n);
   const sz = n.size, shore = shoreChoice(sz), off = new Set(SHORE_OFF[shore]), dem = nestHasDem(n);
-  if (!dem) for (const k of ["wl", "period", "slp", "fl", "flarg", "ch", "angle", "min_el_ch", "bounds", "dt", "cr_max", "cr_min"]) off.add(k);
+  if (!dem) for (const k of ["wl", "period", "slp", "fl", "flarg", "ch", "angle", "min_el_ch", "bounds", "dt", "cr_max", "cr_min", "model"]) off.add(k);
+  if (sz.model === "schism") off.add("cr_max");
   const need = `<div class="needdem small">needs an elevation model in this nest &middot; <a href="#" class="adddem">${demLayers().length ? "choose one" : "add one"}</a></div>`;
   box.innerHTML = `<div id="efxrange" class="efxrange" title="The nest's smallest element size (h0, set in its card) and the largest the settings allow; every size below is checked against them"></div>` +
     EFX_FIELDS.map(([title, use, fields]) => `<div class="opts"><label class="row" style="margin:0 0 3px"><b>${use ? `<input type="checkbox" data-k="${use}" ${sz[use] ? "checked" : ""} ${dem ? "" : "disabled"}> ` : ""}${title}</b></label>${!dem && (use || title.startsWith("Courant")) ? need : ""}<div class="grid2">` +
@@ -5745,6 +5750,7 @@ function renderEfxForm() {
       const flag = (key === "bounds" && !dem ? `<div style="grid-column:1/-1">${need}</div>` : (key === "max_el" || key === "g") && !dem ? `<div class="nodem needdem small" data-nodem="${key}"></div>` : "") + `<div class="flag" data-flag="${key}"></div>`;
       if (kind === "shore") return `<label>${lab}</label><select data-k="shore" title="Distance and feature size both set sizes from the shoreline, and the smaller would hide the other: choose one"><option value="dis" ${shore === "dis" ? "selected" : ""}>distance (dis)</option><option value="fs" ${shore === "fs" ? "selected" : ""}>feature size (fs)</option><option value="none" ${shore === "none" ? "selected" : ""}>neither</option></select>` + flag;
       if (kind === "check") return `<label class="${dis ? "off" : ""}">${lab}</label><input type="checkbox" data-k="${key}" ${sz[key] ? "checked" : ""} ${dis}>` + flag;
+      if (kind === "model") return `<label class="${dis ? "off" : ""}">${lab}</label><select data-k="model" ${dis} title="SCHISM, and other models with an Eulerian-Lagrangian scheme, need a Courant number above a limit (0.4 when the smallest is left empty): sizes are held small enough for the time step, and not at a largest number"><option value="adcirc">ADCIRC, or another explicit model</option><option value="schism" ${sz.model === "schism" ? "selected" : ""}>SCHISM, or another Eulerian-Lagrangian model</option></select>` + flag;
       if (kind === "filter") return `<label class="${dis ? "off" : ""}">${lab}</label><select data-k="${key}" ${dis}>${[["none", "none"], ["rossby", "Rossby radius / value"], ["baroclinic", "baroclinic Rossby / value"], ["lowpass", "low-pass (m)"], ["bandpass", "band-pass (m,m)"], ["highpass", "high-pass (m)"]].map(([v, l]) => `<option value="${v}" ${sz[key] === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
       return `<label class="${dis ? "off" : ""}">${lab}</label><input type="${kind === "text" ? "text" : "number"}" data-k="${key}" value="${sz[key] ?? ""}" ${kind === "text" ? "" : `step="${kind}"`} ${dis}>` + flag;
     }).join("") + `</div></div>`).join("") +
@@ -5759,7 +5765,7 @@ function renderEfxForm() {
       else sz[k] = el.type === "checkbox" ? el.checked : (el.type === "number" ? (el.value === "" ? "" : +el.value) : el.value);
       ranges(); syncBuild();
     };
-    el.onchange = () => { apply(); if (k === "shore") renderEfxForm(); else scheduleSizeCheck(); };
+    el.onchange = () => { apply(); if (k === "shore" || k === "model") renderEfxForm(); else scheduleSizeCheck(); };
     if (el.tagName === "INPUT" && el.type !== "checkbox") el.oninput = () => { apply(); scheduleSizeCheck(); };
   }
   scheduleSizeCheck(0);
@@ -7656,6 +7662,49 @@ async function stepFixAt(target, cr, at) {   // the place nearest to a point of 
   if (S.stage !== 2) setStage(2); $("stepcr").value = cr; await loadSteps(target); openSection("i-step"); const P = S.dtPlaces ? S.dtPlaces.places : []; if (!P.length) return false;
   let k = 0; P.forEach((p, i) => { if (stNear(p.merc, at) < stNear(P[k].merc, at)) k = i; }); openStepFix(k); return true;
 }
+const schism = () => !!(S.meta.thresholds && S.meta.thresholds.model === "schism");
+S.modelStep = {};           // the time step each kind of model had, for going back
+async function setModel(model, dt, cr) {      // which kind of model the mesh is for: what the Courant number is checked for, everywhere
+  const t = S.meta.thresholds; if (!t || !S.meta.has_mesh) return; S.modelStep[t.model] = t.dt;
+  if (dt === undefined) dt = model === t.model ? t.dt : S.modelStep[model] !== undefined ? S.modelStep[model] : model === "schism" ? 100 : null;
+  const body = { model, dt }; if (cr) body[model === "schism" ? "min_courant" : "max_courant"] = cr;
+  closeStepFix(true); busy(true, "Rechecking Courant numbers...");
+  try { await post("/api/thresholds", body); await refresh(null); } finally { busy(false); }
+  $("chstep").checked = model !== "schism";       // matching a channel need not keep a largest time step for a model that has none
+  showModel(); S.dtPlaces = null; await loadSteps(); if (S.field === "fine" || S.field === "courant") { await setRangeDefault(); await loadAllChunks(null, false); }
+}
+function showModel() {
+  const on = schism(), t = S.meta.thresholds || {}; $("stepmodel").value = $("ckmodel").value = on ? "schism" : "adcirc"; $("cflsay").textContent = on ? "at least" : "at most"; $("dt").value = t.dt ?? ""; $("cfl").value = on ? t.min_courant : t.max_courant;
+  $("stepcrsay").textContent = on ? "Smallest Courant number" : "Largest Courant number"; if (on) $("stepcr").value = t.min_courant; else if (S.stepWasOn) $("stepcr").value = 0.5; S.stepWasOn = on;
+  $("stephint").textContent = on ? "This kind of model blurs the flow where elements are too large for its time step. Those places are refined, round by round, until every side is short enough. The manual of SCHISM asks for a Courant number of more than 0.4."
+    : "The largest time step a mesh allows is set by its tightest place: a short edge in deep water. Often a handful of them hold the whole run back.";
+}
+const nearestCoarse = (at) => { const P = S.dtPlaces && S.dtPlaces.model === "schism" ? S.dtPlaces.places : []; let b = null; for (const p of P) if (!b || stNear(p.merc, at) < stNear(b.merc, at)) b = p; return b; };
+function goCoarse(p) { const b = p.box, w = 0.8 * Math.max(b[2] - b[0], b[3] - b[1]) + 1e-9; fitTo([b[0] - w, b[1] - w, b[2] + w, b[3] + w]); }
+async function refineCoarse(p) {        // one place, or all of them
+  const r = S.dtPlaces; if (!r) return; const dems = $("finedems") ? $("finedems").checked : true;
+  await runOp({ op: "refine", dt: r.target, cr: r.cr, dems, ...(p ? { elem: p.elem, version: r.version } : {}) }, p ? "Refining the place" : "Refining what is too coarse"); await loadSteps(); if (S.field === "fine") { await setRangeDefault(); await loadAllChunks(null, false); }
+}
+async function refineIn(box) {          // from the walkthrough
+  await loadSteps(); const P = S.dtPlaces ? S.dtPlaces.places : [], p = P.find(p => p.merc[0] >= box[0] - 1e-12 && p.merc[0] <= box[2] + 1e-12 && p.merc[1] >= box[1] - 1e-12 && p.merc[1] <= box[3] + 1e-12) || nearestCoarse([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]);
+  if (p) await refineCoarse(p); else toast("Nothing is too coarse here.", "ok");
+}
+function renderCoarse() {
+  const r = S.dtPlaces, box = $("stepout"), P = r.places.slice(0, 40), n = (v, one) => `${v.toLocaleString()} ${one}${v === 1 ? "" : "s"}`; $("stepstate").textContent = r.n_places ? n(r.n_places, "place") : "fine enough";
+  box.innerHTML = `<div class="row" style="margin-top:6px"><label for="stepaim">Time step of the model</label> <input type="number" id="stepaim" value="${+r.target.toPrecision(4)}" min="0" step="any" style="width:66px"> s</div>
+    <div style="margin:4px 0">The mesh is fine enough for <b>${secs(r.now)}</b> or longer. ${r.n_places ? `<b>${n(r.n_places, "place")}</b> (${n(r.n_elems, "element")}) ${r.n_places === 1 ? "is" : "are"} too coarse for ${secs(r.target)}. Refining adds about ${n(r.adds, "node")} to the ${S.meta.nodes.toLocaleString()} there are.` : `Nothing is too coarse for ${secs(r.target)}.`}</div>
+    ${P.length ? `<div class="tlist">${P.map((p, i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Go there"><i style="background:${p.courant < r.cr / 2 ? "#c62828" : "#e08a00"}"></i><b>${p.courant.toPrecision(2)}</b><span>a side of ${fmtLen(p.side)} ${p.depth >= 0.05 ? `in ${p.depth.toFixed(1)} m of water` : p.depth > -0.05 ? "at the waterline" : "on land"}; at most ${fmtLen(p.most)}${p.elems > 1 ? ` (${n(p.elems, "element")})` : ""}</span><button class="fineone" title="Refine only this place">Refine</button></div>`).join("")}</div>` : ""}
+    ${r.n_places > P.length ? `<div class="small">and ${(r.n_places - P.length).toLocaleString()} more places</div>` : ""}
+    ${r.n_places && r.dems ? `<div class="row"><label title="Without it, a new node lies halfway between the depths at the ends of the side it halves"><input type="checkbox" id="finedems" checked> new nodes take their depth from the elevation model${r.dems > 1 ? "s" : ""}</label></div>` : ""}
+    ${r.n_places ? `<div class="row"><button id="fineall" class="primary" title="Halves the sides that are too long, evens out the mesh round them, and measures again, until nothing is too coarse. Ctrl+Z takes it back">Refine all of them</button></div>` : ""}
+    <div class="row"><button id="stepcolour" title="Red: too coarse; yellow: just fine enough; green: twice that">Colour the mesh by it</button></div>`;
+  $("stepaim").onchange = () => { const v = +$("stepaim").value; if (v > 0) setModel("schism", v); };
+  for (const el of box.querySelectorAll(".trow")) { const p = P[+el.dataset.i], go = () => goCoarse(p); el.onclick = go; el.onkeydown = (e) => { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(); } }; el.querySelector(".fineone").onclick = (e) => { e.stopPropagation(); refineCoarse(p); }; }
+  if ($("fineall")) $("fineall").onclick = () => refineCoarse(null);
+  $("stepcolour").onclick = async () => { if (S.field === "fine" && !S.fillOff) return; await setFill("fine"); };
+}
+$("stepmodel").onchange = () => { if (S.meta.has_mesh) setModel($("stepmodel").value); else { $("stepmodel").value = "adcirc"; toast("There is no mesh yet.", ""); } };
+$("ckmodel").onchange = () => { if (S.meta.has_mesh) setModel($("ckmodel").value); else $("ckmodel").value = "adcirc"; };
 async function stepFixIn(box) {         // from the walkthrough: the place in a box, for the time step and the limit of the Courant check
   const t = S.meta.thresholds; $("stepcr").value = t.max_courant; await loadSteps(t.dt); openSection("i-step");
   const P = S.dtPlaces ? S.dtPlaces.places : [], k = P.findIndex(p => p.merc[0] >= box[0] - 1e-12 && p.merc[0] <= box[2] + 1e-12 && p.merc[1] >= box[1] - 1e-12 && p.merc[1] <= box[3] + 1e-12);
@@ -7813,6 +7862,7 @@ function renderDoneCard() {
 }
 async function goDone(r) {                // the tool for what was left, at its place
   closeDone(); if (S.stage !== 2) setStage(2);
+  if (r.kind === "timestep" && r.model === "schism") { await setModel("schism", r.target, r.cr || 0.4); openSection("i-step"); const p = nearestCoarse(r.at); if (p) goCoarse(p); else toast("Nothing is too coarse there any more.", "ok"); return; }
   if (r.kind === "timestep") { if (!await stepFixAt(r.target, r.cr || 0.5, r.at)) toast("Nothing is in the way there any more.", "ok"); return; }
   if (r.kind === "quality") {
     openSection("i-walk"); await loadClusters(true); const C = S.walk ? S.walk.clusters : [], far = (c) => Math.hypot(Math.max(c.box[0] - r.at[0], 0, r.at[0] - c.box[2]), Math.max(c.box[1] - r.at[1], 0, r.at[1] - c.box[3])); let k = -1; C.forEach((c, i) => { if (k < 0 || far(c) < far(C[k])) k = i; });
@@ -7856,12 +7906,13 @@ const secs = (t) => t >= 100 ? `${Math.round(t)} s` : `${+t.toPrecision(3)} s`;
 async function loadSteps(target) {
   if (!S.meta.has_mesh) { S.dtSeen = S.meta.version; S.dtPlaces = null; renderTimeStep("There is no mesh yet."); return; }
   const n = S.dtAsk = (S.dtAsk || 0) + 1; S.dtSeen = S.meta.version;
-  let r; try { r = await post("/api/timestep", { cr: +$("stepcr").value || 0.5, target: target === undefined ? "" : target }); } catch (e) { r = { ok: false, message: String(e) }; }
+  let r; try { r = await post("/api/timestep", schism() ? { model: "schism", cr: S.meta.thresholds.min_courant, target: S.meta.thresholds.dt || "" } : { cr: +$("stepcr").value || 0.5, target: target === undefined ? "" : target }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (n !== S.dtAsk) return;
   S.dtPlaces = r.ok ? r : null; renderTimeStep(r.message); redrawOverlay();
 }
 function renderTimeStep(why) {
   const r = S.dtPlaces, box = $("stepout"); if (!r) { box.innerHTML = why ? `<div class="small">${escHtml(why)}</div>` : ""; $("stepstate").textContent = ""; return; }
+  if (r.model === "schism") { renderCoarse(); return; }
   $("stepstate").textContent = secs(r.now);
   const L = r.ladder, W = 300, H = 92, x = (n) => 34 + (n ? (Math.log10(n) + 0.5) / (Math.log10(Math.max(L[L.length - 1][0], 10)) + 0.5) : 0) * (W - 48), hi = Math.max(L[L.length - 1][1], r.target) * 1.08, y = (t) => H - 18 - t / hi * (H - 30);
   const plot = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:340px" role="img" aria-label="Largest time step against the number of tightest nodes mended"><line x1="34" x2="${W - 14}" y1="${y(r.target)}" y2="${y(r.target)}" stroke="#c2570c" stroke-dasharray="4 3"/>
@@ -7886,11 +7937,11 @@ function renderTimeStep(why) {
 }
 function drawStepPlaces() {       // rings round the places in the list, while the section is open
   const r = S.dtPlaces; if (!r || S.st || !$("i-step").open || S.stage !== 2 || r.version !== S.meta.version) return;
-  ov.save(); for (const p of r.places) { const [x, y] = toScreen(p.merc[0], p.merc[1]); if (!(x > -9 && y > -9 && x < S.W + 9 && y < S.H + 9)) continue; ov.beginPath(); ov.arc(x, y, 9, 0, 7); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = 2.4; ov.strokeStyle = p.limit < r.target / 2 ? "#c62828" : "#e08a00"; ov.stroke(); }
+  ov.save(); for (const p of r.places) { const [x, y] = toScreen(p.merc[0], p.merc[1]); if (!(x > -9 && y > -9 && x < S.W + 9 && y < S.H + 9)) continue; ov.beginPath(); ov.arc(x, y, 9, 0, 7); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = 2.4; ov.strokeStyle = (r.model === "schism" ? p.courant < r.cr / 2 : p.limit < r.target / 2) ? "#c62828" : "#e08a00"; ov.stroke(); }
   ov.restore();
 }
 $("i-step").addEventListener("toggle", () => { if ($("i-step").open && (!S.dtPlaces || S.dtPlaces.version !== S.meta.version)) loadSteps(); else redrawOverlay(); });
-$("stepcr").onchange = () => loadSteps().then(async () => { if (S.field === "timestep") { await setRangeDefault(); await loadAllChunks(null, false); } });
+$("stepcr").onchange = () => schism() ? setModel("schism", undefined, +$("stepcr").value || 0.4) : loadSteps().then(async () => { if (S.field === "timestep") { await setRangeDefault(); await loadAllChunks(null, false); } });
 function trustStale() {           // called whenever the mesh may have changed
   loadDone();
   if (S.flowFix && S.flowFix.changed && S.flowFix.version !== S.meta.version) { S.flowFix = null; $("flowdone").innerHTML = ""; }
@@ -8291,7 +8342,7 @@ function buildControls() {
   bm.onchange = () => { S.basemap = bm.value; $("customrow").style.display = bm.value === "custom" ? "block" : "none"; if (bm.value === "custom") $("basebox").style.display = "block"; redraw(); };
   $("customurl").onchange = redraw; $("bmalpha").oninput = redraw;
   const f = $("field"); f.innerHTML = "";
-  for (const [k, v] of Object.entries(m.fields)) { if (["depth", "slope", "courant", "timestep"].includes(k) && !m.has_depth) continue; f.add(new Option(v, k)); }
+  for (const [k, v] of Object.entries(m.fields)) { if (["depth", "slope", "courant", "timestep", "fine"].includes(k) && !m.has_depth) continue; f.add(new Option(v, k)); }
   if (![...f.options].some(o => o.value === S.field)) S.field = "quality";
   f.value = S.field;
   f.onchange = async () => { S.field = f.value; S.fillOff = false; await setRangeDefault(); await loadAllChunks(null, false); updateFillButtons(); };
@@ -8300,20 +8351,21 @@ function buildControls() {
   for (const id of ["vmin", "vmax"]) $(id).onchange = () => { S.vmin = +$("vmin").value; S.vmax = +$("vmax").value; legend(); redraw(); };
   $("auto").onclick = async () => { const p = (await (await fetch(`/api/range?field=${S.field}`)).json()).percentiles; S.vmin = p[2]; S.vmax = p[4]; legend(); redraw(); };
   $("fit").onclick = fitAll;
-  $("dt").value = m.thresholds.dt ?? ""; $("cfl").value = m.thresholds.max_courant;
+  showModel();
   $("applydt").onclick = async () => {
     if (!S.meta.has_mesh) return;
     const dt = $("dt").value.trim() === "" ? null : +$("dt").value, cfl = +$("cfl").value;
-    busy(true, "Rechecking Courant numbers..."); await post("/api/thresholds", { dt, max_courant: cfl });
+    busy(true, "Rechecking Courant numbers..."); await post("/api/thresholds", schism() ? { dt, min_courant: cfl } : { dt, max_courant: cfl });
     await refresh(null); busy(false);
     const n = (S.meta.counts || {}).courant || 0;
-    logLine(dt ? `Courant check with time step ${dt} s, limit ${cfl}: ${n.toLocaleString()} nodes above the limit.` : "Courant check off (no time step).");
+    if (schism()) { S.dtPlaces = null; showModel(); if ($("i-step").open) loadSteps(); }
+    logLine(dt && schism() ? `Courant check with time step ${dt} s, at least ${cfl}: ${((S.meta.counts || {}).too_coarse || 0).toLocaleString()} elements too coarse.` : dt ? `Courant check with time step ${dt} s, limit ${cfl}: ${n.toLocaleString()} nodes above the limit.` : "Courant check off (no time step).");
     if (dt && !S.meta.has_depth) toast("The mesh has no depths yet: interpolate bathymetry first for a meaningful Courant number.", "");
-    if (S.field === "courant") { await setRangeDefault(); await loadAllChunks(null, false); }
+    if (S.field === "courant" || S.field === "fine") { await setRangeDefault(); await loadAllChunks(null, false); }
   };
   const th = $("thresholds"); th.innerHTML = "";
   for (const [k, v] of Object.entries(m.thresholds)) {
-    if (k === "checks" || k === "velocity" || k === "dt" || k === "max_courant") continue;
+    if (k === "checks" || k === "velocity" || k === "dt" || k === "max_courant" || k === "min_courant" || k === "model") continue;
     th.insertAdjacentHTML("beforeend", `<label>${k.replaceAll("_", " ")}</label><input type="text" data-k="${k}" value="${v ?? ""}">`);
   }
   $("applyth").onclick = async () => {
@@ -8397,6 +8449,7 @@ async function setRangeDefault() {
   if (S.field === "size_ratio") { const tol = +(document.querySelector(".cmptol") || { value: 50 }).value / 100 || 0.5; S.vmin = 1 / (1 + tol) / (1 + tol); S.vmax = (1 + tol) * (1 + tol); $("cmap").value = "bwr"; $("rev").checked = false; }
   else if (S.field === "quality" || S.field === "min_angle") { $("cmap").value = "ryg"; $("rev").checked = false; }
   else if (S.field === "timestep") { if (!S.dtPlaces) await loadSteps(); const t = S.dtPlaces ? S.dtPlaces.target : 1; S.vmin = 0; S.vmax = 2 * t; $("cmap").value = "ryg"; $("rev").checked = false; }      // yellow: just what is aimed for
+  else if (S.field === "fine") { S.vmin = 0; S.vmax = 2 * (S.meta.thresholds.min_courant || 0.4); $("cmap").value = "ryg"; $("rev").checked = false; }      // yellow: just fine enough
   else if (S.field === "area_change" || S.field === "courant" || S.field === "max_angle" || S.field === "slope") { $("cmap").value = "ryg"; $("rev").checked = true; }
   else { $("cmap").value = "viridis"; $("rev").checked = false; }
   setColormap(); legend();

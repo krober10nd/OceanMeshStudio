@@ -4,9 +4,12 @@ Author: Keith Roberts.
 """
 from __future__ import annotations
 
+import dataclasses
+
 import numpy as np
 
 from .. import changes as CH
+from ..issues import find_issues
 from .carrying import _list, _merc
 
 
@@ -20,6 +23,10 @@ class Done:
         """Look beside a mesh file that has just been opened."""
         c = CH.read(path) if path else None
         self.done, self._done_view, self._done_seen = c if c is not None and len(c) else None, self.view, None
+        s = next((s for r in reversed(c.runs) for s in reversed(r.get("steps") or []) if s.get("kind") == "timestep"), None) if self.done is not None else None
+        if s and s.get("model") == "schism" and not self.thresholds.dt:          # checked for what it was refined for
+            self.thresholds = dataclasses.replace(self.thresholds, model="schism", dt=float(s["target"]), min_courant=float(s["cr"]))
+            self.report = find_issues(self.mesh, self.thresholds)
 
     def done_save(self, path):
         """Keep it beside a mesh file that has just been written: what was settled in the viewer is no longer left."""
@@ -98,7 +105,15 @@ class Done:
         T = [(i, q) for i, q in left if q["kind"] == "timestep" and q.get("target")]
         if T and self._real_depth(m) is not None:
             seen = {}
-            for i, q in T:
+            for i, q in [t for t in T if t[1].get("model") == "schism"]:
+                from .. import coarse as CO
+                cr = float(q.get("cr") or CO.LIMIT)
+                if ("fine", cr) not in seen:
+                    seen["fine", cr] = CO.sizes(m, cr, self.thresholds.velocity)
+                v = int(((self.merc - self._done_map(q, q["at"])) ** 2).sum(axis=1).argmin())
+                if seen["fine", cr].elem[m.ring_elements(np.array([v]), 1)].max(initial=0.0) <= float(q["target"]) * (1 + 1e-6):
+                    out.add(i)
+            for i, q in [t for t in T if t[1].get("model") != "schism"]:
                 cr = float(q.get("cr") or TS.LIMIT)
                 S = seen.setdefault(cr, None) or TS.steps(m, cr, self.thresholds.velocity)
                 seen[cr] = S
@@ -142,7 +157,7 @@ class Done:
             step = next((s for s in run.get("steps") or [] if s.get("kind") == q["kind"]), {})
             return {"ok": True, "i": i, "kind": q["kind"], "state": "settled" if i in self._done_settled() else q["state"], "at": _list(self._done_map(q, q["at"]))[0], "what": q["what"], "why": q["why"],
                     "before": q.get("before") or {}, "after": q.get("after") or {}, "outline": _list(self._done_map(q, ring)), "view": view, "old": _list(self._done_map(flat, old).reshape(-1, 4)) if len(old) else [],
-                    "depths": np.c_[self._done_map(flat, d[:, :2]), d[:, 2]].round(12).tolist() if len(d) else [], "target": q.get("target"), "cr": q.get("cr"), "when": run.get("when"),
+                    "depths": np.c_[self._done_map(flat, d[:, :2]), d[:, 2]].round(12).tolist() if len(d) else [], "target": q.get("target"), "cr": q.get("cr"), "model": q.get("model"), "when": run.get("when"),
                     "command": run.get("command"), "dems": step.get("dems") or [], "limit": step.get("limit")}
 
     def done_settle(self, req):
