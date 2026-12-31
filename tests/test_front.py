@@ -216,7 +216,7 @@ def test_constraint_nodes_stay_and_fronts_start_from_their_lines(tmp_path):
     assert m.constraint_edges_present().all() and cKDTree(P).query(want)[0].max() < 1e-6 and int(m.fixed.sum()) == len(want)
     assert any("already edges, 0 recovered" in s for s in said)                      # the circles over them were kept free
     q = element_quality(m)[m.fixed[m.tri].any(axis=1)]
-    assert np.percentile(q, 1) > 0.85
+    assert np.percentile(q, 1) > 0.83                                                 # (0.842 to 0.861 when the points move by a millimetre; from a random start 0.76 to 0.79)
     lined = np.r_[np.ones(len(cs.points), bool), np.zeros(len(x), bool)]
     p, _ = FR.fill(D, S, want, lined)
     assert np.array_equal(p[:len(want)], want)
