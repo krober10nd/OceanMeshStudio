@@ -10,7 +10,7 @@ element's shape: that would make edges shorter than asked for, and with them the
     p, facts = fill(domain, size, fixed, lined)        # fixed points, the boundary's nodes and all others
 
 Only the front is worked on, in tiles by helper programs, after SeismicMesh (Roberts, Gioria and Pringle 2021): a tile gets the live points in its box, HALO rows
-of its neighbours' and the finished points just behind, advances ROWS rows and gives back its new points in the box.  What it cannot know
+of its neighbours' and the finished points round it, advances ROWS rows and gives back its new points in the box.  What it cannot know
 comes nearer by a row at a time and does not reach the box.  The tiles are then cut elsewhere.  They depend on the points alone, so the
 result is the same for any number of cores.  Every new point is checked against every point there is: no two come too near, so the front ends.
 
@@ -37,10 +37,12 @@ APART = 0.72                             # no point nearer to another, in local 
 SHORE = 0.45                             # nor to the boundary
 JOINED = 1.6                             # two neighbours on a line are joined by an edge up to this length
 CORNER = 40.0                            # degrees: a shoreline turning more within an element's length keeps a node there
+FINE = 0.25                              # sizes along a line are looked up in steps of this many local sizes
 CROWD = 0.8                              # nodes on one shoreline no nearer than this
 BANKS = 0.25                             # two nodes face each other across water or land when the middle is this far from the shore, in their distance
 THIN = 0.05                              # and in local sizes: what is narrower than twice this is one line
 TILE = 1500                              # live points of its own in a tile
+AROUND = 3.0                             # sizes round a live point within which every point goes along
 ROWS, HALO, BEHIND = 8, 11.0, 4.0        # rows a tile advances; rows of its neighbours' front it is given; and finished points beyond those
 GHOSTS = 8                               # points far outside, so that all others are inside the hull
 
@@ -148,6 +150,30 @@ def _chains(A, B, tol):
     return [(q, bool((np.abs(q[0] - q[-1]) <= 2 * tol).all())) for q in out if len(q) > 1]
 
 
+def _in_steps(q, size, h0):
+    """A line with more points on it, no farther apart than FINE of the size there, and the sizes.  The steps go by the size at each place, not by the
+    smallest of the domain: a coast in mid-ocean would need millions of steps of a harbor's size.  Sizes change slowly along a line, so what lies
+    between two points that near each other has nearly their size."""
+    h = np.maximum(size(q), h0)
+    while True:
+        d = np.hypot(*np.diff(q, axis=0).T)
+        k = np.ceil(d / (FINE * np.minimum(h[1:], h[:-1])) - 1e-9)
+        if not (k > 1).any():
+            return q, h
+        k = np.clip(k, 1, 16).astype(np.int64)                 # a few at a time: farther along the sizes may be larger
+        i = np.repeat(np.arange(len(k)), k)
+        f = (np.arange(len(i)) - np.repeat(np.cumsum(k) - k, k)) / k[i]
+        at = np.r_[np.cumsum(k) - k, len(i)]                   # where the points there already go
+        new = np.vstack([q[i] + f[:, None] * (q[i + 1] - q[i]), q[-1:]])
+        g = np.empty(len(new))
+        fresh = np.ones(len(new), bool)
+        fresh[at] = False
+        new[at], g[at] = q, h
+        if fresh.any():
+            g[fresh] = np.maximum(size(new[fresh]), h0)
+        q, h = new, g
+
+
 def _spaced(line, closed, size, h0):
     """Nodes along one line, which of them are at corners, and its length in elements."""
     seg = np.hypot(*np.diff(line, axis=0).T)
@@ -155,12 +181,8 @@ def _spaced(line, closed, size, h0):
     line, seg = line[ok], seg[seg > 0]
     if len(line) < 2:
         return np.zeros((0, 2)), np.zeros(0, bool), 0.0
-    k = np.maximum(1, np.ceil(seg / (0.5 * h0))).astype(np.int64)                   # long straight pieces in steps
-    i = np.repeat(np.arange(len(seg)), k)
-    f = (np.arange(len(i)) - np.repeat(np.cumsum(k) - k, k)) / k[i]
-    q = np.vstack([line[i] + f[:, None] * (line[i + 1] - line[i]), line[-1:]])
+    q, h = _in_steps(line, size, h0)
     d = np.hypot(*np.diff(q, axis=0).T)
-    h = np.maximum(size(q), h0) if len(q) else np.zeros(0)
     u = np.r_[0.0, np.cumsum(0.5 * (1 / h[1:] + 1 / h[:-1]) * d)]
     U = float(u[-1])
     if U <= 0:
@@ -253,13 +275,14 @@ class _Front:
     def __init__(self, domain, size, p, h, live, lined):
         self.domain, self.size = domain, size
         lo, hi = p.min(axis=0), p.max(axis=0)
-        mid, far = 0.5 * (lo + hi), 40 * float((hi - lo).max()) + 40 * float(h.max())
+        mid, far = 0.5 * (lo + hi), 1.5 * float((hi - lo).max()) + 1.5 * float(h.max())         # (no farther than needed: farther out digits are lost)
         w = 2 * np.pi * np.arange(GHOSTS) / GHOSTS + 0.1
         none = np.zeros(GHOSTS, bool)
         self.p = np.vstack([mid + far * np.c_[np.cos(w), np.sin(w)], p])
         self.h = np.r_[np.zeros(GHOSTS), h]
         self.live, self.lined = np.r_[none, live], np.r_[none, lined]
         self.T = KeptDelaunay(self.p, exact=True)
+        self.T.whole(self.p)
         self.lo, self.hi = lo, hi
         self.look()
 
@@ -351,7 +374,7 @@ class _Front:
 
 
 def _tile(a):
-    """ROWS rows in one tile (what a helper program does): its new points and their sizes, which points are live, and which are still needed."""
+    """ROWS rows in one tile (what a helper program does): its new points and their sizes, and which points are live."""
     domain, size = crew.shared(a["ref"])
     n0 = GHOSTS + len(a["p"])
     F = _Front(domain, size, a["p"], a["h"], a["live"], a["lined"])
@@ -366,17 +389,24 @@ def _tile(a):
     alone = np.zeros(len(F.p), bool)
     alone[GHOSTS:n0] = a["fixed"]
     live |= alone & ~small                                                                   # (a fixed point no front has reached yet)
-    need = live.copy()
-    for _ in range(3):                                                                       # and three rows behind the front
-        need[t[~F.large & need[t].any(axis=1)]] = True
     x0, y0, x1, y1 = a["box"]
     own = (F.p[:, 0] >= x0) & (F.p[:, 0] < x1) & (F.p[:, 1] >= y0) & (F.p[:, 1] < y1)
     new = np.flatnonzero(own[n0:]) + n0
     old = slice(GHOSTS, n0)
-    return F.p[new], F.h[new], live[new], need[new], live[old], need[old], own[old]
+    return F.p[new], F.h[new], live[new], live[old], own[old]
 
 
 # ----------------------------------------------------------------------------- the whole front
+def _round(p, h, live):
+    """The numbers of all points within AROUND sizes of a live one.  With these a live point sees everything there is where its next point could go, so
+    the first row of a tile never lands in water that is filled already: each turn either adds points or leaves fewer live."""
+    q, hq = p[live], h[live]
+    d, j = cKDTree(q).query(p, distance_upper_bound=AROUND * float(hq.max()) * (1 + 1e-9), workers=par.workers(len(p)))
+    near = np.isfinite(d)
+    near[near] = d[near] < AROUND * np.maximum(hq[j[near]], h[near])
+    return np.flatnonzero(near | live)
+
+
 def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None):
     """Points for the whole domain: the fixed ones first (lined: which of them lie on constraint or weir lines), then the boundary's nodes, then row
     upon row.  Returns them and {boundary, turns, tiles}."""
@@ -393,14 +423,14 @@ def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None):
     lined = np.r_[lined, np.ones(len(edge), bool)]
     held = np.arange(len(p)) < len(fixed)
     h = size(p)
-    live, need = np.ones(len(p), bool), np.ones(len(p), bool)
+    live, idle = np.ones(len(p), bool), 0
     every = _Points(p)
     many = max(2, int(math.ceil(len(p) / TILE)))
     with crew.Shared((domain, size), many if len(p) > 4 * TILE else 1, _lean) as shared:
         while live.any():
             _stop_check()
             facts["turns"] += 1
-            K = np.flatnonzero(need | live)
+            K = _round(p, h, live)
             q, hq, lq = p.take(K, axis=0), h.take(K), live.take(K)
 
             def task(part):
@@ -411,11 +441,10 @@ def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None):
             jobs = par.over(task, tiles.cuts(q, TILE, facts["turns"], (HALO + BEHIND) * hq, own=lq))
             facts["tiles"] += len(jobs)
             got = shared.each("oceanmeshstudio.front:_tile", [j for _, j in jobs])
-            still, back = np.zeros(len(p), bool), np.zeros(len(p), bool)
+            still = np.zeros(len(p), bool)
             for (k, _), g in zip(jobs, got):
-                still[k[g[6]]] = g[4][g[6]]
-                back[k] |= g[5]
-            x, hx, lx, nx = (np.concatenate([g[c] for g in got]) for c in range(4))
+                still[k[g[4]]] = g[3][g[4]]
+            x, hx, lx = (np.concatenate([g[c] for g in got]) for c in range(3))
             if not len(x):
                 break
             d, j = every.nearest(x, float(hx.max()))
@@ -424,16 +453,15 @@ def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None):
             ok[ok] = _chosen(x[ok], 0.98 * APART * hx[ok], np.arange(int(ok.sum())))                    # where two tiles met
             if not ok.all():                                                                             # what is round them has to be looked at again
                 gone = cKDTree(x[~ok])
-                for y, hy, l, n in ((p, h, still, back), (x, hx, lx, nx)):
-                    z = gone.query(y, workers=par.workers(len(y)))[0]
-                    l |= z < 2.2 * hy
-                    n |= z < 6.0 * hy
-            if not ok.any():
+                for y, hy, l in ((p, h, still), (x, hx, lx)):
+                    l |= gone.query(y, workers=par.workers(len(y)))[0] < 2.2 * hy
+            idle = 0 if ok.any() else idle + 1
+            if idle > 2:                                                                             # (cut three ways, and nothing fitted)
                 break
             every.add(x[ok])
             m = int(ok.sum())
             p, h = np.vstack([p, x[ok]]), np.r_[h, hx[ok]]
-            live, need = np.r_[still, lx[ok]], np.r_[back, nx[ok]]
+            live = np.r_[still, lx[ok]]
             lined, held = np.r_[lined, np.zeros(m, bool)], np.r_[held, np.zeros(m, bool)]
             if len(p) > max_nodes:
                 raise ValueError(f"more than {max_nodes:,} nodes would be generated; raise h0 or max_el")

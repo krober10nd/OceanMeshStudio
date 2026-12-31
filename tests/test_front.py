@@ -285,3 +285,62 @@ def test_corners_of_the_domain_stay():
             assert np.hypot(*(P[i] - c)) < 0.1 * S(c[None])[0] and (m2.tri == i).any(axis=1).sum() >= 2
         assert (m2.signed_area() > 0).all()
     assert abs(r.signed_area().sum() / m.signed_area().sum() - 1) < 0.004 and find_issues(r).issues["dangling"].count == 0
+
+
+# -- sizes that differ by a factor of ten thousand in one domain (found with the real world ocean and a harbor of 100 m) ----------------
+def _wide():
+    import test_globe as TG
+    from oceanmeshstudio import globe as GL
+    g = TG.nest()
+    x, y = -30.0, 25.0                                                                # open water, but for an island of its own
+    isle = layer("isle", [star(800, 0.03, at=(x, y)), star(400, 0.008, at=(x + 0.06, y + 0.05))], True)
+    return GL.make_domain([g, TG.Nest("harbor", outline=TG.box(x - 0.1, y - 0.1, x + 0.1, y + 0.1), shorelines=[isle], h0=60.0, size=SizeOptions(dis=0.1, max_el=400e3, g=0.1))])
+
+
+def test_no_point_is_lost_where_sizes_differ_by_thousands():
+    """Qhull drops points when a hull far away takes its digits: they are put in one by one, exactly."""
+    from oceanmeshstudio import exact
+    from oceanmeshstudio.delaunay import KeptDelaunay
+    r = np.random.default_rng(2)
+    p = np.vstack([5e9 * np.c_[np.cos(np.arange(8)), np.sin(np.arange(8))], 6e7 + 100 * r.uniform(0, 40, (2000, 2))])
+    T = KeptDelaunay(p, exact=True)
+    lost = len(p) - len(np.unique(T.tri))
+    assert lost > 100 and T.whole(p) == 0 and len(np.unique(T.tri)) == len(p)
+    assert (exact.side(p, *T.tri.T) > 0).all() and len(T.tri) == 2 * len(p) - 2 - 8
+
+
+def test_steps_along_a_shore_follow_the_sizes():
+    """Not the smallest size of the domain: a coast in mid-ocean would need millions of steps."""
+    asked = [0]
+
+    def size(q):
+        asked[0] += len(q)
+        return np.maximum(100.0, 0.2 * np.hypot(*q.T))
+    q, h = FR._in_steps(np.array([[0.0, 0.0], [3e7, 0.0], [3e7, 2e7]]), size, 100.0)
+    d = np.hypot(*np.diff(q, axis=0).T)
+    assert (d <= FR.FINE * np.minimum(h[1:], h[:-1]) * 1.0001).all() and np.allclose(h, size(q)) and len(q) < 2000 and asked[0] < 20_000
+
+
+def test_a_harbor_in_the_world_ocean_is_filled():
+    D = _wide()
+    S = build_size(D)
+    q = FR.first_row(D, S)
+    F = FR._Front(D, S, q, S(q), np.ones(len(q), bool), np.ones(len(q), bool))
+    assert len(np.unique(F.T.tri)) == len(F.p)                                       # all shoreline nodes are in the first triangulation
+    p, f = FR.fill(D, S)
+    assert f["turns"] < 25
+    from oceanmeshstudio.delaunay import triangulate
+    t = triangulate(p)
+    t = t[D.sdf(p[t].mean(axis=1)) < -1e-3 * S.h0]
+    c, r = FR._circles(p, t)
+    big = r * math.sqrt(3) > FR.LARGE * S(p[t].reshape(-1, 2)).reshape(-1, 3).mean(axis=1)
+    c = c[big]
+    room = (D.sdf(c) < -FR.SHORE * S(c)) & (cKDTree(p).query(c)[0] > FR.APART * S(c))                 # only the circles over the shore's edges keep some open
+    assert room.sum() < 0.015 * len(t)
+    a = p[t]
+    u, v, c = a[:, 1] - a[:, 0], a[:, 2] - a[:, 0], a.mean(axis=1)
+    edge = np.sqrt(np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0]) * 2 / math.sqrt(3))
+    far = np.hypot(*(c - D.from_lonlat(np.array([[-30.0, 25.0]]))[0]).T)
+    for lo, hi in ((0, 2e4), (2e4, 1e5), (1e5, 1e6), (1e6, 1e10)):                       # from the harbor to the far ocean the sizes asked for (a random start leaves
+        s = (far >= lo) & (far < hi)                                                       # elements of a quarter of them round the harbor)
+        assert s.sum() > 500 and 0.92 < np.median(edge[s] / S(c[s])) < 1.08, (lo, hi)

@@ -22,7 +22,7 @@ from __future__ import annotations
 import numpy as np
 from scipy import sparse
 from scipy.sparse import csgraph
-from scipy.spatial import Delaunay
+from scipy.spatial import Delaunay, cKDTree
 
 from . import exact as _exact
 from . import parallel as par
@@ -345,10 +345,27 @@ class KeptDelaunay:
         """Put new points in: each triangle that holds one is split in three, then edges are flipped.  at: for each a triangle to look from.
         A point waits when another one goes into the same triangle, when it lies on an edge, or outside the hull.  Returns the points (those
         put in at the end) and which of the new ones went in."""
+        q, went = self._put(np.vstack([p, new]), len(p) + np.arange(len(new)), at, len(p))
+        return q, went
+
+    def whole(self, p):
+        """Put in the points that the triangulation leaves out: where sizes differ by a factor of a million Qhull runs out of digits and drops
+        some.  Returns how many are still out (those exactly on an edge or on another point)."""
+        left = np.inf
+        while True:
+            out = np.ones(len(p), bool)
+            out[self.tri] = False
+            out = np.flatnonzero(out)
+            if not len(out) or len(out) >= left:
+                return len(out)
+            left = len(out)
+            c = p[self.tri].mean(axis=1)
+            self._put(p, out, cKDTree(c).query(p[out])[1])
+
+    def _put(self, q, num, at, first=None):
+        """Points num of q put in (first: they are the last of q, and those that wait are left out of it)."""
         t, nb = self.tri, self.nb
         at, lost, on = np.array(at, np.int64), np.zeros(len(at), bool), np.zeros(len(at), bool)
-        q = np.vstack([p, new])
-        num = len(p) + np.arange(len(new))
         go = np.arange(len(at))                    # still on their way
         for _ in range(1000):
             if not len(go):
@@ -368,10 +385,10 @@ class KeptDelaunay:
         i = np.flatnonzero(~lost & ~on)
         went[i[np.unique(at[i], return_index=True)[1]]] = True
         if not went.any():
-            return p, went
+            return q if first is None else q[:first], went
         at = at[went]
         g, m = len(at), len(t)
-        v, q1, q2 = len(p) + np.arange(g), m + np.arange(g), m + g + np.arange(g)
+        v, q1, q2 = num[went] if first is None else first + np.arange(g), m + np.arange(g), m + g + np.arange(g)
         A, B, C = t[at].T
         N0, N1, N2 = nb[at].T
         t, nb = np.vstack([t, np.c_[B, C, v], np.c_[C, A, v]]), np.vstack([nb, np.c_[N1, q2, at], np.c_[N2, at, q1]])
@@ -386,7 +403,7 @@ class KeptDelaunay:
                     h = np.flatnonzero((t[other, k] == y[j]) & (t[other, (k + 1) % 3] == x[j]))
                     nb[other[h], k] = mine[j[h]]
                     nb[mine[j[h]], 0] = other[h]
-        p = np.vstack([p, new[went]])
+        p = q if first is None else np.vstack([q[:first], q[first:][went]])
         self.tri, self.nb, self.n, self.touched = t, nb, len(p), None
         self.update(p, checked=True, near=np.r_[at, q1, q2])
         return p, went
