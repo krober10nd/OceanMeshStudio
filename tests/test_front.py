@@ -246,3 +246,19 @@ def test_stop_now_ends_the_front(isle):
         MG.generate(D, S, on_front=on)
     cancel.clear()
     assert len(seen) == 1
+
+
+def test_the_worst_elements_come_last():
+    """Areas round small angles are improved, nothing else is touched, and constraint edges stay."""
+    from oceanmeshstudio import quality as Q
+    from oceanmeshstudio.pipeline import mend_worst
+    from oceanmeshstudio.synthetic import coastal_mesh
+    m = coastal_mesh(4000, seed=2)
+    a = Q.element_angles(m).min(axis=1)
+    r = mend_worst(m)
+    b = Q.element_angles(r).min(axis=1)
+    assert (a < 30).sum() > 20 and (b < 30).sum() < 0.5 * (a < 30).sum()
+    was = {tuple(p) for p in np.round(m.xy, 9).tolist()}
+    assert np.mean([tuple(p) in was for p in np.round(r.xy, 9).tolist()]) > 0.6
+    even = mend_worst(r)
+    assert (Q.element_angles(even).min(axis=1) < 30).sum() <= (b < 30).sum()

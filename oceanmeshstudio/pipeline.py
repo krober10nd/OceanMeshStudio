@@ -306,3 +306,13 @@ def improve(mesh: Mesh, ops=DEFAULT_SEQUENCE, *, polygon=None, bbox=None, elemen
     after = find_issues(mesh, thresholds) if final_check else None
     nm, em = maps if maps is not None else (None, None)
     return ImproveResult(mesh, n_patches, n_improved, climbs, time.time() - t0, before, after, nm, em)
+
+
+LEAST_ANGLE = 30.0          # degrees: what generation tries to reach everywhere
+
+
+def mend_worst(mesh: Mesh, least: float = LEAST_ANGLE) -> Mesh:
+    """The last step of generation by front: the areas round elements with an angle under `least` degrees improved, each change kept only where its
+    area comes out better.  What is left lies mostly where constraint lines meet at a sharp angle."""
+    return improve(mesh, thresholds=Thresholds(min_angle=least), issue_categories=["small_angle"], final_check=False).mesh
+

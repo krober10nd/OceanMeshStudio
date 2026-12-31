@@ -4452,6 +4452,12 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                     if CANCEL.finish_requested():
                         halted, even_s = "cleaning", None
                         note("stopped while evening out, as asked: what it had improved is kept")
+                if start == "front" and not halted:
+                    from ..pipeline import mend_worst
+                    PROGRESS.stage("Improving the worst elements")
+                    mesh = mend_worst(mesh)
+                    if CANCEL.finish_requested():
+                        halted = "cleaning"
                 n_seg = int(len(cset.segs)) + sum(len(w.segments()) for w in D.all_weirs() if w.ok)     # weir faces too
                 n_gen = int(mesh.constraint_edges_present().sum()) if n_seg else 0
                 cleaned = clean and not halted
