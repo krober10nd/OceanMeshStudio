@@ -39,7 +39,7 @@ from oceanmeshstudio import tiles                                           # no
 from oceanmeshstudio.domain import Nest                                     # noqa: E402
 from oceanmeshstudio.edgefx import SizeOptions, build_size                  # noqa: E402
 from oceanmeshstudio.issues import find_issues                              # noqa: E402
-from oceanmeshstudio.pipeline import improve                                # noqa: E402
+from oceanmeshstudio.pipeline import improve, mend_worst                                # noqa: E402
 
 DOCS = HERE.parent
 INK, SOFT, EDGE = "#17324a", "#5b6b79", "#14222e"
@@ -116,12 +116,12 @@ def make(harbor, land, dem):
         at.append(time.perf_counter())
         S = build_size(D)
         at.append(time.perf_counter())
-        m = MG.generate(D, S, itmax=60, init="lattice", qual_tol=0.99)
+        m = MG.generate(D, S, itmax=60, qual_tol=0.99)
         at.append(time.perf_counter())
-        m = RG.finish(m, D, S, 60)[0]
+        m = RG.finish(m, D, S, 60, short=RG.SHORT)[0]
         at.append(time.perf_counter())
     crew._Helper.do = plain
-    m = improve(CH.fix_mesh(m)[0]).mesh
+    m = improve(mend_worst(CH.fix_mesh(m)[0])).mesh
     for _ in range(2):
         m = improve(O.apply(m, "delete_poor_boundary", min_quality=0.35).mesh).mesh
     bad = {k: len(v.index) for k, v in find_issues(m).issues.items() if v.count and v.severity == "error"}

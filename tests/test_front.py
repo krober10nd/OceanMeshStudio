@@ -348,7 +348,7 @@ def test_a_harbor_in_the_world_ocean_is_filled():
 
 def test_nodes_pushed_onto_each_other_are_one():
     """After the forces: of two points at nearly one place on the shore one goes, a fixed one never; the two banks of a spit both keep theirs."""
-    D = bay([np.array([[-70.2, 39.9], [-69.8, 39.9], [-69.8, 40.1], [-70.2, 40.1]]), np.array([[-70.0, 40.15], [-69.9, 40.15], [-69.9, 40.1512], [-70.0, 40.1512]])], h0=500)
+    D = bay([np.array([[-70.2, 39.9], [-69.8, 39.9], [-69.8, 40.1], [-70.2, 40.1]]), np.array([[-70.0, 40.15], [-69.9, 40.15], [-69.9, 40.1512], [-70.0, 40.1512]])], h0=500, min_area=0.0, window=0)
     S = build_size(D)
     at = lambda *q: D.project(D.from_lonlat(np.array(q, float)))
     a, b = at((-70.0, 39.9), (-69.95, 40.1499)), at((-70.1, 40.1), (-69.95, 40.1513))
