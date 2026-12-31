@@ -217,16 +217,17 @@ def first_row(domain, size, fixed=None):
     q, corner = np.vstack([g[0] for g in got]), np.concatenate([g[1] for g in got])
     n = np.array([len(g[0]) for g in got])
     line, place = np.repeat(np.arange(len(got)), n), np.arange(len(q))
+    ends = np.concatenate([np.isin(np.arange(k), [] if g[3] else [0, k - 1]) for k, g in zip(n.tolist(), got)])               # of open lines
     small = np.repeat([g[3] and len(g[0]) <= 3 and g[2] >= 1.5 for g in got], n)              # (an island that three edges of half a size can show keeps its nodes)
     h = np.maximum(size(q), h0)
     if fixed is not None and len(fixed):
         ok = cKDTree(fixed).query(q, workers=par.workers(len(q)))[0] > CROWD * h
-        q, corner, line, place, small, h = q[ok], corner[ok], line[ok], place[ok], small[ok], h[ok]
+        q, corner, line, place, small, ends, h = q[ok], corner[ok], line[ok], place[ok], small[ok], ends[ok], h[ok]
 
     def apart(a, b):
         same = line[a] == line[b]
         stay = same & small[a]
-        far = np.flatnonzero(~(same & (np.abs(place[a] - place[b]) <= 3)))
+        far = np.flatnonzero(~(same & (np.abs(place[a] - place[b]) <= 3)) & ~(ends[a] & ends[b]))          # (two loose ends are one corner)
         d = np.hypot(*(q[a[far]] - q[b[far]]).T)
         off = np.abs(domain.sdf(0.5 * (q[a[far]] + q[b[far]])))                      # between opposite banks half of d; on one shore nothing,
         stay[far] |= (off > BANKS * d) & (off > THIN * np.minimum(h[a[far]], h[b[far]]))   # or as little as two drawings of it differ

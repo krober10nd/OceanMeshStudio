@@ -262,3 +262,26 @@ def test_the_worst_elements_come_last():
     assert np.mean([tuple(p) in was for p in np.round(r.xy, 9).tolist()]) > 0.6
     even = mend_worst(r)
     assert (Q.element_angles(even).min(axis=1) < 30).sum() <= (b < 30).sum()
+
+
+def test_corners_of_the_domain_stay():
+    """A square corner keeps its node through cleaning, with an edge of its own; loose ends of the shoreline and the outline make one node there."""
+    from oceanmeshstudio.issues import find_issues
+    from oceanmeshstudio.pipeline import improve, mend_worst, open_corners
+    x = np.linspace(-70.10, -69.90, 220)
+    land = np.vstack([np.c_[x, 40.052 + 0.012 * np.sin(31.0 * (x + 70))], [[-69.90, 40.2], [-70.10, 40.2]]])
+    box = np.array([[-70.08, 39.97], [-69.92, 39.97], [-69.92, 40.1], [-70.08, 40.1]])
+    D = Domain([Nest("bay", [box], [layer("land", [land], True)], h0=420.0, size=SizeOptions(dis=0.12, max_el=950.0), window=0, min_area=0.0)])
+    S = build_size(D)
+    q = FR.first_row(D, S)
+    d = cKDTree(q).query(q, k=2)[0][:, 1]
+    assert (d > 0.7 * S(q)).all()
+    m = oms.generate(D, S, clean=False)
+    r = improve(mend_worst(m)).mesh
+    for m2 in (open_corners(m), r):
+        P = D.from_lonlat(m2.xy)
+        for c in D.from_lonlat(box[:2]):
+            i = int(np.argmin(np.hypot(*(P - c).T)))
+            assert np.hypot(*(P[i] - c)) < 0.1 * S(c[None])[0] and (m2.tri == i).any(axis=1).sum() >= 2
+        assert (m2.signed_area() > 0).all()
+    assert abs(r.signed_area().sum() / m.signed_area().sum() - 1) < 0.004 and find_issues(r).issues["dangling"].count == 0
