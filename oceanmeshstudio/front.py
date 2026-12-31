@@ -39,6 +39,7 @@ JOINED = 1.6                             # two neighbours on a line are joined b
 CORNER = 40.0                            # degrees: a shoreline turning more within an element's length keeps a node there
 FINE = 0.25                              # sizes along a line are looked up in steps of this many local sizes
 CROWD = 0.8                              # nodes on one shoreline no nearer than this
+PUSHED = 0.4                             # after the forces: two points nearer than this are one
 BANKS = 0.25                             # two nodes face each other across water or land when the middle is this far from the shore, in their distance
 THIN = 0.05                              # and in local sizes: what is narrower than twice this is one line
 TILE = 1500                              # live points of its own in a tile
@@ -255,6 +256,26 @@ def first_row(domain, size, fixed=None):
         stay[far] |= (off > BANKS * d) & (off > THIN * np.minimum(h[a[far]], h[b[far]]))   # or as little as two drawings of it differ
         return stay
     return q[_chosen(q, CROWD * h, place + len(q) * 4.0 * ~corner, apart)]
+
+
+def spare(domain, size, p, held):
+    """Which points are too much: of two nearer than PUSHED sizes one goes, unless they face each other across water or land.  The forces leave such pairs
+    on a crooked shore, where nodes that left the water are put back at nearly the same place.  The first `held` points always stay."""
+    h = np.maximum(size(p), size.h0)
+    d = cKDTree(p).query(p, k=2, workers=par.workers(len(p)))[0][:, 1]
+    i = np.flatnonzero(d < PUSHED * h)
+    gone = np.zeros(len(p), bool)
+    if len(i):
+        q, hq = p[i], h[i]
+
+        def apart(a, b):
+            s = np.hypot(*(q[a] - q[b]).T)
+            off = np.abs(domain.sdf(0.5 * (q[a] + q[b])))
+            both = np.abs(domain.sdf(q)) < 1e-3 * hq                                  # (on the shore, that is)
+            return both[a] & both[b] & (off > BANKS * s) & (off > THIN * np.minimum(hq[a], hq[b])) | (i[a] < held) & (i[b] < held)
+        gone[i] = ~_chosen(q, PUSHED * hq, np.where(i < held, 0, i), apart)
+        gone[:held] = False
+    return gone
 
 
 # ----------------------------------------------------------------------------- the front in one tile

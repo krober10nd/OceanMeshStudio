@@ -691,6 +691,9 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
             sel = nfix + np.flatnonzero((p[nfix:] > r.min(0) - pad).all(1) & (p[nfix:] < r.max(0) + pad).all(1))
             near[sel] |= distance_to_line(p[sel], r)[0] < pad
         p = p[~near]
+    if laid and len(p) > nfix:
+        from .front import spare
+        p = p[~spare(domain, size, p, nfix)]
     # ---- final triangulation, with the constraint segments recovered as edges
     _stop_check()
     _progress.stage("Generating the mesh: final triangulation")

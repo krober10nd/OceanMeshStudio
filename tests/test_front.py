@@ -344,3 +344,16 @@ def test_a_harbor_in_the_world_ocean_is_filled():
     for lo, hi in ((0, 2e4), (2e4, 1e5), (1e5, 1e6), (1e6, 1e10)):                       # from the harbor to the far ocean the sizes asked for (a random start leaves
         s = (far >= lo) & (far < hi)                                                       # elements of a quarter of them round the harbor)
         assert s.sum() > 500 and 0.92 < np.median(edge[s] / S(c[s])) < 1.08, (lo, hi)
+
+
+def test_nodes_pushed_onto_each_other_are_one():
+    """After the forces: of two points at nearly one place on the shore one goes, a fixed one never; the two banks of a spit both keep theirs."""
+    D = bay([np.array([[-70.2, 39.9], [-69.8, 39.9], [-69.8, 40.1], [-70.2, 40.1]]), np.array([[-70.0, 40.15], [-69.9, 40.15], [-69.9, 40.1512], [-70.0, 40.1512]])], h0=500)
+    S = build_size(D)
+    at = lambda *q: D.project(D.from_lonlat(np.array(q, float)))
+    a, b = at((-70.0, 39.9), (-69.95, 40.1499)), at((-70.1, 40.1), (-69.95, 40.1513))
+    h = S(a[:1])[0]
+    p = np.vstack([a[:1], a[:1] + [0.1 * h, 0], b[:1], b[:1] + [0.02 * h, 0], a[1:], b[1:], a[:1] + [0, -5 * h], a[:1] + [0.2 * h, -5 * h]])
+    assert 0.05 * h < np.hypot(*(p[4] - p[5])) < 0.4 * h
+    assert FR.spare(D, S, p, 0).tolist() == [False, True, False, True, False, False, False, True]
+    assert FR.spare(D, S, p, 2).tolist() == [False, False, False, True, False, False, False, True]

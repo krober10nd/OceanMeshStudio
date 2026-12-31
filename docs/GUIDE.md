@@ -8,7 +8,7 @@ Coastal ocean mesh generation and mesh improvement in one browser viewer, using 
 pictures in this guide follow one example from start to finish: OceanMesh2D's Example 3, the US East Coast
 and Gulf of Mexico (ECGC), with a New York inset (section 2, *Global elevation models and the ECGC example*).
 
-**New in this version:** [any mesh on the sphere](#the-sphere-3d), [meshes of the whole globe](#meshes-of-the-whole-globe) in one
+**New in this version:** [points laid in rows from the shoreline](MESHING.md), [any mesh on the sphere](#the-sphere-3d), [meshes of the whole globe](#meshes-of-the-whole-globe) in one
 piece, [domains anywhere](#large-domains-across-180-degrees-or-round-a-pole), [nests that join as smoothly as you
 choose](#stage-1-build-a-mesh) (*Between nests*), [six neighbours at nearly every node](#evening-out-the-connections), [a map in the coordinate system of the mesh](#the-maps-projection), and [channels that carry too little given their flow
 back](#matching-the-mesh-to-its-channels).
@@ -21,7 +21,7 @@ back](#matching-the-mesh-to-its-channels).
 
 1. **Build a mesh** as OceanMesh2D and oceanmesh do: shorelines (vector files or an elevation contour),
    floodplains, nested regions with their own resolution (multiscale), every sizing function from both
-   packages, gradation and Courant number limits, and force-balance generation with fixed points, constraint
+   packages, gradation and Courant number limits, and generation by rows of points and forces ([how a mesh is made](MESHING.md)) with fixed points, constraint
    lines and weirs. Boundary conditions follow automatically.
 2. **Improve a mesh**: check it for the usual problems and fix them with operators run one at a time or as a
    hill-climbing sequence; move nodes, flip edges, delete and create elements by hand; interpolate
@@ -970,6 +970,21 @@ mesh = generate(D, S, itmax=100, qual_tol=0.85)
 mesh, counts = make_bc(mesh, method="domain", domain=D)
 write_mesh("fort.14", mesh)
 ```
+
+**How the points are placed.** In short (the [full description](MESHING.md) has the pictures and measurements; *h* is the size asked for at a place, *d* the signed distance to the
+boundary, negative in the water):
+
+1. **Boundary nodes.** Every shoreline and outline gets nodes one *h* apart. Corners of more than 40 degrees keep a node; nodes nearer than 0.8 *h* on one shore are thinned. Nodes of
+   constraint lines and weirs are there already and stay.
+2. **The front.** The points are triangulated. An element is finished when its circumradius times &radic;3 is at most 1.35 *h*. Over each edge between a finished and an unfinished element, and over every edge
+   of the shoreline and the constraint lines, a point is proposed at the height of an equilateral triangle, no farther than the centre of the circle through the unfinished one. It is
+   refused where *d* > &minus;0.45 *h*, nearer than 0.72 *h* to another point, or inside the circle over a constraint edge. The others go into the triangulation, which is
+   repaired by edge flips. This is repeated until nothing fits.
+3. **The forces** (next paragraphs) run until the quality reaches the target or stops rising, usually 10 to 30 iterations. A node with *d* > 0 is put back on the boundary.
+4. **Evening out the connections**, which after a front makes no edge shorter than 0.75 *h*.
+5. **The worst elements**: corners held by a single element are opened, and areas round angles under 30 degrees improved.
+
+`generate(D, S, init="random")` starts from random points instead, as before version 1.9.
 
 Sizing follows Roberts et al. (2019): the smallest of the chosen functions, then the nearshore cap,
 h &ge; h0, max_el and elevation bounds, then gradation, then the Courant number limit.

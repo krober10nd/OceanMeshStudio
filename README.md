@@ -47,6 +47,23 @@ seismology by Keith Roberts, Rafael dos Santos Gioria and William Pringle
 iteration. OceanMeshStudio takes that idea to coastal meshes, where most of the nodes crowd into a few harbors: it cuts in both
 directions, by number of nodes, and exchanges points every ten iterations. ([How the cores are used](docs/PARALLEL.md))
 
+## How a mesh is made
+
+![A small bay in four stages: nodes along the shore and a line, the first row of points, three rows, and the finished mesh](docs/meshing_rows.png)
+
+Earlier versions scattered points at random and let spring forces arrange them, as DistMesh and OceanMesh2D do. That gives the right sizes, but only
+about 70% of the nodes get the six neighbours that equilateral triangles need, and forces cannot mend the rest. Now the points are laid in the right pattern first:
+
+1. **Nodes along the shoreline** and the lines to keep, spaced by the size function.
+2. **Rows of points** that advance from the shoreline and from both sides of every line (an *advancing front*). Each point goes where it makes the best triangle of the
+   size asked for there. The signed distance to the shoreline keeps points in the water and off the shore.
+3. **Forces**, as before but briefly, close the seams where rows from different shores meet.
+4. **Evening out**: a node more or less, or a few edges flipped, wherever that makes the surroundings better.
+5. **Worst elements first**: areas with small angles are improved, and what is left is listed with its place on the map.
+
+It works with the same shorelines, nests and sizes as before, on one core or many with the same result, and keeps every constraint edge, 105,000 of them in our largest
+test. ([The method in full, with measurements](docs/MESHING.md))
+
 ## What's new
 
 - **1.9 (coming)**: more regular meshes from points laid in rows along the shoreline, constraint lines that share nodes where they meet, match a mesh to the flow its channels should carry, mend the places that hold the time step down, and fix the
