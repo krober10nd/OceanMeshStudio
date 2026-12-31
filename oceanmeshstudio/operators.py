@@ -807,6 +807,15 @@ def direct_smoother_blocks(tri, n):
     return L, A
 
 
+def _cg(A, b, x0, tol, maxiter, M):
+    """scipy's conjugate gradients to a relative tolerance, which scipy 1.12 renamed from tol to rtol (Debian 12
+    and Ubuntu 24.04 come with older versions)."""
+    try:
+        return cg(A, b, x0=x0, rtol=tol, atol=0.0, maxiter=maxiter, M=M)
+    except TypeError:                              # scipy before 1.12
+        return cg(A, b, x0=x0, tol=tol, atol=0.0, maxiter=maxiter, M=M)
+
+
 @planar_op
 def direct_smooth(mesh: Mesh, guard: bool = True, q_floor: float = 0.75, step: float = 1.0, max_move: float = 0.5,
                   direct_limit: int = 300000, tol: float = 1e-8, maxiter: int = 3000) -> OpResult:
@@ -843,7 +852,7 @@ def direct_smooth(mesh: Mesh, guard: bool = True, q_floor: float = 0.75, step: f
             sols.append(spsolve(M.tocsc(), r)); how.append("direct")
         else:
             pre = sparse.diags(1.0 / M.diagonal())
-            s_, info = cg(M, r, x0=g, rtol=tol, maxiter=maxiter, M=pre)
+            s_, info = _cg(M, r, x0=g, tol=tol, maxiter=maxiter, M=pre)
             sols.append(s_); how.append("cg" + ("" if info == 0 else " (not converged)"))
     sol = np.c_[sols[0], sols[1]] if len(sols) == 2 else sols[0].reshape(2, -1).T
     Pn = mesh.xy.copy()

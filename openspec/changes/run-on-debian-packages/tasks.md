@@ -1,0 +1,4 @@
+- [x] A: either name of the tolerance; test with both
+- [x] A: test jobs on Debian 12 and Ubuntu 24.04 with apt only
+- [ ] A: lower the scipy version asked for, once those jobs pass
+- [ ] B: README and guide
