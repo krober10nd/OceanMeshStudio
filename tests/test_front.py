@@ -1,0 +1,248 @@
+"""The first points of a mesh laid by an advancing front: the boundary's nodes, tiles, constraints, and that it is never worse than a random start."""
+import math
+
+import numpy as np
+import pytest
+from scipy.spatial import cKDTree
+from test_tiles import layer
+
+import oceanmeshstudio as oms
+from oceanmeshstudio import front as FR
+from oceanmeshstudio import meshgen as MG
+from oceanmeshstudio import parallel as par
+from oceanmeshstudio import regular as RG
+from oceanmeshstudio import sample
+from oceanmeshstudio.constraints import build_constraints
+from oceanmeshstudio.domain import Domain, Nest
+from oceanmeshstudio.edgefx import SizeOptions, build_size
+from oceanmeshstudio.quality import element_quality
+
+BOX = np.array([[-70.6, 39.6], [-69.4, 39.6], [-69.4, 40.4], [-70.6, 40.4]])
+
+
+def star(n=600, r0=0.12, wild=1.0, at=(-70.0, 40.0)):
+    t = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    r = r0 * (1 + 0.25 * np.sin(5 * t) + wild * (0.05 * np.sin(37 * t) + 0.02 * np.sin(91 * t)))
+    return np.c_[at[0] + r * np.cos(t), at[1] + r * np.sin(t)]
+
+
+def bay(shores, h0=400, dis=0.08, max_el=2000, lines=(), **kw):
+    extra = dict(constraints=[layer("lines", list(lines), False)]) if len(lines) else {}
+    return Domain([Nest("bay", [BOX], [layer("land", list(shores), True)], h0=h0, size=SizeOptions(dis=dis, max_el=max_el), **extra, **kw)])
+
+
+def facts(D, S, m):
+    P = D.from_lonlat(m.xy)
+    q = np.abs(MG._quality(P, m.tri))
+    a = P[m.tri]
+    L = np.stack([np.hypot(*(a[:, (i + 1) % 3] - a[:, (i + 2) % 3]).T) for i in range(3)], 1)
+    c = np.stack([(L[:, (i + 1) % 3] ** 2 + L[:, (i + 2) % 3] ** 2 - L[:, i] ** 2) / (2 * L[:, (i + 1) % 3] * L[:, (i + 2) % 3]) for i in range(3)], 1)
+    e = m.edges
+    f = np.hypot(*(P[e[:, 0]] - P[e[:, 1]]).T) / S(0.5 * (P[e[:, 0]] + P[e[:, 1]]))
+    v = m.valence[~m.boundary_nodes]
+    return dict(six=float((v == 6).mean()), least=float(q.mean() - 3 * q.std()), worst=float(np.percentile(q, 1)), sharp=int((c.max(axis=1) > math.cos(math.radians(30))).sum()),
+                short=float((f < 0.7).mean()), median=float(np.median(f)), shortest=float(f.min()))
+
+
+@pytest.fixture(scope="module")
+def isle():
+    D = bay([star()])
+    return D, build_size(D)
+
+
+# ----------------------------------------------------------------------------- choosing, and all points there are
+def test_chosen_is_as_if_one_by_one():
+    r = np.random.default_rng(0)
+    for n in (0, 1, 2, 30, 800):
+        X, reach, rank = r.random((n, 2)), r.uniform(0.02, 0.1, n), r.integers(0, 5, n).astype(float)
+        got = FR._chosen(X, reach, rank)
+        taken = []
+        for i in np.lexsort((X[:, 1], X[:, 0], rank)):
+            if all(np.hypot(*(X[i] - X[j])) >= min(reach[i], reach[j]) for j in taken):
+                taken.append(i)
+        near = np.hypot(*(X[:, None] - X[None]).transpose(2, 0, 1)) < np.minimum(reach[:, None], reach[None])
+        np.fill_diagonal(near, False)
+        assert not near[np.ix_(got, got)].any()                                 # none too near
+        assert (got | near[:, got].any(axis=1)).all()                           # and none left out for nothing
+        if n <= 30:
+            assert sorted(taken) == np.flatnonzero(got).tolist()
+
+
+def test_points_knows_the_nearest_however_they_came():
+    r = np.random.default_rng(1)
+    p = r.random((5, 2))
+    A = FR._Points(p)
+    for k in (1, 40, 3, 700, 2, 2, 0, 90):
+        q = r.random((k, 2))
+        p = np.vstack([p, q])
+        A.add(q)
+    x = r.random((300, 2))
+    d, i = A.nearest(x)
+    assert A.n == len(p) and len(A.trees) < 9 and np.allclose(d, cKDTree(p).query(x)[0]) and np.allclose(np.hypot(*(p[i] - x).T), d)
+
+
+# ----------------------------------------------------------------------------- the boundary's nodes
+def test_first_row_is_spaced_by_the_sizes_and_keeps_corners(isle):
+    D, S = isle
+    q = FR.first_row(D, S)
+    h = S(q)
+    d = cKDTree(q).query(q, k=2)[0][:, 1] / h
+    assert np.abs(D.sdf(q)).max() < 1e-3 * S.h0 and d.min() >= FR.CROWD * 0.97 and np.percentile(d, 99) < 1.4
+    corners = D.A[cKDTree(D.A).query(D.from_lonlat(BOX))[1]]                         # (as the domain has them)
+    assert cKDTree(q).query(corners)[0].max() < 1e-3 * S.h0
+
+
+def test_a_ragged_shoreline_does_not_crowd_its_nodes():
+    """Many sharp corners nearer to each other than an element."""
+    s = star(3000)
+    s = np.array([-70.0, 40.0]) + (s - [-70.0, 40.0]) * np.random.default_rng(0).normal(1, 0.012, (3000, 1))
+    D = bay([s])
+    S = build_size(D)
+    q = FR.first_row(D, S)
+    pr = cKDTree(q).query_pairs(FR.CROWD * S.h0 * 0.99, output_type="ndarray")
+    mid = 0.5 * (q[pr[:, 0]] + q[pr[:, 1]])
+    d = np.hypot(*(q[pr[:, 0]] - q[pr[:, 1]]).T)
+    along = np.hypot(*np.diff(D.from_lonlat(np.vstack([s, s[:1]])), axis=0).T).sum() / 400
+    assert (np.abs(D.sdf(mid)) > 0.24 * d).all() and len(pr) < 0.15 * len(q) and len(q) < 0.8 * along      # only across water or land
+
+
+def test_small_island_keeps_three_nodes_and_a_creek_both_banks():
+    tiny = star(40, 0.0018, 0, (-70.3, 39.8))                                        # 350 m across, elements of 400 m
+    w = 0.0012                                                                       # a creek of 100 m through a square island
+    x0, x1, y0, y1 = -70.1, -69.9, 39.95, 40.05
+    halves = [np.array([[x0, y0], [-70 - w / 2, y0], [-70 - w / 2, y1], [x0, y1]]), np.array([[-70 + w / 2, y0], [x1, y0], [x1, y1], [-70 + w / 2, y1]])]
+    D = bay([tiny] + halves, min_area=0.0, narrow=0.0)
+    S = build_size(D)
+    q = D.to_lonlat(FR.first_row(D, S))
+    assert (np.hypot(q[:, 0] + 70.3, q[:, 1] - 39.8) < 0.003).sum() == 3
+    n = [int((np.abs(q[:, 0] + 70 - s * w / 2) < 1e-5).sum()) for s in (-1, 1)]
+    want = 0.1 * 111_000 / 400
+    assert min(n) > 0.75 * want
+
+
+def test_a_shoreline_there_twice_gets_one_row():
+    """Two nests hold the same coast, drawn a little differently: their lines lie on top of each other."""
+    a, b = star(900), star(890, 0.12 + 1e-5)
+    inner = np.array([[-70.02, 39.8], [-69.8, 39.8], [-69.8, 40.2], [-70.02, 40.2]])
+    D = Domain([Nest("o", [BOX], [layer("a", [a], True)], h0=800, size=SizeOptions(dis=0.1, max_el=4000)),
+                Nest("i", [inner], [layer("b", [b], True)], h0=400, size=SizeOptions(dis=0.1, max_el=2000))])
+    S = build_size(D)
+    q = FR.first_row(D, S)
+    d = cKDTree(q).query(q, k=2)[0][:, 1] / S(q)
+    assert (d < 0.5).sum() <= 2
+
+
+# ----------------------------------------------------------------------------- the front
+def test_front_is_the_same_on_any_number_of_cores(monkeypatch):
+    monkeypatch.setattr(FR, "TILE", 150)
+    D = bay([star()], h0=200, dis=0.06, max_el=900)
+    S = build_size(D)
+    got = []
+    for c in (1, 2, 5):
+        with par.using(c):
+            got.append(FR.fill(D, S))
+    (p, f), rest = got[0], got[1:]
+    assert f["tiles"] > 3 * f["turns"] and all(np.array_equal(p, q) for q, _ in rest)
+    d = cKDTree(p).query(p, k=2)[0][:, 1]
+    s = D.sdf(p)
+    n = f["boundary"]
+    assert (d[n:] >= 0.98 * FR.APART * S(p[n:]) * 0.95).all() and (s[n:] < -0.4 * S(p[n:])).all() and np.abs(s[:n]).max() < 1
+    monkeypatch.setattr(FR, "TILE", 10 ** 9)                                         # all in one piece: no seams from the tiles
+    one, _ = FR.fill(D, S)
+    six = [facts(D, S, MG.generate(D, S, clean=False, itmax=5))["six"]]
+    monkeypatch.setattr(FR, "TILE", 150)
+    six.append(facts(D, S, MG.generate(D, S, clean=False, itmax=5))["six"])
+    assert abs(len(one) - len(p)) < 0.01 * len(one) and abs(six[0] - six[1]) < 0.015
+
+
+def test_open_coast():
+    """About 50,000 nodes, in tiles from the front on."""
+    D = bay([star(2000)], h0=100, dis=0.05, max_el=600)
+    S = build_size(D)
+    m = oms.generate(D, S, clean=False)
+    a = facts(D, S, m)
+    f, _ = RG.finish(m, D, S, short=RG.SHORT)
+    b = facts(D, S, f)
+    assert a["six"] > 0.9 and b["six"] > 0.94 and b["least"] > 0.955 and b["worst"] > 0.935 and b["sharp"] == 0 and b["short"] == 0 and 0.95 < b["median"] < 1.05
+    assert (f.signed_area() > 0).all() and abs(m.n_nodes / S.estimate_nodes() - 1) < 0.1
+
+
+def _harbor(tmp_path):
+    return Domain(sample.nests(sample.write(str(tmp_path / "s"))))
+
+
+def _coast(tmp_path):
+    from test_parallel import coast
+    return Domain([Nest("a", outline=[np.array([[-74, 34.5], [-66, 34.5], [-66, 41.5], [-74, 41.5]])], shorelines=[coast()], h0=4000.0, size=SizeOptions(dis=0.15, max_el=25e3, g=0.15))])
+
+
+def _lined(tmp_path):
+    y = np.linspace(39.65, 40.35, 12)
+    x = np.linspace(-70.55, -69.45, 300)
+    return bay([star()], lines=[np.c_[x, v + 0.012 * np.sin(40 * x + k)] for k, v in enumerate(y)])
+
+
+@pytest.mark.parametrize("make", [_harbor, _coast, _lined])
+def test_never_worse_than_a_random_start(make, tmp_path):
+    D = make(tmp_path)
+    S = build_size(D)
+    got = {}
+    for init in ("random", "front"):
+        its = []
+        m = MG.generate(D, S, init=init, clean=False, on_iteration=lambda i, *a: its.append(i))
+        m, _ = RG.finish(m, D, S, short=RG.SHORT if init == "front" else 0)
+        if m.constraints is not None and len(m.constraints):
+            assert m.constraint_edges_present().all()
+        got[init] = dict(facts(D, S, m), its=its[-1])
+    r, f = got["random"], got["front"]
+    assert f["six"] > r["six"] and f["least"] > r["least"] and f["worst"] > r["worst"] and f["sharp"] <= r["sharp"] and f["short"] <= r["short"] and f["its"] < r["its"], got
+
+
+def test_constraint_nodes_stay_and_fronts_start_from_their_lines(tmp_path):
+    D = _lined(tmp_path)
+    S = build_size(D)
+    cs = build_constraints(D, S)
+    r = np.random.default_rng(0)
+    x = r.uniform(D.A.min(0), D.A.max(0), (400, 2))
+    h = S(x)
+    ok = (D.sdf(x) < -2 * h) & (cKDTree(cs.points).query(x)[0] > 1.5 * h)
+    x, h = x[ok], h[ok]
+    x = x[FR._chosen(x, 2 * h, np.arange(len(x)))][:60]                              # and single points
+    said = []
+    m = MG.generate(D, S, clean=False, constraints=cs, pfix=D.to_lonlat(x), progress=lambda i, n, s: said.append(s))
+    m, _ = RG.finish(m, D, S, short=RG.SHORT)
+    P = D.from_lonlat(m.xy)
+    want = np.vstack([cs.points, x])
+    assert m.constraint_edges_present().all() and cKDTree(P).query(want)[0].max() < 1e-6 and int(m.fixed.sum()) == len(want)
+    assert any("already edges, 0 recovered" in s for s in said)                      # the circles over them were kept free
+    q = element_quality(m)[m.fixed[m.tri].any(axis=1)]
+    assert np.percentile(q, 1) > 0.85
+    lined = np.r_[np.ones(len(cs.points), bool), np.zeros(len(x), bool)]
+    p, _ = FR.fill(D, S, want, lined)
+    assert np.array_equal(p[:len(want)], want)
+
+
+def test_random_and_lattice_starts_are_kept_and_the_front_is_the_default(isle):
+    D, S = isle
+    a, b, c = (MG.generate(D, S, itmax=8, clean=False, **k) for k in ({}, {"init": "front"}, {"init": "random"}))
+    assert np.array_equal(a.xy, b.xy) and np.array_equal(a.tri, b.tri) and a.n_nodes != c.n_nodes
+
+
+def test_too_many_nodes_is_said(isle):
+    D, S = isle
+    with pytest.raises(ValueError, match="more than 3,000 nodes"):
+        MG.generate(D, S, max_nodes=3000)
+
+
+def test_stop_now_ends_the_front(isle):
+    from oceanmeshstudio import cancel
+    D, S = isle
+    seen = []
+
+    def on(n):
+        seen.append(n)
+        cancel.request()
+    with pytest.raises(cancel.Cancelled):
+        MG.generate(D, S, on_front=on)
+    cancel.clear()
+    assert len(seen) == 1

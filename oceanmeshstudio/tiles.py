@@ -20,12 +20,13 @@ from . import parallel as par
 SHIFT = 0.25                            # how far a cut may lie from its median, in widths of a tile
 
 
-def cuts(P, per, turn=0, margin=None):
+def cuts(P, per, turn=0, margin=None, own=None):
     """Tiles of about `per` points by cutting in two along the longer side again and again: [(numbers, box, mine)], the outer boxes open
     outwards.  Each turn shifts the cuts by chance (always the same for the same turn).  margin: how near a box each point also goes
-    along with its tile as company (mine: False); mine is None without it."""
-    k = max(1, int(round(len(P) / per)))
-    parts = [(np.arange(len(P)), (-np.inf, -np.inf, np.inf, np.inf), None if margin is None else np.ones(len(P), bool), k, 1)]
+    along with its tile as company (mine: False); mine is None without it.  own: only these points are counted, the others are
+    company wherever they are (with margin)."""
+    k = max(1, int(round((len(P) if own is None else int(own.sum())) / per)))
+    parts = [(np.arange(len(P)), (-np.inf, -np.inf, np.inf, np.inf), None if margin is None else np.ones(len(P), bool) if own is None else own, k, 1)]
     while any(q[3] > 1 for q in parts):
         def halve(part):
             i, (x0, y0, x1, y1), mine, k, no = part
