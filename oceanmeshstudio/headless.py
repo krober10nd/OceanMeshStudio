@@ -16,7 +16,7 @@ from pathlib import Path
 
 # settings that can be changed for a run: in the nest itself, in its sizes, and of the generation
 NEST = {"h0", "window", "narrow", "min_area", "level", "floodplain", "enabled"}
-SIZES = {"dis", "fs", "wl", "period", "slp", "ch", "angle", "min_el_ch", "max_el", "max_el_ns", "g", "bounds", "dt", "cr_min", "cr_max"}
+SIZES = {"dis", "fs", "wl", "period", "slp", "ch", "angle", "min_el_ch", "max_el", "max_el_ns", "g", "bounds", "dt", "cr_min", "cr_max", "model"}
 SWITCH = {"dis": "use_dis", "fs": "use_fs", "wl": "use_wl", "slp": "use_slp", "ch": "use_ch"}      # 0 turns the function off, a value on
 GENERATION = {"itmax": "itmax", "quality": "qual_tol", "clean": "clean", "even": "even"}
 SCALED = ("max_el", "max_el_ns", "max_el_land", "min_el_ch")                                                         # lengths of elements, besides h0
@@ -136,7 +136,7 @@ def _ok(r, what):
     return r
 
 
-def build_project(project, out=None, settings=None, *, scale=None, depths=True, boundaries=True, overwrite=False, estimate=False, fix=False, target=None, command="", say=print):
+def build_project(project, out=None, settings=None, *, scale=None, depths=True, boundaries=True, overwrite=False, estimate=False, fix=False, target=None, model="adcirc", command="", say=print):
     """Build the mesh of a project file.
 
     out: the mesh file, its kind by the extension (default: the mesh's name in the project, beside it; an existing file is not replaced).
@@ -239,7 +239,7 @@ def build_project(project, out=None, settings=None, *, scale=None, depths=True, 
         if target is not None and not known:
             raise ProjectError("The time step depends on the depth, and this mesh has no depths")
         try:
-            m, done = obvious.fix(st.mesh, target=target, dems=st._dem_stack() if known else None, thresholds=st.thresholds, done=done, place=None if st.mesh.geographic else st.view.lonlat,
+            m, done = obvious.fix(st.mesh, target=target, model=model, dems=st._dem_stack() if known else None, thresholds=st.thresholds, done=done, place=None if st.mesh.geographic else st.view.lonlat,
                                   files=[L.info.get("path") or L.name for L in st._dem_stack(cuts=False)], say=say)
         except ValueError as e:
             raise ProjectError(f"Not fixed: {e}") from None

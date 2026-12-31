@@ -23,6 +23,7 @@ SUFFIX = ".changes.json"
 FORMAT = "OceanMeshStudio changes"
 KINDS = ("quality", "timestep", "channel")
 MOST_EDGES = 3000                                    # old edges kept for a place
+MOST_LEFT = 200                                      # places listed of a mesh that was not refined
 ALL_EDGES = 300_000                                  # and in all
 
 
@@ -163,6 +164,35 @@ def add_steps(c, r, target, cr):
               target=target, cr=cr)
     for q in i["left"]:
         c.add("timestep", "left", q["at"], f"allows {q['limit']:.3g} s, not {target:.3g} s", q["why"], target=target, cr=cr)
+
+
+def add_refined(c, r, was, places, target, cr):
+    """What coarse.refine did.  was: the mesh before; places: [(elements, Sizes.places row)]."""
+    from .coarse import sizes
+    i, now = r.info, r.mesh
+    c.step("timestep", i["message"], target=target, cr=cr, model="schism", before=i["before"], after=i["after"])
+    if i["refused"]:
+        for _, p in places[:MOST_LEFT]:
+            c.add("timestep", "left", p["xy"], f"too coarse for {target:.3g} s: Courant number {p['courant']:.2g}, not {cr:g}", "refining for this time step would add too many nodes", target=target, cr=cr, model="schism")
+        return
+    S = sizes(now, cr)
+    mid, new = now.xy[now.tri].mean(axis=1), np.zeros(now.n_nodes, bool)
+    row = lambda x: np.ascontiguousarray(x + 0.0).view([("", float)] * 2).ravel()
+    new[~np.isin(row(now.xy), row(was.xy))] = True
+    gone = edges_gone(was, now)
+    m2 = (gone[:, :2] + gone[:, 2:]) / 2
+    into = lambda q, lo, hi: ((q >= lo) & (q <= hi)).all(axis=1)
+    for E, p in places:
+        P = was.xy[was.tri[E]].reshape(-1, 2)
+        lo, hi = P.min(axis=0), P.max(axis=0)
+        k = np.flatnonzero(into(mid, lo, hi))
+        k = k if len(k) else np.flatnonzero(into(now.xy, lo, hi)[now.tri].any(axis=1))
+        t = float(S.elem[k].max()) if len(k) else p["limit"]
+        many = int((new & into(now.xy, lo, hi)).sum())
+        c.add("timestep", "done", p["xy"], f"refined: {_n(p['elems'], 'element')} too coarse, {_n(many, 'new or moved node')}", f"a side too long for {target:.3g} s", gone[into(m2, lo, hi)],
+              box=[*lo, *hi], before={"Smallest Courant number": round(p["courant"], 3)}, after={"Smallest Courant number": round(cr * target / t, 3)}, target=target, cr=cr, model="schism")
+    for q in i["left"]:
+        c.add("timestep", "left", q["at"], f"still too coarse for {target:.3g} s: Courant number {cr * target / q['limit']:.2g}, not {cr:g}", q["why"], target=target, cr=cr, model="schism")
 
 
 def add_channels(c, r, dems, limit, left=(), files=()):

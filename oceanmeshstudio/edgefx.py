@@ -29,6 +29,8 @@ Options (SizeOptions):
   g          gradation rate, scalar or [[g, zmin, zmax], ...]                                   ('g')
   dt         time step (s) for the Courant number limit; -1 off; 0 automatic           ('dt')
   cr         (min, max) Courant number bounds; default (0, 0.5) as OceanMesh2D
+  model      'adcirc' (default), or 'schism' for a model that needs a Courant number above a limit (coarse.py): sizes are held below what the time step dt asks at the smallest
+             Courant number (0.4 where cr has none), with the wave speed as SCHISM's manual takes it, and nothing is held at a largest one
 
 Author: Keith Roberts.
 """
@@ -75,6 +77,7 @@ class SizeOptions:
     g: object = 0.20
     dt: float = -1.0
     cr: tuple = (0.0, 0.5)
+    model: str = "adcirc"
 
     def needs_dem(self):
         ranged = lambda v: isinstance(v, (list, tuple, np.ndarray)) and len(v) and np.ndim(v) == 2
@@ -203,6 +206,15 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
         fill = np.nanmax(hh) if np.isfinite(hh).any() else h0
         fill = min(fill, float(o.max_el)) if np.ndim(o.max_el) == 0 and math.isfinite(float(o.max_el)) else fill
         hh = np.where(np.isnan(hh), fill, hh)
+    if o.model == "schism" and o.dt is not None and o.dt >= 0:
+        from .coarse import FIT, LIMIT, largest_side
+        if z is None:
+            raise ValueError("the Courant number limit needs an elevation model")
+        if not o.dt > 0:
+            raise ValueError("a model such as SCHISM needs its time step in seconds: 'auto' is for models that need a small one")
+        crmin = o.cr[0] if o.cr and o.cr[0] > 0 else LIMIT          # before the gradation, so that sizes grow evenly from it
+        hh = np.maximum(np.minimum(hh, FIT * largest_side(-np.where(np.isfinite(z), z, 0.0), float(o.dt), crmin)), np.minimum(hh, h0))
+        notes.append(f"Courant number held above {crmin:g} for dt = {o.dt:.3g} s")
     # gradation
     grr = _ranges(o.g)
     if grr:
@@ -216,8 +228,8 @@ def build_nest_size(domain, k, opts: SizeOptions | None = None):
         gfield = np.where(gfield > 0, gfield, max(v for v, *_ in grr))
         hh = limit_gradation(hh, G.dx, gfield / K)
     # Courant number limit
-    dt = None
-    if o.dt is not None and o.dt >= 0:
+    dt = float(o.dt) if o.model == "schism" and o.dt > 0 else None
+    if o.dt is not None and o.dt >= 0 and o.model != "schism":
         if z is None:
             raise ValueError("the Courant number limit needs an elevation model")
         zz = np.where(np.isfinite(z), np.minimum(z, -1.0), -1.0)
@@ -612,6 +624,8 @@ def check_options(h0, o: SizeOptions, both_shore=False):
         if math.isfinite(scalar_max) and mn > scalar_max:
             add("warning", "bounds", f"size bounds {where}: the lower bound {_m(mn)} is above the largest size "
                                      f"{_m(scalar_max)}, which wins")
+    if o.model == "schism" and o.dt == 0:
+        add("error", "dt", "a model such as SCHISM needs its time step in seconds here: 'auto' is for models that need a small one")
     if o.ch > 0 and o.min_el_ch < h0:
         add("warning", "min_el_ch", f"smallest channel size {_m(o.min_el_ch)} is {below} and is raised to h0")
     for i, (_, h, rate, mx) in enumerate(o.lines or []):
@@ -649,6 +663,14 @@ def check_nests(domain, sizes=None):
         if z is None or dt is None or not np.isfinite(z).any():
             continue
         deep = float(np.nanmax(np.maximum(-z, 0)))
+        if o.model == "schism":
+            from .coarse import FIT, LIMIT, largest_side
+            crmin = o.cr[0] if o.cr and o.cr[0] > 0 else LIMIT
+            cap = FIT * float(largest_side(0.0, dt, crmin))
+            if cap < D.nest.h0:
+                notes.append(f"nest {k + 1}: a smallest Courant number of {crmin:g} with a time step of {dt:g} s needs elements of about {_m(cap)} in the shallowest water, less than h0 "
+                             f"({_m(D.nest.h0)}): elements there will be too coarse")
+            continue
         shallow = 1.0                                     # OceanMesh2D: at least 1 m of water in the wave speed
         crmin, crmax = o.cr
         if deep > 0 and crmax > 0:

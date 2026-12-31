@@ -50,7 +50,7 @@ directions, by number of nodes, and exchanges points every ten iterations. ([How
 ## What's new
 
 - **1.9 (coming)**: match a mesh to the flow its channels should carry, mend the places that hold the time step down, and fix the
-  obvious problems from the command line before opening the viewer.
+  obvious problems from the command line before opening the viewer. For SCHISM, refine a mesh where it is too coarse for the time step.
 - **1.8**: floodplains, levee crests from surveyed points, checks of channels and time step with a report, transects, a sample
   harbor, projects built from the command line, and large meshes in less than half the time.
 - **1.7**: the whole globe in one mesh, the view on a sphere, smooth joins between nests, and more even elements by default.
@@ -131,6 +131,8 @@ nothing edited by hand.*
   none lies in the channel. Adjust the region and the depths, apply or skip, one channel at a time or all at once. It is done again whenever the mesh takes its depths.
 - **Make a mesh allow a larger time step**: at each place that holds it down, nodes are moved apart no farther than it takes, then edges flipped,
   then a node removed; or the bed made a little shallower, if you ask for it. See and adjust it on the map first, with what it costs the channel's flow, one place at a time or all at once.
+- **Refine for SCHISM's time step**: SCHISM (Semi-implicit Cross-scale Hydroscience Integrated System Model), and other models that follow the water back along its
+  path, need elements that are not too large for their time step. Say so, and those that are get refined, round by round, until they are fine enough.
 - **Find where the elevation model is wrong**: channels closed by a road, a bridge or a gap in the soundings are marked, and can be opened without
   changing the file.
 - **Hand it over with a report**: one page with the numbers, pictures, checks, settings and data sources.

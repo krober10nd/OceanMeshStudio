@@ -74,14 +74,14 @@ class Heights:
             self.heights_kept = tuple(rest)
             self.log.append(out["message"])
             return {**out, "changed": r.changed, "layers": self._bc_layers() if opt["to"] == "weirs" else None, "values_changed": opt["to"] != "weirs",
-                    "changed_categories": ["courant", "steep_slope"], "kept": self.heights_info()}
+                    "changed_categories": ["courant", "too_coarse", "steep_slope"], "kept": self.heights_info()}
 
     def _put_heights(self, mesh, to):
         self.mesh = mesh
         if to != "weirs":
-            for k in ("depth", "courant", "timestep", "slope", "issues", "elevation"):
+            for k in ("depth", "courant", "timestep", "fine", "slope", "issues", "elevation"):
                 self.fields.pop(k, None)
-            self.report.issues.update(find_issues(mesh, Thresholds(**{**asdict(self.thresholds), "checks": ("courant", "steep_slope")})).issues)
+            self.report.issues.update(find_issues(mesh, Thresholds(**{**asdict(self.thresholds), "checks": ("courant", "too_coarse", "steep_slope")})).issues)
         self.version += 1
 
     def _heights_picture(self, xyz, opt, info):

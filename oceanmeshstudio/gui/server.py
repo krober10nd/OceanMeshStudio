@@ -52,11 +52,11 @@ from ..pipeline import DEFAULT_SEQUENCE, Objective, apply_on_region, improve
 HERE = Path(__file__).resolve().parent
 
 FIELD_RANGES = {"quality": (0.0, 1.0), "min_angle": (0.0, 60.0), "max_angle": (60.0, 180.0), "area_change": (0.0, 1.0),
-                "valence": (3.0, 10.0), "courant": (0.0, 1.0), "slope": (0.0, 0.1)}
+                "valence": (3.0, 10.0), "courant": (0.0, 1.0), "fine": (0.0, 0.8), "slope": (0.0, 0.1)}
 # draw order and code of the "issues" colouring (most severe first)
 ISSUE_ORDER = ["inverted", "nonmanifold_edge", "pinched_boundary", "dangling", "one_element_hole", "duplicate_node",
                "duplicate_elem", "disconnected", "bridge", "tiny_island", "low_quality", "small_angle", "large_angle",
-               "high_valence", "low_valence", "courant", "area_change", "steep_slope", "unused_node"]
+               "high_valence", "low_valence", "courant", "too_coarse", "area_change", "steep_slope", "unused_node"]
 
 
 class ChunkTree:
@@ -638,7 +638,10 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                "warnings": int(sum(n for k, n in counts.items() if CATEGORY_INFO[k][0] == "warning")),
                "counts": {k: n for k, n in counts.items() if n}}
         if self.thresholds.dt and m.depth is not None:
-            out["courant_max"] = float(np.nanmax(self.field("courant")))
+            if self.thresholds.model == "schism":
+                out["courant_min"] = float(np.nanmin(self.field("fine")))
+            else:
+                out["courant_max"] = float(np.nanmax(self.field("courant")))
             out["dt"] = self.thresholds.dt
         if m.depth is not None:
             out["depth_min"], out["depth_max"] = float(np.nanmin(m.depth)), float(np.nanmax(m.depth))
@@ -739,7 +742,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
         d = {"quality": self._chart("quality"), "min_angle": self._chart("min_angle"), "size": self._chart("size")}
         val = m.valence[~m.boundary_nodes & m.used_nodes] if hasattr(m, "used_nodes") else m.valence[~m.boundary_nodes]
         d["valence"] = np.bincount(np.clip(val, 0, 10), minlength=11).tolist()
-        if self.thresholds.dt and m.depth is not None:
+        if self.thresholds.dt and m.depth is not None and self.thresholds.model != "schism":
             d["courant"] = self._binned(self.field("courant").astype(float), 0.0, max(1.0, float(np.nanpercentile(self.field("courant"), 99.9))))
         self._dist_key, self._dist = key, d
         return d
@@ -1061,8 +1064,10 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                                            for k in ("inverted", "dangling", "duplicate_elem")
                                            if k in self.report.issues))}
         if self.thresholds.dt and m.depth is not None:
-            cr = self.field("courant")[E]
-            out["courant_max"] = float(cr.max())
+            if self.thresholds.model == "schism":
+                out["courant_min"] = float(self.field("fine")[E].min())
+            else:
+                out["courant_max"] = float(self.field("courant")[E].max())
         return out
 
     def _in_view_estimate(self, bbox):
@@ -1549,9 +1554,9 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             before = self.report.counts()
             self._push_undo()
             self.mesh = new
-            for k in ("depth", "courant", "timestep", "slope", "issues", "elevation"):
+            for k in ("depth", "courant", "timestep", "fine", "slope", "issues", "elevation"):
                 self.fields.pop(k, None)
-            th = Thresholds(**{**asdict(self.thresholds), "checks": ("courant", "steep_slope")})
+            th = Thresholds(**{**asdict(self.thresholds), "checks": ("courant", "too_coarse", "steep_slope")})
             self.report.issues.update(find_issues(new, th).issues)
             self.version += 1
             after = self.report.counts()
@@ -1565,7 +1570,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             self.log.append(msg)
             return {"ok": True, "changed": info["set"], "message": msg, "values_changed": True,
                     "issue_changes": {k: [before.get(k, 0), after.get(k, 0)] for k in after if before.get(k, 0) != after.get(k, 0)},
-                    "changed_categories": ["courant", "steep_slope"]}
+                    "changed_categories": ["courant", "too_coarse", "steep_slope"]}
 
     # -- deletion and renumbering
     DELETE_FIX = ("inverted", "dangling", "bridge", "duplicate_elem", "disconnected", "nonmanifold_edge")
@@ -3580,7 +3585,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                                  notes, {"legend": legend})
 
     # -- walking through the problems, worst first
-    CLUSTER_WEIGHT = {"courant": 40, "disconnected": 30, "bridge": 15, "tiny_island": 15, "low_quality": 20,
+    CLUSTER_WEIGHT = {"courant": 40, "too_coarse": 40, "disconnected": 30, "bridge": 15, "tiny_island": 15, "low_quality": 20,
                       "small_angle": 8, "large_angle": 8, "high_valence": 8, "low_valence": 5, "area_change": 3,
                       "steep_slope": 2, "unused_node": 1, "size_mismatch": 2}
 
@@ -5067,6 +5072,12 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                     return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first."}
                 from .. import timestep as TS
                 r = TS.mend(m, float(req["dt"]), float(req.get("cr") or TS.LIMIT), self.thresholds.velocity, coast=bool(req.get("coast", True)), max_turn=float(req.get("turn") or 25))
+            elif op == "refine":                      # what is too coarse for the time step (coarse.py): all of it, or the place an element is in
+                if self._real_depth(m) is None:
+                    return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first."}
+                r = self._refine(m, req)
+                if isinstance(r, dict):
+                    return r
             else:
                 return {"ok": False, "message": f"unknown operation {op}"}
             if not r.changed:
@@ -5496,6 +5507,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             self.report = find_issues(self.mesh, self.thresholds)
             self.fields.pop("issues", None)
             self.fields.pop("courant", None)
+            self.fields.pop("fine", None)
             self.fields.pop("timestep", None)
             self.version += 1
             return {"ok": True}
@@ -5609,6 +5621,7 @@ def size_options(d):
     dt = str(d.get("dt") or "").strip().lower()
     o.dt = -1.0 if dt in ("", "off", "none") else (0.0 if dt == "auto" else float(dt))
     o.cr = (num("cr_min", 0.0), num("cr_max", 0.5))
+    o.model = "schism" if d.get("model") == "schism" else "adcirc"
     return o
 
 
