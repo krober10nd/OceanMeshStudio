@@ -27,6 +27,7 @@ SQ3 = np.sqrt(3.0)
 GROUP = 250                         # patches worked on together: enough for threads to pay, few enough to stay in a cache
 RING = 4                            # rings of nodes in a patch about its irregular node
 TILE = 15_000                       # nodes in a tile of a large mesh
+SHORT = 0.75                            # after a front no edge is made shorter than this part of its size
 BLOCK = 10                          # rounds until the tiles are cut elsewhere
 CYCLES = 3                          # flips and smoothing, in turns, after each trial
 AREA_SOFT = 0.40                    # steps in area between neighbours above this count against a patch (issues flag 0.5)
@@ -150,13 +151,23 @@ def _score(P, T, of, val, target, node_of, h, k, per):
     return 0.5 * odd + 4 * poor + 12 * steps + 20 * off ** 2, worst
 
 
+def _shortest(P, T, of, h, k, per):
+    """The shortest edge of each patch, in the sizes wanted there."""
+    out = np.full(k, np.inf)
+    for i in range(3):
+        a, b = T[:, i], T[:, (i + 1) % 3]
+        d = P.take(a, axis=0) - P.take(b, axis=0)
+        np.minimum.at(out, of, np.hypot(d[:, 0], d[:, 1]) * per ** 0.5 / (0.5 * (h.take(a) + h.take(b))))
+    return out
+
+
 def _spread(x, src, dst):
     y = x.copy()
     np.maximum.at(y, src, x[dst])
     return y
 
 
-def _trials(p0, t0, of0, k, kind_of, sd, free, wall, tg, lw, hh, lab, near, beyond, lk, per, own, rng):
+def _trials(p0, t0, of0, k, kind_of, sd, free, wall, tg, lw, hh, lab, near, beyond, lk, per, own, rng, short=0.0):
     """One trial in each of k patches that share no element: arrays with the patches' nodes and elements alone (of0, lab: the patch of
     each).  Returns (which patches came out better, nodes, elements, their patches, sizes and patches of the nodes put in)."""
     val0 = _valence(t0, len(p0)) + beyond
@@ -220,6 +231,8 @@ def _trials(p0, t0, of0, k, kind_of, sd, free, wall, tg, lw, hh, lab, near, beyo
     left = np.bincount(t.ravel(), minlength=len(p)) > 0
     thin = (v < lw) & left & (np.r_[val0, np.full(len(p) - n0, 9)] >= lw)
     good = (j1 < j0 - 1e-3) & (w1 >= np.minimum(w0 - 0.02, 0.6)) & (np.bincount(lab, thin, k) == 0)
+    if short:                                                       # no edge shorter than this much of its size, unless one was
+        good &= _shortest(p, t, of, hh, k, per) >= np.minimum(_shortest(p0, t0, of0, hh[:n0], k, per) - 1e-9, short)
     shut = lambda t, of: np.bincount(of, wall[t].all(axis=1), k)      # elements with all three nodes on the boundary: no more than before
     good &= shut(t, of) <= shut(t0, of0)
     return good, p, t, of, hh[n0:], lab[n0:]
@@ -231,7 +244,7 @@ def _tile(a):
     return P, T, src, tsrc
 
 
-def _in_tiles(P, T, held, target, h, rounds, locked, seed, low, size, own, say):
+def _in_tiles(P, T, held, target, h, rounds, locked, seed, low, size, own, say, short=0.0):
     """The same in tiles: nodes that several tiles share stay for BLOCK rounds, then the tiles are cut elsewhere.  A node at the edge
     of a tile is told how many neighbours it has outside, and may not lose any."""
     n = len(P)
@@ -266,7 +279,7 @@ def _in_tiles(P, T, held, target, h, rounds, locked, seed, low, size, own, say):
                 a = np.minimum(np.searchsorted(used, locked), len(used) - 1)
                 lk = a[(used[a] == locked).all(axis=1) & ((home == k) | rim[locked].all(axis=1) | (most[locked] == k).any(axis=1))]
             return used, dict(P=P[used], T=t, held=held[used] | r, target=np.where(r, target[used] - (val[used] - v), target[used]), h=h[used],
-                              rounds=some, locked=lk, seed=seed * 1000 + turn * 100_000 + k, low=np.where(r, np.maximum(v, 1), low[used]), own=own, per=per)
+                              rounds=some, locked=lk, seed=seed * 1000 + turn * 100_000 + k, low=np.where(r, np.maximum(v, 1), low[used]), own=own, per=per, short=short)
         tasks = par.over(task, range(len(parts)))
         got = crew.each("oceanmeshstudio.regular:_tile", [t for _, t in tasks])
         P, h = P.copy(), h.copy()
@@ -318,10 +331,10 @@ def _density(P, T, h):
     return len(T) / max(1e-300, float((np.abs(_area(P, T)) / (SQ3 / 4 * h[T].mean(axis=1) ** 2)).sum()))
 
 
-def regularize(P, T, held, target, h, rounds=100, locked=None, seed=0, low=None, size=None, own=0.4, say=None):
+def regularize(P, T, held, target, h, rounds=100, locked=None, seed=0, low=None, size=None, own=0.4, say=None, short=0.0):
     """See the module.  P (n, 2) in a plane that keeps angles; T counter-clockwise; held: nodes that stay; target: wanted number of
     neighbours; h: wanted size at the nodes, in the plane; locked: (m, 2) edges that stay; low: fewest neighbours a node may be left
-    with (3); size(P): the wanted size anywhere, where there is a function for it.  Returns (P, T, src, tsrc): the old number of each
+    with (3); size(P): the wanted size anywhere, where there is a function for it; short: no edge is made shorter than this part of its size.  Returns (P, T, src, tsrc): the old number of each
     node and element, -1 for new ones.  Only relative sizes count: the number of elements stays close to what it was.  A large mesh is
     done in tiles by helper programs (crew.py), with the same result on any number of cores."""
     P, T, h, held = np.array(P, float), np.array(T, np.int64), np.array(h, float), np.array(held, bool)
@@ -329,10 +342,10 @@ def regularize(P, T, held, target, h, rounds=100, locked=None, seed=0, low=None,
     low = np.full(len(P), 3) if low is None else np.array(low, np.int64)
     locked = np.zeros((0, 2), np.int64) if locked is None else np.array(locked, np.int64).reshape(-1, 2)
     go = _in_tiles if len(P) >= 2 * TILE else _rounds
-    return go(P, T, held, target, h, rounds, locked, seed, low, size, own, say)
+    return go(P, T, held, target, h, rounds, locked, seed, low, size, own, say, short=short)
 
 
-def _rounds(P, T, held, target, h, rounds, locked, seed, low, size=None, own=0.4, say=None, per=None):
+def _rounds(P, T, held, target, h, rounds, locked, seed, low, size=None, own=0.4, say=None, per=None, short=0.0):
     src, tsrc = np.arange(len(P)), np.arange(len(T))
     per = _density(P, T, h) if per is None else per
     tired = np.zeros(len(P), np.int64)                              # trials about a node that led nowhere
@@ -393,7 +406,7 @@ def _rounds(P, T, held, target, h, rounds, locked, seed, low, size=None, own=0.4
             lk = loc[locked[(lkl >= k0) & (lkl < k1)]]
             lk = lk[(lk >= 0).all(axis=1)] if len(lk) else np.zeros((0, 2), np.int64)
             return (used, e) + _trials(P[used], t0, tl[e, 0] - k0, k1 - k0, kind[k0:k1], loc[seeds[k0:k1]], free[used], held[used], target[used],
-                                       low[used], h[used], lab[used] - k0, ring[used], beyond, lk, per, own, np.random.default_rng([seed, rd, i + 1]))
+                                       low[used], h[used], lab[used] - k0, ring[used], beyond, lk, per, own, np.random.default_rng([seed, rd, i + 1]), short)
         gone, more_t, more_p, more_h = np.zeros(len(T), bool), [], [], []
         for i, (used, e, good, p, t, of, hh, lb) in enumerate(par.over(group, range(-(-k // GROUP)))):     # keep what came out better
             k0 = i * GROUP
@@ -444,10 +457,11 @@ def against(mesh, domain, size):
     return np.asarray(size(P), float) / np.maximum(own, 1e-300)
 
 
-def regularize_mesh(mesh, rounds=60, ratio=None, seed=0, say=None):
+def regularize_mesh(mesh, rounds=60, ratio=None, seed=0, say=None, short=0.0):
     """Give interior nodes six neighbours nearly everywhere: many small trials at once (a node more or less, or a shake, then flips and
     smoothing), each kept only where its patch comes out better in neighbours, element quality and steps in area.  Nodes on the
-    boundary, fixed nodes, constraint edges and weirs stay.  More rounds bring more, each less than the one before."""
+    boundary, fixed nodes, constraint edges and weirs stay.  More rounds bring more, each less than the one before.  short: no edge is made
+    shorter than this part of the size wanted there."""
     from .operators import OpResult, _locate, _resample_attrs, valence_target
     P, T, n = mesh.xy, mesh.tri, mesh.n_nodes
     q = _quality(P, T)
@@ -471,7 +485,7 @@ def regularize_mesh(mesh, rounds=60, ratio=None, seed=0, say=None):
     if mesh.frozen.any():                                           # (the rim of a batch: these elements stay as they are)
         f = T[mesh.frozen]
         locked += [f[:, [0, 1]], f[:, [1, 2]], f[:, [2, 0]]]
-    X, t, src, tsrc = regularize(P, T, held, target, h, rounds=int(rounds), locked=np.vstack(locked), seed=seed, say=say)
+    X, t, src, tsrc = regularize(P, T, held, target, h, rounds=int(rounds), locked=np.vstack(locked), seed=seed, say=say, short=float(short))
     new = np.flatnonzero(src < 0)
     was = np.full(n, -1)
     was[src[src >= 0]] = np.flatnonzero(src >= 0)
@@ -569,8 +583,9 @@ def even_edge(mesh, domain, size, passes=30, corner=40.0):
     return mesh.derive(xy, mesh.tri, np.arange(n), np.arange(mesh.n_elems)), len(moved)
 
 
-def finish(mesh, domain, size, rounds=60, say=None):
-    """What generation does last: boundary nodes spaced evenly and connections evened out, in turns.  Returns (mesh, facts)."""
+def finish(mesh, domain, size, rounds=60, say=None, short=0.0):
+    """What generation does last: boundary nodes spaced evenly and connections evened out, in turns.  short: no edge is made shorter than this
+    part of its size (SHORT for a mesh from a front).  Returns (mesh, facts)."""
     from . import operators as O
     first, moved = None, 0
     turns = [rounds // 3, rounds // 3, rounds - 2 * (rounds // 3)]
@@ -578,7 +593,7 @@ def finish(mesh, domain, size, rounds=60, say=None):
     for k, r in enumerate(turns):
         mesh, m = even_edge(mesh, domain, size)
         moved = max(moved, m)
-        out = O.apply(mesh, "regularize", rounds=r, ratio=against(mesh, domain, size), seed=k,
+        out = O.apply(mesh, "regularize", rounds=r, ratio=against(mesh, domain, size), seed=k, short=short,
                       say=None if say is None else lambda rd, *a, done=done: say(done + rd, *a))
         mesh, done = out.mesh, done + r
         first = first or out.info
