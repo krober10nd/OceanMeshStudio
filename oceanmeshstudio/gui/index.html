@@ -930,9 +930,10 @@ const LOOK = (() => {
         <div class="small">The new elements join the old ones edge to edge (OceanMesh2D remesh_patch); boundary strings are kept.</div></div>
       <div class="opts"><b>Extract</b><div class="row"><select id="exk"><option value="inside">keep the drawn area</option><option value="outside">remove the drawn area</option></select> <button id="exrun">Apply</button></div></div>
       <div class="opts"><b>Merge other meshes into this one</b><div class="small">See <a href="#" id="gonest">Nest meshes</a> below: one or more meshes, each with a blend zone you can see and adjust on the map.</div></div>
-      <div class="opts"><b>Courant number limit</b><div class="row">dt <input type="number" id="crdt" step="any" style="width:56px"> s, largest <input type="number" id="crmax" value="0.5" step="0.05" style="width:50px"> <button id="crrun">Remove nodes</button></div>
+      <div class="opts" id="cropts"><b>Courant number limit</b><div class="row">dt <input type="number" id="crdt" step="any" style="width:56px"> s, largest <input type="number" id="crmax" value="0.5" step="0.05" style="width:50px"> <button id="crrun">Remove nodes</button></div>
         <label class="row"><input type="checkbox" id="crcoast" checked> also along the coast, where it turns less than <input type="number" id="crturn" value="25" step="5" style="width:44px">&deg;</label>
         <div class="small">Collapses edges whose Courant number is too high, as OceanMesh2D's CheckTimestep. Along the coast a node is removed only where the shoreline is nearly straight, so it moves very little; fixed nodes, weirs and string ends stay. Boundary strings are carried over.</div></div>
+      <div class="opts" id="crfine" style="display:none"><b>Courant number</b><div class="small">This mesh is for a model that needs elements that are not too large, so removing nodes is not offered. See <a href="#" id="gofine">Time step</a>, which refines where it is needed.</div></div>
     </div></details>
     <details class="acc" id="i-nest"><summary>Nest meshes (merge with blend zones)</summary><div class="body">
       <div class="hint">Put finished meshes into this one, OceanMesh2D's <i>plus</i>: this mesh is the parent and each nest goes on top, in the order listed (a nest can sit inside an earlier one). For each nest the parent's elements under it and in its <b>blend zone</b> (hatched on the map) are removed, the gap is filled with elements graded between the two meshes, and nodes within the <b>lock distance</b> (dashed line) are smoothed; beyond it nothing moves. Drag the zone's outer edge or the lock line on the map, or set them below. An alternative to building one multiscale mesh.</div>
@@ -5720,7 +5721,7 @@ const EFX_FIELDS = [
   ["Slope (slp)", "use_slp", [["nodes per slope length &#8597;", "slp", "text"], ["filter first", "fl", "filter"], ["filter value", "flarg", "text"]]],
   ["Channels (ch)", "use_ch", [["ch (depth / h)", "ch", 0.05], ["bank angle (&deg;)", "angle", 1], ["smallest channel h (m)", "min_el_ch", 1]]],
   ["Bounds and gradation", null, [["max_el, largest h (m) &#8597;", "max_el", "text"], ["max_el_ns, nearshore (m)", "max_el_ns", 1], ["largest over land (m)", "max_el_land", 1], ["land starts at elevation (m; empty: the shoreline)", "land_from", 1], ["gradation g &#8597;", "g", "text"], ["size bounds by elevation: min max zmin zmax; &hellip;", "bounds", "text"]]],
-  ["Courant number (dt)", null, [["time step dt (s, or auto)", "dt", "text"], ["largest Courant number", "cr_max", 0.05], ["smallest Courant number", "cr_min", 0.05], ["the mesh is for", "model", "model"]]],
+  ["Courant number (dt)", null, [["the mesh is for", "model", "model"], ["time step dt (s, or auto)", "dt", "text"], ["largest Courant number", "cr_max", 0.05], ["smallest Courant number", "cr_min", 0.05]]],
 ];
 function renderEfxNestSelect() {
   const sel = $("efxnest"); sel.innerHTML = "";
@@ -5745,12 +5746,12 @@ function renderEfxForm() {
   const need = `<div class="needdem small">needs an elevation model in this nest &middot; <a href="#" class="adddem">${demLayers().length ? "choose one" : "add one"}</a></div>`;
   box.innerHTML = `<div id="efxrange" class="efxrange" title="The nest's smallest element size (h0, set in its card) and the largest the settings allow; every size below is checked against them"></div>` +
     EFX_FIELDS.map(([title, use, fields]) => `<div class="opts"><label class="row" style="margin:0 0 3px"><b>${use ? `<input type="checkbox" data-k="${use}" ${sz[use] ? "checked" : ""} ${dem ? "" : "disabled"}> ` : ""}${title}</b></label>${!dem && (use || title.startsWith("Courant")) ? need : ""}<div class="grid2">` +
-    fields.map(([lab, key, kind]) => {
+    fields.filter(([, key]) => key !== "cr_min" || sz.model === "schism" || +sz.cr_min > 0).map(([lab, key, kind]) => {      // the smallest Courant number is for SCHISM; an older project that has one for ADCIRC keeps it
       const dis = off.has(key) ? "disabled" : "";
       const flag = (key === "bounds" && !dem ? `<div style="grid-column:1/-1">${need}</div>` : (key === "max_el" || key === "g") && !dem ? `<div class="nodem needdem small" data-nodem="${key}"></div>` : "") + `<div class="flag" data-flag="${key}"></div>`;
       if (kind === "shore") return `<label>${lab}</label><select data-k="shore" title="Distance and feature size both set sizes from the shoreline, and the smaller would hide the other: choose one"><option value="dis" ${shore === "dis" ? "selected" : ""}>distance (dis)</option><option value="fs" ${shore === "fs" ? "selected" : ""}>feature size (fs)</option><option value="none" ${shore === "none" ? "selected" : ""}>neither</option></select>` + flag;
       if (kind === "check") return `<label class="${dis ? "off" : ""}">${lab}</label><input type="checkbox" data-k="${key}" ${sz[key] ? "checked" : ""} ${dis}>` + flag;
-      if (kind === "model") return `<label class="${dis ? "off" : ""}">${lab}</label><select data-k="model" ${dis} title="SCHISM, and other models with an Eulerian-Lagrangian scheme, need a Courant number above a limit (0.4 when the smallest is left empty): sizes are held small enough for the time step, and not at a largest number"><option value="adcirc">ADCIRC, or another explicit model</option><option value="schism" ${sz.model === "schism" ? "selected" : ""}>SCHISM, or another Eulerian-Lagrangian model</option></select>` + flag;
+      if (kind === "model") return `<label class="${dis ? "off" : ""}">${lab}</label><select data-k="model" ${dis} style="width:100%;min-width:0" title="SCHISM, and other models with an Eulerian-Lagrangian scheme, need a Courant number above a limit (0.4 when the smallest is left empty): sizes are held small enough for the time step, and not at a largest number"><option value="adcirc">ADCIRC, or another explicit model</option><option value="schism" ${sz.model === "schism" ? "selected" : ""}>SCHISM, or another Eulerian-Lagrangian model</option></select>` + flag;
       if (kind === "filter") return `<label class="${dis ? "off" : ""}">${lab}</label><select data-k="${key}" ${dis}>${[["none", "none"], ["rossby", "Rossby radius / value"], ["baroclinic", "baroclinic Rossby / value"], ["lowpass", "low-pass (m)"], ["bandpass", "band-pass (m,m)"], ["highpass", "high-pass (m)"]].map(([v, l]) => `<option value="${v}" ${sz[key] === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
       return `<label class="${dis ? "off" : ""}">${lab}</label><input type="${kind === "text" ? "text" : "number"}" data-k="${key}" value="${sz[key] ?? ""}" ${kind === "text" ? "" : `step="${kind}"`} ${dis}>` + flag;
     }).join("") + `</div></div>`).join("") +
@@ -5762,6 +5763,7 @@ function renderEfxForm() {
     const k = el.dataset.k;
     const apply = () => {
       if (k === "shore") { sz.use_dis = el.value === "dis"; sz.use_fs = el.value === "fs"; }
+      else if (k === "model") { sz.model = el.value; if (el.value !== "schism") sz.cr_min = ""; }       // it was SCHISM's
       else sz[k] = el.type === "checkbox" ? el.checked : (el.type === "number" ? (el.value === "" ? "" : +el.value) : el.value);
       ranges(); syncBuild();
     };
@@ -7673,7 +7675,9 @@ async function setModel(model, dt, cr) {      // which kind of model the mesh is
   $("chstep").checked = model !== "schism";       // matching a channel need not keep a largest time step for a model that has none
   showModel(); S.dtPlaces = null; await loadSteps(); if (S.field === "fine" || S.field === "courant") { await setRangeDefault(); await loadAllChunks(null, false); }
 }
+$("gofine").onclick = (e) => { e.preventDefault(); openSection("i-step"); };
 function showModel() {
+  $("cropts").style.display = schism() ? "none" : "block"; $("crfine").style.display = schism() ? "block" : "none";
   const on = schism(), t = S.meta.thresholds || {}; $("stepmodel").value = $("ckmodel").value = on ? "schism" : "adcirc"; $("cflsay").textContent = on ? "at least" : "at most"; $("dt").value = t.dt ?? ""; $("cfl").value = on ? t.min_courant : t.max_courant;
   $("stepcrsay").textContent = on ? "Smallest Courant number" : "Largest Courant number"; if (on) $("stepcr").value = t.min_courant; else if (S.stepWasOn) $("stepcr").value = 0.5; S.stepWasOn = on;
   $("stephint").textContent = on ? "This kind of model blurs the flow where elements are too large for its time step. Those places are refined, round by round, until every side is short enough. The manual of SCHISM asks for a Courant number of more than 0.4."

@@ -15,5 +15,7 @@ module.exports = async (page, h) => {
  const c0 = await get(() => S.meta.counts.too_coarse); await page.click('#walkfine'); await until((n) => (S.meta.counts.too_coarse || 0) < n, c0); await h.idle(); h.ok(true, 'and refines it there');
  await get(() => openSection("i-step")); await until(() => $("fineall")); await page.click('#fineall'); await until(() => S.dtPlaces && !S.dtPlaces.n_places && S.dtPlaces.version === S.meta.version); await h.idle(); h.ok(await get(() => !S.meta.counts.too_coarse && /Nothing is too coarse/.test($("stepout").textContent)), 'all of them'); await shot('all');
  await get(() => $("undo").click()); await until(() => S.dtPlaces && S.dtPlaces.n_places && S.dtPlaces.version === S.meta.version); h.ok(true, 'and taken back'); await h.idle();
+ h.ok(await get(() => { openSection("i-ops"); return !$("crrun").offsetParent && $("gofine").offsetParent !== null; }), 'removing nodes for a large Courant number is not offered'); await page.click('#gofine'); h.ok(await get(() => $("i-step").open), 'and it leads to what is');
  await page.selectOption('#stepmodel', 'adcirc'); await until(() => S.dtPlaces && !S.dtPlaces.model); await h.idle(); h.ok(await get(() => S.meta.thresholds.model === "adcirc" && S.meta.thresholds.dt === null && !S.meta.counts.too_coarse && $("stepcr").value === "0.5" && $("chstep").checked), 'back to ADCIRC: nothing of it is left');
+ h.ok(await get(() => { openSection("i-ops"); return $("crrun").offsetParent !== null && !$("gofine").offsetParent; }), 'where removing nodes is offered again');
 };

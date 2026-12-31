@@ -13,6 +13,12 @@ module.exports = async (page, h) => {
   await page.evaluate(() => { S.curNest = 1; S.nests[1].dems = [demLayers()[0].info.id]; renderNests(); });
   h.ok(!(await dis('use_wl')) && await page.evaluate(() => buildRequest().nests[1].size.use_wl === true && document.querySelector('#efxform [data-k="wl"]').value === '30'), 'given a model, they return with what was typed');
 
+  const has = () => page.evaluate(() => !!document.querySelector('#efxform [data-k="cr_min"]')), size = () => page.evaluate(() => buildRequest().nests[1].size);
+  h.ok(!(await has()), 'no smallest Courant number for ADCIRC'); await page.selectOption('#efxform [data-k="model"]', 'schism');
+  h.ok(await has() && await dis('cr_max'), 'for SCHISM there is one, and no largest'); h.ok(await page.evaluate(() => { const f = $('efxform'); return f.scrollWidth <= f.clientWidth + 1; }), 'and the settings are no wider than their panel'); await page.fill('#efxform [data-k="cr_min"]', '0.3'); await page.press('#efxform [data-k="cr_min"]', 'Tab'); h.ok((await size()).cr_min === 0.3 && (await size()).model === 'schism', 'and it is used');
+  await page.selectOption('#efxform [data-k="model"]', 'adcirc'); h.ok(!(await has()) && !(await size()).cr_min, 'back to ADCIRC, it is gone');
+  await page.evaluate(() => { S.nests[1].size.cr_min = 0.1; renderEfxForm(); }); h.ok(await has() && (await size()).cr_min === 0.1, 'a project that has one for ADCIRC shows it'); await page.evaluate(() => { S.nests[1].size.cr_min = ''; renderEfxForm(); });
+
   await page.evaluate(() => openSection('b-nests'));
   const txt = () => page.evaluate(() => $('spacinginfo').textContent.replace(/\s+/g, ' '));
   h.ok(/h0: 15 m/.test(await txt()) && /under 11 m/.test(await txt()) && /over 23 m/.test(await txt()), 'spacing explained in metres: ' + await txt());

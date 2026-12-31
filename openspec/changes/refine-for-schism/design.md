@@ -8,3 +8,5 @@
 - **Building asks for 0.7 of the largest side**, because generated sides come out longer and shorter than asked, and because refining ends there too.
 - **Channels are matched without keeping a largest time step** for such a model, since it has none. If matching makes the bed shallower, what is then too coarse is refined again.
 - **A limit of ten times the nodes**: a time step meant for ADCIRC, a second or so, would refine without end.
+- **One smallest Courant number in the size settings**: the older one, with ADCIRC's wave speed, is shown only where a project already has it. On a made-up domain, at 100 s, it left as many elements too coarse for SCHISM as no limit at all (444, against 13).
+- **Removing nodes for a Courant number that is too large is not offered** for a model such as SCHISM: it undoes the refining (1,174 nodes to 258 on a small mesh).
