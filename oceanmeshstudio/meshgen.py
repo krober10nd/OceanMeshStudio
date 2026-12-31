@@ -599,7 +599,7 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
              on_iteration=None, on_front=None, lost=0.5):
     """Generate a mesh of `domain` (Domain) with sizes `size` (SizeField).  pfix: extra fixed points
     (lon/lat).  init: where the points start, "front" (in rows from the shoreline and the constraints, front.py) or "random" or "lattice", as
-    before version 1.9.  Returns a geographic Mesh with depth 0 and, where the nests define them, weir pairs
+    before version 2.0.  Returns a geographic Mesh with depth 0 and, where the nests define them, weir pairs
     (mesh.node_attrs['_fixed_tag'] marks fixed points).  on_iteration(iteration, nodes, elements, mean quality,
     mean minus 3 standard deviations) is called after every iteration, on_front(points so far) as the front advances.
     lost: constraints.ConstraintsLost is raised when more than this part of the constraints is not kept, before any meshing where that is known.  cancel.request_finish() ends the run

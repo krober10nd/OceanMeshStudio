@@ -2,7 +2,7 @@
 
 ![The same stretch of shoreline meshed twice, with the nodes that do not have six neighbours marked: many more on the left than on the right](meshing_hero.png)
 
-*An island with a crinkled shore, 48,000 nodes in all, same shoreline and element sizes. Left: version 1.8, right: version 1.9.*
+*An island with a crinkled shore, 48,000 nodes in all, same shoreline and element sizes. Left: version 1.8, right: version 2.0.*
 
 ## Summary
 
@@ -61,7 +61,7 @@ Up to version 1.8 generation went like this:
 4. Repeat 2 and 3, up to 100 times. Every tenth time merge short edges and split long ones.
 
 The result has the right sizes and good elements, but only about 70% of the interior nodes have six neighbours, the number that equilateral triangles need. A node with five or seven neighbours forces unequal angles
-around it. Moving nodes cannot change that: most flaws are locked in by the random start and only move about. Version 1.8 repaired many of them afterwards (*evening out*). Version 1.9 avoids most of them.
+around it. Moving nodes cannot change that: most flaws are locked in by the random start and only move about. Version 1.8 repaired many of them afterwards (*evening out*). Version 2.0 avoids most of them.
 
 ## The new chain
 

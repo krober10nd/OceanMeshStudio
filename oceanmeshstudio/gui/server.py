@@ -1892,7 +1892,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             if doc.get("constraint_sets"):                 # kept as they were; out of date until rebuilt or used as they are
                 cst = doc.get("constraint_settings") or {}
                 C = self._csets()
-                C.update(collar=float(cst.get("collar") or 0.5), clean=bool(cst.get("clean", True)), meeting=cst.get("meeting") or "apart")          # (sets from before 1.9)
+                C.update(collar=float(cst.get("collar") or 0.5), clean=bool(cst.get("clean", True)), meeting=cst.get("meeting") or "apart")          # (sets from before 2.0)
                 C["sets"] = [{"nest": int(r["nest"]), "ll": np.asarray(r["ll"], float).reshape(-1, 2),
                               "segs": np.asarray(r["segs"], np.int64).reshape(-1, 2), "h": np.asarray(r["h"], float),
                               "edited": int(r.get("edited", 0)), "undo": [], "redo": [], "built": None}

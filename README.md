@@ -66,7 +66,7 @@ test. On real coasts from the Mid-Atlantic to the whole globe it left a third or
 
 ## What's new
 
-- **1.9 (coming)**: more regular meshes from points laid in rows along the shoreline, constraint lines that share nodes where they meet, match a mesh to the flow its channels should carry, mend the places that hold the time step down, and fix the
+- **2.0 (coming)**: more regular meshes from points laid in rows along the shoreline, constraint lines that share nodes where they meet, match a mesh to the flow its channels should carry, mend the places that hold the time step down, and fix the
   obvious problems from the command line before opening the viewer.
 - **1.8**: floodplains, levee crests from surveyed points, checks of channels and time step with a report, transects, a sample
   harbor, projects built from the command line, and large meshes in less than half the time.

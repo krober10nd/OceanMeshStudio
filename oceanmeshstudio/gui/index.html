@@ -655,7 +655,7 @@ const LOOK = (() => {
       <div id="hfbox">
         <div class="small"><span id="hfcount"></span></div>
         <div class="row">collar <input type="number" id="hfcollar" value="0.5" min="0.1" max="2" step="0.05" style="width:52px"> &times; h <label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hfclean" checked> drop close, crossing and short pieces</label></div>
-        <div class="row"><label for="hfmeet">lines that meet</label> <select id="hfmeet" title="Share nodes: where lines meet, cross or run closer together than an element, they use the same nodes, so nearly all of their length is kept. Keep apart: the shorter line is cut back to the collar of the longer one, as before version 1.9"><option value="share" selected>share nodes</option><option value="apart">are kept apart</option></select></div>
+        <div class="row"><label for="hfmeet">lines that meet</label> <select id="hfmeet" title="Share nodes: where lines meet, cross or run closer together than an element, they use the same nodes, so nearly all of their length is kept. Keep apart: the shorter line is cut back to the collar of the longer one, as before version 2.0"><option value="share" selected>share nodes</option><option value="apart">are kept apart</option></select></div>
         <div class="row"><button id="hfprev" class="primary">Build constraint sets</button><button id="csimport" title="Read a constraint set from a shapefile or GeoJSON of lines (its vertices become nodes, not resampled)">Read a set&hellip;</button></div>
         <div class="row small"><label class="row" style="margin:0"><input type="checkbox" id="hfcollars"> collars</label><label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hforig"> the original lines</label></div>
         <div class="small" id="hfweirs"></div>
@@ -670,7 +670,7 @@ const LOOK = (() => {
     </div></details>
     <details class="acc" id="b-gen"><summary><span class="step" id="st4">5</span>Generate mesh<span class="state" id="st4s"></span></summary><div class="body">
       <div class="hint" title="Points are laid row by row from the shoreline and the constraint lines, each where it makes the best element of the size asked for; spring forces as in OceanMesh2D then even out what is left where the rows meet">Rows of points from the shoreline and the constraints, then OceanMesh2D's forces; stops when the quality no longer improves.</div>
-      <div class="row"><label for="gstart">first points</label> <select id="gstart" title="By front: laid in rows from the shoreline and the constraints. At random: scattered by the size function and moved by the forces alone, as before version 1.9 and in OceanMesh2D"><option value="front" selected>by front (rows from the shoreline)</option><option value="random">at random (as before 1.9)</option></select></div>
+      <div class="row"><label for="gstart">first points</label> <select id="gstart" title="By front: laid in rows from the shoreline and the constraints. At random: scattered by the size function and moved by the forces alone, as before version 2.0 and in OceanMesh2D"><option value="front" selected>by front (rows from the shoreline)</option><option value="random">at random (as before 1.9)</option></select></div>
       <div class="grid2"><label>iterations (itmax)</label><input type="number" id="gitmax" value="100" min="5" max="1000">
         <label>stop at mean &minus; 3&sigma; of</label><input type="number" id="gqual" value="0.85" min="0" max="1" step="0.05"></div>
       <label class="row" title="After the iterations: many small trials all over the mesh (a node more or less, flips, smoothing), each kept only where its surroundings come out better. Raises the share of interior nodes with six neighbours from about 7 in 10 to 17 in 20, and the quality of nearly every element. Nodes on the boundary and constraint edges stay. Takes about half as long again"><input type="checkbox" id="geven" checked> even out the connections (six neighbours)</label>
@@ -8143,7 +8143,7 @@ async function openProject(path, recover) {            // recover: the id of a c
     setStage(v.stage || (S.meta.has_mesh ? 2 : 1));
     redraw(); scheduleLabels();
     toast(r.message, r.missing && r.missing.length ? "err" : "ok"); logLine(r.message);
-    if (st.forms && st.forms.build && S.nests.length && st.forms.build.gstart === undefined) { const t = "This project is from before version 1.9: a new mesh now starts from rows of points laid from the shoreline, and constraint lines that meet share nodes. To mesh as before, set First points and Lines that meet back."; logLine(t); toast(t, "ok"); }
+    if (st.forms && st.forms.build && S.nests.length && st.forms.build.gstart === undefined) { const t = "This project is from before version 2.0: a new mesh now starts from rows of points laid from the shoreline, and constraint lines that meet share nodes. To mesh as before, set First points and Lines that meet back."; logLine(t); toast(t, "ok"); }
     S.hf = null; if (r.constraint_sets) await refreshConstraintSets(); else { renderHfInfo(); renderCsets(); renderGenSets(); }
     await autosave(recover ? { replaces: recover } : { mark: "saved" });
   } catch (e) { busy(false); toast("Opening the project stopped: " + e, "err"); logLine(String(e)); }

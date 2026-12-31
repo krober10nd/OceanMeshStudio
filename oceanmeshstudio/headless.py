@@ -23,7 +23,7 @@ WORDS = {"start": ("front", "random"), "lines": ("share", "apart")}      # setti
 SCALED = ("max_el", "max_el_ns", "max_el_land", "min_el_ch")                                                         # lengths of elements, besides h0
 
 
-EARLIER = ("this project was saved before version 1.9: its mesh now starts from an advancing front and lines that meet share nodes, so it will differ from before "
+EARLIER = ("this project was saved before version 2.0: its mesh now starts from an advancing front and lines that meet share nodes, so it will differ from before "
            "(start=random and lines=apart give the earlier ways)")
 
 
