@@ -1,0 +1,86 @@
+name: release files
+
+# Builds the wheel and the source package of a release, tries them on three systems and attaches them to the release.
+#   A release is published:                 its files are attached.
+#   Started by hand (Actions > Run workflow): for a release that has none.
+#   A pull request that changes how they are made: a trial; nothing is attached.
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag of a release that is on GitHub already, such as v1.8.0"
+        required: true
+  pull_request:
+    paths: [".github/workflows/release.yml", "docs/tools/release_files.py", "pyproject.toml", "oceanmeshstudio/__init__.py"]
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name || inputs.tag }}      # empty: a trial
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0                                        # with the tags
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install build twine
+      - name: Source of the tag
+        run: python docs/tools/release_files.py prepare "$RUNNER_TEMP/source" --tag "$TAG"
+      - name: Wheel and source package
+        run: python -m build --outdir files "$RUNNER_TEMP/source"
+      - name: Check
+        run: |
+          python docs/tools/release_files.py check files --tag "$TAG"
+          python -m twine check --strict files/*
+          mkdir try && cp docs/tools/release_files.py "$RUNNER_TEMP/source/tests/test_headless.py" try/
+      - uses: actions/upload-artifact@v4
+        with: { name: files, path: files, if-no-files-found: error }
+      - uses: actions/upload-artifact@v4
+        with: { name: try, path: try, if-no-files-found: error }
+
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, file: "*.whl" }
+          - { os: macos-latest, file: "*.whl" }
+          - { os: ubuntu-latest, file: "*.whl" }
+          - { os: ubuntu-latest, file: "*.tar.gz" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:                                                      # without the repository: only what a user gets
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+      - name: Install
+        run: python -m pip install files/${{ matrix.file }} pytest
+      - name: Version, viewer, sample harbor
+        run: python try/release_files.py try try
+
+  attach:
+    needs: try
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: files, path: files }
+      - name: Attach to the release
+        run: gh release upload "$TAG" files/* --repo "$GITHUB_REPOSITORY"      # stops if a file of that name is there
+        env:
+          GH_TOKEN: ${{ github.token }}

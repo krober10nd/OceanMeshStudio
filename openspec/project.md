@@ -13,7 +13,7 @@ Guiding principle: everything is done in the visual viewer; the command line and
 - Viewer: one self-contained page, `oceanmeshstudio/gui/index.html` (vanilla JavaScript, WebGL2), served by a
   standard-library `ThreadingHTTPServer` in `oceanmeshstudio/gui/server.py` (JSON POST endpoints `/api/...`).
 - Own readers: shapefile, GeoJSON, GeoTIFF (`tiff.py`), netCDF-3 (scipy), netCDF-4/HDF5 (`h5lite.py`).
-- Packaging: setuptools (`pyproject.toml`), console script `oceanmeshstudio` (bare command opens the viewer).
+- Packaging: setuptools (`pyproject.toml`; the version from `__init__.py`; the files of a release: `docs/tools/release_files.py`), console script `oceanmeshstudio` (bare command opens the viewer).
 - Windows, macOS and Linux. GPL-3.0-or-later.
 
 ## Project Conventions
