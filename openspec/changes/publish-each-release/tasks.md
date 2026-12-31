@@ -1,4 +1,4 @@
-- [ ] Keith agrees to the proposal and its decisions
+- [x] Keith agrees to the proposal and its decisions
 ## A. Files for each release
 - [ ] One place for the version; test that it is the one in the installed package
 - [ ] `docs/tools/release_files.py`: source from `git archive`, links written out in full, tag against version; tests

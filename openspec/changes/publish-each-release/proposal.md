@@ -1,6 +1,6 @@
 # Change: Publish each release as installable files, and as a Windows app
 
-Status: proposed 2026-12-31, waiting for Keith's agreement; nothing is built yet. On `publish-releases`, from `main`; to be built after `run-on-debian-packages` is merged.
+Status: agreed 2026-12-31; nothing is built yet. On `publish-releases`, from `main`; to be built after `run-on-debian-packages` is merged.
 
 ## Why
 - The installable file (the wheel) is made and attached to a release by hand: 1.0.0 and 1.7.0 have one, 1.5.0 and 1.8.0 do not.
@@ -52,12 +52,12 @@ For C:
 
 The name on PyPI is not held until the first version is published. Whether either name is free has not been confirmed.
 
-## To decide
-- **B asks for approval each time** (proposed), or publishes as soon as the checks pass. A version on PyPI can be withdrawn but never replaced, so the extra click is worth it.
-- **First version on PyPI:** the next release (proposed), which will ask for scipy 1.10 or newer; or 1.8.0 as it is, with scipy 1.12.
-- **Publisher shown in the Store:** "Keith Roberts" (proposed, as in the software).
-- **Order:** A, then C, then B (proposed: the Windows app helps the most people); each is its own pull request and can stop there.
-- **Files for 1.8.0 on GitHub:** add them by starting the job by hand (proposed), or leave that release alone.
+## Decided (2026-12-31)
+- **Order:** A, then C, then B, as the Windows app helps the most people; each is its own pull request.
+- **Publisher shown in the Store:** "Keith Roberts", as in the software.
+- **Files for 1.8.0 on GitHub:** added by starting the job by hand.
+- **B asks for approval each time.** A version on PyPI can be withdrawn but never replaced.
+- **First version on PyPI:** the next release, which will ask for scipy 1.10 or newer.
 
 ## Not in this change
 - conda-forge, a Debian package and a macOS app (Apple asks for a paid membership). A `.deb` could later be built by the same job.
