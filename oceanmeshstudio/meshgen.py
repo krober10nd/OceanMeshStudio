@@ -670,7 +670,7 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         from .front import fill
         lined = np.zeros(nfix, bool)
         lined[cseg.ravel()] = True
-        p, facts = fill(domain, size, pf, lined, max_nodes, None if on_front is None else lambda n: on_front(n))
+        p, facts = fill(domain, size, pf, lined, max_nodes, None if on_front is None else lambda n: on_front(n), cseg)
         say(0, len(p), f"{len(p) - nfix:,} points laid in rows from {facts['boundary']:,} nodes on the boundary"
                        + (f" and {nfix:,} fixed ones" if nfix else "") + f", in {facts['turns']:,} turns")
     else:

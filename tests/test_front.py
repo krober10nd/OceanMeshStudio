@@ -359,20 +359,47 @@ def test_nodes_pushed_onto_each_other_are_one():
     assert FR.spare(D, S, p, 2).tolist() == [False, False, False, True, False, False, False, True]
 
 
-def test_forces_leave_small_elements_alone_beside_large_ones():
-    """Every bar counts against its own size: with one scale by length, elements of 400 km decided how hard those of 60 m push, and neighbours came out of unlike size."""
-    from oceanmeshstudio import quality as Q
-    from oceanmeshstudio.delaunay import triangulate
-    from oceanmeshstudio.mesh import Mesh
-    D = _wide()
-    S = build_size(D)
+def test_long_edges_do_not_decide_how_short_ones_push():
+    """After a front every bar counts against its own size.  With one scale by length, as DistMesh has it, a few elements of 10 km that are too long
+    told those of 100 m in a harbor to grow by a third, and pushed them into each other."""
+    def lattice(n, step, at):
+        i, j = np.meshgrid(np.arange(n), np.arange(n))
+        return np.c_[(i + 0.5 * (j % 2)).ravel(), j.ravel() * math.sqrt(3) / 2] * step + at
+    small, large = lattice(30, 100.0, (0.0, 0.0)), lattice(12, 13_000.0, (1e6, 0.0))
 
-    def uneven(p, t):
-        near = np.hypot(*(p[t].mean(axis=1) - D.from_lonlat(np.array([[-30.0, 25.0]]))[0]).T) < 2e4
-        return int((Q.pair_area_change(Mesh(p, t, {}, {}, [], geographic=False)).max(axis=1) > 0.5)[near].sum()), int(near.sum())
-    p, _ = FR.fill(D, S)
-    t = triangulate(p)
-    before, n = uneven(p, t[D.sdf(p[t].mean(axis=1)) < -1e-3 * S.h0])
-    m = MG.generate(D, S, itmax=10, clean=False)
-    after, _ = uneven(D.from_lonlat(m.xy), m.tri)
-    assert n > 10_000 and after < 0.2 * before
+    class Two:
+        def sdf(self, p):
+            return np.where((p[:, 0] < 4000) | (p[:, 0] > 9e5), -2e4, 1e6)
+
+        def project(self, p):
+            return p
+    p = np.vstack([small, large])
+    size = lambda q: np.where(q[:, 0] < 4000, 100.0, 10_000.0)
+    ask = {}
+    for laid in (False, True):
+        S = MG.Steps(Two(), size, p.copy(), 0, 0.1, 100.0, exact=laid)
+        S.do(1, False)
+        ask[laid] = math.sqrt(S.sums[0] / S.sums[1])
+    assert ask[False] > 1.25 and 0.99 < ask[True] < 1.06, ask
+
+
+@pytest.mark.parametrize("wide", [1.1, 1.3, 1.5])
+def test_a_narrow_channel_has_nodes_in_midstream(wide):
+    """A channel little wider than an element, between two banks or two constraint lines: with nodes on the banks only it would carry next to nothing."""
+    x = np.linspace(-70.3, -69.7, 400)
+    y = 0.02 * np.sin(12 * (x + 70))
+    half = 0.5 * wide * 400 / 111_200
+    top, low = np.c_[x, 40 + y + half], np.c_[x, 40 + y - half]
+    banks = [np.vstack([top, [[-69.7, 40.3], [-70.3, 40.3]]]), np.vstack([low, [[-69.7, 39.7], [-70.3, 39.7]]])]
+    flat = dict(h0=400, dis=0.0, max_el=400, window=0, min_area=0.0)
+    for D in (bay(banks, **flat), bay([star(r0=0.02, at=(-69.6, 39.7))], lines=[top, low], **flat)):
+        S = build_size(D)
+        m = MG.generate(D, S, clean=False)
+        m, _ = RG.finish(m, D, S, short=RG.SHORT)
+        P = D.from_lonlat(m.xy)
+        on = m.boundary_nodes.copy()
+        if m.constraints is not None and len(m.constraints):
+            on[m.constraints] = True
+        c = m.xy[m.tri].mean(axis=1)
+        inside = (np.abs(c[:, 1] - 40 - 0.02 * np.sin(12 * (c[:, 0] + 70))) < half) & (np.abs(c[:, 0] + 70) < 0.25)
+        assert inside.sum() > 150 and on[m.tri[inside]].all(axis=1).mean() < 0.06

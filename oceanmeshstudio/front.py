@@ -29,7 +29,7 @@ from . import progress as _progress
 from . import tiles
 from .cancel import check as _stop_check
 from .contour import link_segments
-from .delaunay import KeptDelaunay
+from .delaunay import KeptDelaunay, triangulate
 
 HEIGHT = math.sqrt(3) / 2                # of an equilateral triangle
 LARGE = 1.35                             # an element this much larger than asked for is not finished
@@ -39,6 +39,7 @@ JOINED = 1.6                             # two neighbours on a line are joined b
 CORNER = 40.0                            # degrees: a shoreline turning more within an element's length keeps a node there
 FINE = 0.25                              # sizes along a line are looked up in steps of this many local sizes
 CROWD = 0.8                              # nodes on one shoreline no nearer than this
+MIDSTREAM = 0.6                          # a point between two banks is at least this many sizes from their nodes
 PUSHED = 0.4                             # after the forces: two points nearer than this are one
 BANKS = 0.25                             # two nodes face each other across water or land when the middle is this far from the shore, in their distance
 THIN = 0.05                              # and in local sizes: what is narrower than twice this is one line
@@ -428,8 +429,35 @@ def _round(p, h, live):
     return np.flatnonzero(near | live)
 
 
-def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None):
-    """Points for the whole domain: the fixed ones first (lined: which of them lie on constraint or weir lines), then the boundary's nodes, then row
+def _midstream(domain, size, p, line, edges, every):
+    """Points in the middle of channels a little wider than an element.  A triangle from bank to bank there has the size asked for, so the front is done with
+    it, but with nodes on the banks only the channel carries next to nothing.  It gets a point at the centre of its circle where that is clear of the
+    banks' nodes.  line: the numbers of the points on the shore and on constraint lines; edges: those of the constraint lines."""
+    if len(line) < 4:
+        return np.zeros((0, 2))
+    q = p[line]
+    t = triangulate(q)
+    c, r = _circles(q, t)
+    h = np.maximum(size(c), size.h0)
+    ok = (r > MIDSTREAM * h) & (r < 1.5 * h)
+    t, c, r, h = t[ok], c[ok], r[ok], h[ok]
+    ok = (domain.sdf(c) < -0.4 * h) & (every.nearest(c)[0] > r * (1 - 1e-6)) if len(c) else np.zeros(0, bool)      # (no other point in the circle: a triangle of the whole, too)
+    t, c, r, h = t[ok], c[ok], r[ok], h[ok]
+    if not len(t):
+        return c
+    # how many of its sides run along the shore or a line: two in a corner, one or none across a channel
+    key = lambda a, b: np.minimum(a, b).astype(np.int64) * len(p) + np.maximum(a, b)
+    kept = key(edges[:, 0], edges[:, 1]) if edges is not None and len(edges) else np.zeros(0, np.int64)
+    along = np.zeros(len(t), int)
+    for k in range(3):
+        a, b = t[:, k], t[:, (k + 1) % 3]
+        along += (domain.sdf(0.5 * (q[a] + q[b])) > -0.15 * h) | np.isin(key(line[a], line[b]), kept)
+    c, h = c[along < 2], h[along < 2]
+    return c[_chosen(c, MIDSTREAM * h, np.arange(len(c)))]
+
+
+def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None, edges=None):
+    """Points for the whole domain: the fixed ones first (lined: which of them lie on constraint or weir lines, edges: those lines' edges, by number), then the boundary's nodes, then row
     upon row.  Returns them and {boundary, turns, tiles}."""
     from .meshgen import _lean
     fixed = np.zeros((0, 2)) if fixed is None else np.asarray(fixed, float).reshape(-1, 2)
@@ -488,4 +516,11 @@ def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None):
                 raise ValueError(f"more than {max_nodes:,} nodes would be generated; raise h0 or max_el")
             if say is not None:
                 say(len(p))
+    line = np.flatnonzero(lined)
+    for _ in range(3):
+        x = _midstream(domain, size, p, line, edges, every)
+        if not len(x):
+            break
+        every.add(x)
+        p = np.vstack([p, x])
     return p, facts

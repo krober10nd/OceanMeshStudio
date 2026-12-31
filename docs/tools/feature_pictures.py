@@ -187,7 +187,7 @@ def sample():
     views = [{"projection": "", "box": box, "field": "elevation", "range": [-15, 15], "alpha": 0.8, "grid": False}]
     with tempfile.TemporaryDirectory() as tmp:
         r = subprocess.run([os.environ.get("NODE", "node"), str(HERE / "feature_pictures.js"), f"http://127.0.0.1:{httpd.server_address[1]}/", tmp,
-                            json.dumps({"sample": True, "views": views, "size": size, "density": sharp})], check=True, capture_output=True, text=True).stdout
+                            json.dumps({"sample": True, "views": views, "size": size, "density": sharp})], check=True, stdout=subprocess.PIPE, text=True).stdout
         facts = json.loads(r.strip().splitlines()[-1])
         print(facts)
         Image.open(Path(tmp) / "0.png").convert("RGB").resize((2250, 1350), Image.LANCZOS).save(DOCS / "floodplain.png")

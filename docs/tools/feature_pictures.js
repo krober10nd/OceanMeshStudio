@@ -44,8 +44,8 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
     await page.evaluate(async () => { const f = $("field"); f.value = "elevation"; await f.onchange(); for (const i of ["island", "marklegend"]) $(i).style.display = "none"; fitTo([...llToMerc(-60.047, 35.087), ...llToMerc(-59.937, 35.008)]); $("tip").style.display = "none"; $("toast").style.display = "none"; });
     await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(4000); await page.screenshot({ path: `${dir}/viewer.png` });
     console.log(await page.evaluate(() => JSON.stringify({ map: $("map").getBoundingClientRect(), pane: $("pane2").getBoundingClientRect(), nodes: S.meta.n_nodes, elements: S.meta.n_elems, counts: S.meta.counts })));
-    // the channel where the elevation model seems wrong, opened with its surroundings
-    await page.evaluate(() => { openChannel(S.flow.regions.findIndex(g => g.doubts.length)); $("edgelen").checked = false; $("labels").value = "off"; $("legend").style.visibility = "hidden"; redraw(); }); await until(() => S.ch && S.ch.r && !S.ch.busy);
+    // the channel where the elevation model seems wrong if there is one, else the worst, opened with its surroundings
+    await page.evaluate(() => { openChannel(Math.max(0, S.flow.regions.findIndex(g => g.doubts.length))); $("edgelen").checked = false; $("labels").value = "off"; $("legend").style.visibility = "hidden"; redraw(); }); await until(() => S.ch && S.ch.r && !S.ch.busy);
     await page.evaluate(() => { document.activeElement.blur(); $("tip").style.display = "none"; }); await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(4000); await page.screenshot({ path: `${dir}/channel.png` });
     console.error(await page.evaluate(() => $("chres").textContent)); await page.evaluate(() => { $("legend").style.visibility = ""; closeChannel(true); $("flowclear").click(); }); await show();
     // a place that holds the time step down: what would change there
