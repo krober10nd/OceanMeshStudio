@@ -618,3 +618,15 @@ def test_making_the_mesh_allow_a_time_step():
 def test_what_the_command_line_did(tmp_path):
     from test_changes import fixed_on_the_command_line
     run_part("done", fixed_on_the_command_line(tmp_path))
+
+
+def test_generation_by_front(tmp_path):
+    from oceanmeshstudio.gui.server import State
+    from test_generation_run import BOX, ISLAND, ROAD, layer
+    st = State(None, None)
+    st._register_layer(layer("outline", [BOX], True), role="domain")
+    st._register_layer(layer("coast", [ISLAND], True), role="shoreline")
+    t = np.linspace(0, 1, 40)
+    near = np.array(ROAD, float)[0] + np.c_[0.2 * t, 0.0008 + 0.2 * t * 27 / 32 + 0.06 * np.maximum(0, t - 0.6)]      # beside the road, then off it
+    st._register_layer(layer("roads", [ROAD, near], False), role="constraint")
+    run_part("front", st, {"OUT": str(tmp_path)})
