@@ -27,3 +27,25 @@ jobs:
         run: python -m pip install ".[test]"
       - name: Test
         run: python -m pytest -q tests
+
+  # As installed by apt on Debian and Ubuntu: the system's own Python, numpy and scipy, and no pip.
+  system-packages:
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "ubuntu:24.04"]
+    runs-on: ubuntu-latest
+    container: ${{ matrix.image }}
+    timeout-minutes: 45
+    steps:
+      - name: Install with apt
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends git ca-certificates python3-numpy python3-scipy python3-pytest
+      - uses: actions/checkout@v4
+      - name: Versions
+        run: |
+          python3 -c "import sys, numpy, scipy; print(sys.version, 'numpy', numpy.__version__, 'scipy', scipy.__version__)"
+          python3 -m oceanmeshstudio --version
+      - name: Test
+        run: python3 -m pytest -q tests
