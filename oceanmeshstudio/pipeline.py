@@ -311,7 +311,7 @@ def improve(mesh: Mesh, ops=DEFAULT_SEQUENCE, *, polygon=None, bbox=None, elemen
 LEAST_ANGLE = 30.0          # degrees: what generation tries to reach everywhere
 
 
-OPEN_ANGLE = 25.0           # degrees: a corner is opened when both elements it then has are at least this good
+OPEN_ANGLE, SQUARE = (25.0, 30.0), 75.0      # degrees: no angle of the two elements a corner is opened into is under the first (a corner of 75 or more) or the second (a sharper one)
 
 
 def open_corners(mesh: Mesh) -> Mesh:
@@ -334,7 +334,11 @@ def open_corners(mesh: Mesh) -> Mesh:
     e, n, a, b, c, d = (x[ok] for x in (e, n, a, b, c, d))
     new = np.stack([np.c_[c, a, d], np.c_[c, d, b]])
     was = Mesh(mesh.xy, np.vstack([new[0], new[1]]), {}, {}, [], geographic=mesh.geographic)
-    good = ((element_angles(was).min(axis=1) >= OPEN_ANGLE) & (signed_area(was) > 0)).reshape(2, -1).all(axis=0) if len(e) else np.zeros(0, bool)
+    if not len(e):
+        return mesh
+    angle = element_angles(was)
+    need = np.where(angle[:, 0].reshape(2, -1).sum(axis=0) >= SQUARE, *OPEN_ANGLE)
+    good = ((angle.min(axis=1).reshape(2, -1) >= need) & (signed_area(was).reshape(2, -1) > 0)).all(axis=0)
     if not good.any():
         return mesh
     tri = t.copy()
