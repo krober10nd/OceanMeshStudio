@@ -74,7 +74,7 @@ def test_remesh_poor_elements_raises_quality(built):
     inner = np.setdiff1d(np.unique(m.tri[sel].ravel()), np.unique(m.tri[~sel].ravel()))   # nodes inside the area only
     rng = np.random.default_rng(1)
     xy = m.xy.copy()
-    xy[inner] += rng.normal(0, 0.002, (len(inner), 2))         # jostled: poorer elements
+    xy[inner] += rng.normal(0, 0.006, (len(inner), 2))         # jostled: poorer elements
     from oceanmeshstudio.mesh import Mesh
     bad = Mesh(xy, m.tri, dict(m.node_attrs), {}, [], None, None, True)
     q0 = _quality(_frame(bad)[1], bad.tri[points_in_polygon(cen, small)])

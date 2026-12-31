@@ -113,7 +113,9 @@ def test_constraint_fates_and_per_layer_counts():
     levees = G.LineLayer("levees", "", CRS.geographic(), [levee], [False])
     D = Domain([Nest("n", [OUTER], [COARSE], h0=1000.0, size=SizeOptions(h0=1000.0, dis=0.2, max_el=3000.0), constraints=[roads, levees])])
     S = build_size(D)
-    cs = build_constraints(D, S)
+    both = build_constraints(D, S)                                      # by default the levee and the road share a node
+    assert both.stats["conflicts"] == 0 and both.stats["shared"] > 0 and {f for f, _, _ in fate_pieces(both)} >= {0, 1, FATES.index("shared")}
+    cs = build_constraints(D, S, meeting="apart")
     assert len(cs.fate) == len(cs.all_points) == cs.stats["points_in"]
     assert cs.stats["near_boundary"] > 0 and cs.stats["conflicts"] > 0
     ll = D.to_lonlat(cs.all_points)
