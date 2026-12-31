@@ -357,3 +357,22 @@ def test_nodes_pushed_onto_each_other_are_one():
     assert 0.05 * h < np.hypot(*(p[4] - p[5])) < 0.4 * h
     assert FR.spare(D, S, p, 0).tolist() == [False, True, False, True, False, False, False, True]
     assert FR.spare(D, S, p, 2).tolist() == [False, False, False, True, False, False, False, True]
+
+
+def test_forces_leave_small_elements_alone_beside_large_ones():
+    """Every bar counts against its own size: with one scale by length, elements of 400 km decided how hard those of 60 m push, and neighbours came out of unlike size."""
+    from oceanmeshstudio import quality as Q
+    from oceanmeshstudio.delaunay import triangulate
+    from oceanmeshstudio.mesh import Mesh
+    D = _wide()
+    S = build_size(D)
+
+    def uneven(p, t):
+        near = np.hypot(*(p[t].mean(axis=1) - D.from_lonlat(np.array([[-30.0, 25.0]]))[0]).T) < 2e4
+        return int((Q.pair_area_change(Mesh(p, t, {}, {}, [], geographic=False)).max(axis=1) > 0.5)[near].sum()), int(near.sum())
+    p, _ = FR.fill(D, S)
+    t = triangulate(p)
+    before, n = uneven(p, t[D.sdf(p[t].mean(axis=1)) < -1e-3 * S.h0])
+    m = MG.generate(D, S, itmax=10, clean=False)
+    after, _ = uneven(D.from_lonlat(m.xy), m.tri)
+    assert n > 10_000 and after < 0.2 * before

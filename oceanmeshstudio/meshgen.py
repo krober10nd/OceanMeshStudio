@@ -282,11 +282,14 @@ class Steps:
             v = p.take(i, axis=0) - p.take(j, axis=0)
             return v, np.hypot(v[:, 0], v[:, 1]), 0.5 * (hp_all.take(i) + hp_all.take(j))
         v, L, hb = par.rows(along, len(bars))
+        # the common scale of the bars: DistMesh weighs them by their length, so 50 km bars decide how 30 m ones push.  After a front the lengths are
+        # right already, and every bar counts the same, against its own size
+        a, b = (L / hb, np.ones(len(L))) if self.exact else (L, hb)
         if self.mine is None:
-            self.sums = float(np.sum(L ** 2)), float(np.sum(hb ** 2))
+            self.sums = float(np.sum(a ** 2)), float(np.sum(b ** 2))
         else:
             w = 0.5 * (self.mine.take(bars[:, 0]).astype(float) + self.mine.take(bars[:, 1]))
-            self.sums = float(np.sum(w * L ** 2)), float(np.sum(w * hb ** 2))
+            self.sums = float(np.sum(w * a ** 2)), float(np.sum(w * b ** 2))
         L0 = hb * FSCALE * math.sqrt(self.sums[0] / max(self.sums[1], 1e-300) if self.scale is None else self.scale)
         if adjust and self._merge_and_split(it, L, hb):
             return None
