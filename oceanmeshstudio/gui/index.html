@@ -655,6 +655,7 @@ const LOOK = (() => {
       <div id="hfbox">
         <div class="small"><span id="hfcount"></span></div>
         <div class="row">collar <input type="number" id="hfcollar" value="0.5" min="0.1" max="2" step="0.05" style="width:52px"> &times; h <label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hfclean" checked> drop close, crossing and short pieces</label></div>
+        <div class="row"><label for="hfmeet">lines that meet</label> <select id="hfmeet" title="Share nodes: where lines meet, cross or run closer together than an element, they use the same nodes, so nearly all of their length is kept. Keep apart: the shorter line is cut back to the collar of the longer one, as before version 1.9"><option value="share" selected>share nodes</option><option value="apart">are kept apart</option></select></div>
         <div class="row"><button id="hfprev" class="primary">Build constraint sets</button><button id="csimport" title="Read a constraint set from a shapefile or GeoJSON of lines (its vertices become nodes, not resampled)">Read a set&hellip;</button></div>
         <div class="row small"><label class="row" style="margin:0"><input type="checkbox" id="hfcollars"> collars</label><label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hforig"> the original lines</label></div>
         <div class="small" id="hfweirs"></div>
@@ -668,13 +669,15 @@ const LOOK = (() => {
       </div>
     </div></details>
     <details class="acc" id="b-gen"><summary><span class="step" id="st4">5</span>Generate mesh<span class="state" id="st4s"></span></summary><div class="body">
-      <div class="hint" title="Force-balance generation as OceanMesh2D's meshgen: points placed by the size function, then Delaunay triangulation and spring forces, with long bars split and short ones collapsed every 10 iterations">OceanMesh2D meshgen; stops early when mean &minus; 3&sigma; of quality reaches the target.</div>
+      <div class="hint" title="Points are laid row by row from the shoreline and the constraint lines, each where it makes the best element of the size asked for; spring forces as in OceanMesh2D then even out what is left where the rows meet">Rows of points from the shoreline and the constraints, then OceanMesh2D's forces; stops when the quality no longer improves.</div>
+      <div class="row"><label for="gstart">first points</label> <select id="gstart" title="By front: laid in rows from the shoreline and the constraints. At random: scattered by the size function and moved by the forces alone, as before version 1.9 and in OceanMesh2D"><option value="front" selected>by front (rows from the shoreline)</option><option value="random">at random (as before 1.9)</option></select></div>
       <div class="grid2"><label>iterations (itmax)</label><input type="number" id="gitmax" value="100" min="5" max="1000">
         <label>stop at mean &minus; 3&sigma; of</label><input type="number" id="gqual" value="0.85" min="0" max="1" step="0.05"></div>
       <label class="row" title="After the iterations: many small trials all over the mesh (a node more or less, flips, smoothing), each kept only where its surroundings come out better. Raises the share of interior nodes with six neighbours from about 7 in 10 to 17 in 20, and the quality of nearly every element. Nodes on the boundary and constraint edges stay. Takes about half as long again"><input type="checkbox" id="geven" checked> even out the connections (six neighbours)</label>
       <label class="row" title="Fix invalid and poor elements, then smooth"><input type="checkbox" id="gclean" checked> clean afterwards</label>
       <label class="row" title="Open, land and island boundaries from the outline (ocean) and the shorelines (land); off by default: make them after looking at the mesh, under Next steps or Boundaries. Weir pairs from the nests are always made"><input type="checkbox" id="gbc"> make boundaries</label>
-      <div class="opts" id="gensetbox"><b>Constraint sets to keep as element edges</b><div id="gensets" class="small"></div></div>
+      <div class="opts" id="gensetbox"><b>Constraint sets to keep as element edges</b><div id="gensets" class="small"></div>
+        <div class="row small">stop if more than <input type="number" id="glost" value="50" min="0" max="100" step="5" style="width:52px" title="Of the length of the constraint lines (and of single points, by number). The earlier mesh then stays as it is"> % is lost</div></div>
       <div class="grid2"><label for="gname">mesh name</label><input type="text" id="gname" placeholder="mesh" autocomplete="off"></div>
       <div class="small"><span id="gfile"></span> <a href="#" id="gfolder">change folder</a></div>
       <div id="gtime" class="small" title="Expected nodes from the size function; time from earlier runs on this computer, or a short trial"></div>
@@ -4074,18 +4077,22 @@ async function stopGeneration(after) {
 function roughTime(s) { return s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; }
 function genStrip(j) {
   const v = j.live, st = S.build.stopping, wait = j.doing ? `: waiting for "${j.doing}" to finish` : "";
-  const text = st === "after" ? (j.stage === "cleaning" ? "Stopping after this patch" : "Stopping after this iteration") + wait : st === "now" ? "Stopping now" + (wait || ": waiting for the current step") : j.stage === "cleaning" ? "Cleaning the mesh" + (j.eta != null ? `, about ${roughTime(j.eta)} in all` : "") : v ? `Iteration ${v.iteration} of ${v.of}` + (j.eta != null ? `, at most ${roughTime(j.eta)} left` : "") : "Generating the mesh: placing the first points";
-  const sub = [j.elapsed != null ? clockText(j.elapsed) + " elapsed" : "", v ? `${v.nodes.toLocaleString()} nodes` : "", v && j.stage === "iterations" ? `quality ${v.reached.toFixed(2)} of ${v.target}` : ""].filter(Boolean).join(" \u00b7 ");
+  const text = st === "after" ? (j.stage === "cleaning" ? "Stopping after this patch" : j.stage === "front" ? "Stopping once the points are laid" : "Stopping after this iteration") + wait : st === "now" ? "Stopping now" + (wait || ": waiting for the current step") : j.stage === "cleaning" ? "Cleaning the mesh" + (j.eta != null ? `, about ${roughTime(j.eta)} in all` : "") : v && v.laid != null ? `Laying points from the shoreline: ${v.laid.toLocaleString()} of about ${(+v.expected.toPrecision(2)).toLocaleString()}` + (j.eta != null ? `, at most ${roughTime(j.eta)} left` : "") : v ? `Iteration ${v.iteration} of ${v.of}` + (j.eta != null ? `, at most ${roughTime(j.eta)} left` : "") : "Generating the mesh: placing the first points";
+  const sub = [j.elapsed != null ? clockText(j.elapsed) + " elapsed" : "", v && v.nodes != null ? `${v.nodes.toLocaleString()} nodes` : "", v && j.stage === "iterations" ? `quality ${v.reached.toFixed(2)} of ${v.target}` : ""].filter(Boolean).join(" \u00b7 ");
   $("genlive").textContent = text + (sub ? "\n" + sub : "");
   strip({ text, sub, frac: j.progress, gen: true });
 }
 function renderGenLog(j) {
   const M = j.messages || [], bad = M.filter(m => m.kind === "warning" || m.kind === "error"), end = M.filter(m => m.kind === "done").slice(-1), W = { warning: "Warning", error: "Error", done: "Done", progress: "" };
-  const row = (m) => `<div class="gm ${m.kind}">${W[m.kind] && !(m.kind === "done" && /^(done|stopped)/.test(m.text)) ? `<b>${W[m.kind]}:</b> ` : ""}${escHtml(m.text)}${/marked on the map/.test(m.text) && j.constraints && j.constraints.missing.length ? ` <a href="#" class="gmiss">show</a>` : ""}</div>`;
+  const row = (m) => `<div class="gm ${m.kind}">${W[m.kind] && !(m.kind === "done" && /^(done|stopped)/.test(m.text)) ? `<b>${W[m.kind]}:</b> ` : ""}${escHtml(m.text)}${/marked on the map/.test(m.text) && j.constraints && j.constraints.missing.length ? ` <a href="#" class="gmiss">show</a>` : ""}${m.at && m.at.length ? ` <a href="#" class="gat" data-k="${M.indexOf(m)}">show</a>` : ""}</div>`;
   const open = $("gendet") && $("gendet").open;
   $("genlog").innerHTML = bad.map(row).join("") + end.map(row).join("") + (M.length ? `<details id="gendet" ${open ? "open" : ""}><summary>Details</summary>${M.map(row).join("")}</details>` : "");
+  for (const a of $("genlog").querySelectorAll(".gat")) a.onclick = (e) => { e.preventDefault(); showWorst(M[+a.dataset.k].at); };
   for (const a of $("genlog").querySelectorAll(".gmiss")) a.onclick = (e) => { e.preventDefault(); const P = j.constraints.missing.flat(), xs = P.map(p => p[0]), ys = P.map(p => p[1]), d = 0.2 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-7); setStage(1); fitTo([Math.min(...xs) - d, Math.min(...ys) - d, Math.max(...xs) + d, Math.max(...ys) + d]); };
 }
+// the elements the generation left with a small angle: the map goes to the worst, then to the next one at each press
+let worstAt = null, worstK = -1;
+function showWorst(P) { if (worstAt !== P) { worstAt = P; worstK = -1; } worstK = (worstK + 1) % P.length; const [x, y, d] = P[worstK]; setStage(2); fitTo([x - d, y - d, x + d, y + d]); toast(`${worstK + 1} of ${P.length}, the smallest angles first`, "ok"); }
 // the mesh's name and folder, and the time generation will take, before it starts
 S.genDir = null; let genTimer = null;
 function genName() { return $("gname").value.trim() || (S.project ? S.project.split(/[\\/]/).pop().replace(/\.om2c$/, "") : "mesh"); }
@@ -4094,14 +4101,14 @@ function scheduleGenTime() { clearTimeout(genTimer); genTimer = setTimeout(genTi
 async function genTime(always) {        // always: also while the step is folded, so that it is right when it opens
   if ((always !== true && !$("b-gen").open) || S.build.running) return;
   $("gname").placeholder = S.project ? genName() : "mesh";
-  let r; try { r = await post("/api/build/time", { name: genName(), folder: genFolder(), itmax: +$("gitmax").value || 100, clean: $("gclean").checked, even: $("geven").checked }); } catch (e) { return; }
+  let r; try { r = await post("/api/build/time", { name: genName(), folder: genFolder(), itmax: +$("gitmax").value || 100, clean: $("gclean").checked, even: $("geven").checked, start: $("gstart").value }); } catch (e) { return; }
   S.nameError = r.name_error || null;
   $("gfile").innerHTML = r.name_error ? `<span class="sev-error">${escHtml(r.name_error)}</span>` : `Saved as <b>${escHtml(r.file)}</b> in ${escHtml(r.folder)}`;
   $("gtime").innerHTML = S.build.efx && r.nodes ? `About <b>${(+r.nodes.toPrecision(3)).toLocaleString()} nodes</b>; at most <b>${roughTime(r.low)} to ${roughTime(r.high)}</b> on this computer, less if the quality target is reached before iteration ${r.iterations}${r.known ? "" : ` (a rough figure until one mesh has been generated here with ${r.cores} core${r.cores === 1 ? "" : "s"})`}. ` : "";
   $("gtime").insertAdjacentHTML("beforeend", `Uses <a href="#" id="gcores" title="Change how many processor cores are used">${r.cores} processor core${r.cores === 1 ? "" : "s"}</a>.`); $("gcores").onclick = (e) => { e.preventDefault(); coresDialog(); };
   updateButtons();
 }
-for (const id of ["gname", "gitmax", "gclean", "geven"]) $(id).addEventListener("input", scheduleGenTime);
+for (const id of ["gname", "gstart", "gitmax", "gclean", "geven"]) $(id).addEventListener("input", scheduleGenTime);
 $("b-gen").addEventListener("toggle", scheduleGenTime);
 $("gfolder").onclick = (e) => { e.preventDefault(); openBrowser({ kind: "mesh", mode: "save", title: "Name and folder of the generated mesh", okLabel: "Use", name: genName() + ".14", dir: genFolder(), extra: `<div class="small">Nothing is written now. An existing file is never replaced: the next free name is used.</div>`,
   onOk: (p) => { S.genDir = p.replace(/[\\/][^\\/]*$/, ""); $("gname").value = p.split(/[\\/]/).pop().replace(/\.(14|grd)$/i, ""); genTime(); } }); };
@@ -4228,7 +4235,7 @@ function buildSigs() {
   const efx = canon({ domain, sizes: nests.map(n => ({ ...n.size, dems: sizeNeedsDem(n.size) ? n.dems : null })), features: R.features.map(f => ({ ...f, id: geomStamp(f.id) })), channels: at(R.channels),
     between: nests.slice(1).map(n => n.transition) });
   const cons = nests.map(n => at(n.constraints));
-  return { domain, efx, con: canon({ efx, cons, how: cons.some(c => c.length) ? [$("hfcollar").value, $("hfclean").checked] : null }) };
+  return { domain, efx, con: canon({ efx, cons, how: cons.some(c => c.length) ? [$("hfcollar").value, $("hfclean").checked, $("hfmeet").value] : null }) };
 }
 const STALE_NAMES = { prepared: "meshing boundary", region: "meshing region", edgefx: "size function" };
 function setAside(role, stale) {                 // layers of one built role off the map and the panel, or back
@@ -4890,6 +4897,7 @@ function renderHfCount() {
 }
 const HF_STYLE = {          // what happens to each piece of a constraint line
   kept: { colour: "#1a7f37", label: "kept: becomes element edges", dash: [] },
+  shared: { colour: "#0b7285", label: "kept on nodes shared with another line", dash: [] },
   near_boundary: { colour: "#e67e00", label: "dropped: within half a size of the boundary", dash: [6, 4] },
   conflict: { colour: "#d32f2f", label: "dropped: within the collar of another constraint, or crossing it", dash: [6, 4] },
   short: { colour: "#7a7a7a", label: "dropped: piece too short (under 3 points)", dash: [2, 4] },
@@ -4898,7 +4906,7 @@ const HF_STYLE = {          // what happens to each piece of a constraint line
 async function hfPreview(discard) {
   if (!S.build.efx) { toast("Build the domain and the size function first: constraints are resampled with it.", "err"); return; }
   busy(true, "Building the constraint sets...");
-  const body = { collar: +$("hfcollar").value || 0.5, clean: $("hfclean").checked, discard: !!discard, nests: buildRequest().nests, page: pageState(S.built) };
+  const body = { collar: +$("hfcollar").value || 0.5, clean: $("hfclean").checked, meeting: $("hfmeet").value, discard: !!discard, nests: buildRequest().nests, page: pageState(S.built) };
   let r; try { r = await post("/api/build/constraints", body); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
   if (!r.ok && r.confirm) { if (confirm(r.message)) return hfPreview(true); return; }
   if (!r.ok) { toast(r.message, "err"); return; }
@@ -5040,19 +5048,20 @@ function renderHfInfo() {
   if (H.sets && !H.sets.length) { $("hfinfo").innerHTML = H.none ? "No constraint sets (deleted)." : ""; $("hftable").innerHTML = ""; return; }
   const st = H.stats || {}, f = (n) => (n || 0).toLocaleString();
   const sw = (k) => `<span class="hfsw" style="border-top:3px ${HF_STYLE[k].dash.length ? "dashed" : "solid"} ${HF_STYLE[k].colour}"></span>`;
-  const SHORT = { kept: "kept (element edges)", near_boundary: "near the boundary", conflict: "conflict or crossing", short: "too short" };
+  const SHORT = { kept: "kept (element edges)", shared: "on shared nodes", near_boundary: "near the boundary", conflict: "conflict or crossing", short: "too short" };
   let h = st.points_in ? `<div>${f(st.points)} of ${f((st.points_in || 0) - (st.outside_nest || 0))} points kept, in ${f(st.chains)} pieces.</div><div class="hfleg">` : `<div>${f(st.points)} nodes, ${f(st.segments)} edges.</div><div class="hfleg">`;
-  h += [["kept", st.points], ["near_boundary", st.near_boundary], ["conflict", st.conflicts], ["short", st.short]].filter(([k, n]) => k === "kept" || n)
+  h += [["kept", st.points], ["shared", st.shared], ["near_boundary", st.near_boundary], ["conflict", st.conflicts], ["short", st.short]].filter(([k, n]) => k === "kept" || n)
     .map(([k, n]) => `<div title="${HF_STYLE[k].label}">${sw(k)}<span>${SHORT[k]}</span><b>${f(n)}</b></div>`).join("");
   if (H.missing && H.missing.length) h += `<div title="${HF_STYLE.missing.label}">${sw("missing")}<span>not edges after generation</span><b>${f(H.missing.length)}</b></div>`;
   h += `</div>`;
+  if (st.length) { const k = st.length_kept / st.length; h += `<div class="small${k < 0.5 ? " sev-error" : ""}" id="hfshare" title="By length, of the lines in the water of their nests and more than half an element from the shoreline">${(100 * k).toFixed(0)}% of their length is kept${k < 0.5 ? ": use smaller sizes where the lines are dense, or fewer lines" : ""}.</div>`; }
   if (st.outside_nest) h += `<div class="small" style="color:var(--muted)">${f(st.outside_nest)} points outside their nest: not used, not drawn.</div>`;
   $("hfinfo").innerHTML = h;
   const rows = H.per_layer || [];
   const col = (k) => HF_STYLE[k].colour;
-  $("hftable").innerHTML = rows.length ? `<table class="hftab"><tr><th></th><th style="color:${col("kept")}">kept</th><th style="color:${col("near_boundary")}" title="near the boundary">bound.</th><th style="color:${col("conflict")}" title="conflict or crossing">confl.</th><th style="color:${col("short")}" title="too short">short</th></tr>` +
-    rows.map(r => `<tr class="hfname"><td colspan="5"><b>${escHtml(r.layer)}</b> <span class="small">nest ${(r.nests || []).join(", ")}${r.kept === 0 ? ' &middot; <b style="color:var(--err)">all dropped</b>' : r.kept === r.points - (r.outside_nest || 0) ? ' &middot; <span style="color:var(--ok)">all kept</span>' : ""}</span></td></tr>` +
-      `<tr><td class="small" title="resampled points in its nest">${f(r.points - (r.outside_nest || 0))}</td><td>${f(r.kept)}</td><td>${r.near_boundary ? f(r.near_boundary) : ""}</td><td>${r.conflict ? f(r.conflict) : ""}</td><td>${r.short ? f(r.short) : ""}</td></tr>`).join("") + `</table>` : "";
+  $("hftable").innerHTML = rows.length ? `<table class="hftab"><tr><th></th><th style="color:${col("kept")}">kept</th><th style="color:${col("shared")}" title="on nodes shared with another line">shared</th><th style="color:${col("near_boundary")}" title="near the boundary">bound.</th><th style="color:${col("conflict")}" title="conflict or crossing">confl.</th><th style="color:${col("short")}" title="too short">short</th></tr>` +
+    rows.map(r => `<tr class="hfname"><td colspan="6"><b>${escHtml(r.layer)}</b> <span class="small">nest ${(r.nests || []).join(", ")}${r.kept + (r.shared || 0) === 0 ? ' &middot; <b style="color:var(--err)">all dropped</b>' : r.kept + (r.shared || 0) === r.points - (r.outside_nest || 0) ? ' &middot; <span style="color:var(--ok)">all kept</span>' : ""}</span></td></tr>` +
+      `<tr><td class="small" title="resampled points in its nest">${f(r.points - (r.outside_nest || 0))}</td><td>${f(r.kept)}</td><td>${r.shared ? f(r.shared) : ""}</td><td>${r.near_boundary ? f(r.near_boundary) : ""}</td><td>${r.conflict ? f(r.conflict) : ""}</td><td>${r.short ? f(r.short) : ""}</td></tr>`).join("") + `</table>` : "";
 }
 function hideConstraintLayer(L) { return !!S.hf && S.stage === 1 && !$("hforig").checked && (L.role === "constraint" || (L.role === "feature" && L.both)); }
 // a set that is out of date is off the map, unless it is being edited or ticked to be used as it is (Generate mesh)
@@ -5115,7 +5124,7 @@ function drawHf() {
   ov.restore();
 }
 $("hfprev").onclick = () => hfPreview(false); $("hfcollars").onchange = () => redrawOverlay(); $("hforig").onchange = () => redraw();
-for (const id of ["hfcollar", "hfclean"]) $(id).onchange = () => { if (S.hf) hfPreview(); };
+for (const id of ["hfcollar", "hfclean", "hfmeet"]) $(id).onchange = () => { if (S.hf) hfPreview(); };
 
 // ---------------------------------------------------------------- walking through the issues, worst first
 S.walk = null;
@@ -8028,15 +8037,16 @@ if (IS_MAC) for (const el of document.querySelectorAll(".kbd")) el.textContent =
 
 // ---------------------------------------------------------------- projects
 S.project = null;          // path of the project file
-const FORM_IDS = { build: ["ninvert", "gitmax", "gqual", "geven", "gclean", "gbc", "gname"],
+const FORM_IDS = { build: ["ninvert", "gstart", "gitmax", "gqual", "geven", "gclean", "gbc", "glost", "gname", "hfcollar", "hfclean", "hfmeet"],
                    improve: ["im", "iN", "bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
                              "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp", "f20step"],
                    display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
 function formValues(ids) { const o = {}; for (const id of ids) { const el = $(id); if (el) o[id] = el.type === "checkbox" ? el.checked : el.value; } return o; }
 function setFormValues(o) { for (const [id, v] of Object.entries(o || {})) { const el = $(id); if (!el) continue; if (el.type === "checkbox") el.checked = !!v; else el.value = v; } }
+function lostShare() { const v = parseFloat($("glost").value); return isFinite(v) ? Math.min(100, Math.max(0, v)) / 100 : 0.5; }
 function generationRequest() {      // step 5's settings
   return { itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, even: $("geven").checked, bc: $("gbc").checked ? "domain" : "none",
-    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, name: genName() };
+    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, meeting: $("hfmeet").value, start: $("gstart").value, lost: lostShare(), name: genName() };
 }
 function projectPayload() {
   const ui = {};
@@ -8097,7 +8107,7 @@ async function openProject(path, recover) {            // recover: the id of a c
     renderNestPlan();
     if (st.dem_order) { S.demOrder = st.dem_order.map(map).filter(v => v !== null && v !== "extent").map(Number); S.demOff = new Set((st.dem_off || []).map(map).filter(v => v !== null && v !== "extent").map(Number)); demSent = null; syncDemOrder(); }
     S.curNest = Math.min(st.cur_nest || 0, Math.max(0, S.nests.length - 1));
-    const f = st.forms || {}; setFormValues(f.build); setFormValues(f.improve); setFormValues(f.display); if (+$("f15nws").value) windCheck();
+    const f = st.forms || {}; setFormValues({ gstart: "front", hfmeet: "share", glost: 50 }); setFormValues(f.build); setFormValues(f.improve); setFormValues(f.display); if (+$("f15nws").value) windCheck();
     oldBlend(S.nests, f.build);
     if (st.bc_type) { S.bcType = st.bc_type; document.querySelectorAll(".bct").forEach(x => x.classList.toggle("on", x.dataset.t === S.bcType)); }
     S.built = { domain: null, efx: null, con: null }; S.build.domain = false; S.build.efx = false; S.build.restored = false; S.mstale = { hid: null, shownFor: null };
@@ -8133,6 +8143,7 @@ async function openProject(path, recover) {            // recover: the id of a c
     setStage(v.stage || (S.meta.has_mesh ? 2 : 1));
     redraw(); scheduleLabels();
     toast(r.message, r.missing && r.missing.length ? "err" : "ok"); logLine(r.message);
+    if (st.forms && st.forms.build && S.nests.length && st.forms.build.gstart === undefined) { const t = "This project is from before version 1.9: a new mesh now starts from rows of points laid from the shoreline, and constraint lines that meet share nodes. To mesh as before, set First points and Lines that meet back."; logLine(t); toast(t, "ok"); }
     S.hf = null; if (r.constraint_sets) await refreshConstraintSets(); else { renderHfInfo(); renderCsets(); renderGenSets(); }
     await autosave(recover ? { replaces: recover } : { mark: "saved" });
   } catch (e) { busy(false); toast("Opening the project stopped: " + e, "err"); logLine(String(e)); }

@@ -135,3 +135,14 @@ def test_built_and_fixed(project, tmp_path):
     assert timestep.steps(r["mesh"]).now > timestep.steps(plain["mesh"]).now and r["issues"].get("bridge") == plain["issues"].get("bridge") and "inverted" not in r["issues"]
     with pytest.raises(ProjectError, match="depths"):
         build_project(project, tmp_path / "c.14", fix=True, target=2, depths=False, say=lambda m: None)
+
+
+def test_the_ways_to_start_and_to_join_lines(project):
+    """start, lines and lost, as in Generate mesh; a project from before 1.9 says that its mesh will differ."""
+    r, said = quiet(project, settings={"itmax": 5})
+    assert "before version 1.9" in said
+    r2, said = quiet(project, settings={"itmax": 5, "start": "random", "lines": "apart", "lost": 0.7})
+    assert "before version 1.9" not in said and r2["nodes"] != r["nodes"]
+    for bad in ({"start": "middle"}, {"lines": "both"}):
+        with pytest.raises(ProjectError, match="must be"):
+            quiet(project, settings=bad)

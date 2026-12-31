@@ -191,7 +191,7 @@ def test_the_viewer_evens_out_after_generation(tmp_path):
             time.sleep(0.05)
         assert not s.job["error"], s.job["error"]
         got.append(six(s.mesh))
-    assert got[0] < 0.75 and got[1] > 0.8 and any("six neighbours" in m["text"] for m in s.job["messages"])
+    assert got[1] > got[0] + 0.05 and got[1] > 0.8 and any("six neighbours" in m["text"] for m in s.job["messages"])
     r = s.run({"mode": "op", "op": "regularize", "target": "all", "params": {"rounds": 10}}) if hasattr(s, "run") else None
 
 

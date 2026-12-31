@@ -676,6 +676,9 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
             p = np.vstack([pf, p[nfix:][dd > 0.5 * np.maximum(size(p[nfix:]), h0)]])
     p = np.vstack([p[:nfix], p[nfix:][_morton_order(p[nfix:])]])
     say(0, len(p), f"{len(p):,} initial points ({nfix:,} fixed)")
+    if laid and _finish_requested():
+        say(0, len(p), "stopped after the first points, as asked; making the mesh from them")
+        itmax = 0
     many = kept_mode and density_control and len(p) >= 2 * TILE
     p, rebuilds, flips, held = (_run_in_tiles if many else _run)(domain, size, p, nfix, geps, h0, float(step), itmax, qual_tol, say, on_iteration, kept_mode,
                                                                  density_control, laid)

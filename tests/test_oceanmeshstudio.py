@@ -1078,7 +1078,7 @@ def test_high_fidelity_constraints_in_generated_mesh(build_inputs, meeting):
     if meeting == "apart":
         assert st["chains_in"] == 3 and st["conflicts"] > 0 and st["chains"] >= 2
     else:                                                          # c2 on the nodes of c1, c3 joined to it
-        assert st["chains_in"] == 3 and st["conflicts"] == 0 and st["shared"] >= 5 and (np.bincount(cs.segs.ravel()) >= 3).any()
+        assert st["chains_in"] == 3 and st["conflicts"] == 0 and st["shared"] >= 5 and st["chains"] == 1
     A, B = cs.points[cs.segs[:, 0]], cs.points[cs.segs[:, 1]]       # no two kept segments cross
     from oceanmeshstudio.constraints import _cross
     for i in range(len(cs.segs)):

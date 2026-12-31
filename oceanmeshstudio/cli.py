@@ -190,7 +190,7 @@ def _main(argv=None):
     p = sub.add_parser("build", help="make the mesh of a saved project (.om2c) without the viewer: domain, sizes, mesh, depths and boundaries")
     p.add_argument("project"); p.add_argument("out", nargs="?", help="mesh file (default: the mesh's name, beside the project)")
     p.add_argument("--set", action="append", default=[], metavar="NEST.KEY=VALUE", dest="settings",
-                   help="change a setting for this run: harbor.h0=30, 2.max_el=500, all.g=0.15; for the generation itmax=60, quality=0.9, clean=no, even=no")
+                   help="change a setting for this run: harbor.h0=30, 2.max_el=500, all.g=0.15; for the generation itmax=60, quality=0.9, clean=no, even=no, start=random, lines=apart, lost=0.7")
     p.add_argument("--scale", type=float, help="multiply every element size (0.5: twice as fine)")
     p.add_argument("--estimate", action="store_true", help="only say about how many nodes it will have")
     p.add_argument("--fix", action="store_true", help="then fix the obvious ones, as the fix command does: quality, the channels against the project's elevation models, and with --target the time step")

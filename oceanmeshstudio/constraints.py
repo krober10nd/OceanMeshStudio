@@ -87,13 +87,13 @@ def check_kept(asked, A, B, lost=LOST, points=(0, 0), when="at these sizes"):
 
 
 def _asked(P, h, cid, closed_of, first, allowed):
-    """The resampled points and the middles between them, in their nests, with the length each stands for."""
+    """The resampled points and the middles between them, in their nests, with the length each stands for; and the chain of each."""
     b = np.arange(len(P)) + 1
     last = first[1:] - 1
     b[last] = np.where(np.asarray(closed_of, bool), first[:-1], last)
     L = np.hypot(*(P[b] - P).T)
     w, ok = 0.25 * L + np.bincount(b, 0.25 * L, len(P)), allowed & allowed[b]
-    return np.vstack([P[allowed], 0.5 * (P + P[b])[ok]]), np.r_[w[allowed], 0.5 * L[ok]], np.r_[h[allowed], 0.5 * (h + h[b])[ok]]
+    return (np.vstack([P[allowed], 0.5 * (P + P[b])[ok]]), np.r_[w[allowed], 0.5 * L[ok]], np.r_[h[allowed], 0.5 * (h + h[b])[ok]]), np.r_[cid[allowed], cid[ok]]
 
 
 def _to_box_edge(p, q, box):
@@ -331,17 +331,19 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
         fate[i[_to_edges(P[i], pts[sg[:, 0]], pts[sg[:, 1]]) > max(NEAR, collar) * h[i]]] = 2           # (left out in the end)
         count = np.bincount(fate, minlength=len(FATES)).tolist()
         n_boundary, n_conflict, n_short, conflicts = count[1], count[2], count[3], P[fate == 2]
-    asked = _asked(P, h, cid, closed_of, first, allowed & (d <= -boundary_gap * h))          # (at the shoreline its own nodes do, and land has none)
-    length, kept = length_kept(asked, pts[sg[:, 0]], pts[sg[:, 1]])
+    asked, whose = _asked(P, h, cid, closed_of, first, allowed & (d <= -boundary_gap * h))          # (at the shoreline its own nodes do, and land has none)
+    found = _to_edges(asked[0], pts[sg[:, 0]], pts[sg[:, 1]]) <= WITHIN * asked[2]
+    length, kept = float(asked[1].sum()), float(asked[1][found].sum())
     stats = {"chains_in": n_in, "points_in": n_pts_in, "near_boundary": n_boundary, "conflicts": n_conflict,
              "short": n_short, "outside_nest": n_outside, "chains": int(nchain), "points": int(len(pts)), "segments": int(len(sg)),
              "shared": int((fate == 5).sum()), "length": length, "length_kept": kept}
     per_layer = []
     for name in dict.fromkeys(layer_of):
         idx = [i for i, x in enumerate(layer_of) if x == name]
-        sel = np.isin(cid, idx)
+        sel, ours = np.isin(cid, idx), np.isin(whose, idx)
         row = {"layer": name, "lines": len(idx), "points": int(sel.sum()), "nests": sorted(int(k) + 1 for k in nests_of[idx[0]])}
         row.update({f: int((fate[sel] == i).sum()) for i, f in enumerate(FATES)})
+        row.update(length=float(asked[1][ours].sum()), length_kept=float(asked[1][ours & found].sum()))
         per_layer.append(row)
     return ConstraintSet(pts, sg, ch, hh, collar, conflicts, stats, ring, P, cid, fate, layer_of, list(closed_of), per_layer, asked)
 
