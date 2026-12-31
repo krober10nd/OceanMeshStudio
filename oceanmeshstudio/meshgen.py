@@ -587,12 +587,13 @@ def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, o
 
 def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qual_tol=0.85, progress=None,
              clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="front", step=0.2,
-             on_iteration=None, on_front=None):
+             on_iteration=None, on_front=None, lost=0.5):
     """Generate a mesh of `domain` (Domain) with sizes `size` (SizeField).  pfix: extra fixed points
     (lon/lat).  init: where the points start, "front" (in rows from the shoreline and the constraints, front.py) or "random" or "lattice", as
     before version 1.9.  Returns a geographic Mesh with depth 0 and, where the nests define them, weir pairs
     (mesh.node_attrs['_fixed_tag'] marks fixed points).  on_iteration(iteration, nodes, elements, mean quality,
-    mean minus 3 standard deviations) is called after every iteration, on_front(points so far) as the front advances.  cancel.request_finish() ends the run
+    mean minus 3 standard deviations) is called after every iteration, on_front(points so far) as the front advances.
+    lost: constraints.ConstraintsLost is raised when more than this part of the constraints is not kept, before any meshing where that is known.  cancel.request_finish() ends the run
     after the iteration in hand: the mesh made so far is triangulated, its constraint edges recovered, and returned."""
     t0 = time.time()
     rng = np.random.default_rng(seed)
@@ -600,8 +601,11 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
     h0 = size.h0
     # ---- fixed points: high-fidelity constraints (resampled by the size function and cleaned), weirs, then
     # the user's points; constraint segments are recovered as edges after the last triangulation
-    from .constraints import build_constraints, recover_edges
+    from .constraints import build_constraints, check_kept, make_asked, recover_edges
     cs = constraints if constraints is not None else build_constraints(domain, size, collar=collar)
+    ends = lambda c: (c.points[c.segs[:, 0]], c.points[c.segs[:, 1]])
+    asked = make_asked(cs)
+    check_kept(asked, *ends(cs), lost)
     fixed, tags, orders = [], [], []
     weir_count = 0
     if len(cs.points):
@@ -612,7 +616,8 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         say(0, 0, f"constraints: {st['chains_in']:,} lines and polygons resampled to {st['points_in']:,} points; kept "
                   f"{st['points']:,} points and {st['segments']:,} segments in {st['chains']:,} chains"
                   + (f"; dropped {st['near_boundary']:,} near the boundary, {st['conflicts']:,} in conflicts, {st['short']:,} in short pieces"
-                     if st['near_boundary'] or st['conflicts'] or st['short'] else ""))
+                     if st['near_boundary'] or st['conflicts'] or st['short'] else "")
+                  + (f"; {st['shared']:,} on nodes shared with other lines" if st.get("shared") else ""))
     cseg = cs.segs.copy() if len(cs.points) else np.zeros((0, 2), np.int64)
     weirs = [w for w in domain.all_weirs() if w.ok]
     weir_count = len(weirs)
@@ -638,6 +643,7 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         tags.append(np.full(len(P), -1))
         orders.append(np.arange(len(P)))
     pf = np.vstack(fixed) if fixed else np.zeros((0, 2))
+    single = np.arange(len(pf)) >= len(pf) - (0 if pfix is None else len(pfix))
     ptag = np.concatenate(tags) if tags else np.zeros(0, int)
     pord = np.concatenate(orders) if orders else np.zeros(0, int)
     if len(pf):
@@ -647,7 +653,7 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
             remap = np.cumsum(keep) - 1
             ok = keep[cseg[:, 0]] & keep[cseg[:, 1]]
             cseg = remap[cseg[ok]]
-        pf, ptag, pord = pf[keep], ptag[keep], pord[keep]
+        pf, ptag, pord, single = pf[keep], ptag[keep], pord[keep], single[keep]
     nfix = len(pf)
     # ---- initial points
     geps, laid = 1e-3 * h0, init == "front"
@@ -711,6 +717,9 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
     mesh = Mesh(ll, ren[t], {"depth": np.zeros(int(used.sum())), "_fixed_tag": tag[used].astype(float),
                              "_fixed_order": order[used].astype(float)}, {}, [], fixed=fixed_mask[used],
                 geographic=True, title="generated mesh", constraints=ren[ckeep] if len(ckeep) else None)
+    if len(cs.segs) or pfix is not None and len(pfix):
+        P, e = domain.from_lonlat(mesh.xy), mesh.constraints[mesh.constraint_edges_present()] if mesh.constraints is not None and len(mesh.constraints) else np.zeros((0, 2), np.int64)
+        check_kept(asked, P[e[:, 0]], P[e[:, 1]], lost, (int(single.sum()), int(used[:nfix][single].sum())), "in the mesh")
     if clean:
         from .operators import delete_dangling, fill_holes, keep_largest_piece, make_traversable
         mesh = keep_largest_piece(make_traversable(delete_dangling(mesh).mesh).mesh).mesh

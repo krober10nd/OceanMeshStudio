@@ -99,10 +99,11 @@ class _Points:
             (_, b), (at, a) = self.trees.pop(), self.trees.pop()
             self.trees.append((at, cKDTree(np.vstack([a.data, b.data]))))
 
-    def nearest(self, X):
+    def nearest(self, X, within=np.inf):
+        """Distance to the nearest and its number (infinity and -1 when none is within that far)."""
         d, i = np.full(len(X), np.inf), np.full(len(X), -1)
         for at, t in self.trees:
-            e, j = t.query(X, workers=par.workers(len(X)))
+            e, j = t.query(X, distance_upper_bound=within, workers=par.workers(len(X)))
             s = e < d
             d[s], i[s] = e[s], at + j[s]
         return d, i
@@ -416,7 +417,7 @@ def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None):
             x, hx, lx, nx = (np.concatenate([g[c] for g in got]) for c in range(4))
             if not len(x):
                 break
-            d, j = every.nearest(x)
+            d, j = every.nearest(x, float(hx.max()))
             bad = d < 0.98 * APART * np.minimum(hx, h[j])
             ok = ~bad
             ok[ok] = _chosen(x[ok], 0.98 * APART * hx[ok], np.arange(int(ok.sum())))                    # where two tiles met
