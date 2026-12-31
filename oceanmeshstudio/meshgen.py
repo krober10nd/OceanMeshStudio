@@ -386,7 +386,13 @@ class Steps:
             else:
                 T.valid = False
                 return p
+            made = T.rebuilds
             T.update(y, checked=True, near=near)
+            if T.rebuilds != made:                                 # the flips did not settle and it was triangulated anew: other triangles
+                self.keep = self.domain.sdf(y.take(T.tri, axis=0).mean(axis=1)) < -self.geps
+                self.held += int(back.sum())
+                self.fresh = True
+                return y
             n = int((back & self.mine).sum())                      # (its own points: the rim of the company is never tidy)
             if not n or n > 0.7 * left:                            # flat triangles on a straight shore stay stuck
                 break
