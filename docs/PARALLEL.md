@@ -33,6 +33,7 @@ be started, the main program does the work and the result is the same.
 | Step | Method |
 |---|---|
 | Domain, size function, joining nests | threads; several nests at once if memory allows |
+| **First points, laid in rows, from 6,000 nodes on shorelines and lines** | **worker processes, tiles of about 1,500 points of the front** ([how it works](MESHING.md#in-parallel)) |
 | Mesh generation iterations, under 40,000 points | threads |
 | **Mesh generation iterations, 40,000 points or more** | **worker processes, tiles of about 20,000 points** |
 | Delaunay triangulation, 80,000 points or more | threads, tiles of about 40,000 points |
@@ -88,7 +89,7 @@ only if it improves its patch. Nodes on a tile boundary stay fixed for ten round
 - Each thread writes only its own rows of the result, and sums are always added in the same order.
 - Random numbers use fixed seeds that depend on the tile, not on the worker.
 
-The mesh on this page was generated with the number of cores set to 1, 2 and 3, and the three results were identical. The automatic tests check this as well. On a different
+The mesh on this page (made with version 1.8, from random points) was generated with the number of cores set to 1, 2 and 3, and the three results were identical. The automatic tests check this as well. On a different
 computer the last digits can differ, because numpy may use different processor instructions.
 
 ## Performance

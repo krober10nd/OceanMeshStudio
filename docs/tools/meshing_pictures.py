@@ -231,11 +231,11 @@ def steps(numbers):
     N = json.loads(Path(numbers).read_text())
     names = [("harbor", "Sample harbor"), ("island", "Island in open water"), ("lines", "The island with 60 lines"), ("globe", "Globe with three nests")]
     names = [n for n in names if n[0] in N]
-    fig = plt.figure(figsize=(12.6, 4.5))
+    fig = plt.figure(figsize=(12.6, 4.1))
     w = 0.94 / len(names)
     lo = 60
     for k, (n, title) in enumerate(names):
-        ax = fig.add_axes([0.045 + w * k, 0.17, w - 0.028, 0.53])
+        ax = fig.add_axes([0.045 + w * k, 0.16, w - 0.028, 0.60])
         ends = {}
         for start, colour in (("random", CHANCE), ("front", FRONT)):
             y = [100 * s["six"] for s in N[n][start]]

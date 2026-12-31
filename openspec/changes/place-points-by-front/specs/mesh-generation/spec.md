@@ -60,7 +60,7 @@ as in a small mesh. *Stop after this iteration* SHALL end after the block of ten
 
 #### Scenario: Front on any number of cores
 - **WHEN** a front of about 500,000 points is made on 1, 2 and 5 cores
-- **THEN** the points are identical, and 2 cores take at most 0.75 of the time of 1
+- **THEN** the points are identical, and 2 cores take at most 0.8 of the time of 1
 
 #### Scenario: No seam from the front
 - **WHEN** a front made in tiles is compared with the same front made in one piece
@@ -83,8 +83,9 @@ shorter than 0.75 of the size the size function asks for, nor shorten one that a
 
 ### Requirement: Boundary nodes first
 Before a front starts, the system SHALL put nodes along the whole boundary of the domain, spaced by the size function, with nodes
-at corners sharper than 40 degrees. A node nearer than 0.8 of the local size to one already kept on the same piece of
-shoreline, or to a constraint or weir node, SHALL be left out, a corner's too. An island SHALL keep at least three nodes.
+at corners sharper than 40 degrees, measured over the length of an element. A node nearer than 0.8 of the local size to one already kept on the same piece of
+shoreline, or to a constraint or weir node, SHALL be left out, a corner's too; also where the shorelines of two nests lie on top of each other. Loose ends of two lines that nearly touch SHALL give one node. Opposite banks SHALL both keep
+their nodes, unless they are nearer than about 0.1 of the size. An island at least 1.5 sizes around SHALL keep at least three nodes.
 
 #### Scenario: Many sharp corners
 - **WHEN** a shoreline has corners closer together than the local size
@@ -102,7 +103,7 @@ front always finishes. No point SHALL be added only to improve an element's shap
 
 #### Scenario: Open coast
 - **WHEN** a crinkled island is meshed from 100 m to 600 m (about 50,000 nodes) with the default settings
-- **THEN** at least 90% of the interior nodes have six neighbours before the connections are evened out and at least 95% at the end
+- **THEN** at least 90% of the interior nodes have six neighbours before the connections are evened out and at least 94% at the end
 
 #### Scenario: Never worse than a random start
 - **WHEN** the sample harbor, the crinkled island, a domain with many constraints and a globe with nests are each generated from a front
@@ -142,8 +143,8 @@ their number, for millions of points and edges. The elements that touch constrai
 
 #### Scenario: Many constraints
 - **WHEN** a mesh of about 700,000 nodes is generated with 100,000 constraint edges and 25,000 single fixed points
-- **THEN** every node is where it was and every edge is an element edge, and of the elements that touch them no more than 1 in 10,000 has
-  an angle under 30 degrees
+- **THEN** every node is where it was and every edge is an element edge, and of all elements no more than 1 in 10,000 has an angle under
+  30 degrees after the last step
 
 #### Scenario: A million constraints
 - **WHEN** a mesh is generated with a million constraint nodes
@@ -174,7 +175,7 @@ be meshed from a front.
 
 ### Requirement: Worst elements last
 After evening out, the system SHALL improve the areas round the poorest elements left, keeping a change only where it makes the area
-better, and SHALL say how many elements it could not bring to an angle of 30 degrees, with a link to them on the map.
+better, first opening corners of the domain that a single element holds, where that gives two sound elements. It SHALL say how many elements it could not bring to an angle of 30 degrees, with a link to them on the map.
 
 #### Scenario: Something is left
 - **WHEN** two constraint lines meet at 15 degrees

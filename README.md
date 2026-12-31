@@ -49,7 +49,7 @@ directions, by number of nodes, and exchanges points every ten iterations. ([How
 
 ## What's new
 
-- **1.9 (coming)**: match a mesh to the flow its channels should carry, mend the places that hold the time step down, and fix the
+- **1.9 (coming)**: more regular meshes from points laid in rows along the shoreline, constraint lines that share nodes where they meet, match a mesh to the flow its channels should carry, mend the places that hold the time step down, and fix the
   obvious problems from the command line before opening the viewer.
 - **1.8**: floodplains, levee crests from surveyed points, checks of channels and time step with a report, transects, a sample
   harbor, projects built from the command line, and large meshes in less than half the time.
@@ -107,8 +107,8 @@ nothing edited by hand.*
   you have drawn; sizes grow from the shoreline, with their own largest size over land.
 - **Put in weirs**: two faces of paired nodes with no element between them, however narrow the weir; crossings and sharp
   bends are found, with suggested repairs. Crests come from one number or from surveyed points (.xyz).
-- **Even out the connections**: six neighbours at about 85% of the interior nodes (65% to 70% without it), by itself
-  after generation or on any mesh you open.
+- **Regular elements**: points are laid in rows from the shoreline and the lines you give, and the connections are evened out. 87% to 97% of the interior nodes get six
+  neighbours in our tests ([how a mesh is made](docs/MESHING.md)). Evening out also works on any mesh you open.
 - **Fix it with the automated walkthrough**: problem areas are visited worst first, each change is shown
   before and after, and changes that are clearly safe can be kept automatically (see below).
 - **Mend narrow channels**: where a channel is one element wide, refine it so that it can carry flow, or delete it; or leave out
@@ -211,6 +211,7 @@ vertical grids and boundary forcing files.
 ## Learn more
 
 - The [full guide](docs/GUIDE.md) covers every feature, the command line and the Python interface.
+- [How OceanMeshStudio makes a mesh](docs/MESHING.md): rows of points, forces, the signed distance, and the way from data to model files.
 - [Parallel processing in OceanMeshStudio](docs/PARALLEL.md): threads, worker processes, tiles, performance, and how to add
   parallel code.
 

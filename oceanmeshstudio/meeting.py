@@ -4,7 +4,7 @@ Lines are laid one by one, the longest first.  Where a line is nearer than NEAR 
 it comes clear it gets nodes of its own and is joined on by one edge.  So a tributary reaches its river, lines side by side become one until there is
 room for two, and no two nodes come too near each other.  Junctions, crossings and lines side by side need no rule of their own.
 
-    set = with_shared(...)             # called by constraints.build_constraints for the lines that which_meet() finds; the others stay as they are
+    lay(...)                    # called by constraints.build_constraints for the lines that which_meet() finds; the others stay as they are
 
 Author: Keith Roberts.
 """
