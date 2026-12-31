@@ -8,7 +8,7 @@
 
 - Until version 1.8, generation scattered points at random and let spring forces arrange them, as [DistMesh](https://doi.org/10.1137/S0036144503429121) and OceanMesh2D do.
 - Now points are first laid in rows that advance from the shoreline and the constraint lines (an *advancing front*). The forces then only even out what is left.
-- More nodes get six neighbours, elements are closer to equilateral, and there are fewer small angles and short edges. Meshes have 2 to 15% more nodes.
+- More nodes get six neighbours, elements are closer to equilateral, and there are fewer small angles and short edges. Meshes have 2 to 16% more nodes.
 - The front uses the same signed distance, size function, nests and constraint sets as the forces. Nothing has to be set up differently.
 - The mesh is still identical for any number of processor cores ([parallel processing](PARALLEL.md)).
 - The earlier way is still there: *First points: at random* in **Generate mesh**.
@@ -94,6 +94,9 @@ The points so far are triangulated. An element counts as finished when it is not
 
 Where fronts meet there may be elements still too large with no room for a regular point; those get a point at their centre. The front ends when no point fits. Because no two points can be too near, it always ends.
 
+**Narrow channels.** In a channel a little wider than an element, triangles reach from bank to bank. They have the size asked for, but with nodes on the banks only, the channel would carry almost no water.
+Where a channel is about one *h* wide or more, each gets a node in midstream.
+
 This follows Rebay (1993), Erten and &Uuml;ng&ouml;r (2009) and the frontal Delaunay method of Engwirda (2014), the author of MESH2D and JIGSAW. It differs from those in these points:
 
 - **Points are added for size only, never for shape.** Adding points to improve angles makes edges shorter than asked for, and one short edge can set the time step of the whole model. Shape is left to steps 3 to 5, which
@@ -103,7 +106,11 @@ This follows Rebay (1993), Erten and &Uuml;ng&ouml;r (2009) and the frontal Dela
 
 ### 3. Forces
 
-The same iterations as before, but from a nearly finished mesh. They stop when the quality reaches the target, or no longer improves, after at least five.
+The same iterations as before, but from a nearly finished mesh. They stop when the quality reaches the target, or no longer improves, after at least five. Two things differ:
+
+- **Every edge counts against its own size.** DistMesh scales all springs by one number, the sum of the squared lengths over that of the squared sizes, which the longest edges decide. In a mesh from 50 km to 30 m the
+  ocean then tells a harbor how hard to push. On the US East Coast example this left 342 elements much larger or smaller than a neighbour; with every edge weighed alike, 23.
+- **Nodes pushed onto each other are merged.** On a crooked shore two nodes that left the water can be put back at nearly the same place. Of two nearer than 0.4 *h* one goes, but not across a creek or a spit.
 
 ### 4. Evening out
 
@@ -126,21 +133,22 @@ and two roads side by side become one line until there is room for two. *Lines t
 **When too much is lost.** The program measures how much of the length of the lines is kept: how much lies within half an element of a constraint edge. If more than 50% is lost, generation stops and the earlier mesh stays.
 Where the sets show this already, it does not start. The limit can be changed. Parts on land or within half an element of the shoreline do not count, since the shoreline has its own nodes. Single points count by number.
 
-**Many constraints.** Work grows about in step with the number of constraint nodes. In a test with 105,549 line edges and 29,579 single points in a mesh of 714,000 nodes, all of them
-were kept and no element had an angle under 30 degrees. It took 131 s on 2 cores and 1.7 GB of memory in the main program.
+**Many constraints.** Work grows about in step with the number of constraint nodes. In a test with 105,549 line edges and 29,579 single points in a mesh of 713,000 nodes, all of them
+were kept and no element had an angle under 30 degrees. It took 110 s on 2 cores and 1.7 GB of memory in the main program.
 
 ## In parallel
 
 The front is cut into tiles like the other steps, with one difference: only the front itself is cut, since there is no work behind it. A tile holds about 1,500 points of the front, gets eleven rows of its neighbours as a halo, and advances
-eight rows. All new points are then checked against every point there is, and the tiles are cut again somewhere else. Tiles depend only on the points, so one core and several cores give the same mesh to the last bit.
+eight rows. All new points are then checked against every point there is, and the tiles are cut again somewhere else. A tile is given every point within three *h* of the front, so that it never works in water already filled. Tiles depend only on the points, so one core and several cores give the same mesh to the last bit.
 Tests check this.
 
-A front of 518,000 points took 23 s on one core and 18 s on two. How the other steps use the cores is described in [Parallel processing](PARALLEL.md).
+A front of 518,000 points took 27 s on one core and 20 s on two. How the other steps use the cores is described in [Parallel processing](PARALLEL.md).
 
 ## Accuracy
 
 Constraint nodes, weirs and straight shorelines put many points exactly on a line or circle, where rounding can give the wrong side. Both questions the triangulation asks, *which side of the line?* and *inside the circle?*, are
-answered with an error bound, and exactly where the bound does not decide (`exact.py`, after Shewchuk 1997).
+answered with an error bound, and exactly where the bound does not decide (`exact.py`, after Shewchuk 1997). The first triangulation comes from Qhull, which can drop points where a mesh
+spans the globe and a harbor; those are put in one by one with the exact tests.
 
 ## Results
 
@@ -148,23 +156,47 @@ answered with an error bound, and exactly where the bound does not decide (`exac
 
 | At random &rarr; by front | Sample harbor | Island | Island, 60 lines | Globe, 3 nests |
 |---|---|---|---|---|
-| Nodes | 10,807 &rarr; 11,685 | 47,971 &rarr; 49,675 | 48,247 &rarr; 49,364 | 5,637 &rarr; 6,456 |
-| Interior nodes with six neighbours | 85% &rarr; 87% | 87% &rarr; 95% | 87% &rarr; 94% | 84% &rarr; 88% |
-| Quality, mean minus 3 standard deviations | 0.891 &rarr; 0.918 | 0.937 &rarr; 0.959 | 0.921 &rarr; 0.943 | 0.902 &rarr; 0.926 |
-| Quality of the worst 1% | 0.852 &rarr; 0.900 | 0.926 &rarr; 0.942 | 0.904 &rarr; 0.930 | 0.879 &rarr; 0.908 |
-| Elements with an angle under 30 degrees | 9 &rarr; 0 | 3 &rarr; 0 | 32 &rarr; 5 | 1 &rarr; 0 |
-| Elements with an angle over 90 degrees | 0.84% &rarr; 0.17% | 0.04% &rarr; 0.03% | 0.23% &rarr; 0.17% | 0.44% &rarr; 0.07% |
-| Edges shorter than 0.7 *h* | 0.21% &rarr; 0.01% | 0.03% &rarr; 0.00% | 0.08% &rarr; 0.01% | 0.08% &rarr; 0.01% |
-| Iterations of the forces | 92 &rarr; 18 | 79 &rarr; 9 | 100 &rarr; 9 | 74 &rarr; 12 |
-| Time (s) | 5.2 &rarr; 3.5 | 15.8 &rarr; 7.8 | 15.4 &rarr; 9.9 | 2.8 &rarr; 2.2 |
+| Nodes | 10,831 &rarr; 11,633 | 47,971 &rarr; 49,701 | 48,169 &rarr; 49,327 | 5,637 &rarr; 6,404 |
+| Interior nodes with six neighbours | 85% &rarr; 87% | 87% &rarr; 95% | 87% &rarr; 94% | 84% &rarr; 87% |
+| Quality, mean minus 3 standard deviations | 0.892 &rarr; 0.917 | 0.937 &rarr; 0.960 | 0.924 &rarr; 0.946 | 0.902 &rarr; 0.925 |
+| Quality of the worst 1% | 0.856 &rarr; 0.898 | 0.926 &rarr; 0.943 | 0.910 &rarr; 0.932 | 0.879 &rarr; 0.907 |
+| Elements with an angle under 30 degrees | 7 &rarr; 0 | 3 &rarr; 0 | 30 &rarr; 7 | 1 &rarr; 0 |
+| Elements with an angle over 90 degrees | 0.66% &rarr; 0.12% | 0.04% &rarr; 0.02% | 0.21% &rarr; 0.12% | 0.44% &rarr; 0.08% |
+| Edges shorter than 0.7 *h* | 0.23% &rarr; 0.01% | 0.03% &rarr; 0.00% | 0.09% &rarr; 0.04% | 0.08% &rarr; 0.00% |
+| Iterations of the forces | 93 &rarr; 14 | 79 &rarr; 9 | 100 &rarr; 9 | 74 &rarr; 11 |
+| Time (s) | 5.6 &rarr; 3.3 | 13.5 &rarr; 7.8 | 15.3 &rarr; 9.8 | 2.8 &rarr; 1.9 |
 
 *Quality is 1 for an equilateral triangle. All domains are made up, so that everyone can repeat this: `python docs/tools/compare_starts.py`. One run each on 2 cores.*
 
-- **Open water gains most.** With 517,000 nodes in the island's domain, 97% have six neighbours, and the mesh took 61 s instead of 99 s.
+- **Open water gains most.** With 517,000 nodes in the island's domain, 97% have six neighbours, and the mesh took 69 s instead of 100 s.
 - **Narrow water gains least.** In creeks one or two elements wide there is no room for rows. The harbor goes from 85 to 87%.
-- **More nodes are the price**: 2 to 4% in the island's domains, 8% in the harbor and 15% on the small globe. The earlier meshes were a little coarser than the size function asks for; these follow it.
+- **More nodes are the price**: 2 to 4% in the island's domains, 7% in the harbor and 14% on the small globe. The earlier meshes were a little coarser than the size function asks for; these follow it.
 
-Not measured yet: a real coast, more than 2 cores, and the effect on a model run.
+### On real coasts
+
+![One mesh of the world ocean in four views, from the whole globe to New York Harbor](sphere_view.png)
+
+*The world ocean with nests down to 100 m in New York Harbor: 136,000 nodes, 257,000 elements.*
+
+With the full resolution GSHHS shoreline and ETOPO2 depths:
+
+| At random &rarr; by front | Mid-Atlantic Bight, 2 km and 300 m | US East and Gulf coasts, 1 km, New York at 30 m | World ocean, 45 km to 100 m |
+|---|---|---|---|
+| Nodes | 33,840 &rarr; 39,061 | 113,002 &rarr; 131,553 | 130,899 &rarr; 139,379 |
+| Interior nodes with six neighbours | 86% &rarr; 87% | 85% &rarr; 87% | 85% &rarr; 87% |
+| Quality of the worst 1% | 0.868 &rarr; 0.886 | 0.868 &rarr; 0.900 | 0.890 &rarr; 0.905 |
+| Smallest angle (degrees) | 22.7 &rarr; 29.1 | 5.6 &rarr; 22.8 | 12.1 &rarr; 18.9 |
+| Elements with an angle under 30 degrees | 18 &rarr; 1 | 39 &rarr; 12 | 64 &rarr; 13 |
+| Elements with all nodes on the shore | 42 &rarr; 31 | 64 &rarr; 49 | 91 &rarr; 56 |
+| Edges shorter than 0.7 *h* | 0.04% &rarr; 0.08% | 0.07% &rarr; 0.02% | 0.14% &rarr; 0.04% |
+| Time (s) | 17 &rarr; 13 | 44 &rarr; 33 | 42 &rarr; 39 |
+
+*Same steps as above, on 2 cores, one run each; nothing repaired by hand. The Bight has more short edges because channels get nodes in midstream.*
+
+Real coasts showed what made-up ones had not, and four parts of the method come from them: points are never lost where sizes differ by a factor of thousands, the forces weigh every edge against its own size,
+nodes pushed onto each other are merged, and narrow channels get nodes in midstream.
+
+Not measured yet: more than 2 cores, and the effect on a model run.
 
 ## Settings
 

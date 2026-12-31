@@ -495,9 +495,9 @@ along constraint lines are not counted. Once the size function is built, a close
 
 ![Nests and domain: the ECGC outer domain and the New York inset, with the meshing region shaded](build_nests.png)
 ![The size function in whole-metre bands, from 30 m in the New York inset to 50 km offshore](build_edgefx.png)
-![Step 4: a constraint set being edited by hand, one edge flagged as too long for the local size (blue)](build_constraints.png)
+![Step 4: a river, a tributary and a levee as one constraint set. Where the lines meet they share nodes; blue-green shows the lines as they were drawn there](build_constraints.png)
 ![The shape editor: a box over Chesapeake Bay turned 24 degrees, with one edge bowed outwards as an arc](shape_editor.png)
-![The generated ECGC mesh (81,657 nodes) with its open, mainland and island boundaries](build_generated.png)
+![The generated ECGC mesh (99,926 nodes), coloured by quality, with the few places left to look at marked](build_generated.png)
 
 ### Evening out the connections
 
@@ -510,7 +510,7 @@ remove. *Even out the connections (six neighbours)*, on by default under *Genera
   the sizes asked for. When the points were laid by front, no edge is made shorter than 0.75 of its size. Many patches are tried at once, for 60 rounds, and the result is the same for any number of processor cores.
 * **Along the shoreline** the nodes slide on the domain's own boundary until their spacing follows the sizes. Corners of more than 40
   degrees, fixed nodes and constraint lines stay where they are, and no node moves if that leaves a poor element.
-* **What it brings.** On the example of the front page (111,000 nodes) nodes with six neighbours went from 65% to 85%, mean quality from
+* **What it brings.** With points laid at random, on the example of the front page (then 111,000 nodes), nodes with six neighbours went from 65% to 85%, mean quality from
   0.947 to 0.977. With *clean afterwards* on as well, the mesh came out with 54 flagged items in place of 863. It adds roughly half as much time as the iterations take, and the
   *Generate mesh* estimate counts it.
 * **On a mesh you open:** the operator *Even out the connections* in stage 2 (`regularize` on the command line and in Python) does the
@@ -630,14 +630,12 @@ M2 wavelength, gradation 0.35 and an automatic time step, with the GSHHS full-re
 SRTM15+, which it looks for near the viewer's folder (or browse to them). The New York inset (30 m to 1 km,
 240 m nearshore) can be added as nest 2; Example 3 meshes it with the PostSandyNCEI data, which are not included.
 With GSHHS_f_L1 (180,000 polygons, 9.3 million points; shown at every 5th point, all used for meshing) the domain
-of the outer nest and the New York inset builds in about 9 s (it was 17 s: the North American polygon alone has
-1.16 million points, and the area of the meshing region was found by testing every grid cell against every nest
-outline), the size function in about 13 s and the mesh (81,657 nodes, 141,434 elements, mean quality 0.947) in
-about 42 s on 2 cores. The domain notes end with where the time went. (These figures were measured with the outer nest's shoreline smoothed over 5 points, the default before 1.5; with smoothing now off by default they are being measured again.) The pictures in this guide use an SRTM15+
-window cut around the region and saved as a GeoTIFF; the whole global file gives the same result.
+of the outer nest and the New York inset builds in about 8 s, the size function in about 18 s and the mesh (99,926 nodes, 174,513 elements, mean quality 0.972) in
+about 45 s on 2 cores, evening out and cleaning included. The domain notes end with where the time went. The pictures in this guide use ETOPO2 (NOAA, 2 minutes) in place of SRTM15+, with a finer grid of the US East Coast for
+the New York inset.
 
 ![File &#9662; Example region: ECGC](ecgc_example.png)
-![The New York inset after bathymetry from SRTM15+, shaded by topobathymetry](ny_topobathy.png)
+![The New York inset with its depths, shaded by topobathymetry](ny_topobathy.png)
 
 ### Stage 2: improve a mesh
 
@@ -655,8 +653,9 @@ window cut around the region and saved as a GeoTIFF; the whole global file gives
 | Can the mesh be relied on? | [What the channels carry](#can-the-mesh-be-relied-on), with [matching the mesh to a channel](#matching-the-mesh-to-its-channels); the time step and what holds it down; a quality report. |
 | Checks and thresholds, Detailed statistics | Courant check for a time step, issue thresholds, the OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
 
-On the ECGC mesh as the iterations leave it, **Fix the obvious ones** with *routine* changes kept automatically visited all 247 areas
-in about 12 s on 2 cores: 241 changes were kept, 6 areas had nothing to gain and 6 were set aside for review (flagged items 888 to 32).
+On the ECGC mesh as the iterations leave it, **Fix the obvious ones** with *routine* changes kept automatically visited all 45 areas
+in about 4 s on 2 cores: 35 changes were kept, 7 areas had nothing to gain and 3 were set aside for review (flagged items 72 to 26). From random points, as before version 1.9, the
+same mesh started with 780 flagged items in 312 areas.
 `oceanmeshstudio fix` does the same from the command line and lists where the changes left for review are.
 
 ![The walkthrough's review card: the area before and after, and how likely the change needs a look](walk_review.png)

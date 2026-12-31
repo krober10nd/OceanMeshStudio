@@ -14,13 +14,13 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
   viewer work, a headless-browser check with no page errors.
 
 ## Working on it
-- Tests: `python -m pytest -q` (724 tests, about 20 minutes on 2 cores). `tests/test_gui_browser.py` runs one
+- Tests: `python -m pytest -q` (733 tests, about 20 minutes on 2 cores). `tests/test_gui_browser.py` runs one
   headless-browser script per feature from `tests/browser/` (skipped without node, Playwright and Chrome).
 - Run: `python -m oceanmeshstudio gui [mesh] --port 8765 --no-browser`, then open http://127.0.0.1:8765/.
 - Browser checks: Playwright with Chrome (`--use-gl=angle --use-angle=swiftshader`); wait for
   `window.__ready === true`; the page exposes `S` (state), `$` (getElementById), `post`, `openSection`,
   `setStage`, `fitTo`, `llToMerc`, `toScreen`. Map positions are kept in Web Mercator; `PROJ` (null: web map) is applied when
-  drawing: use `toScreen`/`toMerc`, `scale(place)` and `trace(points)`, never `S.cx`, `S.zoom` arithmetic of your own. Example: `docs/tools/ecgc_screenshots.js`. The front page's pictures: `docs/tools/feature_pictures.py` (`sample`: floodplain, channels and the channel view, no data needed; `shoreline`: the shoreline check, no data needed) and `front_page.js` (start its viewer with `OCEANMESHSTUDIO_CACHE` and `HOME` in empty folders, or the offer to restore unsaved work covers the page); those of `docs/PARALLEL.md`: `parallel_shoreline.py`, then `parallel_pictures.py` (never edited by hand; no picture of a mesh with errors). Those of `docs/MESHING.md`: `compare_starts.py --json`, then `meshing_pictures.py --numbers`. The scaling test: `docs/tools/parallel_scaling.py` (its shorelines: `scaling_shoreline.py`).
+  drawing: use `toScreen`/`toMerc`, `scale(place)` and `trace(points)`, never `S.cx`, `S.zoom` arithmetic of your own. Example: `docs/tools/ecgc_screenshots.js`. The front page's pictures: `docs/tools/feature_pictures.py` (`sample`: floodplain, channels and the channel view, `constraints`: the constraint step, no data needed; `shoreline`: the shoreline check, no data needed) and `front_page.js` (start its viewer with `OCEANMESHSTUDIO_CACHE` and `HOME` in empty folders, or the offer to restore unsaved work covers the page); those of `docs/PARALLEL.md`: `parallel_shoreline.py`, then `parallel_pictures.py` (never edited by hand; no picture of a mesh with errors). Those of `docs/MESHING.md`: `compare_starts.py --json`, then `meshing_pictures.py --numbers`. The scaling test: `docs/tools/parallel_scaling.py` (its shorelines: `scaling_shoreline.py`).
 - Code map: `gui/server.py` (State, all `/api/...` routes), `gui/index.html` (viewer), `mesh.py`, `io.py`,
   `crs.py`, `geodata.py` (layers, elevation model stacks), `domain.py`, `edgefx.py`, `front.py` (the first points of a mesh, laid in rows, in tiles), `meshgen.py`, `operators.py`,
   `issues.py`, `vectors.py`, `nodal.py`, `tides.py`, `fort15.py`, `wind.py`, `boundary.py`, `meshops.py` (merge, nests),
@@ -37,7 +37,7 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
 - After a push, look at the tests on GitHub (Windows, macOS, Linux; no browser): `gh api repos/krober10nd/OceanMeshStudio/commits/<sha>/check-runs`.
 
 ## Git
-- `main` holds version 1.8.0, not released yet (1.7.0 is the latest release). New work goes on a new branch from `main`. `main` needs a pull
+- `main` holds version 1.8.0, the latest release. New work goes on a new branch from `main`. `main` needs a pull
   request approved by @krober10nd (ruleset; he bypasses as admin).
 - The README lists every feature of a release: check it against the release notes before a pull request is ready.
 - Commit as `Keith Roberts <krober10nd@users.noreply.github.com>`; push with `git -c push.negotiate=true push`.

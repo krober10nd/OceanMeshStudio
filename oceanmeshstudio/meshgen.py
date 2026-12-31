@@ -737,6 +737,9 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         check_kept(asked, P[e[:, 0]], P[e[:, 1]], lost, (int(single.sum()), int(used[:nfix][single].sum())), "in the mesh")
     if clean:
         from .operators import delete_dangling, fill_holes, keep_largest_piece, make_traversable
+        if laid:                                        # else the corners of the domain are cut off here
+            from .pipeline import open_corners
+            mesh = open_corners(mesh)
         mesh = keep_largest_piece(make_traversable(delete_dangling(mesh).mesh).mesh).mesh
         mesh = fill_holes(mesh).mesh
     if weir_count:

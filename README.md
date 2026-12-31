@@ -6,8 +6,8 @@ problem area and fixes the obvious ones for you. It runs on your own computer an
 
 ![A finished mesh in the viewer: the US East Coast and Gulf of Mexico, 1 km to 50 km, with New York at 30 m](docs/hero.png)
 
-*The US East Coast and Gulf of Mexico, from 50 km offshore to 30 m in New York: 111,000 nodes, generated and cleaned by the
-software's automatic steps, in just over a minute on 2 processor cores.*
+*The US East Coast and Gulf of Mexico, from 50 km offshore to 30 m in New York: 129,000 nodes, generated and cleaned by the
+software's automatic steps, in about a minute and a half on 2 processor cores.*
 
 ## Start with a shoreline you can mesh
 
@@ -39,7 +39,7 @@ takes about 2 minutes on 4 cores, and it is the same mesh whatever the number of
 
 ![New York Harbor and its rivers in a mesh of the US East Coast and Gulf of Mexico, one colour for each tile, with a close-up of the boundary between two tiles in the East River](docs/parallel_hero.png)
 
-*Part of a mesh of 194,000 nodes, from 35 m in New York Harbor to 60 km in the open Atlantic. Each colour is one tile.*
+*Part of a mesh of 228,000 nodes, from 35 m in New York Harbor to 60 km in the open Atlantic. Each colour is one tile.*
 
 **Built on SeismicMesh.** The tiles descend from [SeismicMesh](https://github.com/krober10nd/SeismicMesh), the parallel mesh generator for
 seismology by Keith Roberts, Rafael dos Santos Gioria and William Pringle
@@ -62,7 +62,7 @@ about 70% of the nodes get the six neighbours that equilateral triangles need, a
 5. **Worst elements first**: areas with small angles are improved, and what is left is listed with its place on the map.
 
 It works with the same shorelines, nests and sizes as before, on one core or many with the same result, and keeps every constraint edge, 105,000 of them in our largest
-test. ([The method in full, with measurements](docs/MESHING.md))
+test. On real coasts from the Mid-Atlantic to the whole globe it left a third or fewer of the small angles that the earlier method did, in less time. ([The method in full, with measurements](docs/MESHING.md))
 
 ## What's new
 
@@ -86,7 +86,7 @@ Elements grow away from the shoreline and are not refined along the floodplain's
 **What the channels carry.** A mesh can pass every check of its elements and still choke a channel. Cross-sections are placed by
 themselves and compared with the elevation model.
 
-![The channels of the sample harbor checked: 24 cross-sections, 4 of them losing more than a fifth of their conveyance, and one place where the elevation model seems wrong](docs/channels_checked.png)
+![The channels of the sample harbor checked: 24 cross-sections, 5 of them losing more than a fifth of their conveyance, and one place where the elevation model seems wrong](docs/channels_checked.png)
 
 *The creek in the east is too narrow for 50 m elements and loses up to half of its conveyance.*
 
@@ -101,7 +101,7 @@ adjust the result before anything changes. ([How it works](docs/GUIDE.md#matchin
 
 ![One mesh, four views: the world ocean on the sphere, the north-west Atlantic, Long Island and New Jersey, and New York Harbor](docs/sphere_view.png)
 
-*118,000 nodes, from 330 km in the open ocean to 100 m in New York Harbor. Mean element quality 0.986 (1 is equilateral), with
+*136,000 nodes, from 330 km in the open ocean to 100 m in New York Harbor. Mean element quality 0.988 (1 is equilateral), with
 nothing edited by hand.*
 
 **Nests that join smoothly.** One number for each nest says how fast elements may grow away from it. Below, only that number differs.
@@ -171,12 +171,12 @@ nothing edited by hand.*
 Press **N** to go to the worst problem area and **R** to improve it. Each change is shown before and after
 with an estimate of how likely it needs your review (lower when it is in the interior and every measure got
 better). **Fix the obvious ones** runs through every area, keeps the changes under the level you choose
-and sets the rest aside for you to look at. It works on many areas at once, on all your processor cores: 311 areas
-of a 111,000-node mesh in about 13 seconds on 2 cores.
+and sets the rest aside for you to look at. It works on many areas at once, on all your processor cores: all 45 areas
+of a 130,000-node mesh in about 4 seconds on 2 cores.
 
 ![Reviewing one change: before and after, and how likely it needs a look](docs/walk_review.png)
 
-![After Fix the obvious ones: 276 changes kept automatically, 24 set aside for review](docs/walk_auto.png)
+![After Fix the obvious ones: 35 changes kept automatically, 3 set aside for review](docs/walk_auto.png)
 
 ## Dependencies
 
@@ -210,7 +210,7 @@ Your browser opens the viewer. Press **Try the sample harbor** for a short tour,
 The large picture and those of the walkthrough show OceanMesh2D's Example 3, the US East Coast and Gulf of Mexico (ECGC), set up from
 **File ▾ Example region: ECGC** with its New York inset. The walkthrough's two pictures start from a mesh exactly as the iterations
 leave it, with evening out and cleaning turned off, so that there is something to fix; the large picture shows the finished mesh of
-111,000 nodes. On a 2-core machine the data and the domain take about 20 s, the size function about 15 s and the mesh about 35 s. The
+129,000 nodes. On a 2-core machine the data and the domain take about 28 s, the size function about 19 s and the mesh about 35 s. The
 pictures of the floodplain and the channels show the sample harbor, a made-up place.
 
 The shoreline picture and the one of the tiles show New York from the shorelines of New York City, New York State and NOAA (National Oceanic and

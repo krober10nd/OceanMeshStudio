@@ -28,23 +28,32 @@ A throwaway prototype outside the repository, against `main` at 51cafa5, on 2 co
 
 | At random &rarr; by front | Sample harbor | Island | Island, 60 lines | Globe, 3 nests |
 |---|---|---|---|---|
-| Nodes | 10,807 &rarr; 11,685 | 47,971 &rarr; 49,675 | 48,247 &rarr; 49,364 | 5,637 &rarr; 6,456 |
-| Interior nodes with six neighbours | 85% &rarr; 87% | 87% &rarr; 95% | 87% &rarr; 94% | 84% &rarr; 88% |
-| Quality, mean minus 3 standard deviations | 0.891 &rarr; 0.918 | 0.937 &rarr; 0.959 | 0.921 &rarr; 0.943 | 0.902 &rarr; 0.926 |
-| Quality of the worst 1% | 0.852 &rarr; 0.900 | 0.926 &rarr; 0.942 | 0.904 &rarr; 0.930 | 0.879 &rarr; 0.908 |
-| Elements with an angle under 30 degrees | 9 &rarr; 0 | 3 &rarr; 0 | 32 &rarr; 5 | 1 &rarr; 0 |
-| Elements with an angle over 90 degrees | 0.84% &rarr; 0.17% | 0.04% &rarr; 0.03% | 0.23% &rarr; 0.17% | 0.44% &rarr; 0.07% |
-| Edges shorter than 0.7 *h* | 0.21% &rarr; 0.01% | 0.03% &rarr; 0.00% | 0.08% &rarr; 0.01% | 0.08% &rarr; 0.01% |
-| Iterations of the forces | 92 &rarr; 18 | 79 &rarr; 9 | 100 &rarr; 9 | 74 &rarr; 12 |
-| Time (s) | 5.2 &rarr; 3.5 | 15.8 &rarr; 7.8 | 15.4 &rarr; 9.9 | 2.8 &rarr; 2.2 |
+| Nodes | 10,831 &rarr; 11,633 | 47,971 &rarr; 49,701 | 48,169 &rarr; 49,327 | 5,637 &rarr; 6,404 |
+| Interior nodes with six neighbours | 85% &rarr; 87% | 87% &rarr; 95% | 87% &rarr; 94% | 84% &rarr; 87% |
+| Quality, mean minus 3 standard deviations | 0.892 &rarr; 0.917 | 0.937 &rarr; 0.960 | 0.924 &rarr; 0.946 | 0.902 &rarr; 0.925 |
+| Quality of the worst 1% | 0.856 &rarr; 0.898 | 0.926 &rarr; 0.943 | 0.910 &rarr; 0.932 | 0.879 &rarr; 0.907 |
+| Elements with an angle under 30 degrees | 7 &rarr; 0 | 3 &rarr; 0 | 30 &rarr; 7 | 1 &rarr; 0 |
+| Elements with an angle over 90 degrees | 0.66% &rarr; 0.12% | 0.04% &rarr; 0.02% | 0.21% &rarr; 0.12% | 0.44% &rarr; 0.08% |
+| Edges shorter than 0.7 *h* | 0.23% &rarr; 0.01% | 0.03% &rarr; 0.00% | 0.09% &rarr; 0.04% | 0.08% &rarr; 0.00% |
+| Iterations of the forces | 93 &rarr; 14 | 79 &rarr; 9 | 100 &rarr; 9 | 74 &rarr; 11 |
+| Time (s) | 5.6 &rarr; 3.3 | 13.5 &rarr; 7.8 | 15.3 &rarr; 9.8 | 2.8 &rarr; 1.9 |
 
 - The island with half the sizes and more: 509,334 and 516,902 nodes, six neighbours 87% and 97%, 8 and 0 elements under 30 degrees, 99 and 61 s.
-- The front alone, 518,000 points: 23.1 s on 1 core, 18.0 s on 2, the same points to the last bit. That is 0.78 of the time; the spec aimed at 0.75 and now says 0.8.
+- The front alone, 518,000 points: 26 s on 1 core, 21 s on 2, the same points to the last bit. That is 0.8 of the time; the spec aimed at 0.75 and now says 0.8.
 - Constraints at scale: 105,549 line edges and 29,579 single points in 713,602 nodes. All kept, no edge needed a flip, smallest angle 30.1 degrees, quality of the worst 1% of the elements beside them 0.886. Front 23 s, to the mesh 37 s, everything 131 s, 1.7 GB in the main program. A million constraints were not tried.
 
 **Found while building**
 - *A corner of the domain with one element* was cut off by cleaning, as an element with one neighbour carries no flow. The front leaves more of these than a random start (12 against 6 on the island). They are opened by a flip before the last step.
 - *Shoreline and outline that end 0.2 of a size apart* gave two nodes there. Loose ends count as one corner now.
+- *Real coasts* (GSHHS and ETOPO2: the world ocean to New York Harbor, the ECGC example, the Mid-Atlantic Bight) showed faults that no made-up domain had:
+  - Steps along a shoreline went by the smallest size of the domain: 17 million for one line of the globe, and memory ran out. They go by the size there now.
+  - Qhull dropped 5,958 of 15,229 shoreline nodes where a tile spanned 90,000 km and held elements of 120 m. Points it leaves out are put in exactly.
+  - Tiles did not always know the finished points beside the front, proposed points in filled water, and the front ended with holes. Every point within three sizes goes along now.
+  - The forces took one scale for all bars from the longest: 342 elements of the ECGC example differed from a neighbour by more than half; 23 with every bar against its own size.
+  - Nodes put back on a crooked shore could land 0.002 of a size apart; of two nearer than 0.4 one goes.
+  - Channels 1.0 to 1.4 sizes wide had nodes on their banks only and carried almost nothing (98% less in one section of the sample harbor). They get nodes in midstream; elements with all nodes on the shore are fewer than from a random start.
+  - A tile triangulated anew in the middle of an iteration stopped the program; 1.8 has the same fault.
+- *The estimate of nodes* is too high for a globe with a very fine nest (26,000 for 16,000 needed in a test). It was so before; not in this change.
 - *Remeshing part of a mesh* (Build step *patch*) still starts at random; it can come out less regular than the mesh around it. Not in this change.
 
 ## Compared with JIGSAW and Triangle

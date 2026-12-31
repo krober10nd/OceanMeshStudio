@@ -28,7 +28,7 @@ One commit for each part, on a new branch from `main`. Nothing starts before Kei
 - [x] Evening out refuses edges shorter than 0.75 of their size
 - [x] Worst-first as the last step, and its report of what is left
 - [x] A script in `docs/tools/` that compares both starts: harbor, islands, lines, globe (`compare_starts.py`)
-- [ ] The same with the ECGC example (needs its data)
+- [x] The same with real coasts: the ECGC example, the Mid-Atlantic Bight and the world ocean (GSHHS, ETOPO2)
 - [ ] Every scenario of the spec as a test; those that need ECGC data by hand
 - [x] The present tests of domains, sizes, nests, floodplain, weirs and globe pass; those that pinned what the random start gives say `start=random`
 
@@ -51,6 +51,8 @@ One commit for each part, on a new branch from `main`. Nothing starts before Kei
 
 ## H. Technical note
 - [x] `docs/MESHING.md`: how it differs from forces alone, the signed distance, the whole way through the program; its pictures by `docs/tools/meshing_pictures.py`
+
+- [x] The method on the front page and in the guide; every picture of a generated mesh made anew
 
 ## After the merge
 - [ ] A real mesh with estuaries: time step, channel check and a short ADCIRC run against the random start (needs Keith's data)

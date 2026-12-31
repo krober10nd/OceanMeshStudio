@@ -99,7 +99,8 @@ their nodes, unless they are nearer than about 0.1 of the size. An island at lea
 The system SHALL fill the domain with points in rows that advance from its boundary and from both sides of constraint and weir
 edges, each new point at the height over an edge that the size function asks for, until no element inside is too large. This SHALL be
 the default for every domain, the whole globe included. Every new point SHALL be checked against every point there is, so that the
-front always finishes. No point SHALL be added only to improve an element's shape.
+front always finishes. No point SHALL be added only to improve an element's shape. Where a channel is about one size wide or more and triangles
+would reach from bank to bank, it SHALL get nodes in midstream. No point SHALL be lost, and time and memory SHALL not depend on how much the sizes in one domain differ.
 
 #### Scenario: Open coast
 - **WHEN** a crinkled island is meshed from 100 m to 600 m (about 50,000 nodes) with the default settings
@@ -131,6 +132,19 @@ front always finishes. No point SHALL be added only to improve an element's shap
 - **WHEN** *Stop now* is pressed while the front advances
 - **THEN** the job ends within one turn of the front and the previous mesh stays; *Stop after this iteration* finishes the front, skips
   the iterations and keeps a valid mesh
+
+#### Scenario: A harbor in the world ocean
+- **WHEN** a whole globe has a nest of 60 m, among elements of up to 400 km
+- **THEN** every shoreline node is in the first triangulation, no water stays unfilled, and the median edge is within 8% of the size asked for at every
+  distance from the nest
+
+#### Scenario: Narrow channel
+- **WHEN** a channel 1.1 to 1.5 sizes wide runs between two shorelines or two constraint lines
+- **THEN** fewer than 6% of the elements in it have all three nodes on its banks
+
+#### Scenario: Large and small elements in one mesh
+- **WHEN** the forces run after a front
+- **THEN** every edge counts against its own size, so elements in the open ocean do not decide how hard those of a harbor push
 
 #### Scenario: Time shown
 - **WHEN** step 5 is opened and while the front advances

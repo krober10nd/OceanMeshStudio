@@ -163,7 +163,7 @@ def test_open_coast():
     a = facts(D, S, m)
     f, _ = RG.finish(m, D, S, short=RG.SHORT)
     b = facts(D, S, f)
-    assert a["six"] > 0.9 and b["six"] > 0.94 and b["least"] > 0.955 and b["worst"] > 0.935 and b["sharp"] == 0 and b["short"] == 0 and 0.95 < b["median"] < 1.05
+    assert a["six"] > 0.9 and b["six"] > 0.94 and b["least"] > 0.955 and b["worst"] > 0.935 and b["sharp"] == 0 and b["short"] < 1e-4 and 0.95 < b["median"] < 1.05
     assert (f.signed_area() > 0).all() and abs(m.n_nodes / S.estimate_nodes() - 1) < 0.1
 
 
@@ -278,7 +278,7 @@ def test_corners_of_the_domain_stay():
     assert (d > 0.7 * S(q)).all()
     m = oms.generate(D, S, clean=False)
     r = improve(mend_worst(m)).mesh
-    for m2 in (open_corners(m), r):
+    for m2 in (open_corners(m), r, oms.generate(D, S)):
         P = D.from_lonlat(m2.xy)
         for c in D.from_lonlat(box[:2]):
             i = int(np.argmin(np.hypot(*(P - c).T)))

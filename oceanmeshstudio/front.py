@@ -437,7 +437,10 @@ def _midstream(domain, size, p, line, edges, every):
         return np.zeros((0, 2))
     q = p[line]
     t = triangulate(q)
-    c, r = _circles(q, t)
+    with np.errstate(over="ignore", invalid="ignore"):
+        c, r = _circles(q, t)
+        near = ((c >= q.min(axis=0)) & (c <= q.max(axis=0))).all(axis=1)          # (the circles of flat ones have no centre to speak of)
+    t, c, r = t[near], c[near], r[near]
     h = np.maximum(size(c), size.h0)
     ok = (r > MIDSTREAM * h) & (r < 1.5 * h)
     t, c, r, h = t[ok], c[ok], r[ok], h[ok]

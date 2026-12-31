@@ -3,6 +3,7 @@
     python docs/tools/feature_pictures.py GSHHS_f_L1.shp etopo2.tif [ocean] [nests] [panel] [--also GSHHS_f_L6.shp]
 
     python docs/tools/feature_pictures.py sample                 (the floodplain and the channels of the sample harbor: no data needed)
+    python docs/tools/feature_pictures.py constraints            (the constraint step, with lines that share nodes: no data needed)
     python docs/tools/feature_pictures.py shoreline              (New York's shoreline checked for meshing: no data needed)
 
 The shoreline is GSHHS at full resolution (Wessel and Smith; levels 1 and 5 or 6, so that Antarctica is there), the depths are ETOPO2 (NOAA,
@@ -219,6 +220,25 @@ def shoreline():
     httpd.shutdown()
 
 
+def constraints():
+    """Step 4 with three lines that meet: a river, a tributary and a levee, whose sets share nodes where they do."""
+    s, t = State(None, None), np.linspace(0, 1, 120)
+    put = lambda name, parts, closed, role: s._register_layer(G.LineLayer(name, "", CRS.geographic(), [np.asarray(p, float) for p in parts], [closed] * len(parts)), role=role)
+    put("outline", [[(-70.12, 39.95), (-69.88, 39.95), (-69.88, 40.05), (-70.12, 40.05)]], True, "domain")
+    w = 2 * np.pi * t[:-1]
+    put("island", [np.c_[-69.915 + 0.014 * np.cos(w), 40.03 + (0.008 + 0.002 * np.sin(3 * w)) * np.sin(w)]], True, "shoreline")
+    put("river", [np.c_[-70.105 + 0.20 * t, 39.995 + 0.012 * np.sin(5 * t)]], False, "constraint")
+    put("tributary", [np.c_[-70.07 + 0.052 * t, 40.035 - 0.0285 * t ** 0.8]], False, "constraint")
+    put("levee", [np.c_[-69.985 + 0.05 * t, 39.962 + 0.066 * t]], False, "constraint")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(s))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([os.environ.get("NODE", "node"), str(HERE / "feature_pictures.js"), f"http://127.0.0.1:{httpd.server_address[1]}/", tmp,
+                        json.dumps({"constraints": True, "size": [1500, 900], "density": 1.0})], check=True)
+        Image.open(Path(tmp) / "constraints.png").convert("RGB").save(DOCS / "build_constraints.png", optimize=True)
+    httpd.shutdown()
+
+
 def done(s, tmp, size, sharp):
     """The harbor's mesh after `oceanmeshstudio fix`, opened."""
     from oceanmeshstudio import read_mesh, timestep, write_mesh
@@ -241,6 +261,9 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args == ["sample"]:
         sample()
+        raise SystemExit
+    if args == ["constraints"]:
+        constraints()
         raise SystemExit
     if args == ["shoreline"]:
         shoreline()
