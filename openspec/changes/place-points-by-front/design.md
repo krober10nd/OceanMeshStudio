@@ -23,6 +23,30 @@ A throwaway prototype outside the repository, against `main` at 51cafa5, on 2 co
 
 **Not tried**: all parts together in one run, a real coast, the ECGC example, a million constraints, more than 2 cores, more than 720,000 nodes. The spec's numbers for these are aims.
 
+## What was measured with the finished code
+`docs/tools/compare_starts.py`, on 2 cores, one run each, all steps included. The tables above are the prototype's and are kept as the record of what was decided on.
+
+| At random &rarr; by front | Sample harbor | Island | Island, 60 lines | Globe, 3 nests |
+|---|---|---|---|---|
+| Nodes | 10,807 &rarr; 11,685 | 47,971 &rarr; 49,675 | 48,247 &rarr; 49,364 | 5,637 &rarr; 6,456 |
+| Interior nodes with six neighbours | 85% &rarr; 87% | 87% &rarr; 95% | 87% &rarr; 94% | 84% &rarr; 88% |
+| Quality, mean minus 3 standard deviations | 0.891 &rarr; 0.918 | 0.937 &rarr; 0.959 | 0.921 &rarr; 0.943 | 0.902 &rarr; 0.926 |
+| Quality of the worst 1% | 0.852 &rarr; 0.900 | 0.926 &rarr; 0.942 | 0.904 &rarr; 0.930 | 0.879 &rarr; 0.908 |
+| Elements with an angle under 30 degrees | 9 &rarr; 0 | 3 &rarr; 0 | 32 &rarr; 5 | 1 &rarr; 0 |
+| Elements with an angle over 90 degrees | 0.84% &rarr; 0.17% | 0.04% &rarr; 0.03% | 0.23% &rarr; 0.17% | 0.44% &rarr; 0.07% |
+| Edges shorter than 0.7 *h* | 0.21% &rarr; 0.01% | 0.03% &rarr; 0.00% | 0.08% &rarr; 0.01% | 0.08% &rarr; 0.01% |
+| Iterations of the forces | 92 &rarr; 18 | 79 &rarr; 9 | 100 &rarr; 9 | 74 &rarr; 12 |
+| Time (s) | 5.2 &rarr; 3.5 | 15.8 &rarr; 7.8 | 15.4 &rarr; 9.9 | 2.8 &rarr; 2.2 |
+
+- The island with half the sizes and more: 509,334 and 516,902 nodes, six neighbours 87% and 97%, 8 and 0 elements under 30 degrees, 99 and 61 s.
+- The front alone, 518,000 points: 23.1 s on 1 core, 18.0 s on 2, the same points to the last bit. That is 0.78 of the time; the spec aimed at 0.75 and now says 0.8.
+- Constraints at scale: 105,549 line edges and 29,579 single points in 713,602 nodes. All kept, no edge needed a flip, smallest angle 30.1 degrees, quality of the worst 1% of the elements beside them 0.886. Front 23 s, to the mesh 37 s, everything 131 s, 1.7 GB in the main program. A million constraints were not tried.
+
+**Found while building**
+- *A corner of the domain with one element* was cut off by cleaning, as an element with one neighbour carries no flow. The front leaves more of these than a random start (12 against 6 on the island). They are opened by a flip before the last step.
+- *Shoreline and outline that end 0.2 of a size apart* gave two nodes there. Loose ends count as one corner now.
+- *Remeshing part of a mesh* (Build step *patch*) still starts at random; it can come out less regular than the mesh around it. Not in this change.
+
 ## Compared with JIGSAW and Triangle
 JIGSAW (current source, built here) was run on the same domains and sizes, on its default settings for a plane mesh.
 
@@ -91,7 +115,7 @@ On an island of 315,000 elements, a globe and the harbor no test was too close t
 - **Crowded boundary nodes are left out.** Keeping every corner sharper than 40 degrees gave the harbor seven times as many short edges as now. Leaving out nodes nearer than 0.8 of the size to one kept brought that below today's.
 - **Only along the same shoreline.** The prototype also thinned across narrow water, which could take away a creek's opposite bank. The real one compares nodes of the same piece of shoreline only. Untested.
 - **Size only, never shape.** MESH2D also splits elements of the right size but poor shape, which gives its guarantee on angles. Here that would add short edges and cost time step. Poor elements are left to the worst-first step, which may move, flip, merge or split, and reports what it could not mend.
-- **Constraint edges by themselves.** If no node lies in the circle that has an edge as its diameter, the edge is in the Delaunay triangulation without any repair. The front refuses such places and the forces push nodes out of them. In the trials without this rule every edge of today's constraint sets was there, and 4 of 1,808 needed flips with 120 lines sharing nodes; recovery by flips stays as a second safeguard. Edges of a set that cross each other cannot both be kept, so a set is checked for these before generation.
+- **Constraint edges by themselves.** If no node lies in the circle that has an edge as its diameter, the edge is in the Delaunay triangulation without any repair. The front refuses such places and the forces push nodes out of them. In the trials without this rule every edge of today's constraint sets was there, and 4 of 1,808 needed flips with 120 lines sharing nodes; recovery by flips stays as a second safeguard. Edges of a set that cross each other cannot both be kept, so a set is checked for these before generation. As built, the rule on circles holds in the front only; in the forces nothing needed it, since recovery by flips found every edge.
 - **When constraints are lost.** Generation goes on and warns. It stops when more than half of the line length, or more than half of the single points, is not kept: before any meshing when the sets already show it, else at the end, with the previous mesh left as it is. The share can be set.
 - **Another smoother was tried and dropped.** Optimal Delaunay smoothing instead of, or before, the forces was no better on the harbor and the island, and left more small angles before evening out.
 
