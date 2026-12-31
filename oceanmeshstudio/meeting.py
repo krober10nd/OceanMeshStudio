@@ -122,7 +122,8 @@ class _Laid:
 def _followed(line, size, h0, itself, near):
     """A line in fine steps: points, sizes, and where it comes back near to an earlier part of itself."""
     from .constraints import resample_chain
-    f = resample_chain(line, lambda p: STEP * np.maximum(size(p), h0), STEP * h0, False)
+    least = max(h0, 0.5 * float(size(line).min()))                   # (along this line, not in the whole domain: a coast in mid-ocean is long)
+    f = resample_chain(line, lambda p: STEP * np.maximum(size(p), h0), STEP * least, False)
     h = np.maximum(size(f), h0)
     back = np.zeros(len(f), bool)
     if itself and len(f) > 3:
