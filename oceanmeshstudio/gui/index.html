@@ -120,6 +120,7 @@ const LOOK = (() => {
   @media (max-width: 1700px) { #top { gap:8px; } #tbkeys .keep { display:none; } }      /* room for File and Add data */
   @media (max-width: 1580px) { #top { gap:4px; padding:0 6px; } #top .tb { gap:2px; } #top .tb button { padding-left:6px; padding-right:6px; } #top .tab { padding:6px 8px; } #top .sep { margin:0 1px; } }
   .sechead { padding:14px 12px 5px; font-size:11.5px; font-weight:bold; letter-spacing:.04em; color:var(--accent); border-bottom:1px solid var(--line); }
+  .steptab { width:100%; max-width:340px; border-collapse:collapse; margin:10px 0 4px; } .steptab th { text-align:left; font-weight:normal; color:var(--muted); } .steptab th, .steptab td { padding:3px 6px; border-bottom:1px solid var(--line); } .steptab .n { text-align:right; } .steptab a { color:var(--accent); } .steptab tr.on td { font-weight:bold; background:var(--hover); }
   #pane2 .sechead { padding:9px 10px 7px; font-size:12.5px; background:var(--hover); }
   /* lists of places: worst channels, tightest places for the time step */
   .tlist { max-height:236px; overflow:auto; border:1px solid var(--line); border-radius:var(--r1); margin:4px 0 6px; }
@@ -7876,6 +7877,7 @@ $("toast").addEventListener("mousedown", (e) => e.stopPropagation());        // 
 for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("dopan").addEventListener(ev, (e) => e.stopPropagation());
 
 S.dtPlaces = null;              // what holds the time step down: the server's answer
+const secsDown = (t) => { const p = Math.pow(10, Math.floor(Math.log10(t)) - 2); return secs(Math.floor(t / p + 1e-9) * p); };      // never more than the mesh allows
 const secs = (t) => t >= 100 ? `${Math.round(t)} s` : `${+t.toPrecision(3)} s`;
 async function loadSteps(target) {
   if (!S.meta.has_mesh) { S.dtSeen = S.meta.version; S.dtPlaces = null; renderTimeStep("There is no mesh yet."); return; }
@@ -7897,26 +7899,29 @@ async function checkCourant() {      // the time step and the limit, set for the
 function renderCourant() {           // what the check says, under its button and in the section's title
   const m = S.meta, t = (m && m.thresholds) || {}, box = $("dtsays"), n = (m && m.counts && m.counts.courant) || 0; let say = "", state = "";
   if (m && m.has_mesh && !m.real_depth) { say = `The mesh has no depths yet: see <a href="#" onclick="openSection('i-bathy'); return false">Bathymetry from an elevation model</a>.`; state = "needs depths"; }
-  else if (m && m.has_mesh && !t.dt) { say = "No time step is set, so the Courant number is not checked."; state = "not set"; }
-  else if (m && m.has_mesh) { say = n ? `<b style="color:var(--err)">${n.toLocaleString()} node${n === 1 ? " is" : "s are"} above ${t.max_courant}</b> with a time step of ${secs(t.dt)}.` : `<b style="color:var(--ok)">&#10003; No node is above ${t.max_courant}</b> with a time step of ${secs(t.dt)}.`; state = `${secs(t.dt)}, ${n ? n.toLocaleString() + " above" : "passed"}`; }
+  else if (m && m.has_mesh) {
+    const P = S.dtPlaces, may = P && P.version === m.version && P.cr === (t.dt ? t.max_courant : +$("cfl").value) ? ` This mesh allows ${t.dt && !n ? "up to " : ""}<b>${secsDown(P.now)}</b>.` : "";
+    if (!t.dt) { say = "No time step is set, so the Courant number is not checked." + may; state = "not set"; }
+    else if (n) { say = `<b style="color:var(--err)">${t.dt} s is too large</b>: ${n.toLocaleString()} node${n === 1 ? " exceeds" : "s exceed"} a Courant number of ${t.max_courant}.` + may; state = `${t.dt} s, too large`; }
+    else { say = `<b style="color:var(--ok)">&#10003; ${t.dt} s is fine</b>: no node exceeds a Courant number of ${t.max_courant}.` + may; state = `${t.dt} s, passed`; }
+  }
   box.innerHTML = say; $("stepstate").textContent = state;
 }
 function renderTimeStep(why) {
+  renderCourant();
   const r = S.dtPlaces, box = $("stepout"); if (!r) { box.innerHTML = why ? `<div class="small">${escHtml(why)}</div>` : ""; return; }
-  const L = r.ladder, W = 300, H = 92, x = (n) => 34 + (n ? (Math.log10(n) + 0.5) / (Math.log10(Math.max(L[L.length - 1][0], 10)) + 0.5) : 0) * (W - 48), hi = Math.max(L[L.length - 1][1], r.target) * 1.08, y = (t) => H - 18 - t / hi * (H - 30);
-  const plot = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:340px" role="img" aria-label="Largest time step against the number of tightest nodes mended"><line x1="34" x2="${W - 14}" y1="${y(r.target)}" y2="${y(r.target)}" stroke="#c2570c" stroke-dasharray="4 3"/>
-    <path d="${L.map(([n, t], i) => `${i ? "L" : "M"}${x(n).toFixed(1)} ${y(t).toFixed(1)}`).join("")}" fill="none" stroke="#1f5f8b" stroke-width="2"/>${L.map(([n, t]) => `<circle cx="${x(n).toFixed(1)}" cy="${y(t).toFixed(1)}" r="2.6" fill="#1f5f8b"><title>without the ${n.toLocaleString()} tightest nodes: ${secs(t)}</title></circle>`).join("")}
-    <line x1="34" x2="${W - 14}" y1="${H - 18}" y2="${H - 18}" stroke="#a9a7a0"/><g font-size="10" fill="#6b6a65"><text x="30" y="${y(r.now) + 3}" text-anchor="end">${secs(r.now)}</text>${L.filter(([n], i) => !n || Number.isInteger(Math.log10(n))).map(([n]) => `<text x="${x(n).toFixed(1)}" y="${H - 6}" text-anchor="middle">${n >= 1000 ? n / 1000 + "k" : n}</text>`).join("")}</g></svg>`;
+  const rows = r.table.map(([t, n], i) => `<tr${Math.abs(t - r.target) < 1e-9 && i ? ' class="on"' : ""}><td>${i ? `<a href="#" data-t="${t}" title="Aim for this time step">${secs(t)}</a>` : `${secsDown(t)} (now)`}</td><td class="n">${n ? n.toLocaleString() : "none"}</td></tr>`).join("");
   const P = r.places.slice(0, 40), gain = r.target / r.now;
-  box.innerHTML = `<div style="margin:8px 0 4px">Largest time step the mesh allows: <b>${secs(r.now)}</b></div>${plot}<div class="small">The time step it would allow without its tightest nodes (0, 1, 10, ...).</div>
+  box.innerHTML = `<table class="steptab"><tr><th>Time step</th><th class="n">Nodes to fix</th></tr>${rows}</table>
     <div class="row" style="margin-top:6px">Aim for <input type="number" id="stepaim" value="${+r.target.toPrecision(4)}" min="0" step="any" style="width:66px"> s</div>
     <div style="margin:4px 0">${r.n_places ? `<b>${r.n_places.toLocaleString()} place${r.n_places === 1 ? "" : "s"}</b> (${r.n_nodes.toLocaleString()} node${r.n_nodes === 1 ? "" : "s"}) in the way${gain > 1.005 ? `. With ${secs(r.target)} a run takes ${(100 / gain).toFixed(0)}% of the steps` : ""}.` : "Nothing is in the way of it."}</div>
-    ${P.length ? `<div class="tlist">${P.map((p, i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Look at this place"><i style="background:${p.limit < r.target / 2 ? "#c62828" : "#e08a00"}"></i><b>${secs(p.limit)}</b><span>an edge of ${fmtLen(p.edge)} ${p.depth >= 0.05 ? `in ${p.depth.toFixed(1)} m of water` : p.depth > -0.05 ? "at the waterline" : "on land"}; ${fmtLen(p.needs)} would do${p.nodes > 1 ? ` (${p.nodes.toLocaleString()} nodes)` : ""}</span></div>`).join("")}</div>` : ""}
+    ${P.length ? `<div class="tlist">${P.map((p, i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Look at this place"><i style="background:${p.limit < r.target / 2 ? "#c62828" : "#e08a00"}"></i><b>${secsDown(p.limit)}</b><span>an edge of ${fmtLen(p.edge)} ${p.depth >= 0.05 ? `in ${p.depth.toFixed(1)} m of water` : p.depth > -0.05 ? "at the waterline" : "on land"}; ${fmtLen(p.needs)} would do${p.nodes > 1 ? ` (${p.nodes.toLocaleString()} nodes)` : ""}</span></div>`).join("")}</div>` : ""}
     ${r.n_places > P.length ? `<div class="small">and ${(r.n_places - P.length).toLocaleString()} more places</div>` : ""}
     ${r.n_places ? `<div class="row"><button id="steplook" class="primary" title="One place at a time: what would change there, and what you can adjust. Nothing changes until you apply it">Look at the places</button><button id="stepall" title="Every place at once, with the settings of the place view. Each is changed as little as possible, and nothing else moves">Fix all of them</button></div>` : ""}<div id="stepdone"></div>
     <div class="row"><button id="stepcolour" title="Red: below what you aim for; yellow: just that; green: twice that">Colour the mesh by it</button>${r.n_places ? `<button id="stepmend" title="Only removes nodes, on every short edge, and smooths the three rings of nodes round each. Quick on a mesh that is too fine as a whole. Ctrl+Z takes it back">Remove nodes to reach it</button>` : ""}</div>
     <div class="row"><button id="stepuse" title="Sets it above and checks the mesh with it">Use ${secs(r.target)} as the time step</button></div>`;
   $("stepaim").onchange = () => { const v = +$("stepaim").value; loadSteps(v > 0 ? v : undefined).then(() => { if (S.field === "timestep") setRangeDefault().then(redraw); }); };
+  for (const el of box.querySelectorAll(".steptab a")) el.onclick = (e) => { e.preventDefault(); $("stepaim").value = el.dataset.t; $("stepaim").onchange(); };
   for (const el of box.querySelectorAll(".trow")) { const go = () => openStepFix(+el.dataset.i); el.onclick = go; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; }
   if ($("steplook")) { $("steplook").onclick = () => openStepFix(0); $("stepall").onclick = fixAllSteps; }
   renderStepDone();

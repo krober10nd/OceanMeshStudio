@@ -54,6 +54,22 @@ class Steps:
             k *= 10
         return out
 
+    def table(self, target=None, more=3):
+        """(time step, nodes to fix to reach it): what the mesh allows now, the target, and up to `more` round time steps above it, as long as they take no more than a tenth
+        of the mesh (but always one above what it allows)."""
+        if not len(self.order):
+            return []
+        t = self.node[self.order]
+        count = lambda dt: int((t < dt * (1 - 1e-9)).sum())
+        top = max(self.now, float(target or 0))
+        out = [(self.now, 0)] + ([(top, count(top))] if top > self.now * (1 + 1e-9) else [])
+        p = 10.0 ** float(np.floor(np.log10(top)))
+        for dt in [round(q * p * k, 10) for k in (1, 10) for q in (1, 1.5, 2, 3, 5, 7)]:
+            if dt > top * 1.05 and more > 0 and (len(out) == 1 or count(dt) <= max(len(t) // 10, 1)):
+                out.append((dt, count(dt)))
+                more -= 1
+        return out
+
     def suggest(self):
         """A time step worth aiming for: what is left when one node in a thousand (at least 10) is mended, rounded down to two figures."""
         t = self.without(max(10, len(self.order) // 1000))

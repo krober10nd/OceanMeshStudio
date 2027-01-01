@@ -768,7 +768,7 @@ These tools show what a mesh gives a model run: the time step it allows, the flo
 
 **Time step and Courant number** (*Improve mesh*) takes the time step of the run and the largest Courant number, and checks the mesh with them. It also shows the largest time step the mesh allows for that Courant number (0.5 unless you change it), and which places hold it down: a short edge in deep water, often only a handful of them.
 
-- **The curve** is the time step the mesh would allow without its tightest nodes: 1, 10, 100 and so on. Where it climbs steeply, a little work gains a lot.
+- **The table** says how many nodes have to be fixed for a larger time step. If a few do, fix them; if it takes thousands, larger elements in the size function are the better way. Click a time step to aim for it.
 - **Aim for** a time step, and the list shows every place in its way, with the edge there and the length that would do. Rings mark them on the map.
 - **Look at the places**, or a click on one in the list, shows what would mend it: see [Making the mesh allow a time step](#making-the-mesh-allow-a-time-step). **Fix all of them** does it for the whole list.
 - **Use 3 s as the time step** (with the number you aim for) sets it for the run's check.

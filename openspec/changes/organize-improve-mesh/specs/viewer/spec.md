@@ -27,4 +27,5 @@ The viewer SHALL have one place where the time step of the run and the largest C
 
 #### Scenario: Time step too large
 - **WHEN** a time step larger than the mesh allows is checked
-- **THEN** the number of nodes above the limit is given and the places in the way are listed
+- **THEN** it says that the time step is too large, how many nodes exceed the limit and what the mesh allows
+- **AND** a table gives the nodes to fix for that time step and for larger ones, and the places in the way are listed

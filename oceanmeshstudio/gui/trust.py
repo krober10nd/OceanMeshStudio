@@ -111,7 +111,7 @@ class Trust:
             for p in P:
                 p["merc"] = [float(v) for v in self.merc[p["node"]]]
                 del p["xy"]
-            return {"ok": True, "now": S.now, "cr": cr, "target": target, "suggested": not asked, "places": P, "n_places": n, "n_nodes": nodes, "ladder": S.ladder(), "nodes": int(len(S.order)), "version": self.version}
+            return {"ok": True, "now": S.now, "cr": cr, "target": target, "suggested": not asked, "places": P, "n_places": n, "n_nodes": nodes, "table": S.table(target), "nodes": int(len(S.order)), "version": self.version}
 
     def report_file(self, req):
         """Write the quality report.  req: path, overwrite, title, by, note, draft, channels (compare them too), pictures ([caption, PNG as a data address])."""

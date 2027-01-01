@@ -341,7 +341,7 @@ def _main(argv=None):
         t = a.target or S.suggest()
         P, n, nodes = S.places(t, a.most)
         print(f"the mesh allows {S.now:.3g} s at a Courant number of {a.cr:g}")
-        print("without its tightest nodes: " + ", ".join(f"{k:,}: {v:.3g} s" for k, v in S.ladder()[1:]))
+        print("nodes to fix for a larger time step: " + ", ".join(f"{t:.3g} s: {n:,}" for t, n in S.table(a.target)[1:]))
         print(f"{n:,} places ({nodes:,} nodes) stand in the way of {t:.3g} s" + (":" if P else ""))
         for p in P:
             print(f"  node {p['node'] + 1:,}: {p['limit']:.3g} s, depth {p['depth']:.1f} m, shortest edge {p['edge']:.1f} m (needs {p['needs']:.1f} m)" + (f", {p['nodes']} nodes" if p["nodes"] > 1 else ""))
