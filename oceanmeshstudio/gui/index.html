@@ -280,13 +280,30 @@ const LOOK = (() => {
   ul.wl { list-style:none; padding-left:2px; } ul.wl li { margin:2px 0; }
   #legend { position:absolute; right:10px; bottom:10px; padding:6px 8px; font-size:11px; }
   #legend canvas { display:block; width:200px; height:10px; margin:3px 0; }
-  #strip { position:absolute; right:0; top:var(--top); width:var(--right); height:80px; box-sizing:border-box; background:var(--dark); color:var(--onfill); padding:5px 10px; z-index:7; display:none; font-size:12px; }
-  body.striped #strip { display:block; } body.striped #right { top:calc(var(--top) + 80px); }
+  /* progress: docked above the side panel (body[data-dock="side"]), below the map ("map"), or floating ("float"); --strip is its height */
+  #strip { position:absolute; box-sizing:border-box; background:var(--dark); color:var(--onfill); padding:6px 10px 7px; z-index:7; display:none; font-size:12px; }
+  body.striped #strip { display:block; }
+  body[data-dock="side"] #strip { right:0; top:var(--top); width:var(--right); } body.striped[data-dock="side"] #right { top:calc(var(--top) + var(--strip, 80px)); }
+  body[data-dock="map"] #strip { left:var(--left); right:var(--right); bottom:var(--status); } body.striped[data-dock="map"] #map { bottom:calc(var(--status) + var(--strip, 80px)); }
+  body[data-dock="float"] #strip { width:340px; max-width:calc(100vw - 16px); border-radius:var(--r2); box-shadow:var(--lift), 0 0 0 1px rgba(255,255,255,.14); z-index:40; }
   #strip .srow { display:flex; align-items:center; gap:6px; white-space:nowrap; } #strip .stxt { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:bold; }
-  #strip .ssub { font-size:11px; color:var(--ondark); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #strip .sbar, #fstrip .sbar { height:4px; background:var(--dark2); border-radius:2px; overflow:hidden; margin:4px 0 3px; } #strip .sbar > div, #fstrip .sbar > div { height:100%; width:0; background:var(--onbar); transition:width .4s; }
+  #strip .shead { cursor:grab; touch-action:none; user-select:none; } #strip.dragged .shead { cursor:grabbing; } #strip .sgrip { color:var(--ondark); font-size:13px; letter-spacing:-2px; margin-right:2px; } #strip .spct { font-variant-numeric:tabular-nums; color:var(--ondark); }
+  #strip .ssub { font-size:11px; color:var(--ondark); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #strip .sbar, #fstrip .sbar { height:6px; margin:5px 0 4px; display:flex; gap:2px; border-radius:3px; overflow:hidden; } #fstrip .sbar { height:4px; }
+  #strip .sbar > div, #fstrip .sbar > div { flex:1 1 0; min-width:3px; background:var(--dark2); } #strip .sbar i, #fstrip .sbar i { display:block; height:100%; width:0; background:var(--onbar); transition:width .4s; } #strip .sbar .ended i { background:#6fce8c; }
+  #strip .sbar .unknown i { width:30%; animation:stripind 1.4s ease-in-out infinite; } @keyframes stripind { from { margin-left:-30%; } to { margin-left:100%; } } html[data-motion="off"] #strip .sbar .unknown i { animation:none; width:100%; opacity:.45; }
   #strip button { border:none; border-radius:6px; padding:2px 7px; cursor:pointer; font-size:11px; background:var(--dark2); color:var(--onfill); } #strip button.now { background:var(--err); } #strip button:disabled { background:var(--onoff); cursor:default; }
-  #strip.done { background:var(--ok); } #strip.failed { background:var(--err); } #strip.stopped { background:var(--warnfill); }
+  #strip button.sic { background:none; padding:2px 5px; } #strip button.sic:hover { background:var(--dark2); } #strip button:focus-visible { outline:2px solid var(--onbar); outline-offset:1px; }
+  #strip .sdetails { display:none; margin-top:5px; padding-top:5px; border-top:1px solid var(--dark2); max-height:46vh; overflow:auto; } #strip.open .sdetails { display:block; } #strip .sbtns { margin-top:6px; }
+  #strip .ssteps { list-style:none; margin:0; padding:0; } #strip .ssteps li { display:flex; gap:7px; padding:1px 0; color:var(--ondark); } #strip .ssteps b { width:12px; text-align:center; font-weight:normal; } #strip .ssteps span:last-child { margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #strip .ssteps .done b { color:#6fce8c; } #strip .ssteps .now { color:var(--onfill); font-weight:bold; } #strip .ssteps .now b { color:var(--onbar); } #strip .ssteps .next, #strip .ssteps .skipped { opacity:.72; }
+  #strip .snums { display:grid; grid-template-columns:auto auto auto 1fr; gap:1px 8px; margin:6px 0 0; font-variant-numeric:tabular-nums; } #strip .snums dt { color:var(--ondark); } #strip .snums dd { margin:0 8px 0 0; white-space:nowrap; }
+  #strip .schart { margin-top:7px; } #strip .schart svg { display:block; width:100%; } #strip .schart .small { color:var(--ondark); }
+  body[data-dock="map"] #strip.open .sdetails { display:flex; gap:26px; align-items:flex-start; } body[data-dock="map"] #strip .ssteps { flex:0 0 270px; } body[data-dock="map"] #strip .snums { margin:0; } body[data-dock="map"] #strip .schart { flex:1 1 220px; max-width:420px; margin:0; }
+  #strip.done { background:#17602b; } #strip.failed { background:#8f1f18; } #strip.stopped { background:#5f4700; } #strip:is(.done, .failed, .stopped) { --dark2:rgba(255,255,255,.22); --ondark:#e8e8ec; }
+  .dockzone { position:fixed; display:none; z-index:39; box-sizing:border-box; border:2px dashed var(--accent); background:rgba(240,245,250,.94); border-radius:var(--r1); color:var(--accent); font-weight:bold; align-items:center; justify-content:center; pointer-events:none; text-align:center; }
+  body.docking .dockzone { display:flex; } .dockzone.on { background:rgba(31,95,139,.94); color:var(--onfill); border-style:solid; }
+  body.striped #busy { visibility:hidden; }              /* the panel says it all */
   #fstrip { display:none; background:var(--dark); color:var(--onfill); font-size:11px; padding:4px 8px; border-radius:var(--r1); margin-bottom:5px; } body.striped #fstrip { display:block; }
   #genlog .gm { padding:1px 0; } #genlog .warning { color:var(--warn); } #genlog .error { color:var(--err); } #genlog .done { color:var(--ok); font-weight:bold; } #genlog .gm b { font-weight:bold; }
   #busy { position:absolute; left:50%; top:12px; transform:translateX(-50%); background:var(--dark); color:var(--onfill); padding:4px 5px 4px 12px; display:none; z-index:6; white-space:nowrap; max-width:min(640px, 90%); border-radius:var(--r2); box-shadow:var(--lift); }
@@ -609,7 +626,15 @@ const LOOK = (() => {
   <div id="attrib"></div>
 </div>
 
-<div id="strip" role="status" aria-live="polite"><div class="srow"><span class="stxt"></span><button class="shut" title="Close" aria-label="Close">&#10005;</button></div><div class="sbar"><div></div></div><div class="ssub"></div><div class="srow" style="margin-top:4px"><button class="after" title="Finish the iteration in hand and keep the mesh made so far">Stop after this iteration</button><button class="now" title="Stop as soon as possible and change nothing">Stop now</button></div></div>
+<div id="strip" role="region" aria-label="Progress">
+  <div class="srow shead" title="Drag to move this box. Let go above the side panel or below the map to dock it there. Double-click: back above the side panel"><span class="sgrip" aria-hidden="true">&#8942;&#8942;</span><span class="stxt" role="status"></span><span class="spct"></span>
+    <button class="sic sdet" title="Show or hide the details" aria-expanded="false">&#9662;</button><button class="sic splace" title="Where this box is" aria-haspopup="menu">&#9635;</button><button class="sic shut" title="Close" aria-label="Close">&#10005;</button></div>
+  <div class="sbar"></div><div class="ssub"></div>
+  <div class="sdetails"><ol class="ssteps"></ol><dl class="snums"></dl><div class="schart"></div></div>
+  <div class="srow sbtns"><button class="after" title="Finish the iteration in hand and keep the mesh made so far">Stop after this iteration</button><button class="now" title="Stop as soon as possible and change nothing">Stop now</button></div>
+</div>
+<div id="stripmenu" class="menu" role="menu"><button role="menuitemradio" data-dock="side">Above the side panel</button><button role="menuitemradio" data-dock="map">Below the map</button><button role="menuitemradio" data-dock="float">Floating: drag it anywhere</button></div>
+<div class="dockzone" data-dock="side">Above the side panel</div><div class="dockzone" data-dock="map">Below the map</div>
 <div id="right">
   <!-- stage 1: build a mesh -->
   <div id="pane1" class="pane">
@@ -686,7 +711,6 @@ const LOOK = (() => {
       <label class="row" title="Pictures of the run while it goes on, a few at a time so that they take about a twentieth of it at most. The newest rows are orange. They show what is on the map: zoom in to see the triangles. The mesh comes out the same. It can be switched on and off during a run"><input type="checkbox" id="genwatch"> show the mesh as it forms</label>
       <button id="bgen" class="primary">Generate mesh</button><div id="genwhy" class="small sev-warning"></div>
       <div class="row" style="align-items:center"><div class="bar" style="flex:1"><div id="gbar"></div></div><button id="genafter" style="display:none" title="Finish the iteration in hand and keep the mesh made so far">Stop after this iteration</button><button id="genstop" style="display:none" title="Stop as soon as possible; the mesh is not changed">&#9632; Stop now</button></div>
-      <div id="genlive" class="small" style="white-space:pre-line"></div>
       <div id="genlog"></div>
     </div></details>
     <details class="acc" id="b-next"><summary><span class="step" id="st5">6</span>Next steps</summary><div class="body">
@@ -1040,7 +1064,7 @@ const LOOK = (() => {
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="lookok" class="primary">Done</button></div>
 </div></div>
 <div id="fdlg" class="modal"><div class="mbox">
-  <div id="fstrip"><span class="stxt"></span><div class="sbar"><div></div></div></div>
+  <div id="fstrip"><span class="stxt"></span><div class="sbar"></div></div>
   <div class="mh"><b id="ftitle">Choose a file</b><button class="ic" id="fclose">&#10005;</button></div>
   <div class="row"><button id="fup" title="Parent folder">&#8593; Up</button><button id="fhome">Home</button><span id="fdrives"></span><span class="small" id="ffilter" style="margin-left:auto"></span></div>
   <input id="fdir" type="text" title="Folder: type or paste a path and press Enter">
@@ -4066,19 +4090,81 @@ function debugReportDialog(what) {
 
 // progress of the action in hand: stage, bar, elapsed time and time left, read from /api/progress (no state lock)
 function clockText(s) { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; }
-// the status strip above the right-hand panel (and in the file window): what is running, how far it is, and Stop
+// the progress box: what is running, its steps, how far it is and how long it will take, and Stop (also, shorter, in the file window)
+// o: text, sub, frac (0 to 1; null: not known), kind (done, failed, stopped: it is over), gen (a generation), steps [{name, state, seconds, weight, part}], nums [[name, value]], curve [[iteration, quality]], target
 let stripTimer = null;
+const STRIP = { dock: "side", x: null, y: null, open: null };                // where it is and whether the details show, kept in this browser
+try { Object.assign(STRIP, JSON.parse(localStorage.getItem("progressBox") || "{}")); } catch (e) {}
+if (!["side", "map", "float"].includes(STRIP.dock)) STRIP.dock = "side";
+function stripKeep() { try { localStorage.setItem("progressBox", JSON.stringify(STRIP)); } catch (e) {} }
 function strip(o) {
-  clearTimeout(stripTimer); const el = $("strip");
-  if (!o) { document.body.classList.remove("striped"); return; }
-  document.body.classList.add("striped"); el.className = o.kind || "";
-  for (const b of [el, $("fstrip")]) { b.querySelector(".stxt").textContent = o.text; b.querySelector(".stxt").title = o.text; b.querySelector(".sbar").style.visibility = o.kind ? "hidden" : "visible"; b.querySelector(".sbar > div").style.width = (100 * Math.min(1, o.frac || 0)).toFixed(1) + "%"; }
-  el.querySelector(".ssub").textContent = o.sub || ""; el.querySelector(".ssub").title = o.sub || "";
-  const gen = !!o.gen && !o.kind; el.querySelector(".after").style.display = gen ? "" : "none"; el.querySelector(".after").disabled = !!S.build.stopping;
-  el.querySelector(".now").style.display = o.kind ? "none" : ""; el.querySelector(".now").disabled = gen ? S.build.stopping === "now" : $("busystop").disabled;
-  el.querySelector(".shut").style.display = o.kind ? "" : "none";
-  if (o.kind) stripTimer = setTimeout(() => strip(null), o.kind === "failed" ? 30000 : 8000);
+  clearTimeout(stripTimer); const el = $("strip"), q = (c) => el.querySelector(c);
+  if (!o) { document.body.classList.remove("striped"); $("stripmenu").style.display = "none"; stripRoom(); return; }
+  if (o.kind && S.stripLast) { const L = S.stripLast; o = { steps: L.steps && L.steps.map(s => s.state === "now" ? { ...s, state: o.kind === "done" ? "done" : "skipped" } : s), nums: (L.nums || []).filter(n => n && n[0] !== "Left" && n[0] !== "Ready at"), curve: L.curve, target: L.target, ...o }; } else S.stripLast = o.gen ? o : null;
+  document.body.classList.add("striped"); document.body.dataset.dock = STRIP.dock; el.className = o.kind || "";
+  const W = o.steps && o.steps.every(s => s.weight > 0) ? o.steps : null, all = W ? W.reduce((a, s) => a + s.weight, 0) : 1, pct = (v) => (100 * Math.min(1, Math.max(0, v || 0))).toFixed(1) + "%";
+  for (const b of [el, $("fstrip")]) {
+    b.querySelector(".stxt").textContent = o.text; b.querySelector(".stxt").title = o.text; const bar = b.querySelector(".sbar"), parts = W || [{ weight: 1, part: o.frac, state: o.frac == null && !o.kind ? "unknown" : "now", name: o.text }];
+    bar.style.display = o.kind && !W ? "none" : ""; while (bar.children.length > parts.length) bar.lastChild.remove(); while (bar.children.length < parts.length) bar.appendChild(document.createElement("div")).appendChild(document.createElement("i"));      // (kept, so that they slide)
+    parts.forEach((s, i) => { const d = bar.children[i]; d.style.flexGrow = Math.max(0.03, s.weight / all); d.className = s.state === "unknown" ? "unknown" : s.state === "done" ? "ended" : ""; d.title = s.name + (s.seconds != null ? `: ${stepTime(s.seconds)}` : ""); d.firstChild.style.width = s.state === "unknown" ? "" : pct(s.state === "done" ? 1 : s.state === "skipped" ? 0 : s.part); });
+  }
+  q(".spct").textContent = o.frac != null && !o.kind ? Math.floor(100 * Math.min(0.99, o.frac)) + "%" : "";
+  q(".ssub").textContent = o.sub || ""; q(".ssub").title = o.sub || "";
+  // the details
+  const steps = o.steps || [], nums = (o.nums || []).filter(Boolean), some = steps.length + nums.length > 0, open = some && (STRIP.open == null ? !!o.gen || (!!o.kind && !!o.steps) : STRIP.open), SIGN = { done: "\u2713", now: "\u25cf", next: "\u25cb", skipped: "\u2013" };
+  el.classList.toggle("open", open); q(".sdet").style.display = some ? "" : "none"; q(".sdet").innerHTML = open ? "&#9662;" : "&#9656;"; q(".sdet").setAttribute("aria-expanded", open);
+  q(".ssteps").innerHTML = steps.map(s => `<li class="${s.state}"><b aria-hidden="true">${SIGN[s.state]}</b><span>${escHtml(s.name)}</span><span>${s.state === "skipped" ? "not done" : s.state === "next" ? (s.weight >= 1 ? "about " + stepTime(s.weight) : "") : s.seconds != null ? stepTime(s.seconds) : ""}</span></li>`).join("");
+  q(".snums").innerHTML = nums.map(([n, v]) => `<dt>${n}</dt><dd>${escHtml(String(v))}</dd>`).join("");
+  q(".schart").innerHTML = o.curve && o.curve.length > 1 ? qualityCurve(o.curve, o.target) : "";
+  const gen = !!o.gen && !o.kind; q(".after").style.display = gen ? "" : "none"; if (gen) { q(".after").textContent = o.early || "Stop after this iteration"; q(".after").title = "Finish what is in hand, leave out the rest, and keep the mesh made so far"; } q(".after").disabled = !!S.build.stopping;
+  q(".now").style.display = o.kind ? "none" : ""; q(".now").disabled = gen ? S.build.stopping === "now" : $("busystop").disabled; q(".sbtns").style.display = o.kind ? "none" : "";
+  q(".shut").style.display = o.kind ? "" : "none";
+  stripRoom();
+  const end = () => { if (el.matches(":hover, :focus-within")) stripTimer = setTimeout(end, 2000); else strip(null); };      // (not while someone reads it)
+  if (o.kind) stripTimer = setTimeout(end, o.kind === "failed" ? 30000 : open ? 15000 : 8000);
 }
+const stepTime = (s) => s < 10 ? `${s.toFixed(1)} s` : s < 60 ? `${Math.round(s)} s` : clockText(s);
+function qualityCurve(C, target) {      // the quality after every iteration, with the value at which the run stops
+  const W = 300, H = 46, n = Math.max(C[C.length - 1][0], 8), v = C.map(q => q[1]), lo = Math.min(...v, target) - 0.02, hi = Math.max(...v, target) + 0.02, x = (i) => 3 + (i - 1) / (n - 1) * (W - 8), y = (q) => 3 + (hi - q) / (hi - lo) * (H - 6), e = C[C.length - 1];
+  return `<div class="small">Quality after iteration ${e[0]}: <b style="color:var(--onfill)">${e[1].toFixed(2)}</b>. The iterations end at ${target} (dashed), or when it no longer rises.</div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Quality after each iteration, now ${e[1].toFixed(2)}, and the target ${target}">
+    <line x1="0" x2="${W}" y1="${y(target).toFixed(1)}" y2="${y(target).toFixed(1)}" stroke="#ffd27a" stroke-dasharray="4 3"/><polyline points="${C.map(q => `${x(q[0]).toFixed(1)},${y(q[1]).toFixed(1)}`).join(" ")}" fill="none" stroke="#8fc1ff" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${x(e[0]).toFixed(1)}" cy="${y(e[1]).toFixed(1)}" r="3.2" fill="#8fc1ff"/>${C.map(q => `<rect x="${(x(q[0]) - 2).toFixed(1)}" y="0" width="4" height="${H}" fill="transparent"><title>iteration ${q[0]}: ${q[1].toFixed(3)}</title></rect>`).join("")}</svg>`;
+}
+// room for it: the side panel starts below it, or the map ends above it, with what the map shows left where it was
+function stripRoom() {
+  const on = document.body.classList.contains("striped"), el = $("strip"), root = document.documentElement.style;
+  if (on) root.setProperty("--strip", el.offsetHeight + "px");
+  if (on && STRIP.dock === "float") { const w = el.offsetWidth, h = el.offsetHeight, x = STRIP.x == null ? innerWidth / 2 - w / 2 : STRIP.x, y = STRIP.y == null ? 60 : STRIP.y; el.style.left = Math.max(4, Math.min(innerWidth - w - 4, x)) + "px"; el.style.top = Math.max(4, Math.min(innerHeight - h - 4, y)) + "px"; } else el.style.left = el.style.top = "";
+  const H = $("map").clientHeight; if (S.H && Math.abs(H - S.H) > 0.5) { const c = toMerc(S.W / 2, H / 2); resize(); if (isFinite(c[0] + c[1])) { S.cx = c[0]; S.cy = c[1]; redraw(); } }
+}
+function stripDock(dock, x, y) { STRIP.dock = dock; if (x !== undefined) { STRIP.x = Math.round(x); STRIP.y = Math.round(y); } document.body.dataset.dock = dock; stripRoom(); }
+document.body.dataset.dock = STRIP.dock;
+window.addEventListener("resize", () => { if (document.body.classList.contains("striped")) stripRoom(); });
+if (window.ResizeObserver) new ResizeObserver(() => { if (document.body.classList.contains("striped")) stripRoom(); }).observe($("strip"));
+(function stripDrag() {
+  const el = $("strip"), head = el.querySelector(".shead"), zones = [...document.querySelectorAll(".dockzone")], menu = $("stripmenu"); let d = null;
+  const place = () => { const cs = getComputedStyle(document.documentElement), v = (k) => parseFloat(cs.getPropertyValue(k)), L = v("--left"), R = v("--right"), t = v("--top"), s = v("--status");
+    Object.assign(zones[0].style, { left: innerWidth - R + "px", width: R + "px", top: t + "px", height: "84px" }); Object.assign(zones[1].style, { left: L + "px", width: innerWidth - L - R + "px", top: innerHeight - s - 84 + "px", height: "84px" }); };
+  const over = (e) => zones.find(z => { const r = z.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 10 && e.clientY <= r.bottom + 30; });
+  const end = (keep) => { document.body.classList.remove("docking"); el.classList.remove("dragged"); zones.forEach(z => z.classList.remove("on")); if (!keep && d && d.on) stripDock(d.was.dock, d.was.x ?? undefined, d.was.y ?? undefined); d = null; };
+  head.addEventListener("pointerdown", (e) => { if (e.button || e.target.closest("button")) return; const r = el.getBoundingClientRect(); d = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, was: { ...STRIP }, on: false }; head.setPointerCapture(e.pointerId); });
+  head.addEventListener("pointermove", (e) => {
+    if (!d) return; if (!d.on) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return; d.on = true; place(); document.body.classList.add("docking"); el.classList.add("dragged"); }
+    stripDock("float", e.clientX - Math.min(d.dx, 300 * d.dx / d.w), e.clientY - d.dy); const z = over(e); zones.forEach(q => q.classList.toggle("on", q === z)); });
+  head.addEventListener("pointerup", (e) => { if (!d) return; const on = d.on, z = on && over(e); if (z) stripDock(z.dataset.dock); end(true); if (on) stripKeep(); });
+  head.addEventListener("pointercancel", () => end(false));
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && d && d.on) { e.stopPropagation(); e.preventDefault(); end(false); } else if (e.key === "Escape" && menu.style.display === "block") { e.stopPropagation(); shutMenu(true); } }, true);
+  head.addEventListener("dblclick", (e) => { if (e.target.closest("button")) return; stripDock("side"); stripKeep(); });
+  for (const ev of ["mousedown", "dblclick", "wheel"]) el.addEventListener(ev, (e) => e.stopPropagation());
+  // the same without dragging
+  const shutMenu = (back) => { menu.style.display = "none"; if (back) el.querySelector(".splace").focus(); };
+  el.querySelector(".splace").onclick = (e) => { e.stopPropagation(); if (menu.style.display === "block") return shutMenu(); for (const b of menu.children) { b.setAttribute("aria-checked", b.dataset.dock === STRIP.dock); b.style.fontWeight = b.dataset.dock === STRIP.dock ? "bold" : ""; }
+    menu.style.display = "block"; const r = e.currentTarget.getBoundingClientRect(), h = menu.offsetHeight; menu.style.left = Math.max(4, Math.min(innerWidth - menu.offsetWidth - 4, r.right - menu.offsetWidth)) + "px"; menu.style.top = (r.bottom + h + 8 > innerHeight ? r.top - h - 4 : r.bottom + 4) + "px"; menu.children[0].focus(); };
+  for (const b of menu.children) b.onclick = () => { stripDock(b.dataset.dock); stripKeep(); shutMenu(true); };
+  menu.addEventListener("keydown", (e) => { const k = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (k) { e.preventDefault(); menu.children[(menu.children.length + [...menu.children].indexOf(document.activeElement) + k) % menu.children.length].focus(); } });
+  window.addEventListener("pointerdown", (e) => { if (menu.style.display === "block" && !e.target.closest("#stripmenu, .splace")) shutMenu(); }, true);
+  el.querySelector(".sdet").onclick = () => { STRIP.open = !el.classList.contains("open"); stripKeep(); el.classList.toggle("open", STRIP.open); el.querySelector(".sdet").innerHTML = STRIP.open ? "&#9662;" : "&#9656;"; el.querySelector(".sdet").setAttribute("aria-expanded", STRIP.open); stripRoom(); };
+})();
 $("strip").querySelector(".after").onclick = () => stopGeneration(true);
 $("strip").querySelector(".now").onclick = () => { if ($("busy").style.display === "block") stopAction(); else stopGeneration(false); };
 $("strip").querySelector(".shut").onclick = () => strip(null);
@@ -4090,11 +4176,15 @@ async function stopGeneration(after) {
 }
 function roughTime(s) { return s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; }
 function genStrip(j) {
-  const v = j.live, st = S.build.stopping, wait = j.doing ? `: waiting for "${j.doing}" to finish` : "";
-  const text = st === "after" ? (j.stage === "cleaning" ? "Stopping after this patch" : j.stage === "front" ? "Stopping once the points are laid" : "Stopping after this iteration") + wait : st === "now" ? "Stopping now" + (wait || ": waiting for the current step") : j.stage === "cleaning" ? "Cleaning the mesh" + (j.eta != null ? `, about ${roughTime(j.eta)} in all` : "") : v && v.laid != null ? `Laying points from the shoreline: ${v.laid.toLocaleString()} of about ${(+v.expected.toPrecision(2)).toLocaleString()}` + (j.eta != null ? `, at most ${roughTime(j.eta)} left` : "") : v ? `Iteration ${v.iteration} of ${v.of}` + (j.eta != null ? `, at most ${roughTime(j.eta)} left` : "") : "Generating the mesh: placing the first points";
-  const sub = [j.elapsed != null ? clockText(j.elapsed) + " elapsed" : "", v && v.nodes != null ? `${v.nodes.toLocaleString()} nodes` : "", v && j.stage === "iterations" ? `quality ${v.reached.toFixed(2)} of ${v.target}` : ""].filter(Boolean).join(" \u00b7 ");
-  $("genlive").textContent = text + (sub ? "\n" + sub : "");
-  strip({ text, sub, frac: j.progress, gen: true });
+  const v = j.live || {}, st = S.build.stopping, wait = j.doing ? `: waiting for "${j.doing}" to finish` : "", run = (j.steps || []).find(s => s.state === "now"), key = run ? run.key : "", num = (x) => x.toLocaleString();
+  const doing = { rows: "Laying points from the shoreline", forces: v.iteration ? `Iteration ${v.iteration} of at most ${v.of}` : "Starting the iterations", triangles: "Making the triangles", even: "Evening out the connections", worst: "Improving the worst elements", clean: "Cleaning the mesh", save: "Checking and saving" };
+  const text = st === "after" ? (key === "clean" ? "Stopping after this patch" : key === "rows" ? "Stopping once the points are laid" : "Stopping after this iteration") + wait : st === "now" ? "Stopping now" + (wait || ": waiting for the current step") : doing[key] || "Generating the mesh: placing the first points";
+  const left = j.left != null && !st ? j.left : null, points = v.laid != null ? `${num(v.laid)} of about ${num(+v.expected.toPrecision(2))} points` : v.nodes != null ? `${num(v.nodes)} nodes` : "";
+  const sub = [points, j.elapsed != null ? clockText(j.elapsed) + " elapsed" : "", left != null ? `about ${roughTime(left)} left` : ""].filter(Boolean).join(" \u00b7 ");
+  const nums = [j.elapsed != null && ["Elapsed", clockText(j.elapsed)], left != null && ["Left", "about " + roughTime(left)], v.laid != null ? ["Points", `${num(v.laid)} of ~${num(+v.expected.toPrecision(2))}`] : v.nodes != null && ["Nodes", num(v.nodes)], v.elements != null && ["Elements", num(v.elements)],
+    v.quality != null && ["Mean quality", v.quality.toFixed(3)], left > 90 && ["Ready at", "about " + new Date(Date.now() + 1000 * left).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })], j.cores && ["Cores used", j.cores]];
+  const early = { rows: "Stop after the points", forces: "Stop after this iteration" }[key] || "Finish early";
+  strip({ text, sub, early, frac: j.share, gen: true, steps: j.steps, nums, curve: j.curve, target: v.target || +$("gqual").value || 0.85 });
 }
 function renderGenLog(j) {
   const M = j.messages || [], bad = M.filter(m => m.kind === "warning" || m.kind === "error"), end = M.filter(m => m.kind === "done").slice(-1), W = { warning: "Warning", error: "Error", done: "Done", progress: "" };
@@ -4142,7 +4232,10 @@ function showProgress(p, text) {
   $("busytime").textContent = tt;
   $("busydet").textContent = p && p.active && p.detail ? p.detail + (p.detail_fraction != null ? ` (${Math.round(100 * p.detail_fraction)} %)` : "") : "";
   S.lastProgress = p;
-  if (el > 1.5 && !S.build.running) strip({ text: $("busytxt").textContent, sub: [tt, $("busydet").textContent].filter(Boolean).join(" \u00b7 "), frac: p && p.active ? p.fraction : 0 });
+  if (el > 1.5 && !S.build.running) {
+    const on = p && p.active, steps = on && p.past && p.past.length ? [...p.past.map(q => ({ name: q.name, seconds: q.seconds, state: "done" })), { name: stage, seconds: null, state: "now" }] : null;
+    strip({ text: $("busytxt").textContent, sub: [tt, $("busydet").textContent].filter(Boolean).join(" \u00b7 "), frac: on ? p.fraction : null, steps, nums: [["Elapsed", clockText(elapsed)], on && p.eta_s != null && ["Left", "about " + clockText(p.eta_s)], on && p.total && ["Done", `${p.done.toLocaleString()} of ${p.total.toLocaleString()}`]] });
+  }
 }
 async function pollProgress(text) {
   if ($("busy").style.display !== "block") return;
@@ -5918,7 +6011,7 @@ async function generateMesh() {
   S.genSig = buildSigs().con;
   const r = await post("/api/build/generate", { nests: buildRequest().nests, page: pageState(S.built), ...generationRequest(), sets, folder: genFolder() });
   if (!r.ok) { toast(r.message, "err"); return; }
-  S.build.running = true; S.build.stopping = null; S.build.job = null; updateButtons(); $("genlog").innerHTML = ""; genStrip({}); $("st4s").textContent = "running";
+  S.build.running = true; S.build.stopping = null; S.build.job = null; S.stripLast = null; updateButtons(); $("genlog").innerHTML = ""; genStrip({}); $("st4s").textContent = "running";
   for (const b of [$("genstop"), $("genafter")]) { b.style.display = "inline-block"; b.disabled = false; }
   pollJob(); followForming();
 }
@@ -5957,16 +6050,17 @@ function drawForm() {
 async function pollJob() {
   let j;
   try { j = await (await fetch("/api/job")).json(); } catch (e) { setTimeout(pollJob, 1500); return; }
-  $("gbar").style.width = (100 * Math.min(1, j.progress || 0)).toFixed(0) + "%";
+  $("gbar").style.width = (100 * Math.min(1, j.share || 0)).toFixed(0) + "%";
   S.build.job = j; renderGenLog(j);
   if (j.running) { genStrip(j); setTimeout(pollJob, 500); return; }
-  S.build.running = false; S.build.stopping = null; updateButtons(); $("genstop").style.display = "none"; $("genafter").style.display = "none"; $("genlive").textContent = "";
+  S.build.running = false; S.build.stopping = null; updateButtons(); $("genstop").style.display = "none"; $("genafter").style.display = "none";
+  if (S.stripLast && j.steps) Object.assign(S.stripLast, { steps: j.steps, curve: j.curve });
   if (j.cancelled || j.error) endForming();
   if (j.cancelled) strip({ text: "Stopped: the earlier mesh is unchanged", sub: "Mesh generation", kind: "stopped" }); else if (j.error) strip({ text: "Mesh generation failed", sub: j.error, kind: "failed" });
   if (j.cancelled) { toast("Mesh generation stopped; the mesh was not changed.", "ok"); logLine("Mesh generation stopped by the user."); $("st4s").textContent = "stopped"; $("gbar").style.width = "0%"; return; }
   if (j.error) { toast("Mesh generation failed: " + j.error, "err"); logLine("Mesh generation failed: " + j.error); $("st4s").textContent = "failed"; return; }
   $("gbar").style.width = "100%";
-  const res = j.result || {}; strip({ text: res.stopped === "cleaning" ? "Stopped while cleaning: the mesh so far is shown" : res.stopped ? `Stopped after iteration ${res.iterations}: the mesh so far is shown` : "Mesh generated" + (res.warnings ? `, ${res.warnings} warning${res.warnings > 1 ? "s" : ""}` : ""), sub: res.saved ? "saved as " + res.path : res.path && res.warnings ? "NOT saved: see the messages under Generate mesh" : "", kind: res.stopped ? "stopped" : "done" });
+  const res = j.result || {}, fin = res.nodes != null ? { nums: [["Took", clockText(res.seconds)], ["Nodes", res.nodes.toLocaleString()], ["Elements", res.elements.toLocaleString()], ["Mean quality", res.quality.toFixed(3)], j.cores && ["Cores used", j.cores]] } : {}; strip({ ...fin, text: res.stopped === "cleaning" ? "Stopped while cleaning: the mesh so far is shown" : res.stopped ? `Stopped after iteration ${res.iterations}: the mesh so far is shown` : "Mesh generated" + (res.warnings ? `, ${res.warnings} warning${res.warnings > 1 ? "s" : ""}` : ""), sub: res.saved ? "saved as " + res.path : res.path && res.warnings ? "NOT saved: see the messages under Generate mesh" : "", kind: res.stopped ? "stopped" : "done" });
   if (j.constraints) { if (!S.hf) S.hf = { points: [], chains: [], dropped: [], conflicts: [], h: [], stats: {}, per_layer: [] };
     S.hf.missing = j.constraints.missing; renderHfInfo(); }
   S.form = null; await reloadMesh(true);

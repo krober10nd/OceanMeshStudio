@@ -4373,7 +4373,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             self._use_constraints(D, req)
             CANCEL.clear()
             job = {"running": True, "log": [], "progress": 0.0, "error": None, "done": False, "messages": [], "live": None,
-                   "eta": None, "stage": "front" if start == "front" else "iterations", "t0": time.time()}
+                   "eta": None, "stage": "front" if start == "front" else "iterations", "t0": time.time(), "plan": None, "curve": []}
             self.job = job
         itmax = int(req.get("itmax", 100))
         collar = float(req.get("collar") or 0.5)
@@ -4401,12 +4401,16 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
 
                 def rows(n):                                       # the front advances
                     job["live"] = {"laid": int(n), "expected": int(expect)}
+                    plan.part(n / max(expect, 1))
                     job["eta"] = max(0, expect - n) * tail["front"] + expect * (itmax * tail["iteration"] + tail["final"] + (tail["clean"] if clean else 0.0) + (tail["even"] if even else 0.0))
                     PROGRESS.set_done(min(int(n), expect))
 
                 def prog(it, n, msg):
                     if " points laid in rows from " in msg:
                         clock["laid"] = time.time()
+                        plan.begin("forces")
+                    elif msg.startswith("stopped a"):
+                        plan.begin("triangles")
                     if not msg.startswith("iteration ") or "/" not in msg.split(":")[0]:      # the counts have their own line
                         note(msg)
                     else:
@@ -4419,6 +4423,10 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                         PROGRESS.stage("Generating the mesh: iterations", itmax)
                     clock["iter"] = (clock["iter"] + [now])[-12:]
                     clock["used"], clock["nodes"], clock["last"] = it, n, now
+                    plan.part(it / min(itmax, few) if it < few else it / itmax)
+                    if it == few < itmax:                         # it may go on to the last one
+                        plan.longer((now - clock["start"]) * itmax / it)
+                    job["curve"].append([int(it), round(float(lcl), 4)])
                     T = clock["iter"]
                     per = (T[-1] - T[0]) / (len(T) - 1) if len(T) > 1 else now - clock["start"]
                     after = n * (tail["final"] + (tail["clean"] if clean else 0.0) + (tail["even"] if even else 0.0))
@@ -4433,6 +4441,13 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                 for s in said:
                     note(s, "warning" if "out of date" in s else "progress")
                 tail = SPEED.rates(expect)[0]
+                from .steps import FEW, Plan
+                few = min(FEW[start], itmax)
+                plan = job["plan"] = Plan([s for s, on in [(("rows", "Rows of points", expect * tail.get("front", 0.0)), start == "front"), (("forces", "Iterations", expect * tail["iteration"] * few), True),
+                                                           (("triangles", "Triangles", expect * tail["final"]), True), (("even", "Evening out the connections", expect * tail["even"]), even),
+                                                           (("worst", "Worst elements", expect * 1e-5), start == "front"), (("clean", "Cleaning", expect * tail["clean"]), clean),
+                                                           (("save", "Checking and saving", expect * 2e-5), True)] if on])
+                plan.begin("rows" if start == "front" else "forces")
                 clock["start"] = time.time()
                 from .forming import Forming
                 forming = self.forming = Forming(D, S)
@@ -4444,10 +4459,11 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                 even_s = None
                 if even and not halted:
                     from .. import regular as RG
+                    plan.begin("even")
                     job["eta"], job["stage"] = mesh.n_nodes * (tail["even"] + (tail["clean"] if clean else 0.0)), "evening out the connections"
                     PROGRESS.stage("Evening out the connections: interior nodes with six neighbours", 60)
                     note("evening out the connections: small trials all over the mesh, each kept only where it is better")
-                    mesh, f = RG.finish(mesh, D, S, 60, say=lambda rd, six, q, n: PROGRESS.set_done(rd), short=RG.SHORT if start == "front" else 0.0)
+                    mesh, f = RG.finish(mesh, D, S, 60, say=lambda rd, six, q, n: (PROGRESS.set_done(rd), plan.part(rd / 60)), short=RG.SHORT if start == "front" else 0.0)
                     even_s = time.time() - t_gen
                     if f:
                         note(f"interior nodes with six neighbours: {100 * f['six_before']:.0f}% before, {100 * f['six_after']:.0f}% now; mean quality "
@@ -4458,6 +4474,8 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                 if start == "front" and not halted:
                     from ..pipeline import mend_worst
                     PROGRESS.stage("Improving the worst elements")
+                    plan.begin("worst")
+                    job["stage"] = "improving the worst elements"
                     mesh = mend_worst(mesh)
                     if CANCEL.finish_requested():
                         halted = "cleaning"
@@ -4467,12 +4485,16 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                 if cleaned:
                     from ..pipeline import improve
                     PROGRESS.stage("Cleaning the mesh: fixing invalid and poor elements, smoothing")
+                    plan.begin("clean")
+                    job["stage"] = "cleaning"
                     note("cleaning: fixing invalid and poor elements, smoothing")
                     mesh = improve(mesh, thresholds=self.thresholds).mesh
                     if CANCEL.finish_requested():
                         halted = "cleaning"
                         note("cleaning stopped as asked: what it had improved is kept")
                     note(f"cleaned: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements")
+                plan.begin("save")
+                job["stage"] = "checking and saving"
                 if start == "front" and not halted:
                     self._say_what_is_left(mesh, note)
                 elif clean:
@@ -4546,7 +4568,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                        + (f", {n_warn} warning{'s' if n_warn != 1 else ''}" if n_warn else ""))
                 note(end, "done")
                 job["result"] = {"path": str(path), "saved": saved, "name": path.stem, "stopped": halted, "iterations": clock["used"],
-                                 "warnings": n_warn, "message": end}
+                                 "warnings": n_warn, "message": end, "nodes": int(mesh.n_nodes), "elements": int(mesh.n_elems), "quality": float(np.mean(self.field("quality"))), "seconds": time.time() - job["t0"]}
                 self.log.append(end)
                 job["done"] = True
             except CANCEL.Cancelled:
@@ -4560,6 +4582,8 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                 job["messages"].append({"kind": "error", "text": job["error"]})
             finally:
                 CANCEL.clear()                       # a stop asked for as it ended must not reach the next action
+                if job["plan"] is not None:
+                    job["plan"].end()
                 job["running"], job["eta"], self.forming = False, None, None
                 PROGRESS.finish(token)
         threading.Thread(target=work, daemon=True).start()
@@ -5788,6 +5812,7 @@ def make_handler(state: State):
                                        "cancelled": bool(j.get("cancelled")), "messages": (j.get("messages") or [])[-200:],
                                        "live": j.get("live"), "eta": j.get("eta"), "stage": j.get("stage"),
                                        "elapsed": time.time() - j["t0"] if j.get("running") and j.get("t0") else None,
+                                       **(j["plan"].view() if j.get("plan") is not None else {"steps": [], "share": 0.0, "left": None}), "curve": j.get("curve") or [], "cores": PAR.cores(),
                                        "doing": PROGRESS.snapshot().get("detail") if j.get("running") else "",
                                        "result": j.get("result"),
                                        "constraints": j.get("constraints") if not j.get("running") else None})

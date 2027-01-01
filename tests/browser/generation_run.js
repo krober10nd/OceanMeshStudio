@@ -12,7 +12,7 @@ module.exports = async (page, h) => {
   await page.click('#bgen');
   await page.waitForFunction(() => S.build.running && S.build.job && S.build.job.live && S.build.job.live.iteration > 3 && document.body.classList.contains('striped'), null, { timeout: 30000 });
   await page.evaluate(() => { setStage(2); $('right').scrollTop = 400; }); await page.waitForTimeout(700);
-  h.ok(await page.evaluate(() => { const r = $('strip').getBoundingClientRect(), q = $('right').getBoundingClientRect(); return /Iteration \d+ of 400, at most .* left/.test($('strip').textContent) && r.height > 30 && Math.abs(r.bottom - q.top) < 2; }), 'the strip stays in view in stage 2, scrolled, and covers nothing');
+  h.ok(await page.evaluate(() => { const r = $('strip').getBoundingClientRect(), q = $('right').getBoundingClientRect(); return /Iteration \d+ of at most 400.* elapsed .* about .* left/s.test($('strip').textContent) && r.height > 30 && Math.abs(r.bottom - q.top) < 2; }), 'the strip stays in view in stage 2, scrolled, and covers nothing');
   await page.evaluate(() => setStage(1));
   await page.click('#strip .after');
   h.ok(await page.evaluate(() => /^Stopping after this iteration/.test($('strip').querySelector('.stxt').textContent) && $('genafter').disabled && !$('genstop').disabled), 'the request is acknowledged at once');

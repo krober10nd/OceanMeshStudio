@@ -14,7 +14,7 @@ module.exports = async (page, h) => {
   await page.waitForFunction(() => /rows\.14/.test($("gfile").textContent) && /nodes.*at most/.test($("gtime").textContent), null, { timeout: 15000 });
   await page.evaluate(() => { window.seen = []; new MutationObserver(() => window.seen.push($("strip").textContent)).observe($("strip"), { childList: true, subtree: true, characterData: true }); });
   await page.click("#bgen"); await page.waitForFunction(() => S.meta.has_mesh && !S.build.running, null, { timeout: 180000 });
-  h.ok(await page.evaluate(() => window.seen.some(t => /Laying points from the shoreline: [\d,]+ of about [\d,]+/.test(t))), 'the points are counted while they are laid');
+  h.ok(await page.evaluate(() => window.seen.some(t => /Laying points from the shoreline[^]*[\d,]+ of about [\d,]+ points/.test(t))), 'the points are counted while they are laid');
   await page.waitForFunction(() => $("genlog").querySelector(".gm.done"), null, { timeout: 10000 });
   const text = await page.evaluate(() => $("genlog").textContent);
   h.ok(/points laid in rows from/.test(text) && /(at least \d+ degrees|left with an angle under 30)/.test(text) && !/Error/.test(text), 'the messages: ' + (text.match(/every angle[^.]*degrees|[\d,]+ elements? left[^)]*\)/) || [""])[0]);

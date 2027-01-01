@@ -136,6 +136,7 @@ nothing edited by hand.*
   All your processor cores are used, or as many as you choose, and the mesh is the same whatever the number
   ([how the cores are used](docs/PARALLEL.md)).
 - **Watch it form**: the rows of points and triangles on the map while the mesh is generated, at next to no cost even for large meshes.
+- **Know how far it is**: the steps of a run with the time each takes, the quality as it rises, and about how long is left, in a box you can dock or put anywhere.
 - **Estimate it first**: how many nodes a design will have, in seconds, before building it.
 - **Fix the obvious ones on the command line**: `oceanmeshstudio fix fort.14 better.14 --target 2 --dem dem.tif`, then open the mesh to see
   on the map what was done and what is left.

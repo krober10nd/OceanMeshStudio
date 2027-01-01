@@ -1,0 +1,3 @@
+- [x] Steps, share, time left and quality from the server
+- [x] The box: details, docking, floating, keyboard
+- [x] Tests (`test_steps.py`, `progress_box.js`), guide, pictures

@@ -631,6 +631,11 @@ def test_the_mesh_as_it_forms():
     run_part("forming", State(None, None))
 
 
+def test_the_progress_box():
+    from oceanmeshstudio.gui.server import State
+    run_part("progress_box", State(None, None))
+
+
 def test_generation_by_front(tmp_path):
     from oceanmeshstudio.gui.server import State
     from test_generation_run import BOX, ISLAND, ROAD, layer

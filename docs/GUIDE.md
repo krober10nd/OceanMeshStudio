@@ -133,14 +133,19 @@ is used again if the same file is added later.
 The spacing is *automatic* (about 90 pixels apart, every 30&deg; down to every second) or one you choose, from 30&deg;
 to 1&Prime;; when a chosen spacing is too dense for the zoom, a round multiple of it is drawn until you zoom in.
 
-**Stop and progress**: every long action (adding a large file, building the domain or the size function,
-generation, improvement, bathymetry, contours, a fast copy) shows a box at the top of the map with what it is
-doing, a progress bar (moving back and forth until the total is known), the **time elapsed**, the share done
-and, once a few seconds and a few percent have passed, **about how long is left**; a long read inside a step
-(the blocks of a large elevation model) is shown on a line of its own under it. The box has a **Stop** button
-(and **Esc**); generation has one beside its progress bar too. The action ends at its next step and changes
-nothing: results are only put in place when an action finishes (a raster stopped while it is added is not
-added).
+<a id="the-progress-box"></a>**The progress box.** Every long action (adding a large file, building the domain or the size function, generation, improvement, bathymetry, contours, a fast copy) shows how far it is:
+
+![The progress box below the map in the middle of a run: a bar divided into the steps, the time each step took or will take, the numbers so far, and the quality after every iteration](progress_box.png)
+
+- **The bar** has one part for each step of a generation, as wide as the step is long: green is done, blue is under way. What an action of unknown length has done is not guessed; its bar moves back and forth.
+- **The steps** have a tick and the time they took, or about how long they will take. That comes from earlier runs on this computer, so the first run is the least certain. For other actions the stages they have been through are listed.
+- **The numbers**: time so far and about how long is left, points or nodes, elements, mean quality, cores used, and for longer runs about when it will be ready.
+- **The curve** is the quality after every iteration, the number that *stop at mean &minus; 3&sigma; of* is about. The dashed line is that number: the iterations end when the curve reaches it, or no longer rises.
+- **Move it** by its title. Let go **above the side panel** or **below the map**, where a frame shows while you drag, and it is docked there: the panel or the map makes room, so it covers nothing. Anywhere else it **floats**. The square button offers the
+  same three places without dragging, and a double-click on the title puts it back above the side panel. The small triangle folds the details away. All of this is remembered in your browser.
+- **Stop now** (and **Esc**) ends an action at its next step and changes nothing: results are only put in place when an action finishes (a raster stopped while it is added is not added).
+
+At the end it turns green and says what each step took. It goes by itself after a while, but not while the pointer is on it.
 
 **When something goes wrong: a debug report.** Every action is recorded as it happens (its settings in short, how
 long it took, how it ended), with every error and its details and the page's own errors, in a session log in the
@@ -206,13 +211,12 @@ Reloading the page while the viewer runs is another matter: the mesh and layers 
 **Running generation.** Before you press *Generate mesh*, step 5 shows the expected number of nodes and the time it can take
 at most on this computer. The time comes from the last runs here (kept in the cache folder), or from a trial of about a
 second until there has been one; it is usually shorter, because generation ends when the quality target is reached. While it
-runs, a strip above the right-hand panel (and in the file window) shows the iteration, nodes, elements, quality against
-the target and the time left, in both stages and however far the panel is scrolled. It has two buttons:
-- **Stop after this iteration** finishes the iteration in hand and keeps the mesh: the points so far are triangulated,
+runs, [the progress box](#the-progress-box) shows its steps, in both stages and however far the panel is scrolled. It has two buttons:
+- **Stop after this iteration** (*after the points* while the rows are laid, *Finish early* later on) finishes what is in hand and keeps the mesh: the points so far are triangulated,
   constraint and weir edges put in place and loose elements trimmed. It is not cleaned (*Automatic improvement* does the
   same later). During cleaning it ends after the change in hand and keeps what has been improved.
 - **Stop now** ends as soon as it can and changes nothing: the earlier mesh stays. Esc asks first. The one step that
-  cannot be interrupted is a triangulation of every point (a few seconds for a million nodes); the strip then says what
+  cannot be interrupted is a triangulation of every point (a few seconds for a million nodes); the box then says what
   it is waiting for.
 
 Warnings and errors stay in view under the button and are counted in the closing message; everything else is under
