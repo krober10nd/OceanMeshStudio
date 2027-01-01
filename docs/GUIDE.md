@@ -246,7 +246,14 @@ folder. If the disk is full or the folder cannot be written, the mesh stays open
 - While a mesh is being made it asks whether to stop that.
 - *Quit without saving* also removes the autosave copy, so the next start does not offer it.
 
-Ctrl+C in the window the viewer was started from still ends it at once; unsaved work is then offered at the next start.
+#### As an app
+The Windows app, and `oceanmeshstudio app`, have no window of their own to stop them from:
+- Started again, they show the viewer that is running, and open the file you gave, rather than starting a second one.
+- They end by themselves ten minutes after the last page is closed. Not while a mesh is being made, and not with unsaved work when autosave is off. Unsaved work is copied once more first, and offered at the next start.
+- On Windows, `.14`, `.grd`, `.gr3`, `.2dm` and `.om2c` files offer OceanMeshStudio under *Open with*.
+- What the program would print goes to `app.log`, beside the session logs.
+
+With `oceanmeshstudio gui`, Ctrl+C in the window the viewer was started from still ends it at once; unsaved work is then offered at the next start.
 
 **Clearing.** *File &#9662; Clear the mesh* removes the mesh and its boundary layers but keeps the data layers,
 nests and size function, and the view fits what is left; *File &#9662; New project* also removes every layer and everything
@@ -817,6 +824,7 @@ In the order of the viewer. What stands in square brackets can be left out. Opti
 |---|---|
 | `sample [folder]` | Writes the sample harbor: data and project. |
 | `build project.om2c [out.14]` | Makes the mesh of a project ([more](#building-a-project-without-the-viewer)). `--set harbor.h0=30` changes a setting for this run, `--scale 0.5` every element size, `--estimate` only says about how many nodes. `--fix`, with `--target 2` for the time step (and `--model schism` for such a model), fixes the mesh as well. `--no-depths` and `--no-boundaries` leave those out. |
+| `app [file]` | Opens the viewer the way the Windows app does: with a mesh or a project if you name one. Only one runs at a time, and it ends by itself ten minutes after its last page is closed ([more](#as-an-app)). |
 | `gui [mesh]` | Opens the viewer. `--layer shoreline.shp` shows a file (as often as you like; `dem.tif@EPSG:26918` if the file does not say its coordinate system). `--crs "utm 18N"` (or `--utm`) says which one the mesh is in. `--port 8765` and `--host 127.0.0.1` are where the page is served, `--no-browser` does not open it. |
 
 **Mesh quality**
@@ -1675,7 +1683,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/trust.py  gui/carrying.py (the channel view)  gui/index.html
-tests/      python -m pytest -q   (772 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (784 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, MESHING.md (how a mesh is made), PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

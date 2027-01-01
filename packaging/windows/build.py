@@ -26,6 +26,10 @@ PYTHON = "3.13.17"
 PYTHON_SHA256 = "9e35319bffedab8b36ad44d8f377cb4f1733bcec257a0b6d04d94f01486ddb38"      # of python-<PYTHON>-embed-amd64.zip, as python.org says beside it (.spdx.json)
 ICON = HERE.parents[1] / "docs" / "logo" / "oceanmeshstudio_icon_universal.png"
 
+SHARP = """<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings>
+<dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2</dpiAwareness></windowsSettings></application></assembly>
+"""                                            # text that is not blurred on fine screens
+
 
 def four(version):
     """2.0.0 as the Store wants it: 2.0.0.0 (the last number is the Store's)."""
@@ -56,7 +60,7 @@ def icons(folder):
         im.save(folder / name)
     for name, size, share in (("Square44x44Logo", 44, 1.0), ("Square150x150Logo", 150, 0.66), ("StoreLogo", 50, 1.0)):
         put(f"{name}.png", size, share)
-        for scale in (200, 400):
+        for scale in (200, 400) if size < 100 else (200,):          # (the Store wants each under 200 KB)
             put(f"{name}.scale-{scale}.png", size * scale // 100, share)
     for size in (16, 24, 32, 48, 256):
         put(f"Square44x44Logo.targetsize-{size}.png", size)
@@ -101,8 +105,9 @@ def launcher(app, work):
     shutil.move(app / "images" / "app.ico", work)
     shutil.copy(HERE / "launcher.c", work)
     (work / "launcher.rc").write_text('1 ICON "app.ico"\n', encoding="ascii")
+    (work / "sharp.manifest").write_text(SHARP, encoding="ascii")
     (work / "make.bat").write_text(f'@call "{where}\\VC\\Auxiliary\\Build\\vcvars64.bat" >nul || exit /b 1\nrc /nologo launcher.rc || exit /b 1\n'
-                                   'cl /nologo /W4 /WX /O1 /MT launcher.c launcher.res user32.lib /Fe:OceanMeshStudio.exe /link /SUBSYSTEM:WINDOWS || exit /b 1\n', encoding="ascii")
+                                   'cl /nologo /W4 /WX /O1 /MT launcher.c launcher.res user32.lib /Fe:OceanMeshStudio.exe /link /SUBSYSTEM:WINDOWS /MANIFEST:EMBED /MANIFESTINPUT:sharp.manifest || exit /b 1\n', encoding="ascii")
     subprocess.run(["cmd", "/c", "make.bat"], cwd=work, check=True)
     shutil.copy(work / "OceanMeshStudio.exe", app)
 

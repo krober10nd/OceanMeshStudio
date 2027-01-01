@@ -1,6 +1,6 @@
 # Change: Publish each release as installable files, and as a Windows app
 
-Status: agreed 2026-12-31; nothing is built yet. On `publish-releases`, from `main`; to be built after `run-on-debian-packages` is merged.
+Status: agreed 2026-12-31; built on `place-points-by-front` for 2.0. What is left needs Keith: `packaging/README.md`.
 
 ## Why
 - The installable file (the wheel) is made and attached to a release by hand: 1.0.0 and 1.7.0 have one, 1.5.0 and 1.8.0 do not.

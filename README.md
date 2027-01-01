@@ -66,7 +66,7 @@ test. On real coasts from the Mid-Atlantic to the whole globe it left a third or
 
 ## What's new
 
-- **2.0 (coming)**: more regular meshes from points laid in rows along the shoreline, constraint lines that share nodes where they meet, match a mesh to the flow its channels should carry, mend the places that hold the time step down, and fix the
+- **2.0**: more regular meshes from points laid in rows along the shoreline, constraint lines that share nodes where they meet, match a mesh to the flow its channels should carry, mend the places that hold the time step down, and fix the
   obvious problems from the command line before opening the viewer. For SCHISM, refine a mesh where it is too coarse for the time step. Runs with the packages of Debian and Ubuntu, without pip. Quit from the File menu, which offers to save first.
 - **1.8**: floodplains, levee crests from surveyed points, checks of channels and time step with a report, transects, a sample
   harbor, projects built from the command line, and large meshes in less than half the time.
@@ -210,14 +210,20 @@ python3 -m oceanmeshstudio
 Run it from that folder; wherever these pages say `oceanmeshstudio`, type `python3 -m oceanmeshstudio`. `git pull` updates it. The
 optional packages are `python3-pyproj` and `python3-rasterio`.
 
-**Windows and macOS**, or any system with pip:
+**Windows and macOS**, or any system with Python and pip:
 
 ```
-pip install https://github.com/krober10nd/OceanMeshStudio/archive/refs/heads/main.zip
+pip install https://github.com/krober10nd/OceanMeshStudio/releases/download/v2.0.0/oceanmeshstudio-2.0.0-py3-none-any.whl
 oceanmeshstudio
 ```
 
-Or, in a copy of this repository, `pip install .` in place of the first line.
+What is not released yet: `pip install https://github.com/krober10nd/OceanMeshStudio/archive/refs/heads/main.zip`, or `pip install .` in a
+copy of this repository.
+
+`oceanmeshstudio app` starts it as an app does: started again it shows the viewer that is running, and it ends by itself ten minutes after
+you close its last page. A Windows app that needs no Python is made with each release ([how](packaging/README.md)); it is not in the Microsoft Store yet.
+
+Nothing about you is collected ([privacy](docs/PRIVACY.md)).
 
 Your browser opens the viewer. Press **Try the sample harbor** for a short tour, open a mesh from **File**, or start one with
 **Add data** or **Settings and help ▾ US East and Gulf coasts (ECGC)**. Press **?** for the keyboard shortcuts. To start with a mesh:
