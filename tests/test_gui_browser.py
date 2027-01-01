@@ -257,6 +257,17 @@ def test_constraint_edit():
     run_part("constraint_edit", _constraint_state())
 
 
+def test_layer_icons():
+    import json
+
+    import numpy as np
+
+    from oceanmeshstudio.geodata import topo_colours
+    from oceanmeshstudio.gui.server import State
+    z = np.array([[-60.0, -30.0, 20.0, 40.0]])
+    run_part("layer_icons", State(None, None), {"TOPO": json.dumps(topo_colours(z, np.ones_like(z))[0, :, :3].tolist())})
+
+
 def test_layer_tree():
     run_part("layer_tree", _constraint_state())
 

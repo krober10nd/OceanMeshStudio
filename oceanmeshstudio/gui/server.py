@@ -2306,7 +2306,8 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             rgba[sel, :3] = self.NEST_TINTS[k % len(self.NEST_TINTS)]
             rgba[sel, 3] = 110
         note = ("land (inverted)" if D.invert else "water") + " inside the outlines; each nest has its own tint"
-        return self._image_layer("meshing region", "region", rgba, W, H, m0, m1, lo, hi, [note])
+        tints = ["#%02x%02x%02x" % self.NEST_TINTS[k % len(self.NEST_TINTS)] for k in range(len(D.data))]
+        return self._image_layer("meshing region", "region", rgba, W, H, m0, m1, lo, hi, [note], {"tints": tints})
 
     def layer_from_points(self, req):
         """Points (each its own part) or an open line drawn on the map, as a line layer; used for attractors."""

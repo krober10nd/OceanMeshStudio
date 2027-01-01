@@ -165,6 +165,8 @@ constraints and weirs), **By mesh** (described below),
 **Other data** (layers set to *not used* or *contours (display)*) and **Imagery** (the basemap). Under each layer's
 name is a picker for its role, so a layer moves to its section as soon as its use changes (an elevation model's
 picker chooses all nests or none; each nest's card can choose nest by nest); Build › 1 Inputs lists the layers under the same headings.
+The small picture in each row says what kind of data it is, in the colours it has on the map: a **line** for shorelines, outlines and other lines (it follows the colour and width you give them), **dots** for points, **coloured cells** for a grid
+(an elevation model in its blues, greens and browns; the size function in the colours of its sizes; the meshing region in one colour for each nest), and **triangles** for the mesh, in the colour map it is drawn with, or white when only its edges show.
 
 **By mesh** keeps the inputs a flat list and groups what was made from them by mesh, each layer listed once. The
 mesh in view has a branch that lists, in the order they were made, its meshing boundary and region, its size
