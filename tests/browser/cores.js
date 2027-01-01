@@ -1,7 +1,7 @@
 // How many processor cores are used: from the File menu and from the Generate step; compared on this computer; kept.
 module.exports = async (page, h) => {
   const shot = async (n) => { if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/cores_${n}.png` }); };
-  await page.click('#tbproject'); await page.click('#pjcores'); await page.waitForFunction(() => $("coredlg").style.display === "block");
+  await page.click('#tbsettings'); await page.click('#pjcores'); await page.waitForFunction(() => $("coredlg").style.display === "block");
   let r = await page.evaluate(() => ({ n: +$("corenum").value, of: $("coreof").textContent }));
   h.ok(r.n >= 1 && /of \d+ on this computer/.test(r.of), 'the dialog shows how many are used ' + JSON.stringify(r));
   await page.click('#corecmp'); await page.waitForFunction(() => $("coreres").querySelectorAll("tr").length > 1, null, { timeout: 120000 }); await h.idle(); await shot('compared');

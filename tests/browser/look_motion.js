@@ -8,19 +8,19 @@ module.exports = async (page, h) => {
 
   // no graphics processor here: solid until glass is chosen
   h.ok((await root()).look === 'solid' && await frost('island') === 'none', 'solid where the map is drawn without a graphics processor');
-  h.ok((await root()).motion === 'on', 'motion follows the computer');
+  await page.waitForFunction(() => document.documentElement.dataset.motion === 'on', null, { timeout: 5000 }); h.ok(true, 'motion follows the computer');      // (the browser says so a moment later)
   await page.evaluate(() => { setStage(2); setFill("quality"); }); await wait(600); const solid = await bar();
 
   // the whole File menu, in both looks
-  const menuWhole = () => page.evaluate(() => { const r = $("projmenu").getBoundingClientRect(), b = [...$("projmenu").querySelectorAll("button")];
+  const menuWhole = () => page.evaluate(() => { const r = $("setmenu").getBoundingClientRect(), b = [...$("setmenu").querySelectorAll("button")];
     return r.right <= innerWidth && r.bottom <= innerHeight && b.every(x => { const q = x.getBoundingClientRect(), e = document.elementFromPoint(q.right - 12, q.top + q.height / 2); return e && x.contains(e); }); });
-  await page.click('#tbproject'); await wait(400); h.ok(await menuWhole(), 'solid: the whole menu shows and can be clicked');
+  await page.click('#tbsettings'); await wait(400); h.ok(await menuWhole(), 'solid: the whole menu shows and can be clicked');
   await page.click('#pjlook'); await wait(450);
   h.ok((await page.$eval('#looknote', e => e.textContent)).includes('without a graphics processor'), 'the dialog says why it is solid');
   await page.click('#looksel [data-v=glass]'); h.ok((await root()).look === 'glass' && (await frost('island')).includes('blur'), 'glass at once');
   await page.keyboard.press('Escape'); h.ok(await page.$eval('#lookdlg', e => e.style.display) === 'none', 'Esc closes the dialog');
   await wait(400); h.ok(await bar() === solid, 'the colour bar is the same in both looks');
-  await page.click('#tbproject'); await wait(400); h.ok(await menuWhole(), 'glass: the whole menu shows and can be clicked');
+  await page.click('#tbsettings'); await wait(400); h.ok(await menuWhole(), 'glass: the whole menu shows and can be clicked');
   h.ok(await page.evaluate(() => ["#top", ".menuwrap"].every(q => { const c = getComputedStyle(document.querySelector(q)); return c.backdropFilter === "none" && c.filter === "none" && c.transform === "none"; })), 'no filter on the task bar');
 
   // text on glass over black

@@ -14,6 +14,9 @@ module.exports = async (page, h) => {
   await page.waitForFunction(() => /rows\.14/.test($("gfile").textContent) && /nodes.*at most/.test($("gtime").textContent), null, { timeout: 15000 });
   await page.evaluate(() => { window.seen = []; new MutationObserver(() => window.seen.push($("strip").textContent)).observe($("strip"), { childList: true, subtree: true, characterData: true }); });
   await page.click("#bgen"); await page.waitForFunction(() => S.meta.has_mesh && !S.build.running, null, { timeout: 180000 });
+  const counted = () => page.evaluate(() => window.seen.some(t => /Laying points from the shoreline[^]*[\d,]+ of about [\d,]+ points/.test(t)));
+  for (let k = 0; k < 3 && !(await counted()); k++) { const v = await page.evaluate(() => S.meta.version); await page.evaluate((k) => { $("gname").value = "rows" + k; $("gname").dispatchEvent(new Event("input")); }, k); await page.waitForTimeout(600);      // (on a busy computer the page may ask only after they are laid)
+    await page.click("#bgen"); await page.waitForFunction((v) => S.meta.version !== v && S.meta.has_mesh && !S.build.running, v, { timeout: 180000 }); await h.idle(); }
   h.ok(await page.evaluate(() => window.seen.some(t => /Laying points from the shoreline[^]*[\d,]+ of about [\d,]+ points/.test(t))), 'the points are counted while they are laid');
   await page.waitForFunction(() => $("genlog").querySelector(".gm.done"), null, { timeout: 10000 });
   const text = await page.evaluate(() => $("genlog").textContent);

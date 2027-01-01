@@ -82,6 +82,8 @@ const LOOK = (() => {
   .menu button { display:flex; justify-content:space-between; gap:12px; width:100%; text-align:left; border:0; background:none; padding:6px 9px; border-radius:10px; }
   .menu button:hover { background:var(--hover); }
   .menu .msep { border-top:1px solid var(--hair); margin:4px 0; }
+  .menu .mhead { padding:5px 6px 1px; font-size:11px; font-weight:600; color:var(--muted); } .menu .mhead:not(:first-child) { border-top:1px solid var(--hair); margin-top:4px; padding-top:7px; }
+  #projmenu button, #setmenu button { padding-top:4px; padding-bottom:4px; } #projmenu, #setmenu { max-height:calc(100vh - 60px); overflow:auto; } #pjname { padding:0 6px 2px; max-width:320px; overflow-wrap:anywhere; } .menu .mset { padding:2px 6px; margin:0; gap:6px; }
   .kbd { color:var(--faint); font-size:11px; }
   #top .more { overflow:visible; }
   .bctypes { flex-wrap:wrap; gap:3px; }
@@ -119,6 +121,12 @@ const LOOK = (() => {
   .menu .vrow { display:flex; align-items:center; } .menu .vrow button:first-child { flex:1; } .menu .vrow .vx { width:auto; color:var(--muted); }
   @media (max-width: 1700px) { #top { gap:8px; } #tbkeys .keep { display:none; } }      /* room for File and Add data */
   @media (max-width: 1580px) { #top { gap:4px; padding:0 6px; } #top .tb { gap:2px; } #top .tb button { padding-left:6px; padding-right:6px; } #top .tab { padding:6px 8px; } #top .sep { margin:0 1px; } }
+  /* narrower still: what the two menus and the layer list hold as well gives way, so that they stay within reach */
+  #tbsettings .cog { display:none; }
+  @media (max-width: 1480px) { #tbsettings .keep { display:none; } #tbsettings .cog { display:inline; } }
+  @media (max-width: 1340px) { #tbsaveas, #tbkeys { display:none; } }
+  @media (max-width: 1240px) { #top .brand .bname, #top .pin .sep { display:none; } #top .brand .mark { margin-right:2px; } }
+  @media (max-width: 1060px) { #top .seg, #tbviews { display:none; } }
   .sechead { padding:14px 12px 5px; font-size:11.5px; font-weight:bold; letter-spacing:.04em; color:var(--accent); border-bottom:1px solid var(--line); }
   .steptab { width:100%; max-width:340px; border-collapse:collapse; margin:10px 0 4px; } .steptab th { text-align:left; font-weight:normal; color:var(--muted); } .steptab th, .steptab td { padding:3px 6px; border-bottom:1px solid var(--line); } .steptab .n { text-align:right; } .steptab a { color:var(--accent); } .steptab tr.on td { font-weight:bold; background:var(--hover); }
   #pane2 .sechead { padding:9px 10px 7px; font-size:12.5px; background:var(--hover); }
@@ -461,34 +469,41 @@ const LOOK = (() => {
   </div>
   <span class="sep"></span>
   <div class="tb more">
-    <span class="menuwrap"><button id="tbproject" title="Open a mesh; open or save a project (data layers, nests, sizes, settings and the mesh); save the domains">File &#9662;</button>
+    <span class="menuwrap"><button id="tbproject" title="Open and save projects and meshes, export, quit" aria-haspopup="menu">File &#9662;</button>
       <div class="menu" id="projmenu">
-        <button id="pjmesh">Open mesh&hellip; <span class="kbd">.14 .grd .2dm</span></button>
-        <div class="msep"></div>
+        <div class="mhead">Project</div>
+        <div class="small" id="pjname">No project file yet.</div>
+        <button id="pjnew" title="Removes the mesh, every layer and everything built; the view goes back to the whole world. Files on disk are not touched">New project&hellip;</button>
         <button id="pjopen">Open project&hellip; <span class="kbd">Ctrl+O</span></button>
         <div id="pjrecent"></div>
         <button id="pjsave">Save project <span class="kbd">Ctrl+Alt+S</span></button>
         <button id="pjsaveas">Save project as&hellip;</button>
         <button id="pjrecover" title="Copies of unsaved work from viewers that ended without saving it">Restore unsaved work&hellip;</button>
-        <div class="row small" style="padding:2px 8px;margin:0;gap:4px" title="A copy of unsaved work in the cache folder, for when the program ends unexpectedly. It is no replacement for saving"><label for="autoevery">Autosave</label>
-          <select id="autoevery"><option value="1">every minute</option><option value="3" selected>every 3 minutes</option><option value="5">every 5 minutes</option><option value="10">every 10 minutes</option><option value="0">off</option></select><span id="autoat"></span></div>
-        <div class="msep"></div>
-        <button id="pjpicture" title="The map as it is drawn now, as a PNG picture up to four times as large as on the screen">Save the map as a picture&hellip;</button>
+        <div class="mhead">Mesh</div>
+        <button id="pjmesh">Open mesh&hellip; <span class="kbd">.14 .grd .2dm</span></button>
+        <button id="pjmsave" title="To the file last saved, or choose one">Save mesh <span class="kbd">Ctrl+S</span></button>
+        <button id="pjmsaveas">Save mesh as&hellip;</button>
+        <button id="pjclear" title="Removes the mesh; the data layers, nests and size function stay, and the view fits what is left">Clear the mesh</button>
+        <div class="mhead">Export</div>
+        <button id="pjdomains" title="Nest outlines and the meshing boundary, as a shapefile, GeoJSON or KML">Domains&hellip;</button>
+        <button id="pjpicture" title="The map as it is drawn now, as a PNG picture up to four times as large as on the screen">Map as a picture&hellip;</button>
         <button id="pjreport" title="One page to keep with the mesh or send to someone: numbers, pictures, checks, channels, settings and data sources">Quality report&hellip;</button>
-        <button id="pjdomains">Save domains (nest outlines, meshing boundary)&hellip;</button>
         <div class="msep"></div>
+        <button id="pjquit" title="Ends the program. Asks first when something is not saved">Quit</button>
+      </div></span>
+    <span class="menuwrap"><button id="tbsettings" title="Autosave, processor cores, look; examples, shortcuts and reporting a problem" aria-haspopup="menu" aria-label="Settings and help"><span class="keep">Settings and help</span><span class="cog">&#9881;</span> &#9662;</button>
+      <div class="menu" id="setmenu">
+        <div class="mhead">Settings</div>
+        <div class="row small mset" title="A copy of unsaved work in the cache folder, for when the program ends unexpectedly. It is no replacement for saving"><label for="autoevery">Autosave</label>
+          <select id="autoevery"><option value="1">every minute</option><option value="3" selected>every 3 minutes</option><option value="5">every 5 minutes</option><option value="10">every 10 minutes</option><option value="0">off</option></select><span id="autoat"></span></div>
         <button id="pjcores" title="How many of this computer's processor cores the work uses">Processor cores&hellip;</button>
         <button id="pjlook" title="Glass or solid boxes over the map; motion on or off">Look and motion&hellip;</button>
-        <div class="msep"></div>
+        <div class="mhead">Examples</div>
         <button id="pjsample" title="A small made-up harbor with its shoreline, elevations and two nests, and a tour of the steps. Nothing to download">Sample harbor, with a short tour</button>
-        <button id="pjecgc" title="OceanMesh2D Example 3: the US East Coast and Gulf of Mexico with GSHHS full-resolution shorelines and SRTM15+">Example region: ECGC (US East and Gulf coasts)&hellip;</button>
-        <div class="msep"></div>
-        <button id="pjclear" title="Remove the mesh; the data layers, nests and size function stay, and the view fits what is left">Clear the mesh</button>
-        <button id="pjnew" title="Remove the mesh, every layer and everything built; the view goes back to the whole world">Start over (clear everything)</button>
-        <div class="msep"></div>
+        <button id="pjecgc" title="OceanMesh2D Example 3: the US East Coast and Gulf of Mexico with GSHHS full-resolution shorelines and SRTM15+">US East and Gulf coasts (ECGC)&hellip;</button>
+        <div class="mhead">Help</div>
+        <button id="pjkeys">Keyboard and mouse shortcuts <span class="kbd">?</span></button>
         <button id="pjdebug" title="When something went wrong: a file with what happened in this session (actions, settings, errors; no data) to send with your question">Save a debug report&hellip;</button>
-        <div class="msep"></div>
-        <div class="small" id="pjname" style="padding:2px 8px">No project file yet.</div>
       </div></span>
     <button id="openmesh" title="Open an ADCIRC fort.14 / .grd or SMS .2dm mesh" style="display:none">Open mesh&hellip;</button>
     <button id="adddata" title="Shorelines, domain outlines and other lines (.shp, .geojson, .kml, ...) and elevation models (.tif, .asc, .nc)">Add data&hellip;</button>
@@ -1041,6 +1056,11 @@ const LOOK = (() => {
   <label class="row"><input type="checkbox" id="qrdraft"> mark it as a draft</label>
   <div class="small" id="qrdone"></div>
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button id="qrcancel">Close</button><button id="qrok" class="primary">Save report&hellip;</button></div>
+</div></div>
+<div id="quitdlg" class="modal" role="dialog" aria-modal="true" aria-labelledby="quithead"><div class="mbox" style="width:470px">
+  <div class="mh"><b id="quithead">Quit OceanMeshStudio?</b><button class="ic" id="quitclose" aria-label="Close">&#10005;</button></div>
+  <div id="quitsay"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button id="quitcancel">Cancel</button><button id="quitdiscard">Quit without saving</button><button id="quitsave" class="primary">Save and quit</button></div>
 </div></div>
 <div id="recdlg" class="modal"><div class="mbox" style="width:560px">
   <div class="mh"><b>Unsaved work was found</b><button class="ic" id="recclose">&#10005;</button></div>
@@ -3615,6 +3635,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && ($("busy").style.display === "block" || S.batch)) { e.preventDefault(); stopAction(); return; }
   if (e.key === "Escape" && S.build.running && !S.build.stopping && !S.drawing && !S.vedit && !S.cedit && !S.measure && !S.bcPick && !S.bcDel && $("fdlg").style.display !== "block") { e.preventDefault();
     if (confirm("Stop generating now and discard the mesh made so far?\n\nTo keep it, press Cancel and use 'Stop after this iteration'.")) stopGeneration(false); return; }
+  if (e.key === "Escape" && $("quitdlg").style.display === "block") { e.preventDefault(); closeQuit(); return; }
   if (e.key === "Escape" && $("keys").style.display !== "none") { toggleKeys(false); return; }
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   if (mod && e.altKey && (key === "s" || e.code === "KeyS")) { e.preventDefault(); if ($("fdlg").style.display !== "block") saveProject(); return; }
@@ -4078,7 +4099,7 @@ async function stopAction() {
   logLine("Stop asked for: the action ends at its next step and changes nothing.");
 }
 $("busystop").onclick = stopAction;
-$("pjdebug").onclick = () => { $("projmenu").classList.remove("open"); debugReportDialog(""); };
+$("pjdebug").onclick = () => { closeMenus(); debugReportDialog(""); };
 $("msgdebug").onclick = () => debugReportDialog("");
 $("genstop").onclick = () => stopGeneration(false); $("genafter").onclick = () => stopGeneration(true);
 async function post(url, body) {
@@ -6535,7 +6556,7 @@ const ECGC = {
 };
 const llToMerc = (lon, lat) => [(lon + 180) / 360, (1 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / Math.PI) / 2];
 async function exampleDialog() {
-  $("projmenu").classList.remove("open");
+  closeMenus();
   $("exdlg").style.display = "block";
   $("exny").onchange = () => { $("exnyn").style.display = $("exny").checked ? "block" : "none"; };
   const note = (id, t) => { $(id).textContent = t; };
@@ -6552,7 +6573,7 @@ async function exampleDialog() {
 }
 $("pjecgc").onclick = exampleDialog;
 async function coresDialog() {
-  $("projmenu").classList.remove("open");
+  closeMenus();
   const r = await post("/api/cores", {}); if (!r.ok) { toast(r.message, "err"); return; }
   $("corenum").value = r.cores; $("coreof").textContent = `of ${r.available} on this computer`; $("coreall").onclick = () => { $("corenum").value = r.available; $("corenum").dataset.all = "1"; };
   $("corenum").dataset.all = r.all ? "1" : ""; $("corenum").oninput = () => { $("corenum").dataset.all = ""; };
@@ -6696,7 +6717,7 @@ function renderTour(done) {
   tourMark(end || done ? null : t.mark);
   $("tour").innerHTML = end
     ? `<div class="th"><b>That is the whole path</b><button class="ic" id="tourx" title="Close" aria-label="Close the tour">&#10005;</button></div><div class="tt"><p>The mesh was saved as you made it, in <b>${escHtml(S.sample ? S.sample.folder : "")}</b>. <b>Save</b> writes it again with its depths and boundaries.</p>
-       <p>For your own coast, start over and add a shoreline and an elevation model. The sample stays under <b>File</b>.</p></div><div class="row"><button id="tourback">Back</button><span class="grow"></span><button id="toursave">Save the mesh&hellip;</button><button id="tournew" class="primary">Start over with my data</button></div>`
+       <p>For your own coast, choose <b>File, New project</b>, then add a shoreline and an elevation model. The sample stays under <b>Settings and help</b>.</p></div><div class="row"><button id="tourback">Back</button><span class="grow"></span><button id="toursave">Save the mesh&hellip;</button><button id="tournew" class="primary">Start over with my data</button></div>`
     : `<div class="th"><b>${t.title}</b><span>${k + 1} of ${TOUR.length}</span><button class="ic" id="tourx" title="End the tour" aria-label="End the tour">&#10005;</button></div><div class="tt">${done && t.after ? t.after() : t.text()}${done ? `<span class="tdone">&#10003; Done</span>` : ""}</div>
        <div class="row">${k ? `<button id="tourback">Back</button>` : ""}<span class="grow"></span>${t.press && !done ? `<button id="tourpress" class="primary">${t.press}</button>` : `<button id="tournext" class="primary">${k === TOUR.length - 1 ? "Finish" : "Next"}</button>`}</div>`;
   $("tour").style.display = "block"; T.shown = done;
@@ -8306,7 +8327,7 @@ function projectPayload() {
   };
 }
 async function saveProjectTo(path, overwrite) {
-  const includeMesh = !$("pjmesh") || $("pjmesh").checked;
+  const includeMesh = !$("pjwithmesh") || $("pjwithmesh").checked;
   busy(true, S.meta.has_mesh && includeMesh ? "Saving the project and its mesh..." : "Saving the project...");
   let r; try { r = await post("/api/project/save", { path, overwrite, include_mesh: includeMesh, ...projectPayload() }); }
   catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
@@ -8315,16 +8336,16 @@ async function saveProjectTo(path, overwrite) {
   return r;
 }
 function showProjectName() { $("pjname").textContent = S.project ? "Project: " + S.project : "No project file yet."; document.title = (S.project ? S.project.split(/[\\/]/).pop().replace(/\.om2c$/, "") + " \u2013 " : "") + "OceanMeshStudio"; }
-function saveProjectAs() {
+function saveProjectAs(then) {       // then: what to do once it is saved
   closeMenus();
   const p = S.project || (S.save && !S.project ? S.save.path.replace(/\.[^.\\/]*$/, "") + ".om2c" : ""), base = p.split(/[\\/]/).pop() || "project.om2c", dir = p ? p.slice(0, p.length - base.length) : null;
   openBrowser({ kind: "project", mode: "save", title: "Save the project", okLabel: "Save", dir, name: base,
-    extra: `<label class="row"><input type="checkbox" id="pjmesh" checked> include the mesh (written next to the project as <i>name</i>_mesh.14, with its boundaries)</label>
+    extra: `<label class="row"><input type="checkbox" id="pjwithmesh" checked> include the mesh (written next to the project as <i>name</i>_mesh.14, with its boundaries)</label>
       <label class="row"><input type="checkbox" id="overwrite" ${S.project ? "checked" : ""}> overwrite an existing file</label>
       <div class="small">An OceanMeshStudio project (.om2c) keeps the data layers (by their file paths, and relative to the project so the folder can be moved; lines drawn on the map are kept in the file), the nests and size settings, the generation and boundary options and the view. Later, <b>Save project</b> (Ctrl+Alt+S) writes to this file again.</div>`,
-    onOk: async (path) => { await saveProjectTo(path, $("overwrite").checked); } });
+    onOk: async (path) => { const r = await saveProjectTo(path, $("overwrite").checked); if (r.ok && typeof then === "function") then(); } });
 }
-async function saveProject() { closeMenus(); if (!S.project) { saveProjectAs(); return; } await saveProjectTo(S.project, true); }
+async function saveProject(then) { closeMenus(); if (!S.project) { saveProjectAs(then); return; } const r = await saveProjectTo(S.project, true); if (r.ok && typeof then === "function") then(); }
 function openProjectDialog() {
   closeMenus();
   openBrowser({ kind: "project", mode: "open", title: "Open a project (.om2c)", okLabel: "Open", onOk: openProject });
@@ -8409,18 +8430,19 @@ function saveDomainsDialog() {
     } });
 }
 function closeMenus() { document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); }
-$("tbproject").onclick = (e) => {
-  e.stopPropagation(); const m = $("projmenu"), open = !m.classList.contains("open"); closeMenus();
-  if (open) { const r = $("tbproject").getBoundingClientRect(); m.style.top = (r.bottom + 4) + "px"; m.classList.add("open"); const left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)); m.style.left = left + "px"; m.style.setProperty("--ox", (r.left - left + r.width / 2) + "px"); }
+for (const [b, menu] of [["tbproject", "projmenu"], ["tbsettings", "setmenu"]]) $(b).onclick = (e) => {
+  e.stopPropagation(); const m = $(menu), open = !m.classList.contains("open"); closeMenus();
+  if (open) { const r = $(b).getBoundingClientRect(); m.style.top = (r.bottom + 4) + "px"; m.classList.add("open"); const left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)); m.style.left = left + "px"; m.style.setProperty("--ox", (r.left - left + r.width / 2) + "px"); }
 };
 document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) closeMenus(); });
 $("pjmesh").onclick = () => { closeMenus(); $("openmesh").click(); };
+$("pjmsave").onclick = () => { closeMenus(); quickSave(); }; $("pjmsaveas").onclick = () => { closeMenus(); saveAs(); }; $("pjkeys").onclick = (e) => { e.stopPropagation(); closeMenus(); toggleKeys(true); };
 $("pjopen").onclick = openProjectDialog; $("pjsave").onclick = saveProject; $("pjsaveas").onclick = saveProjectAs; $("pjdomains").onclick = saveDomainsDialog;
 async function clearMesh(everything, sure) {
   closeMenus();
   const unsaved = $("unsaved").classList.contains("on");
   if (sure) { /* asked already */ } else if (everything) {
-    if (!confirm("Start over? The mesh, every layer, the nests and everything built are removed from the viewer (files on disk are not touched)." + (unsaved ? "\n\nThe mesh has unsaved changes." : ""))) return;
+    if (!confirm("Start a new project? The mesh, every layer, the nests and everything built are removed from the viewer (files on disk are not touched)." + (unsaved ? "\n\nThe mesh has unsaved changes." : ""))) return;
   } else {
     if (!S.meta.has_mesh) { toast("There is no mesh to clear.", ""); return; }
     if (unsaved && !confirm("Clear the mesh? It has unsaved changes, which will be lost (this cannot be undone).")) return;
@@ -8490,6 +8512,26 @@ async function recoveryDialog(ask) {      // ask: at the start, and only when th
 }
 $("pjrecover").onclick = () => recoveryDialog(false); $("recclose").onclick = $("reclater").onclick = () => { $("recdlg").style.display = "none"; };
 
+// ---------------------------------------------------------------- quit: save first if need be, then end the program itself, not only this page
+async function quit(discard) {
+  closeMenus(); const all = projectPayload(); busy(true, "Ending the program...");
+  let r; try { r = await post("/api/quit", { ...all, sample: onlySample(), discard: !!discard }); } catch (e) { r = { ok: false, message: "The program does not answer. It may have ended already." }; }
+  busy(false);
+  if (r.ok) { S.quitting = true; location.replace("/ended"); return; }
+  if (!r.unsaved) { toast(r.message, "err"); return; }
+  const mesh = r.unsaved.mesh, work = r.unsaved.work, whole = work || !!S.project, file = (p) => `<b>${escHtml(p.split(/[\\/]/).pop())}</b>`, L = [];      // a project keeps its mesh too
+  if (r.running) $("quitsay").innerHTML = `${r.running}. Quitting stops it, and what it has made so far is lost, along with any other unsaved work.`;
+  else {
+    if (mesh) L.push(`the mesh${r.title ? ` <b>${escHtml(r.title)}</b>` : ""} (${r.nodes.toLocaleString()} nodes)`); if (work) L.push("the nests, sizes, drawn lines and settings");
+    $("quitsay").innerHTML = `<div>Not saved yet:</div><ul style="margin:6px 0 8px;padding-left:20px">${L.map(x => `<li>${x}</li>`).join("")}</ul><div class="small"><b>Save and quit</b> ${whole ? (S.project ? `saves the project ${file(S.project)}` : "asks where to save a project file") + (S.meta.has_mesh ? ", with the mesh beside it." : ".") : S.save ? `saves the mesh to ${file(S.save.path)}.` : "asks where to save the mesh."}</div>`;
+  }
+  $("quitsave").style.display = r.running ? "none" : ""; $("quitdiscard").textContent = r.running ? "Stop and quit" : "Quit without saving"; $("quitcancel").textContent = r.running ? "Keep working" : "Cancel";
+  $("quitsave").onclick = () => { closeQuit(); const on = () => quit(); if (whole) saveProject(on); else quickSave(on); };
+  $("quitdlg").style.display = "block"; (r.running ? $("quitcancel") : $("quitsave")).focus();
+}
+function closeQuit() { $("quitdlg").style.display = "none"; }
+$("pjquit").onclick = () => quit(); $("quitcancel").onclick = $("quitclose").onclick = closeQuit; $("quitdiscard").onclick = () => { closeQuit(); quit(true); };
+
 S.save = null;            // {path, renumber} of the last save
 async function saveTo(path, overwrite, renumber, format, constraints) {
   busy(true, "Saving...");
@@ -8501,7 +8543,7 @@ async function saveTo(path, overwrite, renumber, format, constraints) {
   if (r.ok !== false) await autosave({ mark: "mesh" });
   return r;
 }
-async function saveAs() {
+async function saveAs(then) {        // then: what to do once it is saved
   if (!S.meta.has_mesh) { toast("There is no mesh to save yet.", "err"); return; }
   if (!(await confirmReadyToSave())) return;
   const p = (S.save && S.save.path) || S.meta.path || "", base = p.split(/[\\/]/).pop() || "mesh.14", dot = base.lastIndexOf(".");
@@ -8512,13 +8554,13 @@ async function saveAs() {
       <div class="row">Format <select id="savefmt"><option value="">by the extension</option><option value="schism" ${S.save && S.save.format === "schism" ? "selected" : ""}>SCHISM hgrid.gr3 (+ hgrid.ll)</option></select></div>
       ${S.meta.n_constraints ? `<label class="row" title="The mesh's ${S.meta.n_constraints.toLocaleString()} constraint edges, as pairs of node numbers, in a file beside the mesh (fort.14 and .2dm); read back when the mesh is opened, so they stay edges through later improvement"><input type="checkbox" id="saveconstr" ${!S.save || S.save.constraints !== false ? "checked" : ""}> also save the constraint edges (<i>file</i>.constraints.txt)</label>` : ""}
       <label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">.14 / .grd / .gr3: ADCIRC fort.14; .2dm: SMS; .msh: WAVEWATCH III (Gmsh, longitude/latitude). SCHISM: hgrid.gr3 with land (0) and island (1) boundaries, and hgrid.ll beside it when the mesh is projected. Later, <b>Save</b> (Ctrl+S) writes to this file again.</div>`,
-    onOk: async (path) => { await saveTo(path, $("overwrite").checked, $("saverenum").checked, $("savefmt").value || null, $("saveconstr") ? $("saveconstr").checked : true); } });
+    onOk: async (path) => { const r = await saveTo(path, $("overwrite").checked, $("saverenum").checked, $("savefmt").value || null, $("saveconstr") ? $("saveconstr").checked : true); if (r.ok !== false && typeof then === "function") then(); } });
 }
-async function quickSave() {
+async function quickSave(then) {
   if (!S.meta.has_mesh) { toast("There is no mesh to save yet.", "err"); return; }
+  if (!S.save) { saveAs(then); return; }                        // (asks about open issues itself)
   if (!(await confirmReadyToSave())) return;
-  if (!S.save) { saveAs(); return; }
-  saveTo(S.save.path, true, S.save.renumber, S.save.format, S.save.constraints);
+  const r = await saveTo(S.save.path, true, S.save.renumber, S.save.format, S.save.constraints); if (r.ok !== false && typeof then === "function") then();
 }
 function fitAll() {
   if (S.meta && S.meta.has_mesh && S.meta.bbox) { fitTo(S.meta.bbox); return; }
@@ -8532,10 +8574,10 @@ function markUnsaved() {
   $("unsaved").classList.toggle("on", on);
   $("tbsave").title = on ? "Save (Ctrl+S): there are unsaved changes" : "Save (Ctrl+S): to the file last saved, or choose one";
 }
-$("tbsave").onclick = quickSave;
-$("tbsaveas").onclick = saveAs;
+$("tbsave").onclick = () => quickSave();
+$("tbsaveas").onclick = () => saveAs();
 $("tbfit").onclick = fitAll;
-window.addEventListener("beforeunload", (e) => { if ($("unsaved").classList.contains("on")) { e.preventDefault(); e.returnValue = ""; } });
+window.addEventListener("beforeunload", (e) => { if (!S.quitting && $("unsaved").classList.contains("on")) { e.preventDefault(); e.returnValue = ""; } });
 
 // ---------------------------------------------------------------- controls
 function buildControls() {

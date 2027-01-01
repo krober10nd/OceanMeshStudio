@@ -67,7 +67,7 @@ test. On real coasts from the Mid-Atlantic to the whole globe it left a third or
 ## What's new
 
 - **2.0 (coming)**: more regular meshes from points laid in rows along the shoreline, constraint lines that share nodes where they meet, match a mesh to the flow its channels should carry, mend the places that hold the time step down, and fix the
-  obvious problems from the command line before opening the viewer. For SCHISM, refine a mesh where it is too coarse for the time step. Runs with the packages of Debian and Ubuntu, without pip.
+  obvious problems from the command line before opening the viewer. For SCHISM, refine a mesh where it is too coarse for the time step. Runs with the packages of Debian and Ubuntu, without pip. Quit from the File menu, which offers to save first.
 - **1.8**: floodplains, levee crests from surveyed points, checks of channels and time step with a report, transects, a sample
   harbor, projects built from the command line, and large meshes in less than half the time.
 - **1.7**: the whole globe in one mesh, the view on a sphere, smooth joins between nests, and more even elements by default.
@@ -163,7 +163,7 @@ nothing edited by hand.*
   coordinate system, and save as ADCIRC (Advanced Circulation model) `fort.14`, SCHISM `hgrid.gr3`,
   WAVEWATCH III `.msh` or SMS (Surface-water Modeling System) `.2dm`.
 - **Inspect it**: hover to read the value of whatever the mesh is coloured by (press X), at nodes and elements.
-- **Choose its look**: glass or solid boxes over the map, and motion on or off (**File ▾ Look and motion**).
+- **Choose its look**: glass or solid boxes over the map, and motion on or off (**Settings and help ▾ Look and motion**).
 - **Set up the run**: ADCIRC nodal attributes (fort.13) from defaults, polygons, rasters or land cover
   (Manning's n, canopy, directional wind roughness; NLCD, C-CAP, ESA WorldCover or your own table, shown
   and editable), and run control (fort.15) with tides from TPXO and hurricane winds (a parametric vortex
@@ -220,13 +220,13 @@ oceanmeshstudio
 Or, in a copy of this repository, `pip install .` in place of the first line.
 
 Your browser opens the viewer. Press **Try the sample harbor** for a short tour, open a mesh from **File**, or start one with
-**Add data** or **File ▾ Example region: ECGC**. Press **?** for the keyboard shortcuts. To start with a mesh:
+**Add data** or **Settings and help ▾ US East and Gulf coasts (ECGC)**. Press **?** for the keyboard shortcuts. To start with a mesh:
 `oceanmeshstudio gui fort.14`.
 
 ## The example in these pictures
 
 The large picture and those of the walkthrough show OceanMesh2D's Example 3, the US East Coast and Gulf of Mexico (ECGC), set up from
-**File ▾ Example region: ECGC** with its New York inset. The walkthrough's two pictures start from a mesh exactly as the iterations
+**Settings and help ▾ US East and Gulf coasts (ECGC)** with its New York inset. The walkthrough's two pictures start from a mesh exactly as the iterations
 leave it, with evening out and cleaning turned off, so that there is something to fix; the large picture shows the finished mesh of
 129,000 nodes. On a 2-core machine the data and the domain take about 28 s, the size function about 19 s and the mesh about 35 s. The
 pictures of the floodplain and the channels show the sample harbor, a made-up place.

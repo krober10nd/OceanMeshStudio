@@ -16,10 +16,10 @@ module.exports = async (page, h) => {
   await page.evaluate(async () => { await post("/api/mesh/title", { title: "after" }); await refresh(null); autosaveTick(); });
   h.ok(await page.evaluate((at) => S.auto.at === at, at), 'not before the interval has passed');
   await page.evaluate(() => { S.auto.tried = -1e9; autosaveTick(); }); await page.waitForFunction((at) => S.auto.at > at, at, { timeout: 20000 });
-  h.ok(await page.evaluate(() => /^last /.test($("autoat").textContent)), 'File says when: ' + await page.evaluate(() => $("autoat").textContent));
-  await page.click('#tbproject'); await page.waitForTimeout(300); if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/filemenu.png' });
-  h.ok(await page.evaluate(() => $('projmenu').getBoundingClientRect().right <= innerWidth), 'the menu fits the window');
-  await page.selectOption('#autoevery', '0'); await page.waitForFunction(() => !S.auto.at); h.ok(await page.evaluate(() => $("projmenu").classList.contains("open")), 'switched off in the menu, the copy goes');
+  h.ok(await page.evaluate(() => /^last /.test($("autoat").textContent)), 'the menu says when: ' + await page.evaluate(() => $("autoat").textContent));
+  await page.click('#tbsettings'); await page.waitForTimeout(300); if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + '/filemenu.png' });
+  h.ok(await page.evaluate(() => $('setmenu').getBoundingClientRect().right <= innerWidth), 'the menu fits the window');
+  await page.selectOption('#autoevery', '0'); await page.waitForFunction(() => !S.auto.at); h.ok(await page.evaluate(() => $("setmenu").classList.contains("open")), 'switched off in the menu, the copy goes');
   await page.selectOption('#autoevery', '1'); await page.evaluate(() => closeMenus());
   await page.evaluate(() => { S.auto.tried = -1e9; autosaveTick(); }); await page.waitForFunction(() => S.auto.at, null, { timeout: 20000 });
   await page.evaluate(async (p) => { const r = await saveProjectTo(p, true); if (!r.ok) throw new Error(r.message); }, process.env.PROJ);

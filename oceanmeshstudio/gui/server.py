@@ -59,6 +59,12 @@ ISSUE_ORDER = ["inverted", "nonmanifold_edge", "pinched_boundary", "dangling", "
                "high_valence", "low_valence", "courant", "too_coarse", "area_change", "steep_slope", "unused_node"]
 
 
+ENDED = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>OceanMeshStudio has ended</title><style>
+body { margin:0; height:100vh; display:grid; place-content:center; text-align:center; font:15px system-ui, sans-serif; background:#eef1f3; color:#1d2a33; } b { font-size:20px; } p { color:#51606b; }
+@media (prefers-color-scheme: dark) { body { background:#151b20; color:#e6ebee; } p { color:#a4b0b8; } }
+</style></head><body><main><b>OceanMeshStudio has ended</b><p>You can close this window. To start it again, start the program as before.</p></main></body></html>"""
+
+
 class ChunkTree:
     """k-d split of element centroids into leaves of at most `leaf` elements.  The split planes are fixed at
     build time so that chunk identities survive edits."""
@@ -149,7 +155,7 @@ def _build():
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
 QUICK_PATHS = {"/api/build/forming", "/api/done", "/api/done/one", "/api/done/settle", "/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/channels/check", "/api/channels/fit", "/api/timestep", "/api/timestep/fit", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/quit", "/api/recovery", "/api/transect", "/api/channels/check", "/api/channels/fit", "/api/timestep", "/api/timestep/fit", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -5795,6 +5801,11 @@ def make_handler(state: State):
                     return self._send(200, (HERE / "icons" / parts[0]).read_bytes(), ICON_FILES[parts[0]])
                 if not parts or parts[0] == "index.html":
                     return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+                if parts == ["ended"]:                           # the page after Quit: shown, then the server stops
+                    self._send(200, ENDED.encode("utf-8"), "text/html; charset=utf-8")
+                    if getattr(state, "quitting", False):
+                        threading.Timer(0.2, self.server.shutdown).start()
+                    return None
                 if parts == ["report"]:                          # the last quality report, as written
                     return self._send(200, (state.report_page or "No report has been written yet.").encode("utf-8"), "text/html; charset=utf-8")
                 if parts[:2] == ["api", "meta"]:
@@ -5977,6 +5988,13 @@ def make_handler(state: State):
                     return self._json(state.clear_mesh(bool(req.get("everything"))))
                 if path == "/api/project/save":
                     return self._json(state.save_project(req))
+                if path == "/api/quit":
+                    r = state.quit(req)
+                    if r["ok"]:                              # (should the page not ask for its last page)
+                        last = threading.Timer(5.0, self.server.shutdown)
+                        last.daemon = True
+                        last.start()
+                    return self._json(r)
                 if path == "/api/autosave":
                     return self._json(state.autosave(req))
                 if path == "/api/recent":
@@ -6265,7 +6283,7 @@ def serve(path=None, port=8765, host="127.0.0.1", utm=None, dt=None, open_browse
         print(f"  using port {p}", flush=True)
     port = p
     url = f"http://{host}:{port}/"
-    print(f"Viewer at {url}  (Ctrl+C to stop)", flush=True)
+    print(f"Viewer at {url}  (File, Quit in the page or Ctrl+C here ends it)", flush=True)
     DEBUG.record("note", message=f"viewer started at {url}", mesh=str(path or ""), system=DEBUG.system_info())
     if DEBUG.session_log():
         print(f"  session log: {DEBUG.session_log()}", flush=True)
@@ -6274,6 +6292,7 @@ def serve(path=None, port=8765, host="127.0.0.1", utm=None, dt=None, open_browse
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:
         httpd.serve_forever()
+        print("Ended from the page.", flush=True)
     except KeyboardInterrupt:
         pass
     finally:

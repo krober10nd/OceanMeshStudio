@@ -669,3 +669,10 @@ def test_too_coarse_for_schism(tmp_path, monkeypatch):
     st._register_layer(G.load_layer(dem))
     monkeypatch.setenv("COARSE_DT", str(dt))
     run_part("coarse", st)
+
+
+def test_quit_and_the_menus(tmp_path, monkeypatch):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.synthetic import coastal_mesh
+    monkeypatch.setenv("OCEANMESHSTUDIO_CACHE", str(tmp_path / "cache"))
+    run_part("quit", State(coastal_mesh(1500, seed=2, defects=False), str(tmp_path / "a.14")), {"PROJ": str(tmp_path / "p.om2c")})

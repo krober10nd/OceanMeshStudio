@@ -474,7 +474,7 @@ def _main(argv=None):
         return 0
     if a.cmd == "cores":
         from .speed import compare
-        print(f"{parallel.cores()} of {parallel.available()} cores are used (--cores N, the viewer's File menu or OCEANMESHSTUDIO_CORES change it)")
+        print(f"{parallel.cores()} of {parallel.available()} cores are used (--cores N, the viewer's Settings and help menu or OCEANMESHSTUDIO_CORES change it)")
         runs = compare()
         print("cores   seconds   times as fast   same mesh")
         for r in runs:

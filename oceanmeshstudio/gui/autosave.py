@@ -76,10 +76,45 @@ class Autosave:
             r["stack"] = [st.get("dem_order"), st.get("dem_off")]
         return json.dumps(r, sort_keys=True, default=str)
 
+    def unsaved(self, req):
+        """What is not saved: {mesh, work}; work is the nests, the lines drawn, and the rest a project file keeps.  req: the page's project settings."""
+        with self.lock:
+            own = self._own_lines()
+            rest, now = self._rest(req, {i: self._lines_key(i, q) for i, q in own.items()}), self.version if self.mesh is not None else None
+            base = self.__dict__.get("_base") or {"mesh": now, "rest": rest}
+            return {"mesh": now is not None and now != base["mesh"], "work": bool(rest and rest != base["rest"] and not req.get("sample"))}
+
+    def quit(self, req):
+        """End the viewer.  req: the page's project settings; discard: give up what is not saved (and its copy); sample: the layers and nests are only the sample's.
+        With work that is not saved, or a mesh being made, nothing ends and the answer says so.  What is being written is finished first."""
+        from .. import cancel as CANCEL
+        from .. import progress as PROGRESS
+        if not req.get("discard"):
+            running = bool(self.job and self.job.get("running"))
+            if running or PROGRESS.active():
+                return {"ok": False, "running": "A mesh is being made" if running else "Something is still being worked on", "unsaved": {"mesh": False, "work": False}}
+            u = self.unsaved(req)
+            if u["mesh"] or u["work"]:
+                return {"ok": False, "running": "", "unsaved": u, "title": self.mesh.title if self.mesh is not None else "", "nodes": int(self.mesh.n_nodes) if self.mesh is not None else 0}
+        end = time.time() + 60
+        while (self.job and self.job.get("running")) or PROGRESS.active():           # stop what runs; a file being written is finished (cancel.unbroken)
+            CANCEL.request()
+            if time.time() > end:
+                return {"ok": False, "message": "What is running does not stop. Try again in a moment, or press Ctrl+C in the window the viewer was started from."}
+            time.sleep(0.05)
+        copies = self.__dict__.setdefault("_autosaving", threading.Lock())
+        with copies, self.lock:
+            self.__dict__.setdefault("_session", RC.Session()).clear()
+        DEBUG.record("note", message="viewer ended from the page")
+        self.quitting = True
+        return {"ok": True}
+
     def autosave(self, req):
         """Keep a copy of the unsaved work, if there is any and it changed since the last copy.  req: the page's project settings, and mark:
         'start' (a page opened), 'saved' (the project was saved or opened, or everything given up) or 'mesh' (the mesh was saved or opened).
         off: no copy is wanted; replaces: the restored copy this one takes the place of.  Returns {unsaved, at: time of the copy}, or {busy} when another action holds the session."""
+        if getattr(self, "quitting", False):
+            return {"ok": True, "busy": True}
         if not self.__dict__.setdefault("_autosaving", threading.Lock()).acquire(blocking=False):
             return {"ok": True, "busy": True}
         try:

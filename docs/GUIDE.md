@@ -78,7 +78,7 @@ The import name is `oceanmeshstudio`, so it installs alongside the CGAL-based `o
 
 ### Try it: the sample harbor
 
-**Try the sample harbor** in the start dialog (later: *File &#9662; Sample harbor*) opens a small harbor with everything a mesh needs and starts
+**Try the sample harbor** in the start dialog (later: *Settings and help &#9662; Sample harbor*) opens a small harbor with everything a mesh needs and starts
 a tour of nine steps, from the data to a finished mesh of about 10,900 nodes. Each step takes a second or a few. Nothing is downloaded.
 
 ![The sample harbor at the first step of the tour](sample_start.png)
@@ -109,7 +109,7 @@ The **version and the commit** the copy was made from are shown in small text un
 the same. The commit comes from git in a checkout, or is written into the package by `git archive` and GitHub's zip
 downloads; otherwise it reads *commit unknown*. The browser tab and bookmarks show the OceanMeshStudio icon.
 
-**Look and motion** (*File &#9662; Look and motion&hellip;*). The boxes over the map are glass: what lies behind them shows
+**Look and motion** (*Settings and help &#9662; Look and motion&hellip;*). The boxes over the map are glass: what lies behind them shows
 through, blurred, and their text is dark enough to read over anything. Windows grow from the button that opened them,
 menus unfold, and buttons give when pressed; the map itself never gets added motion, and a click counts at once, also
 while a window is still fading. Choose **Solid** for the same boxes without the glass, and turn **motion** on or off;
@@ -122,7 +122,7 @@ charts are the same in every choice.
 nodes, quality, angles, size, valence, depths and issues. Its &#8211; button folds it to its title; &#10005; or Esc
 closes it and clears the highlight.
 
-A **task bar** (stages; then undo, redo, save, save as, fit and measure, which stay visible however narrow the window; then the File menu (open a mesh or project, save the project or the domains), add data), the **layer list** on the left, the map,
+A **task bar** (stages; then undo, redo, save, save as, fit and measure, which stay visible however narrow the window; then **File** (open and save projects and meshes, export, quit), **Settings and help** (autosave, processor cores, look, examples, shortcuts, debug report), add data), the **layer list** on the left, the map,
 and the **tools of the current stage** on the right in sections that open one at a time. **Drag the border of
 either side panel to resize it** (double-click the border to reset; widths are remembered). The **floating
 quality panel** (drag it, minimise it) shows nodes, elements, OceanMesh2D's quality summary (mean, mean minus
@@ -161,7 +161,7 @@ At the end it turns green and says what each step took. It goes by itself after 
 **When something goes wrong: a debug report.** Every action is recorded as it happens (its settings in short, how
 long it took, how it ended), with every error and its details and the page's own errors, in a session log in the
 cache folder (`~/.cache/oceanmeshstudio/logs`, the last 20 sessions; the terminal prints its path at start). Every
-error message has a **Save a debug report&hellip;** button (also under **File** and in **Messages**): it asks what you
+error message has a **Save a debug report&hellip;** button (also under **Settings and help** and in **Messages**): it asks what you
 were doing and saves one zip with that note, the system (versions, cores, optional packages), the last actions and
 errors in full, a summary of the mesh, layers (names and files), nests and constraint sets, and the log. It holds
 no data files and no mesh; it is a plain zip, so you can read it before sending it with your question. If the
@@ -204,7 +204,7 @@ setting, the view, and the mesh, written next to the project as *name*_mesh.14 w
 strings, and its nodal attributes as *name*_mesh.13 (with each attribute's units and any default you set). *Open project* restores all of it, rebuilds the domain and size function if they had been built, and
 lists any file it cannot find. Ctrl+Alt+S saves the project again.
 
-**Autosave, and restoring unsaved work.** While there is work that is not saved, a copy of it is kept every 3 minutes (*File &rsaquo; Autosave*: every 1, 3,
+**Autosave, and restoring unsaved work.** While there is work that is not saved, a copy of it is kept every 3 minutes (*Settings and help &rsaquo; Autosave*: every 1, 3,
 5 or 10 minutes, or off; the menu shows the time of the last one). If the viewer ends without the work being saved (the terminal closed, the computer
 restarted, the program crashed), the next start shows what was kept and when, with **Restore**, **Discard** and **Not now**. *File &rsaquo; Restore unsaved
 work&hellip;* shows it again.
@@ -241,12 +241,19 @@ already is never replaced: *name*_2 is used. The name is also the layer's name, 
 of the constraint and project files' names. fort.13, fort.15 and fort.20 keep the names ADCIRC looks for and are offered in the same
 folder. If the disk is full or the folder cannot be written, the mesh stays open and a warning says that it is not saved.
 
+**Quitting.** *File &#9662; Quit* ends the program itself, not only the page. Closing the browser window leaves it running, so that you can come back to it at the same address.
+- With unsaved work it says what is not saved and offers **Save and quit**, **Quit without saving** and **Cancel**. *Save and quit* saves to the file you used before, or asks for one, and ends only once the file is written.
+- While a mesh is being made it asks whether to stop that.
+- *Quit without saving* also removes the autosave copy, so the next start does not offer it.
+
+Ctrl+C in the window the viewer was started from still ends it at once; unsaved work is then offered at the next start.
+
 **Clearing.** *File &#9662; Clear the mesh* removes the mesh and its boundary layers but keeps the data layers,
-nests and size function, and the view fits what is left; *Start over* also removes every layer and everything
+nests and size function, and the view fits what is left; *File &#9662; New project* also removes every layer and everything
 built, and the view goes back to the whole world. Both ask first when the mesh has unsaved changes; files on disk
 are never touched.
 
-**Saving domains.** *File &#9662; Save domains* (or *Save domains* under Nests) writes the nests' outlines as polygons
+**Saving domains.** *File &#9662; Domains* (or *Save domains* under Nests) writes the nests' outlines as polygons
 (with name, order and h0; a nest using the data's extent gets its box) to an ESRI shapefile (.shp with .shx, .dbf
 and .prj) or GeoJSON, in longitude/latitude (WGS84), and, once the domain is built, the boundary used for meshing,
 after clipping, filtering and smoothing, as lines to *name*_boundary. The outlines can be added again as outline
@@ -260,7 +267,7 @@ Only a file it does not find is copied, to `OceanMeshStudio files` in your home 
 
 **Saved views** (the star in the task bar): type a name to keep the place, zoom and map projection; click a name to come back to it. The same name again replaces the view. They are kept when you save the project.
 
-**The map as a picture.** *File &rsaquo; Save the map as a picture&hellip;* saves what the map shows, with its layers, markers, transect line and labels, as a PNG file: as large as on the screen or two to four times larger, drawn anew at that size, so lines
+**The map as a picture.** *File &rsaquo; Map as a picture&hellip;* saves what the map shows, with its layers, markers, transect line and labels, as a PNG file: as large as on the screen or two to four times larger, drawn anew at that size, so lines
 and text stay sharp. A title, the colour bar, the scale bar and the basemap's credits can be put on it or left off. *Copy* puts it on the clipboard. The panels over the map are not in it. Basemap tiles are the ones on the screen, enlarged.
 
 **Measure** (in the task bar, or M) draws a line of points on the map, snapping to nodes (Alt places freely), and
@@ -630,7 +637,7 @@ decoder. Now:
   against 3&ndash;8 MB/s before (6 to 13 times). If the optional package **imagecodecs** is installed, its
   decoder (written in C) is used instead.
 * **Several cores.** Reads that touch many blocks are decoded in parallel worker processes, one for each
-  processor core (as many as set under *File, Processor cores*, at most 16; `OCEANMESHSTUDIO_WORKERS` sets another number for this, 1 turns it off).
+  processor core (as many as set under *Settings and help, Processor cores*, at most 16; `OCEANMESHSTUDIO_WORKERS` sets another number for this, 1 turns it off).
 * **Fast copy.** A large LZW-compressed or uncompressed file can be copied once into the cache
   (`~/.cache/oceanmeshstudio/fastcopy`, or `$OCEANMESHSTUDIO_CACHE`) as Deflate-compressed 512 &times; 512 tiles
   with overviews at 1/2 to 1/64. After that the layer reads from the copy (about 160 MB/s on the test machine,
@@ -653,7 +660,7 @@ map, every chunk is read once to make its preview (tens of seconds); the preview
 curl -L -C - -o SRTM15_V2.7.nc https://topex.ucsd.edu/pub/srtm15_plus/SRTM15_V2.7.nc
 ```
 
-**File &#9662; Example region: ECGC** sets up OceanMesh2D's Example 3: the greater US East Coast and Gulf of
+**Settings and help &#9662; US East and Gulf coasts (ECGC)** sets up OceanMesh2D's Example 3: the greater US East Coast and Gulf of
 Mexico (the example's polygon), h0 1 km, largest element 50 km, feature size 3 elements across, 30 elements per
 M2 wavelength, gradation 0.35 and an automatic time step, with the GSHHS full-resolution level-1 shoreline and
 SRTM15+, which it looks for near the viewer's folder (or browse to them). The New York inset (30 m to 1 km,
@@ -663,7 +670,7 @@ of the outer nest and the New York inset builds in about 8 s, the size function 
 about 45 s on 2 cores, evening out and cleaning included. The domain notes end with where the time went. The pictures in this guide use ETOPO2 (NOAA, 2 minutes) in place of SRTM15+, with a finer grid of the US East Coast for
 the New York inset.
 
-![File &#9662; Example region: ECGC](ecgc_example.png)
+![The example region: US East and Gulf coasts](ecgc_example.png)
 ![The New York inset with its depths, shaded by topobathymetry](ny_topobathy.png)
 
 ### Stage 2: improve a mesh
@@ -1541,7 +1548,7 @@ same quality, angles and area wherever it lies, and a check of a part gives the 
 [Parallel processing in OceanMeshStudio](PARALLEL.md) explains the method with pictures. This section has the settings and the measurements.
 
 Building the domain, the size functions and the mesh, joining nests, opening, checking and saving meshes, elevation onto the mesh,
-*Fix the obvious ones* and reading or writing large grids are shared among this computer's processor cores. **File, Processor cores…** sets how many; the *Generate mesh* step shows the number and links to the same dialog. It
+*Fix the obvious ones* and reading or writing large grids are shared among this computer's processor cores. **Settings and help, Processor cores…** sets how many; the *Generate mesh* step shows the number and links to the same dialog. It
 starts with all of them, and the choice is kept for later sessions. Use fewer to leave room for other programs.
 
 * **The result does not depend on the number.** The work is cut into pieces that are the same however many cores there are, so the mesh is the same to the
@@ -1668,7 +1675,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/trust.py  gui/carrying.py (the channel view)  gui/index.html
-tests/      python -m pytest -q   (767 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (772 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, MESHING.md (how a mesh is made), PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```
