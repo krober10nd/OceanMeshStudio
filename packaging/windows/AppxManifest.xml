@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- {NAME}, {PUBLISHER}, {SHOWN} and {VERSION} are filled in by build.py, from identity.json and the software. -->
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap rescap">
+  <Identity Name="{NAME}" Publisher="{PUBLISHER}" Version="{VERSION}" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>OceanMeshStudio</DisplayName>
+    <PublisherDisplayName>{SHOWN}</PublisherDisplayName>
+    <Description>Build and improve coastal ocean meshes</Description>
+    <Logo>images\StoreLogo.png</Logo>
+  </Properties>
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.26100.0" />
+  </Dependencies>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+  <Applications>
+    <Application Id="OceanMeshStudio" Executable="OceanMeshStudio.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements DisplayName="OceanMeshStudio" Description="Build and improve coastal ocean meshes" BackgroundColor="transparent"
+                          Square150x150Logo="images\Square150x150Logo.png" Square44x44Logo="images\Square44x44Logo.png" />
+      <Extensions>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="mesh">
+            <uap:DisplayName>Ocean mesh</uap:DisplayName>
+            <uap:Logo>images\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.14</uap:FileType>
+              <uap:FileType>.grd</uap:FileType>
+              <uap:FileType>.gr3</uap:FileType>
+              <uap:FileType>.2dm</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+        <uap:Extension Category="windows.fileTypeAssociation">
+          <uap:FileTypeAssociation Name="project">
+            <uap:DisplayName>OceanMeshStudio project</uap:DisplayName>
+            <uap:Logo>images\Square44x44Logo.png</uap:Logo>
+            <uap:SupportedFileTypes>
+              <uap:FileType>.om2c</uap:FileType>
+            </uap:SupportedFileTypes>
+          </uap:FileTypeAssociation>
+        </uap:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+</Package>

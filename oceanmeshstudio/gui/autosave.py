@@ -32,6 +32,20 @@ def _crc(arrays):
 class Autosave:
     """Mixed into server.State."""
 
+    app, quitting, pages, pages_lock = False, False, 0, threading.Lock()       # run as an app (app.py); ending; pages open now (counted for an app)
+
+    def at_work(self):
+        from .. import progress as PROGRESS
+        return bool((self.job and self.job.get("running")) or PROGRESS.active())
+
+    def keep_copy(self):
+        """Before an app ends by itself: copy the unsaved work once more.  False when there is some that has no copy."""
+        req = self.__dict__.get("_last_req")
+        if req is None or req.get("sample"):
+            return True
+        r = self.autosave(req)
+        return bool(r.get("ok") and not r.get("busy") and (not r.get("unsaved") or r.get("at")))
+
     def _own_lines(self):
         """The line layers whose points are in no file: drawn on the map, or edited and not saved.  {layer id: [points]}."""
         out = {}
@@ -88,19 +102,18 @@ class Autosave:
         """End the viewer.  req: the page's project settings; discard: give up what is not saved (and its copy); sample: the layers and nests are only the sample's.
         With work that is not saved, or a mesh being made, nothing ends and the answer says so.  What is being written is finished first."""
         from .. import cancel as CANCEL
-        from .. import progress as PROGRESS
         if not req.get("discard"):
             running = bool(self.job and self.job.get("running"))
-            if running or PROGRESS.active():
+            if self.at_work():
                 return {"ok": False, "running": "A mesh is being made" if running else "Something is still being worked on", "unsaved": {"mesh": False, "work": False}}
             u = self.unsaved(req)
             if u["mesh"] or u["work"]:
                 return {"ok": False, "running": "", "unsaved": u, "title": self.mesh.title if self.mesh is not None else "", "nodes": int(self.mesh.n_nodes) if self.mesh is not None else 0}
         end = time.time() + 60
-        while (self.job and self.job.get("running")) or PROGRESS.active():           # stop what runs; a file being written is finished (cancel.unbroken)
+        while self.at_work():                                                         # stop what runs; a file being written is finished (cancel.unbroken)
             CANCEL.request()
             if time.time() > end:
-                return {"ok": False, "message": "What is running does not stop. Try again in a moment, or press Ctrl+C in the window the viewer was started from."}
+                return {"ok": False, "message": "What is running does not stop. Try again in a moment" + ("." if self.app else ", or press Ctrl+C in the window the viewer was started from.")}
             time.sleep(0.05)
         copies = self.__dict__.setdefault("_autosaving", threading.Lock())
         with copies, self.lock:
@@ -113,8 +126,9 @@ class Autosave:
         """Keep a copy of the unsaved work, if there is any and it changed since the last copy.  req: the page's project settings, and mark:
         'start' (a page opened), 'saved' (the project was saved or opened, or everything given up) or 'mesh' (the mesh was saved or opened).
         off: no copy is wanted; replaces: the restored copy this one takes the place of.  Returns {unsaved, at: time of the copy}, or {busy} when another action holds the session."""
-        if getattr(self, "quitting", False):
+        if self.quitting:
             return {"ok": True, "busy": True}
+        self._last_req = {k: v for k, v in req.items() if k not in ("mark", "replaces")}
         if not self.__dict__.setdefault("_autosaving", threading.Lock()).acquire(blocking=False):
             return {"ok": True, "busy": True}
         try:

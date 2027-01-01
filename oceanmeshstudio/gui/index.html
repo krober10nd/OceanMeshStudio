@@ -8479,7 +8479,7 @@ const onlySample = () => !!S.sample && !S.project && S.layerGL.size - [...S.laye
 async function autosave(opts = {}) {      // asked for by the timer, or with a mark when something was opened, saved or given up (see gui/autosave.py)
   if (!S.auto.every || onlySample()) opts = { ...opts, off: true };          // the sample alone is nobody's work
   S.auto.tried = performance.now();
-  let r; try { r = await post("/api/autosave", { ...projectPayload(), ...opts }); } catch (e) { return null; }      // the server is gone: nothing to tell it
+  let r; try { r = await post("/api/autosave", { ...projectPayload(), sample: onlySample(), ...opts }); } catch (e) { return null; }      // the server is gone: nothing to tell it
   if (r.busy) { S.auto.tried -= S.auto.every * 60000; return r; }                              // something else runs: soon again
   if (!r.ok) { if (!S.auto.failed) toast(r.message, "err"); S.auto.failed = true; return r; }
   S.auto.failed = false; S.auto.at = r.at; showAutosave(); if (opts.mark) loadRecent(); return r;
@@ -8724,6 +8724,9 @@ async function init() {
   renderWalkReq(); updateReady();
   await autosave({ mark: "start" });
   window.__ready = true;
+  if (S.meta.app) S.here = new EventSource("/api/here");          // as long as this page is open: an app ends by itself when none is left
+  const file = new URLSearchParams(location.search).get("open");     // a file the program was started with
+  if (file) { history.replaceState(null, "", location.pathname); if (/\.om2c$/i.test(file)) await openProject(file); else await openMeshFile(file); }
   recoveryDialog(true);
 }
 init().catch(e => { console.error(e); logLine("Error: " + e); });

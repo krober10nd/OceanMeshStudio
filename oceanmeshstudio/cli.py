@@ -175,6 +175,7 @@ def _main(argv=None):
     p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--utm", "--crs", dest="utm", help="coordinate system of a planar mesh, for basemaps: utm 18N, EPSG:5070, cpp -75 38 or a .prj file"); p.add_argument("--no-browser", action="store_true")
     p.add_argument("--layer", action="append", help="line or grid file to show (append @CRS if the file has none)")
+    p = sub.add_parser("app", help="open the viewer as an app does: one at a time, and it ends by itself ten minutes after its last page is closed"); p.add_argument("file", nargs="?", help="a mesh or a project to open")
     p = sub.add_parser("interp", help="depth from an elevation model"); p.add_argument("mesh"); p.add_argument("dem"); p.add_argument("out")
     p.add_argument("--method", default="linear", choices=["linear", "ca"], help="linear: bilinear (default); ca: cell averaging (OceanMesh2D GridData)"); p.add_argument("--N", type=float, default=1.0)
     p.add_argument("--offset", type=float, default=0.0, help="added to the grid values (m), e.g. a vertical datum shift")
@@ -297,6 +298,9 @@ def _main(argv=None):
         if a.cores < 0:
             ap.error("--cores must be 1 or more (0: all)")
         parallel.set_cores(a.cores)
+    if a.cmd == "app":
+        from .app import start
+        return start(a.file)
     if a.cmd == "build":
         from .headless import ProjectError, build_project
         bad = [s for s in a.settings if "=" not in s]

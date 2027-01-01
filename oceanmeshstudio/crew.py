@@ -63,11 +63,18 @@ def _receive(f):
     return pickle.loads(b)
 
 
+def _python():
+    """The Python that runs this; for one without a console (pythonw, in the Windows app) the usual one beside it, which has the input and output a helper needs."""
+    p = Path(sys.executable)
+    plain = p.with_name("python.exe")
+    return str(plain) if p.name.lower() == "pythonw.exe" and plain.exists() else sys.executable
+
+
 class _Helper:
     def __init__(self):
         env = {**os.environ, "OCEANMESHSTUDIO_CORES": "1", **{k: "1" for k in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS", "VECLIB_MAXIMUM_THREADS")}}
         more = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
-        self.p = subprocess.Popen([sys.executable, "-c", "from oceanmeshstudio.crew import main; main()"], stdin=subprocess.PIPE,
+        self.p = subprocess.Popen([_python(), "-c", "from oceanmeshstudio.crew import main; main()"], stdin=subprocess.PIPE,
                                   stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, cwd=str(Path(__file__).resolve().parent.parent), **more)
 
     def do(self, name, x):

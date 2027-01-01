@@ -43,7 +43,7 @@ def build_project(*a, **k):
     return build(*a, **k)
 
 
-__version__ = "1.8.0"
+__version__ = "2.0.0"
 
 _BUILD = None
 

@@ -41,6 +41,7 @@ from .. import globe
 from .. import boundary as BC
 from .. import meshops as MO
 import os
+import select
 import string
 from ..io import read_mesh, write_mesh
 from ..issues import CATEGORY_INFO, Thresholds, find_issues, update_report
@@ -572,7 +573,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
     def meta(self):
         m = self.mesh
         base = {
-            "has_mesh": m is not None, "version": self.version, "georeferenced": bool(self.view.georef),
+            "app": self.app, "has_mesh": m is not None, "version": self.version, "georeferenced": bool(self.view.georef),
             "fields": {k: v[0] for k, v in Q.ELEMENT_FIELDS.items()} | {"issues": "Worst issue (category)"}
                       | ({"size_ratio": "Mesh size / intended size (size function)"} if self.build.get("efx") is not None else {}),
             "field_ranges": FIELD_RANGES, "issue_order": ISSUE_ORDER,
@@ -5781,6 +5782,28 @@ def make_handler(state: State):
             self.end_headers()
             self.wfile.write(body)
 
+        def _here(self):
+            """A page is open as long as this answer goes on (an app counts them, to know when nobody is left)."""
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            with state.pages_lock:
+                state.pages += 1
+            try:
+                while not state.quitting:
+                    self.wfile.write(b": here\n\n")
+                    self.wfile.flush()
+                    if select.select([self.connection], [], [], 10.0)[0] and not self.connection.recv(64):
+                        break                                # the page was closed
+            except OSError:
+                pass
+            finally:
+                with state.pages_lock:
+                    state.pages -= 1
+
         def _json(self, obj, code=200):
             self._last_result = obj
             path = getattr(self, "_post_path", None)
@@ -5801,6 +5824,10 @@ def make_handler(state: State):
                     return self._send(200, (HERE / "icons" / parts[0]).read_bytes(), ICON_FILES[parts[0]])
                 if not parts or parts[0] == "index.html":
                     return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+                if parts == ["api", "app"]:
+                    return self._json({"ok": True, "app": bool(state.app and not state.quitting), "pages": state.pages})
+                if parts == ["api", "here"]:
+                    return self._here()
                 if parts == ["ended"]:                           # the page after Quit: shown, then the server stops
                     self._send(200, ENDED.encode("utf-8"), "text/html; charset=utf-8")
                     if getattr(state, "quitting", False):
@@ -6239,7 +6266,8 @@ def _jsonable(o):
 
 
 def serve(path=None, port=8765, host="127.0.0.1", utm=None, dt=None, open_browser=True, thresholds=None, leaf=65536,
-          layers=()):
+          layers=(), ready=None):
+    """Serve the viewer until it is ended.  ready(state, httpd, port): called once it can be reached, for an app (app.py)."""
     t0 = time.time()
     mesh = None
     if path:
@@ -6287,6 +6315,9 @@ def serve(path=None, port=8765, host="127.0.0.1", utm=None, dt=None, open_browse
     DEBUG.record("note", message=f"viewer started at {url}", mesh=str(path or ""), system=DEBUG.system_info())
     if DEBUG.session_log():
         print(f"  session log: {DEBUG.session_log()}", flush=True)
+    if ready is not None:
+        state.app = True
+        ready(state, httpd, port)
     if open_browser:
         import webbrowser
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()

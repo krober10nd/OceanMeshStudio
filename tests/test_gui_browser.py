@@ -676,3 +676,23 @@ def test_quit_and_the_menus(tmp_path, monkeypatch):
     from oceanmeshstudio.synthetic import coastal_mesh
     monkeypatch.setenv("OCEANMESHSTUDIO_CACHE", str(tmp_path / "cache"))
     run_part("quit", State(coastal_mesh(1500, seed=2, defects=False), str(tmp_path / "a.14")), {"PROJ": str(tmp_path / "p.om2c")})
+
+
+def test_started_as_an_app_with_a_file(tmp_path, monkeypatch):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.io import write_mesh
+    from oceanmeshstudio.synthetic import coastal_mesh
+    monkeypatch.setenv("OCEANMESHSTUDIO_CACHE", str(tmp_path / "cache"))
+    mesh = tmp_path / "a mesh & more.14"
+    write_mesh(mesh, coastal_mesh(300, seed=1, defects=False))
+    old = State(coastal_mesh(400, seed=2, defects=False), None)
+    assert old.save_project({"path": str(tmp_path / "p.om2c"), "state": {"nests": [{"h0": 5, "name": "n", "outline": "extent", "size": {}}]}})["ok"]
+    st = State(None, None)
+    st.app = True
+    run_part("app_start", st, {"MESH": str(mesh), "PROJ": str(tmp_path / "p.om2c")})
+    import time
+    for _ in range(60):
+        if st.pages == 0:
+            break
+        time.sleep(0.5)
+    assert st.pages == 0

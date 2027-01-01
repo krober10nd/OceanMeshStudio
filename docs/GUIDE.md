@@ -105,7 +105,7 @@ a tour of nine steps, from the data to a finished mesh of about 10,900 nodes. Ea
 ## 2. The viewer
 
 The **version and the commit** the copy was made from are shown in small text under the name in the title bar
-(*1.8.0 &middot; 94bbc80*; *modified* when a git checkout has uncommitted edits); `oceanmeshstudio --version` prints
+(*2.0.0 &middot; 94bbc80*; *modified* when a git checkout has uncommitted edits); `oceanmeshstudio --version` prints
 the same. The commit comes from git in a checkout, or is written into the package by `git archive` and GitHub's zip
 downloads; otherwise it reads *commit unknown*. The browser tab and bookmarks show the OceanMeshStudio icon.
 
