@@ -135,12 +135,12 @@ def new_narrow_places(before, after):
     return sum(not inside(p) for p in at)
 
 
-@pytest.mark.parametrize("itmax", [12, 11])            # with 11, a narrow element is split at the shore (with 12 too, on Debian 12)
+@pytest.mark.parametrize("itmax", [12, 11])            # with 11, a narrow element is split at the shore (with 12 too, on Debian 12); points in rows leave no such places here
 def test_built_and_fixed(project, tmp_path, itmax):
     from oceanmeshstudio import changes, timestep
     said = []
-    plain = build_project(project, tmp_path / "a.14", {"itmax": itmax}, say=lambda m: None)
-    r = build_project(project, tmp_path / "b.14", {"itmax": itmax}, fix=True, target=round(timestep.steps(plain["mesh"]).now * 1.1, 3), say=said.append)
+    plain = build_project(project, tmp_path / "a.14", {"itmax": itmax, "start": "random"}, say=lambda m: None)
+    r = build_project(project, tmp_path / "b.14", {"itmax": itmax, "start": "random"}, fix=True, target=round(timestep.steps(plain["mesh"]).now * 1.1, 3), say=said.append)
     c = changes.read(tmp_path / "b.14")
     assert not c.stale and [s["kind"] for s in c.runs[0]["steps"]] == ["quality", "timestep", "channel"] and any(s.startswith("Time step: ") for s in said)
     assert timestep.steps(r["mesh"]).now > timestep.steps(plain["mesh"]).now and "inverted" not in r["issues"]

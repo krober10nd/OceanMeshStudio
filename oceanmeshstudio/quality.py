@@ -167,6 +167,21 @@ def courant_number(mesh: Mesh, dt: float, velocity: float | str = "om2d", min_de
     return dt * U / node_min_edge(mesh)
 
 
+SHALLOWEST = 0.1                                     # metres: shallower water and dry land count as this deep, as SCHISM's manual advises
+
+
+def side_courant(mesh: Mesh, dt: float, velocity: float | str = 0.0):
+    """Courant number of every side (rows of mesh.edges) for a model that needs it above a limit, such as SCHISM: dt * (sqrt(g h) + velocity) / length, with the depth
+    halfway along the side ('om2d', which is for the other kind of model, counts as no velocity).  See coarse.py."""
+    h = mesh.depth[mesh.edges].mean(axis=1) if mesh.depth is not None else np.zeros(len(mesh.edges))
+    return dt * (np.sqrt(GRAVITY * np.maximum(h, SHALLOWEST)) + (0.0 if velocity == "om2d" else float(velocity))) / edge_lengths(mesh)
+
+
+def smallest_courant(mesh: Mesh, dt: float, velocity: float | str = 0.0):
+    """The Courant number of every element's worst side, as side_courant."""
+    return side_courant(mesh, dt, velocity)[mesh.elem_edge].min(axis=1) if mesh.n_elems else np.zeros(0)
+
+
 @_unbroken
 def depth_slope(mesh: Mesh):
     """Magnitude of the depth gradient on each element (dimensionless, metres per metre)."""
@@ -213,6 +228,7 @@ ELEMENT_FIELDS = {
     "depth": ("Depth (metres, positive down)", lambda m, p: (m.depth[m.tri].mean(axis=1) if m.depth is not None else np.zeros(m.n_elems))),
     "courant": ("Courant number", _courant_field),
     "timestep": ("Largest time step (seconds)", _timestep_field),
+    "fine": ("Smallest Courant number (SCHISM)", lambda m, p: smallest_courant(m, p.get("dt", 1.0), p.get("velocity", 0.0))),
     "slope": ("Depth slope (metres per metre)", lambda m, p: depth_slope(m)),
 }
 

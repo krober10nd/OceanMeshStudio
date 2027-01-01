@@ -657,3 +657,15 @@ def test_generation_by_front(tmp_path):
     near = np.array(ROAD, float)[0] + np.c_[0.2 * t, 0.0008 + 0.2 * t * 27 / 32 + 0.06 * np.maximum(0, t - 0.6)]      # beside the road, then off it
     st._register_layer(layer("roads", [ROAD, near], False), role="constraint")
     run_part("front", st, {"OUT": str(tmp_path)})
+
+
+def test_too_coarse_for_schism(tmp_path, monkeypatch):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.io import read_mesh
+    from test_coarse import fixed
+    a, _, dem, dt = fixed(tmp_path)
+    st = State(read_mesh(a), a, leaf=4000)
+    st._register_layer(G.load_layer(dem))
+    monkeypatch.setenv("COARSE_DT", str(dt))
+    run_part("coarse", st)

@@ -25,6 +25,7 @@ from .conveyance import Conveyance, Locator, check, summary
 from .crs import lonlat_to_merc
 from .issues import CATEGORY_INFO, Thresholds, find_issues
 from .mesh import Mesh, haversine
+from .coarse import sizes
 from .timestep import steps
 
 WATER = [(0, (0.74, 0.90, 0.97)), (0.2, (0.48, 0.75, 0.91)), (0.45, (0.22, 0.49, 0.77)), (0.75, (0.09, 0.27, 0.57)), (1, (0.03, 0.10, 0.33))]
@@ -163,7 +164,7 @@ def limits(th: Thresholds):
     return {"low_quality": f"below {th.min_quality:g}", "small_angle": f"below {th.min_angle:g}°", "large_angle": f"above {th.max_angle:g}°",
             "area_change": f"above {100 * th.max_area_change:g}%", "high_valence": f"more than {th.max_valence} elements at a node",
             "low_valence": f"{th.min_valence} elements or fewer at an interior node", "tiny_island": f"{th.tiny_island_nodes} nodes or fewer",
-            "courant": f"above {th.max_courant:g} at {th.dt or 0:g} s", "steep_slope": f"above {th.max_slope or 0:g}"}
+            "courant": f"above {th.max_courant:g} at {th.dt or 0:g} s", "too_coarse": f"Courant number below {th.min_courant:g} at {th.dt or 0:g} s", "steep_slope": f"above {th.max_slope or 0:g}"}
 
 
 def size_words(z):
@@ -251,11 +252,12 @@ def page(mesh: Mesh, *, title=None, by="", note="", draft=False, thresholds=None
     add('<p class="by">Mesh quality report' + (f" · prepared by {escape(by.strip())}" if by.strip() else "") + f" · {time.strftime('%d %B %Y').lstrip('0')}" + (f" · {escape(Path(file).name)}" if file else "") + ("" if not draft else " · draft") + "</p>")
     if note.strip():
         add(f'<div class="note">{escape(note.strip())}</div>')
-    S = steps(mesh, cr, th.velocity) if deep else None
+    fine = th.model == "schism"                       # a model that needs a Courant number above a limit
+    S = (sizes(mesh, th.min_courant, th.velocity) if fine else steps(mesh, cr, th.velocity)) if deep else None
     tile = lambda v, t, bad=False: f'<div class="tile{" bad" if bad else ""}"><b>{escape(v)}</b><span>{escape(t)}</span></div>'
     add('<div class="tiles">' + tile(f"{mesh.n_nodes:,}", "nodes") + tile(f"{mesh.n_elems:,}", "elements") + tile(metres(float(h.min())), f"smallest element; largest {metres(float(h.max()))}")
         + tile(f"{q.mean():.3f}", f"mean quality (1 is best); lowest {q.min():.2f}") + tile(f"{err:,}", "errors", err > 0) + tile(f"{warn:,}", "warnings")
-        + (tile(f"{S.now:.3g} s", f"largest time step at a Courant number of {cr:g}") if S else "") + "</div>")
+        + (tile(f"{S.now:.3g} s", f"{'smallest' if fine else 'largest'} time step at a Courant number of {th.min_courant if fine else cr:g}") if S else "") + "</div>")
     # ---- where and how large
     lo, hi = mesh.xy.min(axis=0), mesh.xy.max(axis=0)
     rows = []
@@ -302,7 +304,7 @@ def page(mesh: Mesh, *, title=None, by="", note="", draft=False, thresholds=None
         + _bars("Smallest angle", f"median {np.median(ang):.1f}°, smallest {ang.min():.1f}°", b, lambda i: _ryg((i + 0.5) / 40), [(0, "0°"), (0.5, "30°"), (1, "60°")], [(th.min_angle / 60, f"{th.min_angle:g}°")])
         + _bars("Element size", f"median {metres(float(np.median(h)))}", c, lambda i: (0.42, 0.56, 0.68), ticks) + "</div>")
     lim = limits(th)
-    off = {k for k in CATEGORY_INFO if (k == "courant" and (not th.dt or not deep)) or (k == "steep_slope" and (not th.max_slope or not deep)) or (th.checks is not None and k not in th.checks)}
+    off = {k for k in CATEGORY_INFO if (k == "courant" and (not th.dt or not deep or th.model == "schism")) or (k == "too_coarse" and (not th.dt or not deep or th.model != "schism")) or (k == "steep_slope" and (not th.max_slope or not deep)) or (th.checks is not None and k not in th.checks)}
     rows = [(v[1], lim.get(k, ""), f"{counts[k]:,}", _Html('<span class="bad">error</span>') if v[0] == "error" else "warning") for k, v in CATEGORY_INFO.items() if counts.get(k) and k not in off]
     low = lambda t: t if t.startswith("Courant") else t[:1].lower() + t[1:]
     clear = [low(v[1]) + (f" ({lim[k]})" if k in lim else "") for k, v in CATEGORY_INFO.items() if not counts.get(k) and k not in off]
@@ -323,7 +325,16 @@ def page(mesh: Mesh, *, title=None, by="", note="", draft=False, thresholds=None
         add("<p>None are labelled: a model does not know yet which edges are open ocean and which are land.</p>")
     # ---- time step
     add("<h2>Time step</h2>")
-    if S:
+    if S and fine:
+        P, n, bad = S.places(th.dt, 8) if th.dt else ([], 0, 0)
+        add(f"<p>For a model such as SCHISM, which needs a Courant number of at least {th.min_courant:g}, the mesh is fine enough for a time step of <b>{S.now:.3g} s</b> or longer."
+            + (f" {n:,} place{'s are' if n != 1 else ' is'} ({bad:,} elements) too coarse for {th.dt:.3g} s." if n else "") + "</p>")
+        if P:
+            W = [(ll if ll is not None else mesh.xy)[mesh.tri[p["elem"]]].mean(axis=0) for p in P]
+            add(_table(["Where", "Courant number", "Depth", "Longest side", "Allowed", "Elements"], [(_where(w, ll is not None), f"{p['courant']:.2g}", f"{p['depth']:.1f} m", metres(p["side"]), metres(p["most"]), f"{p['elems']:,}")
+                                                                                                   for p, w in zip(P, W)], (1, 2, 3, 4, 5)))
+        add('<p class="small">The Courant number is the time step times √(g·depth) over the length of a side; depths under 0.1 m, and dry land, count as 0.1 m.</p>')
+    elif S:
         t = S.suggest()
         P, n, bad = S.places(t, 8)
         add(f"<p>With a Courant number of at most {cr:g}, the mesh allows a time step of <b>{S.now:.3g} s</b>." + (f" {n:,} place{'s' if n != 1 else ''} ({bad:,} nodes) stand{'s' if n == 1 else ''} in the way of {t:.3g} s, "

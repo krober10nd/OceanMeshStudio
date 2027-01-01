@@ -11,6 +11,8 @@ comes last and keeps the time step.  What likely needs a person to look at it is
 * Quality: as "Fix the obvious ones" in the viewer; changes more likely than `keep` to need review are left.
 * Time step: nodes are moved, edges turned, nodes removed (stepfix.py), but the shoreline stays as it is and the bed is not made shallower.  Nothing is
   changed when more than a fifth of the mesh is in the way: that wants larger elements.
+  For a model that needs a Courant number above a limit (model="schism") it is the other way round: elements too coarse for the time step are refined (coarse.py), and
+  nodes a step like that put in take their depth from the elevation models, if there are any.
 * Channels: depths are matched and nodes added where they are needed (carry.py), but not where the elevation model itself seems wrong.
 
 Author: Keith Roberts.
@@ -30,12 +32,16 @@ MUCH = 0.2                                           # share of the nodes in the
 KEEP = 0.12                                          # as in the viewer
 
 
-def fix(mesh: Mesh, *, target=None, dems=None, cr=COURANT, level=0.0, limit=None, keep=KEEP, rounds=4, rings=2, thresholds=None, done=None, place=None, quality=True, files=(), say=print):
+def fix(mesh: Mesh, *, target=None, dems=None, cr=None, model="adcirc", level=0.0, limit=None, keep=KEEP, rounds=4, rings=2, thresholds=None, done=None, place=None, quality=True, files=(), say=print):
     """Returns (the mesh, Changes).  target: the time step the mesh should allow, seconds (without it that is not looked at); dems: elevation models to match the channels with (likewise);
-    cr: largest Courant number; level: water level; limit: percent of its flow a channel may lose; keep, rounds, rings, thresholds: for the quality; done: Changes to go on from, with a run begun;
+    model: 'adcirc' (a Courant number below cr) or 'schism' (above it); cr: that limit (0.5, or 0.4 for schism); level: water level; limit: percent of its flow a channel may lose; keep, rounds, rings, thresholds: for the quality; done: Changes to go on from, with a run begun;
     place: longitude and latitude of positions, for a planar mesh; files: names of the elevation models, to write down."""
     from .carry import LIMIT
     limit = LIMIT if limit is None else limit
+    if model not in ("adcirc", "schism"):
+        raise ValueError(f"the model is adcirc or schism, not {model}")
+    from .coarse import LIMIT as FINE
+    cr = float(cr or (FINE if model == "schism" else COURANT))
     done = Changes().begin("fix") if done is None else done
     if target is not None or dems:                    # said before any work
         what = "the time step depends on the depth" if target is not None else "matching the channels changes the depths"
@@ -47,11 +53,23 @@ def fix(mesh: Mesh, *, target=None, dems=None, cr=COURANT, level=0.0, limit=None
             raise ValueError("comparing with an elevation model needs the mesh in longitude and latitude: project it first")
     mesh = mesh.oriented()
     if quality:
-        mesh = _quality(mesh, done, keep, rounds, rings, thresholds or Thresholds(), say)
-    if target is not None:
+        th = thresholds or Thresholds()
+        if model == "schism":                         # (too coarse elements are for the next step)
+            th = Thresholds(**{**th.__dict__, "dt": None})
+        mesh = _quality(mesh, done, keep, rounds, rings, th, say)
+    if target is not None and model == "schism":
+        mesh = _coarse(mesh, done, float(target), cr, list(dems or []), place, say)
+    elif target is not None:
         mesh = _time_step(mesh, done, float(target), cr, say)
     if dems:
-        mesh = _channels(mesh, done, list(dems), level, limit, place, files, say)
+        mesh = _channels(mesh, done, list(dems), level, limit, place, files, say, 0.0 if model == "schism" else None)
+        if model == "schism" and target is not None:  # a bed made shallower asks for shorter sides: the depths that were matched stay
+            from .coarse import refine
+            r = refine(mesh, float(target), cr=cr)
+            if r.changed:
+                done.runs[-1]["steps"].append({"kind": "timestep", "message": "After the channels: " + r.info["message"], "target": float(target), "cr": cr, "model": "schism"})
+                say("Time step, after the channels: " + r.info["message"])
+            mesh = r.mesh
     return mesh, done
 
 
@@ -109,14 +127,25 @@ def _time_step(mesh, done, target, cr, say):
     return r.mesh
 
 
-def _channels(mesh, done, dems, level, limit, place, files, say):
+def _coarse(mesh, done, target, cr, dems, place, say):
+    from .changes import add_refined
+    from .coarse import refine, sizes
+    S = sizes(mesh, cr)
+    P, G = S.places(target, len(mesh.tri))[0], S.groups(target)
+    r = refine(mesh, target, cr=cr, dems=dems, place=place)
+    add_refined(done, r, mesh, list(zip(G, P)), target, cr)
+    say("Time step: " + r.info["message"])
+    return r.mesh
+
+
+def _channels(mesh, done, dems, level, limit, place, files, say, step=None):
     from . import carry as CA
     from . import conveyance as CV
     where = place or (lambda xy: np.asarray(xy, float))
     C = CV.check(mesh, dems, level=level, lonlat=where(mesh.xy))
     clear = [r for r in CA.regions(C, dems, limit, CA.REACH, level) if len(r.rows) and not r.doubts]
     if clear:
-        r = CA.carry(mesh, dems, C, level=level, limit=limit, place=place, only=clear)
+        r = CA.carry(mesh, dems, C, level=level, limit=limit, place=place, only=clear, step=step)
     else:
         from .operators import OpResult
         r = OpResult(mesh, "carry", 0, {"message": "No channel to match." if not len(CA.flagged(C, limit)) else "Nothing could be matched.", "fits": [], "after": C, "left": []})
