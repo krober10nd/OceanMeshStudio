@@ -647,7 +647,10 @@ def test_the_progress_box():
     run_part("progress_box", State(None, None))
 
 
-def test_generation_by_front(tmp_path):
+def test_generation_by_front(tmp_path, monkeypatch):
+    import time
+
+    from oceanmeshstudio import front
     from oceanmeshstudio.gui.server import State
     from test_generation_run import BOX, ISLAND, ROAD, layer
     st = State(None, None)
@@ -656,6 +659,8 @@ def test_generation_by_front(tmp_path):
     t = np.linspace(0, 1, 40)
     near = np.array(ROAD, float)[0] + np.c_[0.2 * t, 0.0008 + 0.2 * t * 27 / 32 + 0.06 * np.maximum(0, t - 0.6)]      # beside the road, then off it
     st._register_layer(layer("roads", [ROAD, near], False), role="constraint")
+    quick = front._round
+    monkeypatch.setattr(front, "_round", lambda *b: (time.sleep(0.15), quick(*b))[1])      # slow enough for the page to ask while they are laid
     run_part("front", st, {"OUT": str(tmp_path)})
 
 
