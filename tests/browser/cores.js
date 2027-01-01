@@ -5,8 +5,11 @@ module.exports = async (page, h) => {
   let r = await page.evaluate(() => ({ n: +$("corenum").value, of: $("coreof").textContent }));
   h.ok(r.n >= 1 && /of \d+ on this computer/.test(r.of), 'the dialog shows how many are used ' + JSON.stringify(r));
   await page.click('#corecmp'); await page.waitForFunction(() => $("coreres").querySelectorAll("tr").length > 1, null, { timeout: 120000 }); await h.idle(); await shot('compared');
-  r = await page.evaluate(() => ({ rows: $("coreres").querySelectorAll("tr").length, no: /NO/.test($("coreres").textContent), says: /enough here/.test($("coreres").textContent) }));
+  r = await page.evaluate(() => ({ rows: $("coreres").querySelectorAll("tr").length, no: /NO/.test($("coreres").textContent), says: /enough for this mesh/.test($("coreres").textContent) }));
   h.ok(r.rows >= 2 && !r.no && r.says, 'compared: the same mesh each time, and how many are enough');
+  h.ok(await page.evaluate(() => $("corebig").style.display === "none" || /the larger test shows/.test($("coreres").textContent)), 'the larger test is offered only where it suits');
+  await page.click('#corelarge'); await page.waitForFunction(() => $("busy").style.display === "none" && !/the larger test shows/.test($("coreres").textContent) && $("coreres").querySelectorAll("tr").length > 1, null, { timeout: 120000 }); await shot('larger');
+  h.ok(await page.evaluate(() => /about 800,000 nodes, for 8 cores and 32 GB of memory; takes about \d+ minutes?/.test($("corebigsay").textContent)), 'it says how large and how long');
   await page.fill('#corenum', '1'); await page.click('#coreok'); await page.waitForFunction(() => $("coredlg").style.display === "none");
   r = await page.evaluate(async () => (await post("/api/cores", {}))); h.ok(r.cores === 1 && !r.all, 'one core from now on');
   await page.evaluate(() => { setStage(1); openSection("b-gen"); return genTime(true); });

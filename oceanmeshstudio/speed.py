@@ -94,7 +94,36 @@ def estimate(nodes, iterations, clean=True, even=False, front=False):
     return {"low": lo * s, "high": hi * s, "seconds": s, "known": known}
 
 
-def compare(counts=None, nodes=300_000, iterations=10, progress=None):
+STANDARD = 300_000                   # `nodes` of the standard comparison, which makes about 117,000 (this shape makes about 0.35 of it)
+LARGER_CORES = 4                     # with fewer, the standard one says it all
+
+
+def _counts():
+    top = par.available()
+    return sorted({2 ** i for i in range(9) if 2 ** i < top} | {top})
+
+
+def larger(runs=None):
+    """A comparison on a mesh large enough to keep all cores of this computer busy: {nodes, expect, seconds, cores, memory}, or None where
+    the standard one is enough (fewer than 4 cores) or there is too little memory.  About 100,000 nodes for each core, at most 1.5 million,
+    in at most six tenths of the memory.  seconds: about how long it takes, from the standard comparison's runs when given."""
+    n, mem = par.available(), par.memory()
+    if n < LARGER_CORES or not mem:
+        return None
+    room = (0.6 * mem - min(0.3e9 * n, 0.3 * mem)) / 2.5e3       # 300 MB for each worker (at most 30% in all), 2.5 GB for each million nodes
+    expect = min(100_000 * n, 1_500_000, room)
+    if expect < 300_000:
+        return None
+    expect = int(expect // 50_000) * 50_000
+    if runs and [r["cores"] for r in runs] == _counts():
+        seconds = (sum(r["seconds"] for r in runs) + runs[-1]["seconds"]) * expect / runs[0]["nodes"]
+    else:
+        part = [0.3 + 0.7 / c for c in _counts()]
+        seconds = 88e-6 * expect * (sum(part) + part[-1])
+    return {"nodes": int(expect / 0.35), "expect": expect, "seconds": seconds, "cores": n, "memory": mem}
+
+
+def compare(counts=None, nodes=STANDARD, iterations=10, progress=None):
     """The same small job (a domain with a rough coast, its sizes and its mesh) with 1, 2, 4, ... cores: a list of {cores, seconds,
     same}, where same says whether the mesh is the first one bit for bit.  Shows what more cores bring on this computer."""
     from . import geodata as G
@@ -103,8 +132,7 @@ def compare(counts=None, nodes=300_000, iterations=10, progress=None):
     from .domain import Domain, Nest
     from .edgefx import SizeOptions, build_size
     from .meshgen import generate
-    top = par.available()
-    counts = sorted({max(1, int(c)) for c in counts}) if counts else sorted({2 ** i for i in range(9) if 2 ** i < top} | {top})
+    counts = sorted({max(1, int(c)) for c in counts}) if counts else _counts()
     t = np.linspace(0, 2 * np.pi, 40_000, endpoint=False)
     k = np.arange(2, 400)
     rng = np.random.default_rng(3)
@@ -113,7 +141,7 @@ def compare(counts=None, nodes=300_000, iterations=10, progress=None):
     h0 = 1000.0 * (60_000 / nodes) ** 0.5
     box = np.array([[-74, 34.5], [-66, 34.5], [-66, 41.5], [-74, 41.5]])
     out, first = [], None
-    for c in [counts[0]] + counts:                             # the first time is for warming up
+    for c in [counts[-1]] + counts:                            # the first time is for warming up
         check()
         if progress:
             progress(f"{c} core{'s' if c != 1 else ''}")

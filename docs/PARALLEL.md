@@ -124,8 +124,8 @@ python docs/tools/parallel_scaling.py              # the test: every number of c
 
 | Where | How |
 |---|---|
-| Viewer | **Settings and help, Processor cores…** The setting is saved. *Compare on this computer* times 1, 2, 4, ... cores |
-| Command line | `oceanmeshstudio --cores 8 improve fort.14 out.14`; `oceanmeshstudio cores` prints the comparison |
+| Viewer | **Settings and help, Processor cores…** The setting is saved. *Compare on this computer* times 1, 2, 4, ... cores; *Larger test* does so on a mesh that keeps them all busy |
+| Command line | `oceanmeshstudio --cores 8 improve fort.14 out.14`; `oceanmeshstudio cores` prints the comparison, with `--larger` on a larger mesh |
 | Python | `oceanmeshstudio.parallel.set_cores(8)` |
 | Environment variable | `OCEANMESHSTUDIO_CORES=8`; `OCEANMESHSTUDIO_WORKERS` for reading GeoTIFF only |
 

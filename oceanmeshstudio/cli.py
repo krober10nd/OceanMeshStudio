@@ -44,6 +44,11 @@ def _params(items):
     return out
 
 
+def _minutes(s):
+    m = max(1, round(s / 60))
+    return f"{m} minute{'s' if m != 1 else ''}"
+
+
 def main(argv=None):
     """Run a command; an error is recorded in the session log (for `oceanmeshstudio report`) and raised again."""
     try:
@@ -136,7 +141,8 @@ def _main(argv=None):
     ap.add_argument("--cores", type=int, metavar="N", help="processor cores to use, before the command (default: the number kept in the viewer, else all). "
                     "The answers are the same for any number")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("cores", help="time a small meshing job with 1, 2, 4, ... cores on this computer, and show how many are used")
+    p = sub.add_parser("cores", help="time a small meshing job with 1, 2, 4, ... cores on this computer, and show how many are used")
+    p.add_argument("--larger", action="store_true", help="a larger mesh, as large as suits this computer's cores and memory (4 cores or more)")
 
     def common(p):
         p.add_argument("--dt", type=float, help="time step (s) for the Courant check")
@@ -477,12 +483,23 @@ def _main(argv=None):
         print("Nests: " + "; ".join(f"{n['name']}, h0 {n['h0']:g} m, largest {n['max_el']:g} m, land up to {n['floodplain']:g} m" for n in plan()))
         return 0
     if a.cmd == "cores":
-        from .speed import compare
+        from .speed import compare, larger
         print(f"{parallel.cores()} of {parallel.available()} cores are used (--cores N, the viewer's Settings and help menu or OCEANMESHSTUDIO_CORES change it)")
-        runs = compare()
+        big = larger() if a.larger else None
+        if big:
+            print(f"The larger test: about {big['expect']:,} nodes, for {big['cores']} cores and {big['memory'] / 1e9:.0f} GB of memory. It takes about {_minutes(big['seconds'])}.", flush=True)
+            runs = compare(nodes=big["nodes"], progress=lambda t: print(f"  trying {t}", file=sys.stderr, flush=True))
+        else:
+            if a.larger:
+                print("The larger test needs 4 cores and 4 GB of memory, or more. This is the standard one.", flush=True)
+            runs = compare()
         print("cores   seconds   times as fast   same mesh")
         for r in runs:
             print(f"{r['cores']:5d}{r['seconds']:10.2f}{runs[0]['seconds'] / r['seconds']:16.2f}   {'yes' if r['same'] else 'NO'}")
+        more = None if a.larger else larger(runs)
+        if more:
+            print(f"This computer can do a larger test, which shows better what its {more['cores']} cores bring: about {more['expect']:,} nodes, about {_minutes(more['seconds'])}.\n"
+                  "  oceanmeshstudio cores --larger")
         return 0 if all(r["same"] for r in runs) else 1
 
     if a.cmd == "report":

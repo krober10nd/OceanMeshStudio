@@ -501,8 +501,12 @@ def test_processor_cores(monkeypatch, tmp_path):
     monkeypatch.setattr(parallel, "_file", lambda: tmp_path / "cores.json")
     monkeypatch.setattr(parallel, "_cores", None)
     was = speed.compare
-    monkeypatch.setattr(speed, "compare", lambda **kw: was(nodes=8000, iterations=4, **kw))
+    monkeypatch.setattr(speed, "compare", lambda **kw: asked.append(kw.pop("nodes", None)) or was(nodes=8000, iterations=4, **kw))
+    asked = []
+    monkeypatch.setattr(parallel, "available", lambda: 8)        # (a computer that suits the larger test)
+    monkeypatch.setattr(parallel, "memory", lambda: 32e9)
     run_part("cores", State(None, None))
+    assert asked[0] is None and len(asked) == 2 and asked[1] > 2e6
 
 
 def test_evening_out_and_narrow_water(monkeypatch, tmp_path):

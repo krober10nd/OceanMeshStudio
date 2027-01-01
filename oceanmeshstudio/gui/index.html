@@ -1075,6 +1075,7 @@ const LOOK = (() => {
   <div class="row" style="margin:8px 0"><label for="corenum">Use</label> <input type="number" id="corenum" min="1" step="1" style="width:64px"> <span id="coreof"></span>
     <button id="coreall">Use all</button></div>
   <div class="row"><button id="corecmp" title="Builds the same small mesh of about 120,000 nodes with 1, 2, 4, ... cores">Compare on this computer</button> <span class="small">takes about 10 seconds for each number</span></div>
+  <div class="row" id="corebig" style="display:none"><button id="corelarge" title="The same comparison on a mesh large enough to keep all cores of this computer busy">Larger test</button> <span class="small" id="corebigsay"></span></div>
   <div id="coreres"></div>
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="corecancel">Cancel</button><button id="coreok" class="primary">Use this number</button></div>
 </div></div>
@@ -6577,7 +6578,11 @@ async function coresDialog() {
   const r = await post("/api/cores", {}); if (!r.ok) { toast(r.message, "err"); return; }
   $("corenum").value = r.cores; $("coreof").textContent = `of ${r.available} on this computer`; $("coreall").onclick = () => { $("corenum").value = r.available; $("corenum").dataset.all = "1"; };
   $("corenum").dataset.all = r.all ? "1" : ""; $("corenum").oninput = () => { $("corenum").dataset.all = ""; };
-  $("coreres").innerHTML = ""; $("coredlg").style.display = "block";
+  $("coreres").innerHTML = ""; showLarger(r.larger); $("coredlg").style.display = "block";
+}
+function showLarger(b) {       // offered where the computer has the cores and the memory for it
+  $("corebig").style.display = b ? "" : "none"; if (!b) return; const m = Math.max(1, Math.round(b.seconds / 60));
+  $("corebigsay").textContent = `about ${b.expect.toLocaleString()} nodes, for ${b.cores} cores and ${Math.round(b.memory / 1e9)} GB of memory; takes about ${m} minute${m === 1 ? "" : "s"}`;
 }
 function renderLook() {
   const n = LOOK.now(), why = LOOK.why();
@@ -6594,16 +6599,17 @@ $("coreok").onclick = async () => {
   const r = await post("/api/cores", { cores: el.dataset.all ? 0 : n }); if (!r.ok) { toast(r.message, "err"); return; }
   $("coredlg").style.display = "none"; toast(`Using ${r.cores} processor core${r.cores === 1 ? "" : "s"} from now on, in later sessions too.`, "ok"); genTime();
 };
-$("corecmp").onclick = async () => {
-  $("corecmp").disabled = true; $("coreres").innerHTML = "<div class='small'>Comparing&hellip;</div>"; busy(true, "Building the same mesh with different numbers of cores...");
-  let r; try { r = await post("/api/cores", { compare: true }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); $("corecmp").disabled = false; }
+$("corecmp").onclick = () => compareCores(false); $("corelarge").onclick = () => compareCores(true);
+async function compareCores(larger) {
+  $("corecmp").disabled = $("corelarge").disabled = true; $("coreres").innerHTML = "<div class='small'>Comparing&hellip;</div>"; busy(true, "Building the same mesh with different numbers of cores...");
+  let r; try { r = await post("/api/cores", { compare: true, larger }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); $("corecmp").disabled = $("corelarge").disabled = false; }
   if (!r.ok) { $("coreres").innerHTML = `<div class="small sev-error">${escHtml(r.message)}</div>`; return; }
-  const t1 = r.runs[0].seconds, best = r.runs.reduce((a, b) => b.seconds < 0.95 * a.seconds ? b : a);
+  showLarger(r.larger); const t1 = r.runs[0].seconds, best = r.runs.reduce((a, b) => b.seconds < 0.95 * a.seconds ? b : a);
   $("coreres").innerHTML = `<table class="small" style="margin:6px 0"><tr><th>cores</th><th style="padding-left:16px">seconds</th><th style="padding-left:16px">times as fast</th><th style="padding-left:16px">same mesh</th></tr>` +
     r.runs.map(q => `<tr${q === best ? " style='font-weight:bold'" : ""}><td>${q.cores}</td><td style="padding-left:16px">${q.seconds.toFixed(1)}</td><td style="padding-left:16px">${(t1 / q.seconds).toFixed(2)}</td><td style="padding-left:16px">${q.same ? "yes" : "NO"}</td></tr>`).join("") +
-    `</table><div class="small">${best.cores} core${best.cores === 1 ? " is" : "s are"} enough here: more bring less than 5%. Larger meshes gain more from many cores.</div>`;
-  logLine("Processor cores compared: " + r.runs.map(q => `${q.cores}: ${q.seconds.toFixed(1)} s`).join(", ")); $("corenum").value = best.cores; $("corenum").dataset.all = "";
-};
+    `</table><div class="small">${best.cores} core${best.cores === 1 ? " is" : "s are"} enough for this mesh of ${r.runs[0].nodes.toLocaleString()} nodes: more bring less than 5%.${larger ? "" : " Larger meshes gain more from many cores" + (r.larger ? "; the larger test shows how much." : ".")}</div>`;
+  logLine(`Processor cores compared (${r.runs[0].nodes.toLocaleString()} nodes): ` + r.runs.map(q => `${q.cores}: ${q.seconds.toFixed(1)} s`).join(", ")); $("corenum").value = best.cores; $("corenum").dataset.all = "";
+}
 $("exclose").onclick = $("excancel").onclick = () => { $("exdlg").style.display = "none"; };
 $("excoastb").onclick = () => openBrowser({ kind: "data", mode: "open", title: "Shoreline: GSHHS_f_L1.shp", okLabel: "Use", onOk: (p) => { $("excoast").value = p; $("fdlg").style.display = "none"; } });
 $("exdemb").onclick = () => openBrowser({ kind: "data", mode: "open", title: "Elevation model: SRTM15+", okLabel: "Use", onOk: (p) => { $("exdem").value = p; $("fdlg").style.display = "none"; } });

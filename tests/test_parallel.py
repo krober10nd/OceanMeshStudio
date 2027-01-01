@@ -144,6 +144,23 @@ def test_compare_and_time_estimates_go_by_cores(tmp_path, monkeypatch):
     assert not speed.rates(50_000)[1]                          # nothing known yet about one core
 
 
+def computer(monkeypatch, cores, memory):
+    monkeypatch.setattr(par, "available", lambda: cores)
+    monkeypatch.setattr(par, "memory", lambda: memory)
+
+
+def test_the_larger_comparison_suits_the_computer(monkeypatch):
+    for cores, memory, expect in ((2, 64e9, None), (3, 64e9, None), (8, None, None), (4, 2e9, None), (4, 16e9, 400_000), (8, 8e9, 800_000), (16, 64e9, 1_500_000), (64, 256e9, 1_500_000), (32, 8e9, 950_000)):
+        computer(monkeypatch, cores, memory)
+        b = speed.larger()
+        assert (b and b["expect"]) == expect, (cores, memory, b)
+        if b:
+            assert b["cores"] == cores and b["expect"] * 2.5e3 <= 0.6 * memory and 30 < b["seconds"] < 900
+    computer(monkeypatch, 4, 16e9)
+    runs = [{"cores": c, "seconds": s, "nodes": 100_000} for c, s in ((1, 10.0), (2, 8.0), (4, 6.0))]
+    assert speed.larger(runs)["seconds"] == pytest.approx(4 * (24 + 6)) and speed.larger(runs[:2])["seconds"] == speed.larger()["seconds"]
+
+
 def test_the_viewer_sets_the_cores(monkeypatch):
     from oceanmeshstudio.gui.server import State
     was = speed.compare
@@ -160,6 +177,34 @@ def test_the_viewer_sets_the_cores(monkeypatch):
     assert not s.cores({"cores": -2})["ok"] and par.cores() == 1
     r = s.cores({"cores": 0})
     assert r["all"] and r["cores"] == par.available()
+
+
+def test_larger_in_the_viewer_and_the_command_line(monkeypatch, capsys):
+    from oceanmeshstudio import cli
+    from oceanmeshstudio.gui.server import State
+    asked = []
+
+    def compare(nodes=None, progress=None):
+        asked.append(nodes)
+        return [{"cores": 1, "seconds": 20.0, "nodes": 100_000, "same": True}, {"cores": 2, "seconds": 15.0, "nodes": 100_000, "same": True},
+                {"cores": 4, "seconds": 10.0, "nodes": 100_000, "same": True}]
+    monkeypatch.setattr(speed, "compare", compare)
+    computer(monkeypatch, 2, 64e9)
+    s = State(None, None)
+    assert s.cores({})["larger"] is None and "4 cores" in s.cores({"compare": True, "larger": True})["message"] and not asked
+    assert cli.main(["cores"]) == 0 and "larger" not in capsys.readouterr().out
+    assert cli.main(["cores", "--larger"]) == 0 and "This is the standard one" in capsys.readouterr().out and asked == [None, None]
+    computer(monkeypatch, 4, 16e9)
+    asked.clear()
+    assert cli.main(["cores"]) == 0                            # the standard one, and a hint
+    out = capsys.readouterr().out
+    assert asked == [None] and "cores --larger" in out and "about 400,000 nodes, about 4 minutes" in out
+    assert cli.main(["cores", "--larger"]) == 0 and asked[-1] == speed.larger()["nodes"] > 1e6
+    out = capsys.readouterr().out
+    assert "400,000 nodes, for 4 cores and 16 GB of memory" in out and "can do a larger" not in out
+    r = s.cores({"compare": True})
+    assert asked[-1] is None and r["larger"]["seconds"] == pytest.approx(4 * 55)
+    assert s.cores({"compare": True, "larger": True})["ok"] and asked[-1] == speed.larger()["nodes"]
 
 
 def test_command_line(capsys, monkeypatch):

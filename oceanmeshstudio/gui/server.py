@@ -4637,19 +4637,22 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
 
     def cores(self, req):
         """How many cores the work uses.  {cores: n} (0: all) sets it, for later sessions too; {compare: true} times a small job
-        with 1, 2, 4, ... of them."""
+        with 1, 2, 4, ... of them, and {compare: true, larger: true} one as large as suits this computer (`larger` in the answer, if there is one)."""
         out = {"ok": True}
         if req.get("compare"):
             if self.job and self.job["running"]:
                 return {"ok": False, "message": "A mesh is being generated: compare when it has finished."}
             with self.lock:
-                out["runs"] = SPEED.compare(progress=lambda t: PROGRESS.stage("Trying " + t))
+                big = SPEED.larger() if req.get("larger") else None
+                if req.get("larger") and big is None:
+                    return {"ok": False, "message": "The larger test needs 4 cores and 4 GB of memory, or more."}
+                out["runs"] = SPEED.compare(progress=lambda t: PROGRESS.stage("Trying " + t), **({"nodes": big["nodes"]} if big else {}))
         elif "cores" in req:
             try:
                 PAR.set_cores(req["cores"], keep=True)
             except ValueError as e:
                 return {"ok": False, "message": str(e)[0].upper() + str(e)[1:] + "."}
-        return {**out, "cores": PAR.cores(), "available": PAR.available(), "all": PAR.kept() is None}
+        return {**out, "cores": PAR.cores(), "available": PAR.available(), "all": PAR.kept() is None, "larger": SPEED.larger(None if req.get("larger") else out.get("runs"))}
 
     def build_time(self, req):
         """Before generating: the expected nodes and time for the current size function, and the file the mesh will be

@@ -883,7 +883,7 @@ Nodal attributes (fort.13) and run control (fort.15) are made in the viewer or f
 
 | Command | What it does |
 |---|---|
-| `cores` | Times a small job with 1, 2, 4, ... processor cores. |
+| `cores` | Times a small job with 1, 2, 4, ... processor cores. `--larger`: a larger mesh, as large as suits this computer ([more](#using-several-processor-cores)). |
 | `fastcopy dem.tif` | Makes a fast copy of a slow GeoTIFF, used from then on. |
 | `recover [number out]` | Lists the copies of unsaved work, or writes the mesh of one: `recover 1 mesh.14`. |
 | `report` | Packs a debug report to send when something went wrong: `--note "what I was doing"`, `--out report.zip`, `--sessions 3`. |
@@ -1564,8 +1564,11 @@ starts with all of them, and the choice is kept for later sessions. Use fewer to
 * **Compare on this computer** builds the same small mesh (about 120,000 nodes) with 1, 2, 4, ... cores and shows the time of each and
   whether the meshes are equal. More cores help less and less, because some steps wait for memory or cannot be shared; the dialog
   says how many are enough on your computer.
+* **Larger test.** A small mesh cannot keep many cores busy. With 4 cores and 4 GB of memory, or more, the dialog offers a larger one: about 100,000
+  nodes for each core, at most 1.5 million, in at most six tenths of the memory. It says beforehand how long it takes, usually 1 to 7 minutes.
+  The standard comparison stays the one that runs unless you ask for this.
 * The *Generate mesh* time estimate uses only earlier runs with the same number of cores.
-* From the command line: `oceanmeshstudio cores` prints the comparison, and `oceanmeshstudio --cores 8 ...` sets the number for one command. In
+* From the command line: `oceanmeshstudio cores` prints the comparison, `oceanmeshstudio cores --larger` the larger one, and `oceanmeshstudio --cores 8 ...` sets the number for one command. In
   Python: `oceanmeshstudio.parallel.set_cores(8)`. The environment variable `OCEANMESHSTUDIO_CORES` sets it too.
 
 Two nests off the US East Coast with Natural Earth's shoreline, 30 iterations and cleaning, seconds for domain + sizes + generation on
@@ -1683,7 +1686,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/trust.py  gui/carrying.py (the channel view)  gui/index.html
-tests/      python -m pytest -q   (784 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (786 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, MESHING.md (how a mesh is made), PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```
