@@ -1,0 +1,535 @@
+{
+ "format": "OceanMeshStudio project",
+ "version": 1,
+ "software": "OceanMeshStudio",
+ "utm": null,
+ "layers": [
+  {
+   "id": 1,
+   "kind": "lines",
+   "name": "harbor_waterline",
+   "ui": {
+    "role": "constraint",
+    "width": 1.5,
+    "visible": true,
+    "alpha": 0.85,
+    "colour": "white"
+   },
+   "path_rel": "harbor_waterline.geojson"
+  },
+  {
+   "id": 2,
+   "kind": "lines",
+   "name": "harbor_levee",
+   "ui": {
+    "role": "weir",
+    "crest": 4.5,
+    "width": 3,
+    "visible": true,
+    "alpha": 0.85,
+    "colour": "magenta"
+   },
+   "path_rel": "harbor_levee.geojson"
+  },
+  {
+   "id": 3,
+   "kind": "lines",
+   "name": "harbor_shoreline",
+   "ui": {
+    "role": "shoreline",
+    "width": 1.5,
+    "visible": true,
+    "alpha": 0.85,
+    "colour": "yellow"
+   },
+   "path_rel": "harbor_shoreline.geojson"
+  },
+  {
+   "id": 4,
+   "kind": "raster",
+   "name": "harbor_elevation",
+   "ui": {
+    "role": "dem",
+    "visible": true,
+    "alpha": 0.85,
+    "colour": "magenta"
+   },
+   "path_rel": "harbor_elevation.tif"
+  },
+  {
+   "id": 5,
+   "kind": "lines",
+   "name": "coast outline",
+   "ui": {
+    "role": "domain",
+    "width": 2.5,
+    "visible": true,
+    "alpha": 0.85,
+    "colour": "cyan"
+   },
+   "parts": [
+    [
+     [
+      -60.131744299999994,
+      34.89657799999999
+     ],
+     [
+      -59.86825569999999,
+      34.89657799999999
+     ],
+     [
+      -59.86825569999999,
+      35.09442879999999
+     ],
+     [
+      -60.131744299999994,
+      35.09442879999999
+     ],
+     [
+      -60.131744299999994,
+      34.89657799999999
+     ]
+    ]
+   ],
+   "closed": [
+    true
+   ],
+   "notes": [
+    "drawn on the map"
+   ]
+  },
+  {
+   "id": 6,
+   "kind": "lines",
+   "name": "harbor outline",
+   "ui": {
+    "role": "domain",
+    "width": 2.5,
+    "visible": true,
+    "alpha": 0.85,
+    "colour": "cyan"
+   },
+   "parts": [
+    [
+     [
+      -60.05708920000001,
+      34.99370469999998
+     ],
+     [
+      -59.929736399999996,
+      34.99370469999998
+     ],
+     [
+      -59.929736399999996,
+      35.08813349999999
+     ],
+     [
+      -60.05708920000001,
+      35.08813349999999
+     ],
+     [
+      -60.05708920000001,
+      34.99370469999998
+     ]
+    ]
+   ],
+   "closed": [
+    true
+   ],
+   "notes": [
+    "drawn on the map"
+   ]
+  }
+ ],
+ "mesh": null,
+ "heights": [],
+ "channels": {
+  "cuts": [],
+  "right": [],
+  "kept": [],
+  "again": null
+ },
+ "state": {
+  "build_request": {
+   "nests": [
+    {
+     "name": "coast",
+     "outline": 5,
+     "globe": false,
+     "south": "",
+     "h0": 150,
+     "source": "vector",
+     "level": 0,
+     "floodplain": 5,
+     "flood": null,
+     "window": 0,
+     "narrow": 0,
+     "min_area": "",
+     "dems": [
+      4
+     ],
+     "shorelines": [
+      3
+     ],
+     "constraints": [
+      1
+     ],
+     "enabled": true,
+     "size": {
+      "use_dis": false,
+      "dis": 0.15,
+      "use_fs": true,
+      "fs": 3,
+      "fs_auto": false,
+      "use_wl": true,
+      "wl": 30,
+      "period": 12.42,
+      "use_slp": false,
+      "slp": 15,
+      "fl": "none",
+      "flarg": "",
+      "use_ch": false,
+      "ch": 0.5,
+      "angle": 60,
+      "min_el_ch": 100,
+      "max_el": 1000,
+      "max_el_ns": "",
+      "max_el_land": 150,
+      "land_from": "",
+      "g": 0.2,
+      "bounds": "",
+      "dt": "auto",
+      "cr_max": 0.5,
+      "cr_min": ""
+     },
+     "transition": null
+    },
+    {
+     "name": "harbor",
+     "outline": 6,
+     "globe": false,
+     "south": "",
+     "h0": 50,
+     "source": "vector",
+     "level": 0,
+     "floodplain": 5,
+     "flood": null,
+     "window": 0,
+     "narrow": 0,
+     "min_area": "",
+     "dems": [
+      4
+     ],
+     "shorelines": [
+      3
+     ],
+     "constraints": [
+      1
+     ],
+     "enabled": true,
+     "size": {
+      "use_dis": false,
+      "dis": 0.15,
+      "use_fs": true,
+      "fs": 3,
+      "fs_auto": false,
+      "use_wl": true,
+      "wl": 30,
+      "period": 12.42,
+      "use_slp": false,
+      "slp": 15,
+      "fl": "none",
+      "flarg": "",
+      "use_ch": false,
+      "ch": 0.5,
+      "angle": 60,
+      "min_el_ch": 100,
+      "max_el": 250,
+      "max_el_ns": "",
+      "max_el_land": 150,
+      "land_from": "",
+      "g": 0.2,
+      "bounds": "",
+      "dt": "auto",
+      "cr_max": 0.5,
+      "cr_min": ""
+     },
+     "transition": null
+    }
+   ],
+   "features": [],
+   "channels": [],
+   "constraints": [
+    1
+   ],
+   "weirs": [
+    {
+     "id": 2,
+     "crest": 4.5,
+     "width": null,
+     "spacing": null
+    }
+   ],
+   "invert": false,
+   "seeds": [],
+   "generate": {
+    "itmax": 100,
+    "qual_tol": 0.85,
+    "clean": false,
+    "even": false,
+    "bc": "none",
+    "collar": 0.5,
+    "clean_constraints": true,
+    "meeting": "share",
+    "start": "front",
+    "lost": 0.5,
+    "name": "harbor"
+   }
+  },
+  "nest_plan": [],
+  "nests": [
+   {
+    "name": "coast",
+    "outline": 5,
+    "h0": 150,
+    "source": "vector",
+    "level": 0,
+    "floodplain": 5,
+    "window": 0,
+    "narrow": 0,
+    "min_area": "",
+    "dems": [
+     4
+    ],
+    "enabled": true,
+    "size": {
+     "use_dis": false,
+     "dis": 0.15,
+     "use_fs": true,
+     "fs": 3,
+     "fs_auto": false,
+     "use_wl": true,
+     "wl": 30,
+     "period": 12.42,
+     "use_slp": false,
+     "slp": 15,
+     "fl": "none",
+     "flarg": "",
+     "use_ch": false,
+     "ch": 0.5,
+     "angle": 60,
+     "min_el_ch": 100,
+     "max_el": 1000,
+     "max_el_ns": "",
+     "max_el_land": 150,
+     "land_from": "",
+     "g": 0.2,
+     "bounds": "",
+     "dt": "auto",
+     "cr_max": 0.5,
+     "cr_min": ""
+    },
+    "shorelines": [
+     3
+    ],
+    "constraints": [
+     1
+    ]
+   },
+   {
+    "name": "harbor",
+    "outline": 6,
+    "h0": 50,
+    "source": "vector",
+    "level": 0,
+    "floodplain": 5,
+    "window": 0,
+    "narrow": 0,
+    "min_area": "",
+    "dems": [
+     4
+    ],
+    "enabled": true,
+    "size": {
+     "use_dis": false,
+     "dis": 0.15,
+     "use_fs": true,
+     "fs": 3,
+     "fs_auto": false,
+     "use_wl": true,
+     "wl": 30,
+     "period": 12.42,
+     "use_slp": false,
+     "slp": 15,
+     "fl": "none",
+     "flarg": "",
+     "use_ch": false,
+     "ch": 0.5,
+     "angle": 60,
+     "min_el_ch": 100,
+     "max_el": 250,
+     "max_el_ns": "",
+     "max_el_land": 150,
+     "land_from": "",
+     "g": 0.2,
+     "bounds": "",
+     "dt": "auto",
+     "cr_max": 0.5,
+     "cr_min": ""
+    },
+    "shorelines": [
+     3
+    ],
+    "constraints": [
+     1
+    ]
+   }
+  ],
+  "cur_nest": 1,
+  "dem_order": [
+   4
+  ],
+  "dem_off": [],
+  "seeds": [],
+  "built": {
+   "domain": false,
+   "efx": false
+  },
+  "forms": {
+   "build": {
+    "ninvert": false,
+    "gstart": "front",
+    "gitmax": "100",
+    "gqual": "0.85",
+    "geven": false,
+    "gclean": false,
+    "gbc": false,
+    "glost": "50",
+    "gname": "harbor",
+    "hfcollar": "0.5",
+    "hfclean": true,
+    "hfmeet": "share"
+   },
+   "improve": {
+    "im": "linear",
+    "iN": "1",
+    "bcm": "depth",
+    "bcd": "10",
+    "crcoast": true,
+    "crturn": "25",
+    "rmh": "",
+    "exk": "inside",
+    "walkpreview": true,
+    "walkauto": true,
+    "walkautokeep": "0.12",
+    "walkbatchskip": false,
+    "f15s": "2026-01-01T00:00",
+    "f15e": "2026-02-01T00:00",
+    "f15dt": "2",
+    "f15c": "major8",
+    "f15db": "",
+    "f15nws": "0",
+    "f15track": "",
+    "f15storm": "1",
+    "f15bl": "0.9",
+    "f15geo": "1",
+    "f15owi": "",
+    "f15int": "",
+    "f15mult": "1",
+    "f15ramp": "0",
+    "f20step": ""
+   },
+   "display": {
+    "genwatch": false,
+    "labels": "quality",
+    "edgelen": true,
+    "hoveron": true,
+    "wire": true,
+    "alpha": "0.6",
+    "showgrat": true,
+    "gratsel": "auto",
+    "layerfollow": true
+   }
+  },
+  "bc_type": "ocean",
+  "views": [],
+  "view": {
+   "cx": 0.33333333333333337,
+   "cy": 0.3961128763059868,
+   "zoom": 11.911495980122462,
+   "projection": "auto",
+   "basemap": "none",
+   "stage": 1,
+   "field": "quality",
+   "fill_off": false
+  },
+  "mesh_save": null,
+  "recipe": null,
+  "shapes": {
+   "5": {
+    "box": false,
+    "pts": [
+     [
+      0.33296737694444445,
+      0.396448318243944
+     ],
+     [
+      0.33369928972222224,
+      0.396448318243944
+     ],
+     [
+      0.33369928972222224,
+      0.39577743436802953
+     ],
+     [
+      0.33296737694444445,
+      0.39577743436802953
+     ]
+    ],
+    "bulge": [
+     0,
+     0,
+     0,
+     0
+    ]
+   },
+   "6": {
+    "box": false,
+    "pts": [
+     [
+      0.3331747522222222,
+      0.39611917810270286
+     ],
+     [
+      0.33352851,
+      0.39611917810270286
+     ],
+     [
+      0.33352851,
+      0.3957988058533281
+     ],
+     [
+      0.3331747522222222,
+      0.3957988058533281
+     ]
+    ],
+    "bulge": [
+     0,
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  "locked": []
+ },
+ "constraint_sets": [],
+ "mesh_history": [],
+ "earlier_meshes": [],
+ "constraint_settings": {
+  "collar": null,
+  "clean": null,
+  "meeting": null,
+  "none": null
+ }
+}
