@@ -499,15 +499,27 @@ along constraint lines are not counted. Once the size function is built, a close
 ![The shape editor: a box over Chesapeake Bay turned 24 degrees, with one edge bowed outwards as an arc](shape_editor.png)
 ![The generated ECGC mesh (99,926 nodes), coloured by quality, with the few places left to look at marked](build_generated.png)
 
+### Watching the mesh form
+
+Tick **show the mesh as it forms** in *Generate mesh* to see a run on the map. It is off at first, and can be switched on and off while the run goes on.
+
+![The sample harbor while its mesh forms: rows of points coming in from the shoreline, the levee and the edge of the nest, the newest in orange](mesh_forming.png)
+
+- **Rows first, then forces.** Points come in from the shoreline and the constraint lines, the newest rows in orange; then the forces move them a little. Evening out and cleaning show only their result.
+- **Zoom in for the triangles.** With up to 12,000 points on the map the triangles are drawn, without them only points, one in each of at most 250 by 160 places. A mesh that is in the viewer already waits out of sight.
+- **It costs little.** Pictures are made only of what is on the map, and only so often that they take about a twentieth of the time at most. A mesh of 248,000 nodes took 12.8 and 13.4 s without them, and 12.6 and 13.0 s with them, on 2 cores. The mesh
+  is the same.
+- **It goes in steps.** Large meshes are worked on in tiles that report after 8 rows or 10 iterations. A small mesh is done before there is much to see.
+
 ### Evening out the connections
 
 In the best triangular mesh every interior node has six neighbours and every element is nearly equilateral. The iterations of
-generation leave about seven nodes in ten that way from random points, and eight to nine in ten when the points are laid by front; the others sit in pairs of five and seven neighbours that smoothing alone cannot
+generation leave about seven nodes in ten that way from random points, and eight to nine in ten when the points are laid in rows from the shoreline; the others sit in pairs of five and seven neighbours that smoothing alone cannot
 remove. *Even out the connections (six neighbours)*, on by default under *Generate mesh*, removes most of them.
 
 * **How it works.** Around each irregular node a small patch is tried in another way: a node more, a node less, or a shake, then edge
   flips and smoothing. The new patch is kept only where it scores better in neighbours, element quality, steps in area and closeness to
-  the sizes asked for. When the points were laid by front, no edge is made shorter than 0.75 of its size. Many patches are tried at once, for 60 rounds, and the result is the same for any number of processor cores.
+  the sizes asked for. When the points were laid in rows, no edge is made shorter than 0.75 of its size. Many patches are tried at once, for 60 rounds, and the result is the same for any number of processor cores.
 * **Along the shoreline** the nodes slide on the domain's own boundary until their spacing follows the sizes. Corners of more than 40
   degrees, fixed nodes and constraint lines stay where they are, and no node moves if that leaves a poor element.
 * **What it brings.** With points laid at random, on the example of the front page (then 111,000 nodes), nodes with six neighbours went from 65% to 85%, mean quality from
@@ -1084,7 +1096,7 @@ point continue on the next step); if more than a few points would, the triangula
 The density control every 10 iterations is done on the kept triangulation too: short bars are merged (a free
 point collapsed onto its neighbour where no triangle would invert) and long bars split at their midpoints, then
 flips restore the Delaunay property, so Qhull runs only at the start and when many points would invert at once.
-The force step is DistMesh's 0.2 (OceanMesh2D uses 0.1). From points laid by front about 10 to 20 iterations are enough
+The force step is DistMesh's 0.2 (OceanMesh2D uses 0.1). From points laid in rows about 10 to 20 iterations are enough
 (from random points 70 to 100); the triangles' inside test is repeated only for triangles changed by flips or touching the
 boundary, and the signed distance only for points within three sizes of the boundary.
 Tests check that the kept triangulation is locally Delaunay everywhere and matches Qhull away from the hull.

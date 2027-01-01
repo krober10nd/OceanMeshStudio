@@ -505,11 +505,13 @@ def _adjusts(it, itmax):
     return it % 10 == 0 and it < itmax - 5
 
 
-def _run(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iteration, kept_mode=True, density=True, laid=False):
+def _run(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iteration, kept_mode=True, density=True, laid=False, show=None):
     S, W = Steps(domain, size, p, nfix, geps, h0, step, kept_mode, say=say, exact=laid), _Watch(itmax, qual_tol, say, on_iteration, laid)
     for it in range(1, itmax + 1):
         _stop_check()
         r = S.do(it, density and _adjusts(it, itmax))
+        if show is not None:
+            show(S.p)
         if r is None:
             if _finish_requested():
                 say(it, len(S.p), f"stopped after iteration {it}, as asked; making the mesh from the points so far")
@@ -546,7 +548,7 @@ def _lean(o):
     return NotImplemented
 
 
-def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iteration, kept_mode=True, density=True, laid=False):
+def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iteration, kept_mode=True, density=True, laid=False, show=None):
     """The same iterations for many points, by helper programs.  Each tile gets its points and HALO rows of its neighbours', triangulates
     them and does BLOCK iterations by itself.  What it cannot know, how the points beyond move, comes in by about a row an iteration, so
     it reaches at most the outermost of its own points, in the last few iterations and weakened.  The tiles are then cut elsewhere, so nothing
@@ -575,6 +577,8 @@ def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, o
             before = len(p)
             p = np.vstack([p[:nfix]] + [g[0] for g in got])
             h = np.concatenate([h[:nfix]] + [g[1] for g in got])
+            if show is not None:
+                show(p)
             total += np.sum([g[5] for g in got], axis=0)
             scale = sum(g[4][0] for g in got) / max(sum(g[4][1] for g in got), 1e-300)
             F, N = np.array([g[2] for g in got]), np.sum([g[3] for g in got], axis=0)
@@ -596,12 +600,13 @@ def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, o
 
 def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qual_tol=0.85, progress=None,
              clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="front", step=0.2,
-             on_iteration=None, on_front=None, lost=0.5):
+             on_iteration=None, on_front=None, lost=0.5, on_points=None):
     """Generate a mesh of `domain` (Domain) with sizes `size` (SizeField).  pfix: extra fixed points
     (lon/lat).  init: where the points start, "front" (in rows from the shoreline and the constraints, front.py) or "random" or "lattice", as
     before version 2.0.  Returns a geographic Mesh with depth 0 and, where the nests define them, weir pairs
     (mesh.node_attrs['_fixed_tag'] marks fixed points).  on_iteration(iteration, nodes, elements, mean quality,
     mean minus 3 standard deviations) is called after every iteration, on_front(points so far) as the front advances.
+    on_points(points, laying) is given the points themselves, on the domain's plane, after every round of rows (laying: true) or of iterations; they must not be changed.
     lost: constraints.ConstraintsLost is raised when more than this part of the constraints is not kept, before any meshing where that is known.  cancel.request_finish() ends the run
     after the iteration in hand: the mesh made so far is triangulated, its constraint edges recovered, and returned."""
     t0 = time.time()
@@ -670,7 +675,7 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         from .front import fill
         lined = np.zeros(nfix, bool)
         lined[cseg.ravel()] = True
-        p, facts = fill(domain, size, pf, lined, max_nodes, None if on_front is None else lambda n: on_front(n), cseg)
+        p, facts = fill(domain, size, pf, lined, max_nodes, None if on_front is None else lambda n: on_front(n), cseg, None if on_points is None else lambda q: on_points(q, True))
         say(0, len(p), f"{len(p) - nfix:,} points laid in rows from {facts['boundary']:,} nodes on the boundary"
                        + (f" and {nfix:,} fixed ones" if nfix else "") + f", in {facts['turns']:,} turns")
     else:
@@ -690,7 +695,7 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         itmax = 0
     many = kept_mode and density_control and len(p) >= 2 * TILE
     p, rebuilds, flips, held = (_run_in_tiles if many else _run)(domain, size, p, nfix, geps, h0, float(step), itmax, qual_tol, say, on_iteration, kept_mode,
-                                                                 density_control, laid)
+                                                                 density_control, laid, None if on_points is None else lambda q: on_points(q, False))
     if weirs:                                    # points pushed onto a weir's face would split its edges
         near = np.zeros(len(p), bool)
         from .weirs import distance_to_line

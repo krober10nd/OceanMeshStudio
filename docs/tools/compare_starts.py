@@ -1,4 +1,4 @@
-"""Compares the two ways to make the first points of a mesh, by front and at random, step by step, with the program's own functions.
+"""Compares the two ways to make the first points of a mesh, in rows and at random, step by step, with the program's own functions.
 
     python docs/tools/compare_starts.py [harbor] [island] [finer] [lines] [globe] [--cores 2] [--json out.json]
 
@@ -134,7 +134,7 @@ def main():
         out[n] = run(n)
         if a.json:
             Path(a.json).write_text(json.dumps(out, indent=1))
-    print("| | " + " | ".join(f"{n}: at random | by front" for n in names) + " |")
+    print("| | " + " | ".join(f"{n}: at random | in rows" for n in names) + " |")
     print("|---" * (1 + 2 * len(names)) + "|")
     for text, key, how in ROWS:
         print(f"| {text} | " + " | ".join(how.format(out[n][s][-1][key]) for n in names for s in ("random", "front")) + " |")

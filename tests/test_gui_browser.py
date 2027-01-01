@@ -626,6 +626,11 @@ def test_improve_sections():
     run_part("improve_sections", State(None, None))
 
 
+def test_the_mesh_as_it_forms():
+    from oceanmeshstudio.gui.server import State
+    run_part("forming", State(None, None))
+
+
 def test_generation_by_front(tmp_path):
     from oceanmeshstudio.gui.server import State
     from test_generation_run import BOX, ISLAND, ROAD, layer

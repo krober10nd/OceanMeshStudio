@@ -672,7 +672,7 @@ const LOOK = (() => {
     </div></details>
     <details class="acc" id="b-gen"><summary><span class="step" id="st4">5</span>Generate mesh<span class="state" id="st4s"></span></summary><div class="body">
       <div class="hint" title="Points are laid row by row from the shoreline and the constraint lines, each where it makes the best element of the size asked for; spring forces as in OceanMesh2D then even out what is left where the rows meet">Rows of points from the shoreline and the constraints, then OceanMesh2D's forces; stops when the quality no longer improves.</div>
-      <div class="row"><label for="gstart">first points</label> <select id="gstart" title="By front: laid in rows from the shoreline and the constraints. At random: scattered by the size function and moved by the forces alone, as before version 2.0 and in OceanMesh2D"><option value="front" selected>by front (rows from the shoreline)</option><option value="random">at random (as before version 2.0)</option></select></div>
+      <div class="row"><label for="gstart">first points</label> <select id="gstart" title="In rows from the shoreline: and from the constraint lines, each point where it makes the best element. At random: scattered by the size function and moved by the forces alone, as before version 2.0 and in OceanMesh2D"><option value="front" selected>in rows from the shoreline</option><option value="random">at random (as before version 2.0)</option></select></div>
       <div class="grid2"><label>iterations (itmax)</label><input type="number" id="gitmax" value="100" min="5" max="1000">
         <label>stop at mean &minus; 3&sigma; of</label><input type="number" id="gqual" value="0.85" min="0" max="1" step="0.05"></div>
       <label class="row" title="After the iterations: many small trials all over the mesh (a node more or less, flips, smoothing), each kept only where its surroundings come out better. Raises the share of interior nodes with six neighbours from about 7 in 10 to 17 in 20, and the quality of nearly every element. Nodes on the boundary and constraint edges stay. Takes about half as long again"><input type="checkbox" id="geven" checked> even out the connections (six neighbours)</label>
@@ -683,6 +683,7 @@ const LOOK = (() => {
       <div class="grid2"><label for="gname">mesh name</label><input type="text" id="gname" placeholder="mesh" autocomplete="off"></div>
       <div class="small"><span id="gfile"></span> <a href="#" id="gfolder">change folder</a></div>
       <div id="gtime" class="small" title="Expected nodes from the size function; time from earlier runs on this computer, or a short trial"></div>
+      <label class="row" title="Pictures of the run while it goes on, a few at a time so that they take about a twentieth of it at most. The newest rows are orange. They show what is on the map: zoom in to see the triangles. The mesh comes out the same. It can be switched on and off during a run"><input type="checkbox" id="genwatch"> show the mesh as it forms</label>
       <button id="bgen" class="primary">Generate mesh</button><div id="genwhy" class="small sev-warning"></div>
       <div class="row" style="align-items:center"><div class="bar" style="flex:1"><div id="gbar"></div></div><button id="genafter" style="display:none" title="Finish the iteration in hand and keep the mesh made so far">Stop after this iteration</button><button id="genstop" style="display:none" title="Stop as soon as possible; the mesh is not changed">&#9632; Stop now</button></div>
       <div id="genlive" class="small" style="white-space:pre-line"></div>
@@ -1255,7 +1256,7 @@ function renderScene() {
   gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   drawLayers("raster");
-  if (S.meta) { if (S.meta.has_mesh) drawMesh(); drawLayers("lines"); if (S.meta.has_mesh) drawMarkers(); }
+  if (S.meta) { const old = S.meta.has_mesh && !S.form; if (old) drawMesh(); drawLayers("lines"); if (old) drawMarkers(); }      // (the earlier mesh waits while a new one is shown forming)
   if (c.msfb) {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.msfb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, c.fb);
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
@@ -2736,6 +2737,7 @@ function drawOverlay() {
   drawSizeFlags();
   drawContourLabels();
   drawPointLayers();
+  drawForm();
   drawWalk();
   drawWeirs(); drawHf();
   drawFlow(path); drawChannel(path); drawStepFix(path); drawDone(path); drawStepPlaces(); drawHeights(); drawSeeds(); drawSection(path); drawMeasure(path);
@@ -5918,7 +5920,39 @@ async function generateMesh() {
   if (!r.ok) { toast(r.message, "err"); return; }
   S.build.running = true; S.build.stopping = null; S.build.job = null; updateButtons(); $("genlog").innerHTML = ""; genStrip({}); $("st4s").textContent = "running";
   for (const b of [$("genstop"), $("genafter")]) { b.style.display = "inline-block"; b.disabled = false; }
-  pollJob();
+  pollJob(); followForming();
+}
+// ---- the mesh as it forms: pictures of the run, asked for while the box is ticked (gui/forming.py)
+S.form = null;                  // the picture shown
+S.forms = 0;                    // how many were shown in this run
+const unpack = (t, kind) => new kind(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer);
+let forming = false;
+async function followForming() {
+  if (forming) return; forming = true; S.forms = 0; let last = -1e9, wait = 200, seen = "";
+  while (S.build.running) {
+    const on = $("genwatch").checked && !document.hidden, t = performance.now(), moved = seen !== S.viewKey && t - (S.lastInteract || 0) > 180;
+    if (!$("genwatch").checked && S.form) endForming();
+    if (on && (moved || t - last > wait)) {
+      const key = S.viewKey; let r; try { r = await post("/api/build/forming", { box: viewBox(), have: !moved && S.form ? S.form.round : null }); } catch (e) { r = null; }
+      if (r && r.ok && !r.same && S.build.running && $("genwatch").checked) { const first = !S.form; S.form = { ...r, at: unpack(r.at, Uint16Array), new: unpack(r.new, Uint8Array), tri: unpack(r.tri, Uint16Array) }; S.forms++; if (first) S.sceneDirty = true; redrawOverlay(); }
+      seen = key; last = performance.now(); if (r && !r.same) wait = Math.min(2000, Math.max(200, 20 * (last - t)));        // a twentieth of the time at most
+    }
+    await new Promise(ok => setTimeout(ok, 100));
+  }
+  forming = false;
+}
+function endForming() { if (!S.form) return; S.form = null; S.sceneDirty = true; redrawOverlay(); }
+$("genwatch").onchange = () => { if (!$("genwatch").checked) endForming(); };
+function drawForm() {
+  const f = S.form; if (!f) return;
+  const n = f.at.length / 2, X = new Float32Array(n), Y = new Float32Array(n), [x0, y0, x1, y1] = f.box, kx = (x1 - x0) / 65535, ky = (y1 - y0) / 65535;
+  for (let i = 0; i < n; i++) { const q = toScreen(x0 + f.at[2 * i] * kx, y0 + f.at[2 * i + 1] * ky); X[i] = q[0]; Y[i] = q[1]; }
+  ov.save();
+  if (f.tri.length) for (const [want, fill, line] of [[0, "rgba(255,255,255,.45)", "#1f5f8b"], [1, "rgba(255,226,200,.6)", "#d4570a"]]) {        // close up: triangles, those of the newest rows in orange
+    ov.beginPath(); for (let k = 0; k < f.tri.length; k += 3) { const a = f.tri[k], b = f.tri[k + 1], c = f.tri[k + 2]; if ((f.new[a] | f.new[b] | f.new[c]) !== want || isNaN(X[a] + X[b] + X[c])) continue; ov.moveTo(X[a], Y[a]); ov.lineTo(X[b], Y[b]); ov.lineTo(X[c], Y[c]); ov.closePath(); }
+    ov.fillStyle = fill; ov.fill(); ov.lineWidth = 0.9; ov.strokeStyle = line; ov.stroke(); }
+  else for (const [want, colour, r] of [[0, "#17415f", 1], [1, "#e0630c", 1.5]]) { ov.beginPath(); for (let i = 0; i < n; i++) if (f.new[i] === want && X[i] > -4 && Y[i] > -4 && X[i] < S.W + 4 && Y[i] < S.H + 4) ov.rect(X[i] - r, Y[i] - r, 2 * r, 2 * r); ov.fillStyle = colour; ov.fill(); }
+  ov.restore();
 }
 async function pollJob() {
   let j;
@@ -5927,6 +5961,7 @@ async function pollJob() {
   S.build.job = j; renderGenLog(j);
   if (j.running) { genStrip(j); setTimeout(pollJob, 500); return; }
   S.build.running = false; S.build.stopping = null; updateButtons(); $("genstop").style.display = "none"; $("genafter").style.display = "none"; $("genlive").textContent = "";
+  if (j.cancelled || j.error) endForming();
   if (j.cancelled) strip({ text: "Stopped: the earlier mesh is unchanged", sub: "Mesh generation", kind: "stopped" }); else if (j.error) strip({ text: "Mesh generation failed", sub: j.error, kind: "failed" });
   if (j.cancelled) { toast("Mesh generation stopped; the mesh was not changed.", "ok"); logLine("Mesh generation stopped by the user."); $("st4s").textContent = "stopped"; $("gbar").style.width = "0%"; return; }
   if (j.error) { toast("Mesh generation failed: " + j.error, "err"); logLine("Mesh generation failed: " + j.error); $("st4s").textContent = "failed"; return; }
@@ -5934,7 +5969,7 @@ async function pollJob() {
   const res = j.result || {}; strip({ text: res.stopped === "cleaning" ? "Stopped while cleaning: the mesh so far is shown" : res.stopped ? `Stopped after iteration ${res.iterations}: the mesh so far is shown` : "Mesh generated" + (res.warnings ? `, ${res.warnings} warning${res.warnings > 1 ? "s" : ""}` : ""), sub: res.saved ? "saved as " + res.path : res.path && res.warnings ? "NOT saved: see the messages under Generate mesh" : "", kind: res.stopped ? "stopped" : "done" });
   if (j.constraints) { if (!S.hf) S.hf = { points: [], chains: [], dropped: [], conflicts: [], h: [], stats: {}, per_layer: [] };
     S.hf.missing = j.constraints.missing; renderHfInfo(); }
-  await reloadMesh(true);
+  S.form = null; await reloadMesh(true);
   if (S.builtInputs) S.recipe = { ...S.builtInputs, sig: S.genSig, when: new Date().toISOString(), nodes: S.meta.nodes, elements: S.meta.elements, version: S.meta.version }; keepRecipe();
   S.recipeOnly = false;
   if (res.saved) { S.save = { path: res.path, renumber: true, format: null, constraints: true }; S.savedVersion = S.meta.version; rememberDir("mesh", res.path.replace(/[\\/][^\\/]*$/, "")); markUnsaved(); }
@@ -8077,7 +8112,7 @@ S.project = null;          // path of the project file
 const FORM_IDS = { build: ["ninvert", "gstart", "gitmax", "gqual", "geven", "gclean", "gbc", "glost", "gname", "hfcollar", "hfclean", "hfmeet"],
                    improve: ["im", "iN", "bcm", "bcd", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
                              "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp", "f20step"],
-                   display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
+                   display: ["genwatch", "labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
 function formValues(ids) { const o = {}; for (const id of ids) { const el = $(id); if (el) o[id] = el.type === "checkbox" ? el.checked : el.value; } return o; }
 function setFormValues(o) { for (const [id, v] of Object.entries(o || {})) { const el = $(id); if (!el) continue; if (el.type === "checkbox") el.checked = !!v; else el.value = v; } }
 function lostShare() { const v = parseFloat($("glost").value); return isFinite(v) ? Math.min(100, Math.max(0, v)) / 100 : 0.5; }

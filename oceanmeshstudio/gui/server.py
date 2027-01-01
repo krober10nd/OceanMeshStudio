@@ -147,7 +147,7 @@ def _build():
 
 
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
-QUICK_PATHS = {"/api/done", "/api/done/one", "/api/done/settle", "/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
+QUICK_PATHS = {"/api/build/forming", "/api/done", "/api/done/one", "/api/done/settle", "/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
                "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/channels/check", "/api/channels/fit", "/api/timestep", "/api/timestep/fit", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
@@ -222,6 +222,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
         self.mesh_history = []              # what was done to the mesh in view, in order (Layers: its branch)
         self.earlier_meshes = []            # earlier meshes of this session or project: {title, nodes, history}
         self.job = None
+        self.forming = None                            # the points of a generation that runs, for its pictures (forming.py)
         self.mesh = None
         self.report = None
         self.view = ViewTransform(np.zeros((1, 2)), True, None)
@@ -4433,8 +4434,10 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                     note(s, "warning" if "out of date" in s else "progress")
                 tail = SPEED.rates(expect)[0]
                 clock["start"] = time.time()
+                from .forming import Forming
+                forming = self.forming = Forming(D, S)
                 mesh = MG.generate(D, S, max_nodes=10 ** 9 if getattr(D, "whole_globe", False) else 8_000_000, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset, on_iteration=step,
-                                   init=start, on_front=rows, lost=lost)
+                                   init=start, on_front=rows, lost=lost, on_points=forming.take)
                 t_gen = time.time()
                 halted = "iteration" if CANCEL.finish_requested() else None
                 job["eta"], job["stage"] = (mesh.n_nodes * tail["clean"] if clean and not halted else None), "cleaning" if clean else "finishing"
@@ -4557,7 +4560,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                 job["messages"].append({"kind": "error", "text": job["error"]})
             finally:
                 CANCEL.clear()                       # a stop asked for as it ended must not reach the next action
-                job["running"], job["eta"] = False, None
+                job["running"], job["eta"], self.forming = False, None, None
                 PROGRESS.finish(token)
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True, "message": "Mesh generation started."}
@@ -5872,6 +5875,9 @@ def make_handler(state: State):
                     return self._json(state.layer_from_points(req))
                 if path == "/api/layer/contours":
                     return self._json(state.contour_layer(req))
+                if path == "/api/build/forming":             # without the state lock: a generation is running
+                    F = state.forming if state.job and state.job.get("running") else None
+                    return self._json({"ok": True, "same": True, "round": 0} if F is None else F.picture(req["box"], req.get("have")))
                 if path == "/api/build/transition":
                     return self._json(state.transition(req))
                 if path == "/api/size_check":

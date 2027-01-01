@@ -459,9 +459,9 @@ def _midstream(domain, size, p, line, edges, every):
     return c[_chosen(c, MIDSTREAM * h, np.arange(len(c)))]
 
 
-def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None, edges=None):
+def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None, edges=None, show=None):
     """Points for the whole domain: the fixed ones first (lined: which of them lie on constraint or weir lines, edges: those lines' edges, by number), then the boundary's nodes, then row
-    upon row.  Returns them and {boundary, turns, tiles}."""
+    upon row.  show(points) is given them after every turn.  Returns them and {boundary, turns, tiles}."""
     from .meshgen import _lean
     fixed = np.zeros((0, 2)) if fixed is None else np.asarray(fixed, float).reshape(-1, 2)
     lined = np.zeros(len(fixed), bool) if lined is None else np.asarray(lined, bool)
@@ -519,6 +519,8 @@ def fill(domain, size, fixed=None, lined=None, max_nodes=8_000_000, say=None, ed
                 raise ValueError(f"more than {max_nodes:,} nodes would be generated; raise h0 or max_el")
             if say is not None:
                 say(len(p))
+            if show is not None:
+                show(p)
     line = np.flatnonzero(lined)
     for _ in range(3):
         x = _midstream(domain, size, p, line, edges, every)

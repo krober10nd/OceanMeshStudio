@@ -26,7 +26,7 @@ A throwaway prototype outside the repository, against `main` at 51cafa5, on 2 co
 ## What was measured with the finished code
 `docs/tools/compare_starts.py`, on 2 cores, one run each, all steps included. The tables above are the prototype's and are kept as the record of what was decided on.
 
-| At random &rarr; by front | Sample harbor | Island | Island, 60 lines | Globe, 3 nests |
+| At random &rarr; in rows | Sample harbor | Island | Island, 60 lines | Globe, 3 nests |
 |---|---|---|---|---|
 | Nodes | 10,831 &rarr; 11,633 | 47,971 &rarr; 49,701 | 48,169 &rarr; 49,327 | 5,637 &rarr; 6,404 |
 | Interior nodes with six neighbours | 85% &rarr; 87% | 87% &rarr; 95% | 87% &rarr; 94% | 84% &rarr; 87% |

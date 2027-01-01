@@ -1,0 +1,2 @@
+- [x] A. Points handed over after every round, pictures on request, checkbox and drawing, tests, guide, cost measured
+- [ ] B. Section 3 of the guide, and the tests that keep it right

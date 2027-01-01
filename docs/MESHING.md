@@ -154,7 +154,7 @@ spans the globe and a harbor; those are put in one by one with the exact tests.
 
 ![Share of interior nodes with six neighbours after each step, for four domains and both starts](meshing_steps.png)
 
-| At random &rarr; by front | Sample harbor | Island | Island, 60 lines | Globe, 3 nests |
+| At random &rarr; in rows | Sample harbor | Island | Island, 60 lines | Globe, 3 nests |
 |---|---|---|---|---|
 | Nodes | 10,831 &rarr; 11,633 | 47,971 &rarr; 49,701 | 48,169 &rarr; 49,327 | 5,637 &rarr; 6,404 |
 | Interior nodes with six neighbours | 85% &rarr; 87% | 87% &rarr; 95% | 87% &rarr; 94% | 84% &rarr; 87% |
@@ -180,7 +180,7 @@ spans the globe and a harbor; those are put in one by one with the exact tests.
 
 With the full resolution GSHHS shoreline and ETOPO2 depths:
 
-| At random &rarr; by front | Mid-Atlantic Bight, 2 km and 300 m | US East and Gulf coasts, 1 km, New York at 30 m | World ocean, 45 km to 100 m |
+| At random &rarr; in rows | Mid-Atlantic Bight, 2 km and 300 m | US East and Gulf coasts, 1 km, New York at 30 m | World ocean, 45 km to 100 m |
 |---|---|---|---|
 | Nodes | 33,840 &rarr; 39,061 | 113,002 &rarr; 131,553 | 130,899 &rarr; 139,379 |
 | Interior nodes with six neighbours | 86% &rarr; 87% | 85% &rarr; 87% | 85% &rarr; 87% |
