@@ -34,8 +34,9 @@ public static class Start { public static uint App(string id) { uint pid; Marsha
 
 
 def shell(script):
+    env = {k: v for k, v in os.environ.items() if k.lower() != "psmodulepath"}        # (that of PowerShell 7, when it started this, does not suit the one of Windows)
     r = subprocess.run(["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue'; " + script],
-                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
     if r.returncode:
         raise SystemExit(f"PowerShell: {r.stdout}")
     return r.stdout.strip()
