@@ -37,8 +37,11 @@ What the software does now is in `openspec/specs/*/spec.md`; finished changes ar
 - After a push, look at the tests on GitHub (Windows, macOS, Linux; no browser): `gh api repos/krober10nd/OceanMeshStudio/commits/<sha>/check-runs`.
 
 ## Git
-- `main` holds version 1.8.0, the latest release. New work goes on a new branch from `main`. `main` needs a pull
+- 1.8.0 is the latest release; 2.0.0 is being gathered on `place-points-by-front` (pull request #20). New work goes on a new branch from `main`. `main` needs a pull
   request approved by @krober10nd (ruleset; he bypasses as admin).
 - The README lists every feature of a release: check it against the release notes before a pull request is ready.
 - Commit as `Keith Roberts <krober10nd@users.noreply.github.com>`; push with `git -c push.negotiate=true push`.
 - Releases are published by Keith on GitHub (sessions cannot create releases or tags).
+- The version is written in one place, `__version__` in `oceanmeshstudio/__init__.py`: raise it before a release (tag `v` + version). When the
+  release is published, `.github/workflows/release.yml` builds the wheel and the source package with `docs/tools/release_files.py`, tries them on
+  Windows, macOS and Linux, and attaches them. By hand, for a release without files: Actions > release files > Run workflow, with its tag.
