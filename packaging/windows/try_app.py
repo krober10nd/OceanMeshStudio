@@ -89,6 +89,31 @@ def software(app, work):
         raise SystemExit("no mesh was written")
 
 
+KNOWN = {}                                      # checks that fail for a reason that does not matter to the Store, and why
+
+
+def certify(package, work):
+    """The checks that the Store makes too (Windows App Certification Kit).  Returns what failed."""
+    kit = Path(r"C:\Program Files (x86)\Windows Kits\10\App Certification Kit\appcert.exe")
+    if not kit.exists():
+        return say("the certification kit is not on this computer")
+    report = work / "certification.xml"
+    subprocess.run([str(kit), "reset"], stdout=subprocess.DEVNULL)
+    r = subprocess.run([str(kit), "test", "-appxpackagepath", str(package), "-reportoutputpath", str(report)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace")
+    if not report.exists():
+        raise SystemExit(f"the certification kit made no report:\n{r.stdout[-3000:]}")
+    bad, n = [], 0
+    for t in ET.parse(report).getroot().iter("TEST"):
+        n += 1
+        said = (t.findtext("RESULT") or "").strip()
+        if said != "PASS":
+            say(f"  {said}{' (optional)' if t.get('OPTIONAL', '').upper() == 'TRUE' else ''}: {t.get('NAME')}:", "; ".join(m.get("TEXT", "") for m in t.iter("MESSAGE"))[:1500])
+            if said == "FAIL" and t.get("OPTIONAL", "").upper() != "TRUE" and t.get("NAME") not in KNOWN:
+                bad.append(t.get("NAME"))
+    say(f"certification kit: {n} checks, {len(bad)} failed")
+    return bad
+
+
 def main(out):
     out = Path(out).resolve()
     work = out / "try"
@@ -134,6 +159,9 @@ def main(out):
     if shell(f"@(Get-AppxPackage -Name '{who['Name']}').Count") != "0":
         raise SystemExit("it is still installed")
     say("ended, and removed")
+    bad = certify(package, work)
+    if bad:
+        raise SystemExit("the Store would refuse it: " + "; ".join(bad))
 
 
 if __name__ == "__main__":
