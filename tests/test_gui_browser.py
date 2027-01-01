@@ -620,6 +620,12 @@ def test_what_the_command_line_did(tmp_path):
     run_part("done", fixed_on_the_command_line(tmp_path))
 
 
+def test_improve_sections():
+    """The sections of Improve mesh, and one place for the time step and the Courant number."""
+    from oceanmeshstudio.gui.server import State
+    run_part("improve_sections", State(None, None))
+
+
 def test_generation_by_front(tmp_path):
     from oceanmeshstudio.gui.server import State
     from test_generation_run import BOX, ISLAND, ROAD, layer

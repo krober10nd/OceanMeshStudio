@@ -84,7 +84,7 @@ const ONLY_TO = process.argv[2] || 'all';
   await page.evaluate(() => setFill('elevation')); await page.waitForTimeout(800);
   await page.evaluate(() => { $('island').classList.add('min'); }); await fit(-87, 23.5, -62, 43.5); await page.waitForTimeout(2500); await shot('hero_topobathy');
   await fit(-74.45, 40.35, -73.55, 41.05); await page.waitForTimeout(2500); await shot('ny_topobathy');
-  await page.evaluate(() => { $('island').classList.remove('min'); openSection('i-ops'); }); await page.waitForTimeout(800); await shot('improve_operations');
+  await page.evaluate(() => { $('island').classList.remove('min'); openSection('i-step'); }); await page.waitForFunction(() => S.dtPlaces && S.dtPlaces.version === S.meta.version, null, { timeout: 120000 }); await page.click('#stepuse'); await idle(); await page.evaluate(() => { const R = $('right'), d = $('i-step').previousElementSibling; R.scrollTop += d.getBoundingClientRect().top - R.getBoundingClientRect().top; }); await page.waitForTimeout(1500); await shot('improve_sections'); await page.fill('#dt', ''); await page.press('#dt', 'Enter'); await idle();
   // ---- hero: coarse-to-fine mesh over topobathymetry, New Jersey to Long Island
   await page.evaluate(() => { for (const L of S.layerGL.values()) if (L.role === 'dem') L.visible = true; renderLayerList(); $('island').classList.add('min'); });
   await page.keyboard.press('i'); await page.waitForTimeout(400);

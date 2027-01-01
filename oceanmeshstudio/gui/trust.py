@@ -1,4 +1,4 @@
-"""The viewer's side of what tells whether a mesh can be relied on: the channels (conveyance.py; matching the mesh to them: carrying.py), the time step (timestep.py) and the quality report
+"""The viewer's side of the channels (conveyance.py; matching the mesh to them: carrying.py), the time step (timestep.py) and the quality report
 (quality_report.py).
 
 Author: Keith Roberts.

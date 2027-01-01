@@ -1,5 +1,5 @@
 """Patches in Edit by hand: fill empty space up to the meshing boundary, remesh a small area, sizes from the size
-function, constraints kept, the size warning, the same remesh as Mesh operations, the command line
+function, constraints kept, the size warning, the same remesh as Remesh or extract an area, the command line
 (change add-patches-shoreline-edits-and-cleanup, part A).
 
 Author: Keith Roberts.

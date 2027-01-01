@@ -3607,7 +3607,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             # missing checks that the mesh needs before a run
             pending = []
             if m.depth is not None and float(np.nanmax(np.abs(m.depth))) > 0 and not self.thresholds.dt:
-                pending.append("The mesh has depths: set a time step (Checks and thresholds) to check the Courant number.")
+                pending.append("The mesh has depths: set a time step (Time step and Courant number) to check the Courant number.")
             if not masks:
                 return {"ok": True, "clusters": [], "ready": not pending, "pending": pending, "total": 0}
             flag = np.zeros(m.n_elems, bool)

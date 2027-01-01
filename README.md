@@ -83,7 +83,7 @@ Elements grow away from the shoreline and are not refined along the floodplain's
 
 *The sample harbor, meshed up to 5 m. Red: the shoreline, kept as element edges. Purple: a hurricane levee, a weir with paired nodes.*
 
-**What the channels carry.** A mesh can pass every check of its elements and still choke a channel. Cross-sections are placed by
+**Channel conveyance.** A mesh can pass every check of its elements and still choke a channel. Cross-sections are placed by
 themselves and compared with the elevation model.
 
 ![The channels of the sample harbor checked: 24 cross-sections, 5 of them losing more than a fifth of their conveyance, and one place where the elevation model seems wrong](docs/channels_checked.png)

@@ -120,6 +120,7 @@ const LOOK = (() => {
   @media (max-width: 1700px) { #top { gap:8px; } #tbkeys .keep { display:none; } }      /* room for File and Add data */
   @media (max-width: 1580px) { #top { gap:4px; padding:0 6px; } #top .tb { gap:2px; } #top .tb button { padding-left:6px; padding-right:6px; } #top .tab { padding:6px 8px; } #top .sep { margin:0 1px; } }
   .sechead { padding:14px 12px 5px; font-size:11.5px; font-weight:bold; letter-spacing:.04em; color:var(--accent); border-bottom:1px solid var(--line); }
+  #pane2 .sechead { padding:9px 10px 7px; font-size:12.5px; background:var(--hover); }
   /* lists of places: worst channels, tightest places for the time step */
   .tlist { max-height:236px; overflow:auto; border:1px solid var(--line); border-radius:var(--r1); margin:4px 0 6px; }
   .trow { display:grid; grid-template-columns:9px 52px 1fr; gap:7px; align-items:baseline; padding:4px 7px; cursor:pointer; font-size:12px; } .trow + .trow { border-top:1px solid var(--line); } .trow:hover, .trow:focus-visible { background:rgba(31,95,139,.09); }
@@ -687,14 +688,15 @@ const LOOK = (() => {
       <div id="genlog"></div>
     </div></details>
     <details class="acc" id="b-next"><summary><span class="step" id="st5">6</span>Next steps</summary><div class="body">
-      <div class="hint">Interpolate topobathymetry from an elevation model, check the boundaries, then improve the mesh in stage 2.</div>
+      <div class="hint">Give the mesh its depths, then go through <b>Improve mesh</b> from the top: mesh quality, time step, boundaries and the other model input.</div>
       <button id="gobathy">Interpolate bathymetry&hellip;</button> <button id="gobc">Boundaries&hellip;</button> <button id="goimprove" class="primary">Go to 2 Improve mesh</button>
     </div></details>
   </div>
 
   <!-- stage 2: improve a mesh -->
   <div id="pane2" class="pane" style="display:none">
-    <details class="acc" id="i-walk" open><summary>Fix the issues, worst first<span class="state" id="walkstate"></span></summary><div class="body">
+    <div class="sechead">Mesh quality</div>
+    <details class="acc" id="i-walk" open><summary>Flagged issues<span class="state" id="walkstate"></span></summary><div class="body">
       <div id="walkready" class="small"></div>
       <div class="row"><button id="walkprev" title="Previous problem area (Shift+N)">&#9664; Previous</button><button id="walknext" class="primary" title="Next problem area (N)">Next &#9654;</button><span id="walkpos" class="small"></span></div>
       <div id="walkcard"></div>
@@ -712,13 +714,13 @@ const LOOK = (() => {
         <div id="chaninfo" class="small"></div></div>
       <label class="row"><input type="checkbox" id="walkauto" checked> after each change, go to the worst area left</label>
       <details class="sub"><summary>Checked before simulating</summary>
-        <div class="small">The same ticks as the issue markers (layer list, Mesh &rsaquo; Issue markers): a ticked kind is drawn, visited by the walkthrough and must be clear before <b>Save</b> treats the mesh as ready (Save asks first otherwise); an unticked kind is accepted as it is. With depths, a time step is needed so the Courant number can be checked.</div>
+        <div class="small">The same ticks as the issue markers (layer list, Mesh &rsaquo; Issue markers): a ticked kind is drawn, visited by the walkthrough and must be clear before <b>Save</b> treats the mesh as ready (Save asks first otherwise); an unticked kind is accepted as it is. With depths, a time step is needed so the Courant number can be checked (Time step and Courant number).</div>
         <div id="walkreq" class="grid2"></div>
-        <label class="row"><input type="checkbox" id="walksize"> also flag elements off the size function (tolerance as under Checks)</label>
+        <label class="row"><input type="checkbox" id="walksize"> also flag elements off the size function (tolerance under Check limits)</label>
         <label class="row"><input type="checkbox" id="walksave" checked> ask before saving a mesh that is not ready</label>
       </details>
     </div></details>
-    <details class="acc" id="i-select" open><summary>Select an area<span class="state" id="selstate"></span></summary><div class="body">
+    <details class="acc" id="i-select"><summary>Select an area<span class="state" id="selstate"></span></summary><div class="body">
       <div class="hint">A drawn area can be improved automatically, deleted, summarised or given new depths. <b>Draw polygon</b>: click the corners, then double-click, press Enter or right-click to close (Backspace removes a corner). <b>Draw box</b>: drag. Esc cancels.</div>
       <div class="row"><button id="drawpoly" title="P">Draw polygon</button><button id="drawbox" title="B">Draw box</button><button id="clearsel">Clear</button></div>
       <div id="seldesc" class="small">No selection.</div>
@@ -782,6 +784,7 @@ const LOOK = (() => {
       </details>
       <div class="row" style="margin-top:6px"><button id="renumber" title="Reverse Cuthill-McKee ordering to minimise the bandwidth">Renumber nodes (reverse Cuthill&ndash;McKee)</button></div>
     </div></details>
+    <div class="sechead">Depths and heights</div>
     <details class="acc" id="i-bathy"><summary>Bathymetry from an elevation model</summary><div class="body">
       <div class="hint">Interpolate topobathymetry from an elevation model layer (add one with <b>Add data&hellip;</b>). <b>Bilinear</b> takes the value at each node. <b>Cell averaging</b> follows OceanMesh2D's GridData: each node gets the mean of the grid cells in a box sized by its elements (times N).</div>
       <div class="row"><label style="flex:1">Elevation model <select id="idem"></select></label><button id="idemwin" title="Order the elevation models of the stack">Order&hellip;</button></div>
@@ -814,8 +817,23 @@ const LOOK = (() => {
       <div class="row"><button id="xyzlook">Look first</button><button id="xyzrun" class="primary">Set the heights</button><button id="xyzhide" style="display:none">Clear the map</button></div>
       <div id="xyzout" class="small"></div><div id="xyzkept" class="small"></div>
     </div></details>
-    <div class="sechead" id="trusthead">Can the mesh be relied on?</div>
-    <details class="acc" id="i-flow"><summary>What the channels carry<span class="state" id="flowstate"></span></summary><div class="body">
+    <div class="sechead">Time step and channels</div>
+    <details class="acc" id="i-step"><summary>Time step and Courant number<span class="state" id="stepstate"></span></summary><div class="body">
+      <div class="hint">Set the time step of the run and the largest Courant number, then check the mesh. Nodes above the limit are flagged like any other issue. Needs depths.</div>
+      <div class="grid2">
+        <label>time step (s)</label><input type="number" id="dt" min="0" step="any" placeholder="not set">
+        <label>largest Courant number</label><input type="number" id="cfl" min="0.01" step="0.05" value="0.5">
+      </div>
+      <div class="row"><button id="applydt" class="primary">Check the mesh</button></div>
+      <div id="dtsays" class="small"></div>
+      <div id="stepout"></div>
+      <details class="sub"><summary>Remove nodes on short edges</summary>
+        <div class="small">Collapses edges whose Courant number is above the limit for the time step set above, as OceanMesh2D's CheckTimestep. Along the coast a node is removed only where the shoreline is nearly straight, so it moves very little; fixed nodes, weirs and string ends stay. Boundary strings are carried over.</div>
+        <label class="row"><input type="checkbox" id="crcoast" checked> also along the coast, where it turns less than <input type="number" id="crturn" value="25" step="5" style="width:44px">&deg;</label>
+        <div class="row"><button id="crrun">Remove nodes</button></div>
+      </details>
+    </div></details>
+    <details class="acc" id="i-flow"><summary>Channel conveyance<span class="state" id="flowstate"></span></summary><div class="body">
       <div class="hint">Cross-sections from bank to bank, the mesh against the elevation models. <b>Conveyance</b> is what the flow is proportional to: depth to the power 5/3, summed over the width. It drops faster than the area where elements are too coarse for a channel.</div>
       <div class="row">Look in <select id="flowwhere"><option value="all">the whole mesh</option><option value="view">the part in view</option><option value="area">the drawn area</option></select></div>
       <div class="row">Channels <select id="flowlines" title="Found where water has two opposite banks, or along lines you have, such as thalwegs"><option value="">found from the banks</option></select></div>
@@ -827,16 +845,28 @@ const LOOK = (() => {
       <div id="flowout"></div>
       <div id="flowkept" class="small"></div>
     </div></details>
-    <details class="acc" id="i-step"><summary>Time step<span class="state" id="stepstate"></span></summary><div class="body">
-      <div class="hint">The largest time step a mesh allows is set by its tightest place: a short edge in deep water. Often a handful of them hold the whole run back.</div>
-      <div class="row">Largest Courant number <input type="number" id="stepcr" value="0.5" min="0.01" step="0.05" style="width:56px"></div>
-      <div id="stepout"></div>
-    </div></details>
-    <details class="acc" id="i-report"><summary>Quality report</summary><div class="body">
-      <div class="hint">One page to keep with the mesh, or to send to someone who has to rely on it: numbers, pictures, checks, channels, time step, settings and data sources. It opens in any browser and prints to PDF.</div>
-      <div class="row"><button id="qropen" class="primary">Write a report&hellip;</button></div>
-    </div></details>
     <div class="sechead">Model input</div>
+    <details class="acc" id="i-bc"><summary>Boundaries</summary><div class="body">
+      <div class="hint">As OceanMesh2D's make_bc: each boundary loop is split into ocean runs (open boundaries) and land runs (mainland, type 20; islands, type 21). Weir pairs (type 24) are kept. Draw an area and mark it to override.</div>
+      <div class="row">ocean where <select id="bcm"><option value="depth">deeper than</option><option value="domain">on an outline (meshes built here)</option></select> <input type="number" id="bcd" value="10" step="any" style="width:56px"> m</div>
+      <div class="row"><button id="bcrun" class="primary">Make boundaries</button></div>
+      <div class="row"><button id="bcocean">Mark the drawn area ocean</button><button id="bcland">Mark it land</button><button id="bcclear">Clear marks</button></div>
+      <div class="opts"><b>Set by clicking the start and end</b>
+        <div class="row bctypes">
+          <button class="bct on" data-t="ocean" title="Open boundary, elevation specified (ADCIRC type 0)"><span class="sw" style="background:#16c0d8"></span>Ocean</button>
+          <button class="bct" data-t="mainland" title="Mainland, no normal flow (ADCIRC type 20)"><span class="sw" style="background:#f08c1c"></span>Mainland</button>
+          <button class="bct" data-t="island" title="Island, no normal flow (ADCIRC type 21)"><span class="sw" style="background:#e3c916"></span>Island</button>
+          <button class="bct" data-t="river" title="River inflow, specified normal flux (ADCIRC type 22)"><span class="sw" style="background:#2f6fd6"></span>River</button>
+          <button class="bct" data-t="none" title="Remove the type"><span class="sw" style="background:#fff;border:1px dashed #999"></span>None</button>
+        </div>
+        <div class="row"><button id="bcpick">Click start and end&hellip;</button><button id="bcfill" title="Every boundary edge without a type becomes land: mainland on the outer boundary, island on the others">Make the rest land</button></div>
+        <div class="small">Click a node on the boundary, then another: the boundary between them, the shorter way round, gets the type (hold <b>Shift</b> for the other way; the same node twice sets the whole loop, such as an island). The way it will go is shown as you move. The rest keeps its types; Ctrl+Z undoes.</div></div>
+      <div id="bcinfo" class="small"></div>
+      <div class="opts" id="bclistbox"><b>Labelled boundaries</b>
+        <div class="row"><button id="bcdelpick" title="Click a labelled boundary on the map to delete its label">Delete a boundary&hellip;</button><button id="bcdelall" title="Delete every label at once; the mesh is unchanged">Delete all</button><label class="small" title="Weir pairs hold crest heights, so Delete all leaves them unless this is ticked"><input type="checkbox" id="bcdelweirs"> weirs too</label></div>
+        <div id="bclist" class="small"></div>
+        <div class="small">Deleting removes the label only, never nodes or elements. Ctrl+Z undoes.</div></div>
+    </div></details>
     <details class="acc" id="i-f13"><summary>Nodal attributes (fort.13)</summary><div class="body">
       <div class="hint">ADCIRC nodal attributes, as OceanMesh2D makes them: set an attribute everywhere, inside polygons, from a raster, by calculation (tau0) or from land cover (Manning's n, canopy, directional wind roughness). Values follow the mesh through every edit; each step can be undone. Colour the mesh by an attribute from <i>Colour by</i> or <i>show</i> below.</div>
       <div id="f13list" class="small"></div>
@@ -905,35 +935,11 @@ const LOOK = (() => {
       <div class="small" id="f15riv"></div>
       <div class="row"><button id="f15go" class="primary">Write fort.15&hellip;</button></div>
     </div></details>
-    <details class="acc" id="i-bc"><summary>Boundaries</summary><div class="body">
-      <div class="hint">As OceanMesh2D's make_bc: each boundary loop is split into ocean runs (open boundaries) and land runs (mainland, type 20; islands, type 21). Weir pairs (type 24) are kept. Draw an area and mark it to override.</div>
-      <div class="row">ocean where <select id="bcm"><option value="depth">deeper than</option><option value="domain">on an outline (meshes built here)</option></select> <input type="number" id="bcd" value="10" step="any" style="width:56px"> m</div>
-      <div class="row"><button id="bcrun" class="primary">Make boundaries</button></div>
-      <div class="row"><button id="bcocean">Mark the drawn area ocean</button><button id="bcland">Mark it land</button><button id="bcclear">Clear marks</button></div>
-      <div class="opts"><b>Set by clicking the start and end</b>
-        <div class="row bctypes">
-          <button class="bct on" data-t="ocean" title="Open boundary, elevation specified (ADCIRC type 0)"><span class="sw" style="background:#16c0d8"></span>Ocean</button>
-          <button class="bct" data-t="mainland" title="Mainland, no normal flow (ADCIRC type 20)"><span class="sw" style="background:#f08c1c"></span>Mainland</button>
-          <button class="bct" data-t="island" title="Island, no normal flow (ADCIRC type 21)"><span class="sw" style="background:#e3c916"></span>Island</button>
-          <button class="bct" data-t="river" title="River inflow, specified normal flux (ADCIRC type 22)"><span class="sw" style="background:#2f6fd6"></span>River</button>
-          <button class="bct" data-t="none" title="Remove the type"><span class="sw" style="background:#fff;border:1px dashed #999"></span>None</button>
-        </div>
-        <div class="row"><button id="bcpick">Click start and end&hellip;</button><button id="bcfill" title="Every boundary edge without a type becomes land: mainland on the outer boundary, island on the others">Make the rest land</button></div>
-        <div class="small">Click a node on the boundary, then another: the boundary between them, the shorter way round, gets the type (hold <b>Shift</b> for the other way; the same node twice sets the whole loop, such as an island). The way it will go is shown as you move. The rest keeps its types; Ctrl+Z undoes.</div></div>
-      <div id="bcinfo" class="small"></div>
-      <div class="opts" id="bclistbox"><b>Labelled boundaries</b>
-        <div class="row"><button id="bcdelpick" title="Click a labelled boundary on the map to delete its label">Delete a boundary&hellip;</button><button id="bcdelall" title="Delete every label at once; the mesh is unchanged">Delete all</button><label class="small" title="Weir pairs hold crest heights, so Delete all leaves them unless this is ticked"><input type="checkbox" id="bcdelweirs"> weirs too</label></div>
-        <div id="bclist" class="small"></div>
-        <div class="small">Deleting removes the label only, never nodes or elements. Ctrl+Z undoes.</div></div>
-    </div></details>
-    <details class="acc" id="i-ops"><summary>Mesh operations</summary><div class="body">
+    <div class="sechead">Remesh and merge</div>
+    <details class="acc" id="i-ops"><summary>Remesh or extract an area</summary><div class="body">
       <div class="opts"><b>Remesh the drawn area</b><div class="row">element size <input type="number" id="rmh" placeholder="as now" step="any" style="width:80px"> m <button id="rmrun">Remesh</button></div>
         <div class="small">The new elements join the old ones edge to edge (OceanMesh2D remesh_patch); boundary strings are kept.</div></div>
       <div class="opts"><b>Extract</b><div class="row"><select id="exk"><option value="inside">keep the drawn area</option><option value="outside">remove the drawn area</option></select> <button id="exrun">Apply</button></div></div>
-      <div class="opts"><b>Merge other meshes into this one</b><div class="small">See <a href="#" id="gonest">Nest meshes</a> below: one or more meshes, each with a blend zone you can see and adjust on the map.</div></div>
-      <div class="opts"><b>Courant number limit</b><div class="row">dt <input type="number" id="crdt" step="any" style="width:56px"> s, largest <input type="number" id="crmax" value="0.5" step="0.05" style="width:50px"> <button id="crrun">Remove nodes</button></div>
-        <label class="row"><input type="checkbox" id="crcoast" checked> also along the coast, where it turns less than <input type="number" id="crturn" value="25" step="5" style="width:44px">&deg;</label>
-        <div class="small">Collapses edges whose Courant number is too high, as OceanMesh2D's CheckTimestep. Along the coast a node is removed only where the shoreline is nearly straight, so it moves very little; fixed nodes, weirs and string ends stay. Boundary strings are carried over.</div></div>
     </div></details>
     <details class="acc" id="i-nest"><summary>Nest meshes (merge with blend zones)</summary><div class="body">
       <div class="hint">Put finished meshes into this one, OceanMesh2D's <i>plus</i>: this mesh is the parent and each nest goes on top, in the order listed (a nest can sit inside an earlier one). For each nest the parent's elements under it and in its <b>blend zone</b> (hatched on the map) are removed, the gap is filled with elements graded between the two meshes, and nodes within the <b>lock distance</b> (dashed line) are smoothed; beyond it nothing moves. Drag the zone's outer edge or the lock line on the map, or set them below. An alternative to building one multiscale mesh.</div>
@@ -942,8 +948,9 @@ const LOOK = (() => {
       <div class="row"><button id="npmerge" class="primary">Merge all</button><span class="small" id="npstate"></span></div>
       <div id="npreport" class="small"></div>
     </div></details>
-    <details class="acc" id="i-checks"><summary>Checks and thresholds</summary><div class="body">
-      <div class="row">Courant: time step <input type="number" id="dt" min="0" step="any" style="width:60px"> s, limit <input type="number" id="cfl" min="0" step="0.05" style="width:50px"> <button id="applydt">Apply</button></div>
+    <div class="sechead">Checks and reports</div>
+    <details class="acc" id="i-checks"><summary>Check limits</summary><div class="body">
+      <div class="hint">What counts as an issue. The limit of the Courant number is under <a href="#" onclick="openSection('i-step'); return false">Time step and Courant number</a>.</div>
       <div class="grid2 params" id="thresholds" style="margin-top:6px"></div>
       <button id="applyth">Apply and recheck</button>
       <div class="opts sizeops" style="margin-top:6px"><b>Against the size function</b> <span class="small">(build it in stage 1)</span>
@@ -953,10 +960,14 @@ const LOOK = (() => {
         <div class="row"><button class="sizetiff">Save as GeoTIFF&hellip;</button></div>
         <div class="small cmpinfo"></div></div>
     </div></details>
-    <details class="acc" id="i-stats"><summary>Detailed statistics</summary><div class="body">
+    <details class="acc" id="i-stats"><summary>Statistics</summary><div class="body">
       <div class="hint">Element quality qm = 4&radic;3 &middot; area / sum of squared edge lengths, summarised as OceanMesh2D's msh.clean reports it.</div>
       <div class="row"><button id="statall">Whole mesh</button><button id="statsel">Selection</button><button id="statview">View</button></div>
       <div id="stats"></div>
+    </div></details>
+    <details class="acc" id="i-report"><summary>Quality report</summary><div class="body">
+      <div class="hint">One page to keep with the mesh, or to send to someone who has to rely on it: numbers, pictures, checks, channels, time step, settings and data sources. It opens in any browser and prints to PDF.</div>
+      <div class="row"><button id="qropen" class="primary">Write a report&hellip;</button></div>
     </div></details>
   </div>
   <details class="acc" id="msgs"><summary>Messages</summary><div class="body"><div class="row"><button id="msgdebug" title="When something went wrong: a file with what happened in this session (actions, settings, errors; no data) to send with your question">Save a debug report&hellip;</button></div><div id="log"></div></div></details>
@@ -5137,7 +5148,7 @@ const FIX_HINT = {
   large_angle: "flip the edge opposite the large angle, or Improve here", area_change: "Improve here (smoothing evens sizes)",
   high_valence: "Improve here (valence reduction), or collapse an edge", low_valence: "Improve here, or merge nearby nodes",
   courant: "Fix the time step here, or use a smaller one", steep_slope: "refine here (remesh) or smooth the depths",
-  unused_node: "delete unused nodes (Improve here)", size_mismatch: "remesh the area (Mesh operations) so sizes follow the size function" };
+  unused_node: "delete unused nodes (Improve here)", size_mismatch: "remesh the area (Remesh or extract an area) so sizes follow the size function" };
 // One setting per issue category: ticked = its markers are drawn AND it is checked (the walkthrough, the
 // ready-to-simulate badge, Save); unticked = accepted as it is. The marker list and "Required before
 // simulating" are two views of the same ticks. (The tick on "Issue markers" only hides the drawing.)
@@ -5200,18 +5211,23 @@ function readiness() {                 // from the issue counts, without asking 
   const pending = S.meta.has_depth && !(S.meta.thresholds && S.meta.thresholds.dt);
   const unticked = Object.keys(S.meta.categories || {}).filter(k => !S.shown.has(k) && c[k] > 0);
   const offErr = unticked.filter(k => S.meta.categories[k].severity === "error").reduce((a, k) => a + c[k], 0);
-  return { ok: n === 0 && !pending, n, e, pending, unticked, offErr };
+  const flat = pending && !S.meta.real_depth;            // no depths yet: these come before the time step
+  const why = [n ? `${n.toLocaleString()} flagged item${n === 1 ? "" : "s"}${e ? ` (${e.toLocaleString()} errors)` : ""}` : "", flat ? "the mesh has no depths yet" : pending ? "no time step is set, so the Courant number is not checked" : ""].filter(Boolean).join("; ");
+  return { ok: n === 0 && !pending, n, e, pending, flat, why, unticked, offErr };
 }
+function openPending() { if (readiness().flat) openSection("i-bathy"); else { openSection("i-step"); $("dt").focus(); } }
 function updateReady() {
-  renderChanRow();
+  renderChanRow(); renderCourant();
   const r = readiness(), b = $("tbready");
   if (!r) { b.style.display = "none"; return; }
   b.style.display = ""; b.className = r.ok ? "ok" : "bad";
-  b.innerHTML = r.ok ? "&#10003; ready" : `&#9888; ${r.n ? r.n.toLocaleString() : ""}${r.pending ? (r.n ? " &middot; " : "") + "dt?" : ""}`;
-  b.title = r.ok ? "Every required check is clear: ready to simulate" : `Not ready to simulate: ${r.n.toLocaleString()} flagged item${r.n === 1 ? "" : "s"}${r.e ? ` (${r.e.toLocaleString()} errors)` : ""}${r.pending ? "; depths but no time step for the Courant check" : ""}. Click to walk through them, worst first (N).`;
+  b.innerHTML = r.ok ? "&#10003; ready" : `&#9888; ${r.n ? r.n.toLocaleString() : ""}${r.pending ? (r.n ? " &middot; " : "") + (r.flat ? "no depths" : "no time step") : ""}`;
+  b.title = r.ok ? "Every required check is clear: ready to simulate" : `Not ready to simulate: ${r.why}. ${r.n ? "Click to walk through them, worst first (N)." : r.flat ? "Click to add them." : "Click to set it."}`;
   const offTxt = r.unticked.length ? `<div class="small" style="margin-top:2px">Unticked, so not checked: ${r.unticked.map(k => `${markerSVG(k, 11)} ${S.meta.categories[k].label.toLowerCase()} (${S.meta.counts[k].toLocaleString()})`).join(", ")}${r.offErr ? ` &mdash; <b style="color:var(--err)">${r.offErr.toLocaleString()} of them are errors</b>` : ""}.</div>` : "";
   $("walkready").innerHTML = (r.ok ? "<b style='color:var(--ok)'>&#10003; Every ticked check is clear: the mesh is ready to simulate.</b>"
-    : `<b style="color:var(--err)">Not ready to simulate</b>: ${r.n.toLocaleString()} flagged item${r.n === 1 ? "" : "s"}${r.e ? ` (${r.e.toLocaleString()} errors)` : ""}${r.pending ? "; the mesh has depths but no time step, so the Courant number is not checked (Checks and thresholds)" : ""}.`) + offTxt;
+    : `<b style="color:var(--err)">Not ready to simulate</b>: ${r.why}.`)
+    + (r.pending ? `<div class="row"><button id="walkdt" class="${r.n ? "" : "primary"}" title="Opens ${r.flat ? "Bathymetry from an elevation model" : "Time step and Courant number"}">${r.flat ? "Add depths" : "Set the time step"}&hellip;</button></div>` : "") + offTxt;
+  if ($("walkdt")) $("walkdt").onclick = openPending;
   if (r.offErr) b.title += ` Note: ${r.offErr.toLocaleString()} errors are in unticked categories and not checked.`;
 }
 async function loadClusters(keepPlace) {
@@ -5512,14 +5528,14 @@ function drawWalk() {
   ov.restore();
 }
 $("walknext").onclick = () => walkStep(1); $("walkprev").onclick = () => walkStep(-1);
-$("tbready").onclick = () => { setStage(2); openSection("i-walk"); loadClusters(true); };
+$("tbready").onclick = () => { const q = readiness(); setStage(2); if (q && q.pending && !q.n) { openPending(); return; } openSection("i-walk"); loadClusters(true); };
 $("walksize").onchange = () => { if (S.walk) loadClusters(true); };
 async function confirmReadyToSave() {
   if (!$("walksave").checked) return true;
   const r = readiness(); if (!r || (r.ok && !r.offErr)) return true;
   const off = r.offErr ? `${r.offErr.toLocaleString()} invalid element${r.offErr === 1 ? "" : "s"} (errors) ${r.offErr === 1 ? "is" : "are"} in unticked categories, so not checked: ${r.unticked.filter(k => S.meta.categories[k].severity === "error").map(k => S.meta.categories[k].label.toLowerCase()).join(", ")}.` : "";
   if (r.ok) return confirm(`Every ticked check is clear, but ${off}\n\nSave anyway?`);
-  return confirm(`The mesh is not ready to simulate: ${r.n.toLocaleString()} flagged item${r.n === 1 ? "" : "s"}${r.e ? ` (${r.e.toLocaleString()} errors)` : ""}${r.pending ? ", and no time step to check the Courant number" : ""}.${off ? "\n\nAlso: " + off : ""}\n\nSave it anyway?`);
+  return confirm(`The mesh is not ready to simulate: ${r.why}.${off ? "\n\nAlso: " + off : ""}\n\nSave it anyway?`);
 }
 
 // ---------------------------------------------------------------- attractors (oceanmesh distance_sizing_from_point/line_function)
@@ -6907,7 +6923,6 @@ async function runOp(body, label) {
 }
 $("rmrun").onclick = () => S.sel ? runOp({ op: "remesh", region: S.sel, h: $("rmh").value }, "Remeshing") : toast("Draw an area first (Select an area).", "err");
 $("exrun").onclick = () => S.sel ? runOp({ op: "extract", region: S.sel, keep: $("exk").value }, "Extracting") : toast("Draw an area first (Select an area).", "err");
-$("gonest").onclick = (e) => { e.preventDefault(); openSection("i-nest"); };
 // ---------------------------------------------------------------- nest meshes: a plan of meshes merged in order, blend zones on the map
 const NEST_DEFAULTS = { gap: 3, width_unit: "elements", width_m: "", lock: 2, lock_unit: "edge", lock_m: "", grade: 0.15, smooth: 6, zone_merc: null };
 S.nestPlan = [];          // [{step, name, path, layer, colour, nodes, elements, q_min, h_min, settings}]
@@ -7079,7 +7094,7 @@ function nestDragTo(m) {
   if (card) { if (d.kind === "zone") { card.querySelector(".npgu").value = "metres"; card.querySelector(".npg").value = s.width_m; } else { card.querySelector(".nplu").value = "metres"; card.querySelector(".npl").value = s.lock_m; } }
   nestChanged(d.st);
 }
-$("crrun").onclick = () => +$("crdt").value > 0 ? runOp({ op: "courant", dt: $("crdt").value, cr: $("crmax").value, coast: $("crcoast").checked, turn: $("crturn").value }, "Limiting the Courant number") : toast("Give the time step.", "err");
+$("crrun").onclick = () => +$("dt").value > 0 ? runOp({ op: "courant", dt: $("dt").value, cr: $("cfl").value, coast: $("crcoast").checked, turn: $("crturn").value }, "Limiting the Courant number") : toast("Set the time step first.", "err");
 
 // ---------------------------------------------------------------- the white pill that slides under the choice
 function slidingPill(box) {
@@ -7384,7 +7399,7 @@ $("xyzpick").onclick = () => openBrowser({ kind: "points", mode: "open", title: 
 $("xyzlook").onclick = lookHeights; $("xyzrun").onclick = setHeights; $("xyzhide").onclick = () => { S.xyz = null; $("xyzhide").style.display = "none"; redrawOverlay(); };
 $("xyzto").onchange = () => { $("xyzclearrow").style.display = $("xyzto").value === "weirs" ? "" : "none"; };
 
-// ---------------------------------------------------------------- can the mesh be relied on: channels, time step, report
+// ---------------------------------------------------------------- channels, time step, report
 S.flow = null;               // the last check of the channels: the server's answer
 const flowColour = (c, limit) => c < -limit ? "#c62828" : c > limit ? "#6a3fb5" : c < -limit / 2 ? "#e08a00" : "#2e7d32";
 const pctText = (v) => Math.abs(v) < 0.5 ? "0%" : `${v < 0 ? "\u2212" : "+"}${Math.abs(v).toFixed(0)}%`;
@@ -7662,11 +7677,11 @@ function openStepFix(k) {
   $("streach").value = 3; $("stpan").style.display = "block"; $("stres").textContent = ""; $("stwhat").innerHTML = ""; const c = $("stalong"); c.width = c.width; renderStHead(); loadStepFix(true);
 }
 async function stepFixAt(target, cr, at) {   // the place nearest to a point of the map
-  if (S.stage !== 2) setStage(2); $("stepcr").value = cr; await loadSteps(target); openSection("i-step"); const P = S.dtPlaces ? S.dtPlaces.places : []; if (!P.length) return false;
+  if (S.stage !== 2) setStage(2); $("cfl").value = cr; await loadSteps(target); openSection("i-step"); const P = S.dtPlaces ? S.dtPlaces.places : []; if (!P.length) return false;
   let k = 0; P.forEach((p, i) => { if (stNear(p.merc, at) < stNear(P[k].merc, at)) k = i; }); openStepFix(k); return true;
 }
 async function stepFixIn(box) {         // from the walkthrough: the place in a box, for the time step and the limit of the Courant check
-  const t = S.meta.thresholds; $("stepcr").value = t.max_courant; await loadSteps(t.dt); openSection("i-step");
+  const t = S.meta.thresholds; $("cfl").value = t.max_courant; await loadSteps(t.dt); openSection("i-step");
   const P = S.dtPlaces ? S.dtPlaces.places : [], k = P.findIndex(p => p.merc[0] >= box[0] - 1e-12 && p.merc[0] <= box[2] + 1e-12 && p.merc[1] >= box[1] - 1e-12 && p.merc[1] <= box[3] + 1e-12);
   if (k >= 0) openStepFix(k); else toast("It is part of a larger place: look through the list under Time step.", "");
 }
@@ -7865,33 +7880,49 @@ const secs = (t) => t >= 100 ? `${Math.round(t)} s` : `${+t.toPrecision(3)} s`;
 async function loadSteps(target) {
   if (!S.meta.has_mesh) { S.dtSeen = S.meta.version; S.dtPlaces = null; renderTimeStep("There is no mesh yet."); return; }
   const n = S.dtAsk = (S.dtAsk || 0) + 1; S.dtSeen = S.meta.version;
-  let r; try { r = await post("/api/timestep", { cr: +$("stepcr").value || 0.5, target: target === undefined ? "" : target }); } catch (e) { r = { ok: false, message: String(e) }; }
+  let r; try { r = await post("/api/timestep", { cr: +$("cfl").value || 0.5, target: target === undefined ? "" : target }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (n !== S.dtAsk) return;
   S.dtPlaces = r.ok ? r : null; renderTimeStep(r.message); redrawOverlay();
 }
+async function checkCourant() {      // the time step and the limit, set for the check of the mesh
+  if (!S.meta.has_mesh) { toast("There is no mesh yet.", ""); return; }
+  const dt = +$("dt").value > 0 ? +$("dt").value : null, cfl = +$("cfl").value || 0.5;
+  busy(true, "Rechecking Courant numbers..."); await post("/api/thresholds", { dt, max_courant: cfl }); await refresh(null); busy(false);
+  const n = (S.meta.counts || {}).courant || 0;
+  logLine(dt ? `Courant check with time step ${dt} s, limit ${cfl}: ${n.toLocaleString()} nodes above the limit.` : "Courant check off (no time step).");
+  if (dt && !S.meta.real_depth) toast("The mesh has no depths yet: interpolate bathymetry first.", "");
+  if (S.field === "courant") { await setRangeDefault(); await loadAllChunks(null, false); }
+  if (dt && S.dtPlaces && dt > S.dtPlaces.now) loadSteps(dt);          // the places in the way of it
+}
+function renderCourant() {           // what the check says, under its button and in the section's title
+  const m = S.meta, t = (m && m.thresholds) || {}, box = $("dtsays"), n = (m && m.counts && m.counts.courant) || 0; let say = "", state = "";
+  if (m && m.has_mesh && !m.real_depth) { say = `The mesh has no depths yet: see <a href="#" onclick="openSection('i-bathy'); return false">Bathymetry from an elevation model</a>.`; state = "needs depths"; }
+  else if (m && m.has_mesh && !t.dt) { say = "No time step is set, so the Courant number is not checked."; state = "not set"; }
+  else if (m && m.has_mesh) { say = n ? `<b style="color:var(--err)">${n.toLocaleString()} node${n === 1 ? " is" : "s are"} above ${t.max_courant}</b> with a time step of ${secs(t.dt)}.` : `<b style="color:var(--ok)">&#10003; No node is above ${t.max_courant}</b> with a time step of ${secs(t.dt)}.`; state = `${secs(t.dt)}, ${n ? n.toLocaleString() + " above" : "passed"}`; }
+  box.innerHTML = say; $("stepstate").textContent = state;
+}
 function renderTimeStep(why) {
-  const r = S.dtPlaces, box = $("stepout"); if (!r) { box.innerHTML = why ? `<div class="small">${escHtml(why)}</div>` : ""; $("stepstate").textContent = ""; return; }
-  $("stepstate").textContent = secs(r.now);
+  const r = S.dtPlaces, box = $("stepout"); if (!r) { box.innerHTML = why ? `<div class="small">${escHtml(why)}</div>` : ""; return; }
   const L = r.ladder, W = 300, H = 92, x = (n) => 34 + (n ? (Math.log10(n) + 0.5) / (Math.log10(Math.max(L[L.length - 1][0], 10)) + 0.5) : 0) * (W - 48), hi = Math.max(L[L.length - 1][1], r.target) * 1.08, y = (t) => H - 18 - t / hi * (H - 30);
   const plot = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:340px" role="img" aria-label="Largest time step against the number of tightest nodes mended"><line x1="34" x2="${W - 14}" y1="${y(r.target)}" y2="${y(r.target)}" stroke="#c2570c" stroke-dasharray="4 3"/>
     <path d="${L.map(([n, t], i) => `${i ? "L" : "M"}${x(n).toFixed(1)} ${y(t).toFixed(1)}`).join("")}" fill="none" stroke="#1f5f8b" stroke-width="2"/>${L.map(([n, t]) => `<circle cx="${x(n).toFixed(1)}" cy="${y(t).toFixed(1)}" r="2.6" fill="#1f5f8b"><title>without the ${n.toLocaleString()} tightest nodes: ${secs(t)}</title></circle>`).join("")}
     <line x1="34" x2="${W - 14}" y1="${H - 18}" y2="${H - 18}" stroke="#a9a7a0"/><g font-size="10" fill="#6b6a65"><text x="30" y="${y(r.now) + 3}" text-anchor="end">${secs(r.now)}</text>${L.filter(([n], i) => !n || Number.isInteger(Math.log10(n))).map(([n]) => `<text x="${x(n).toFixed(1)}" y="${H - 6}" text-anchor="middle">${n >= 1000 ? n / 1000 + "k" : n}</text>`).join("")}</g></svg>`;
   const P = r.places.slice(0, 40), gain = r.target / r.now;
-  box.innerHTML = `<div style="margin:4px 0">The mesh allows <b>${secs(r.now)}</b>.</div>${plot}<div class="small">The time step it would allow without its tightest nodes (0, 1, 10, ...).</div>
+  box.innerHTML = `<div style="margin:8px 0 4px">Largest time step the mesh allows: <b>${secs(r.now)}</b></div>${plot}<div class="small">The time step it would allow without its tightest nodes (0, 1, 10, ...).</div>
     <div class="row" style="margin-top:6px">Aim for <input type="number" id="stepaim" value="${+r.target.toPrecision(4)}" min="0" step="any" style="width:66px"> s</div>
     <div style="margin:4px 0">${r.n_places ? `<b>${r.n_places.toLocaleString()} place${r.n_places === 1 ? "" : "s"}</b> (${r.n_nodes.toLocaleString()} node${r.n_nodes === 1 ? "" : "s"}) in the way${gain > 1.005 ? `. With ${secs(r.target)} a run takes ${(100 / gain).toFixed(0)}% of the steps` : ""}.` : "Nothing is in the way of it."}</div>
     ${P.length ? `<div class="tlist">${P.map((p, i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Look at this place"><i style="background:${p.limit < r.target / 2 ? "#c62828" : "#e08a00"}"></i><b>${secs(p.limit)}</b><span>an edge of ${fmtLen(p.edge)} ${p.depth >= 0.05 ? `in ${p.depth.toFixed(1)} m of water` : p.depth > -0.05 ? "at the waterline" : "on land"}; ${fmtLen(p.needs)} would do${p.nodes > 1 ? ` (${p.nodes.toLocaleString()} nodes)` : ""}</span></div>`).join("")}</div>` : ""}
     ${r.n_places > P.length ? `<div class="small">and ${(r.n_places - P.length).toLocaleString()} more places</div>` : ""}
     ${r.n_places ? `<div class="row"><button id="steplook" class="primary" title="One place at a time: what would change there, and what you can adjust. Nothing changes until you apply it">Look at the places</button><button id="stepall" title="Every place at once, with the settings of the place view. Each is changed as little as possible, and nothing else moves">Fix all of them</button></div>` : ""}<div id="stepdone"></div>
     <div class="row"><button id="stepcolour" title="Red: below what you aim for; yellow: just that; green: twice that">Colour the mesh by it</button>${r.n_places ? `<button id="stepmend" title="Only removes nodes, on every short edge, and smooths the three rings of nodes round each. Quick on a mesh that is too fine as a whole. Ctrl+Z takes it back">Remove nodes to reach it</button>` : ""}</div>
-    <div class="row"><button id="stepuse" title="Checks and thresholds: the time step and the largest Courant number">Check the mesh with ${secs(r.target)}</button></div>`;
+    <div class="row"><button id="stepuse" title="Sets it above and checks the mesh with it">Use ${secs(r.target)} as the time step</button></div>`;
   $("stepaim").onchange = () => { const v = +$("stepaim").value; loadSteps(v > 0 ? v : undefined).then(() => { if (S.field === "timestep") setRangeDefault().then(redraw); }); };
   for (const el of box.querySelectorAll(".trow")) { const go = () => openStepFix(+el.dataset.i); el.onclick = go; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; }
   if ($("steplook")) { $("steplook").onclick = () => openStepFix(0); $("stepall").onclick = fixAllSteps; }
   renderStepDone();
   $("stepcolour").onclick = async () => { if (S.field === "timestep" && !S.fillOff) return; await setFill("timestep"); };
   if ($("stepmend")) $("stepmend").onclick = async () => { await runOp({ op: "timestep", dt: r.target, cr: r.cr, coast: $("crcoast").checked, turn: $("crturn").value }, "Removing nodes on short edges"); loadSteps(r.target); };
-  $("stepuse").onclick = () => { $("dt").value = +r.target.toPrecision(4); $("cfl").value = r.cr; $("applydt").click(); };
+  $("stepuse").onclick = () => { $("dt").value = +r.target.toPrecision(4); $("cfl").value = r.cr; checkCourant(); };
 }
 function drawStepPlaces() {       // rings round the places in the list, while the section is open
   const r = S.dtPlaces; if (!r || S.st || !$("i-step").open || S.stage !== 2 || r.version !== S.meta.version) return;
@@ -7899,7 +7930,8 @@ function drawStepPlaces() {       // rings round the places in the list, while t
   ov.restore();
 }
 $("i-step").addEventListener("toggle", () => { if ($("i-step").open && (!S.dtPlaces || S.dtPlaces.version !== S.meta.version)) loadSteps(); else redrawOverlay(); });
-$("stepcr").onchange = () => loadSteps().then(async () => { if (S.field === "timestep") { await setRangeDefault(); await loadAllChunks(null, false); } });
+$("dt").onkeydown = (e) => { if (e.key === "Enter") checkCourant(); };
+$("cfl").onchange = () => loadSteps().then(async () => { if (S.meta.thresholds && S.meta.thresholds.dt) await checkCourant(); if (S.field === "timestep") { await setRangeDefault(); await loadAllChunks(null, false); } });
 function trustStale() {           // called whenever the mesh may have changed
   loadDone();
   if (S.flowFix && S.flowFix.changed && S.flowFix.version !== S.meta.version) { S.flowFix = null; $("flowdone").innerHTML = ""; }
@@ -8038,7 +8070,7 @@ if (IS_MAC) for (const el of document.querySelectorAll(".kbd")) el.textContent =
 // ---------------------------------------------------------------- projects
 S.project = null;          // path of the project file
 const FORM_IDS = { build: ["ninvert", "gstart", "gitmax", "gqual", "geven", "gclean", "gbc", "glost", "gname", "hfcollar", "hfclean", "hfmeet"],
-                   improve: ["im", "iN", "bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
+                   improve: ["im", "iN", "bcm", "bcd", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
                              "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp", "f20step"],
                    display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
 function formValues(ids) { const o = {}; for (const id of ids) { const el = $(id); if (el) o[id] = el.type === "checkbox" ? el.checked : el.value; } return o; }
@@ -8283,7 +8315,7 @@ function fitAll() {
 }
 function markUnsaved() {
   if (S.sec && S.sec.r && S.sec.asked !== S.meta.version) loadSection();      // the mesh changed under the transect
-  trustStale(); renderHeightsKept();
+  trustStale(); renderHeightsKept(); updateReady();
   const on = !!(S.meta && S.meta.has_mesh && (S.meta.can_undo || S.recovered) && S.savedVersion !== S.meta.version);
   $("unsaved").classList.toggle("on", on);
   $("tbsave").title = on ? "Save (Ctrl+S): there are unsaved changes" : "Save (Ctrl+S): to the file last saved, or choose one";
@@ -8311,17 +8343,8 @@ function buildControls() {
   for (const id of ["vmin", "vmax"]) $(id).onchange = () => { S.vmin = +$("vmin").value; S.vmax = +$("vmax").value; legend(); redraw(); };
   $("auto").onclick = async () => { const p = (await (await fetch(`/api/range?field=${S.field}`)).json()).percentiles; S.vmin = p[2]; S.vmax = p[4]; legend(); redraw(); };
   $("fit").onclick = fitAll;
-  $("dt").value = m.thresholds.dt ?? ""; $("cfl").value = m.thresholds.max_courant;
-  $("applydt").onclick = async () => {
-    if (!S.meta.has_mesh) return;
-    const dt = $("dt").value.trim() === "" ? null : +$("dt").value, cfl = +$("cfl").value;
-    busy(true, "Rechecking Courant numbers..."); await post("/api/thresholds", { dt, max_courant: cfl });
-    await refresh(null); busy(false);
-    const n = (S.meta.counts || {}).courant || 0;
-    logLine(dt ? `Courant check with time step ${dt} s, limit ${cfl}: ${n.toLocaleString()} nodes above the limit.` : "Courant check off (no time step).");
-    if (dt && !S.meta.has_depth) toast("The mesh has no depths yet: interpolate bathymetry first for a meaningful Courant number.", "");
-    if (S.field === "courant") { await setRangeDefault(); await loadAllChunks(null, false); }
-  };
+  $("dt").value = m.thresholds.dt ?? ""; if (m.thresholds.dt) $("cfl").value = m.thresholds.max_courant;      // (without a time step the limit is not in use yet)
+  $("applydt").onclick = checkCourant;
   const th = $("thresholds"); th.innerHTML = "";
   for (const [k, v] of Object.entries(m.thresholds)) {
     if (k === "checks" || k === "velocity" || k === "dt" || k === "max_courant") continue;

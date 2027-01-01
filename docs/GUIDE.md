@@ -639,19 +639,54 @@ the New York inset.
 
 ### Stage 2: improve a mesh
 
-| Section | What it does |
+The panel has six sections, in the order they are usually worked through. While the depths or the time step are missing, the top of *Flagged issues* says so, with a button that goes there.
+
+**Mesh quality**
+
+| Tool | What it does |
 |---|---|
-| Fix the issues, worst first | The problems of the mesh grouped into areas (issues on the same or neighbouring elements), areas with errors first, then by a weighted count. **N** / **Shift+N** go to the next or previous area (zoomed, its flagged elements outlined), with the counts, the worst quality and a suggested fix; **Improve here** (R) runs the hill climb on it; after each change the view goes to the worst area left. With *show each change before keeping it* (on by default), a change made from the walkthrough (Improve here, Delete flagged) waits for review: a card compares the area before and after (flagged elements, worst and mean quality, smallest angle, element count, elements changed), the map draws the new edges in green and the removed ones dashed red, **V** switches to the mesh as it was, and **Enter** keeps the change (then moves on) while **Backspace** undoes it. Each change also gets an estimate of **how likely it needs your review**, with its reasons, from what the server records about it: the elements it replaced and added, the area they cover (a change means a hole or deleted elements), whether the mesh boundary along them moved, how many node rings the new elements are from the boundary, whether fixed, constraint or weir nodes are involved (and the boundary strings, when the boundary itself changes), whether any measure got worse, and its size. A change in the interior where every measure is as good or better is about 2%; touching the boundary without moving its edges about 20%; moving the boundary or deleting elements 50% or more. **Keep automatically** keeps changes at or under the chosen level without showing them (*obvious*, 12%: interior changes; *routine*, 30%: also those touching the boundary), with a note in Messages; Ctrl/&#8984;+Z undoes them. **Fix the obvious ones** goes through all areas, worst first, in rounds of up to 48 that do not touch, on all processor cores (section 7). Changes under the level are kept; the run stops at the first that needs review, or, with *set aside*, leaves it out, lists it and goes on. Each round is one step of Undo. Stop or **Esc** ends the run. A badge in the task bar shows whether every **checked** kind of issue is clear (with depths a time step is needed so the Courant number is checked too), and Save asks before writing a mesh that is not ready. **One tick per kind of issue**: ticking a kind in the issue-marker list (layer list, Mesh) or under *Checked before simulating* (the same ticks) draws its markers, has the walkthrough visit it and counts it for the badge; unticking it accepts it as it is, so it is neither drawn nor suggested for fixing (all are ticked to start; the choice is remembered). Kinds unticked while they still have issues are listed under the badge, and errors among them are named when saving. A **marker legend** on the map (top right, in this stage) shows each kind's marker shape and colour with its count (click a row to step to the next one); the walkthrough's area card and both lists use the same symbols. |
-| Fix the issues: narrow channels | An element with all three nodes on the boundary spans a channel by itself, and no moving or flipping can mend it. The area's card then offers **Refine channel** (its elements are split so that there is a node between the banks; the banks stay where they are; the shortest side halves, so check the time step) and **Delete channel** (the elements go, with any small piece this cuts off), with a suggestion and its reason: refine where the channel joins a part of more than 50 elements to the rest of the mesh, delete otherwise. **Fix narrow channels** below does all of them in one step, *as suggested*, all refined or all deleted; the number of elements that may be cut off and removed can be set. Deleting never cuts off a larger piece, and never takes a weir's side or a constraint edge: those are left, and the message counts them. The command line has `python -m oceanmeshstudio channels in.14 out.14 --method auto --small 50`. |
+| Flagged issues | The problems of the mesh grouped into areas (issues on the same or neighbouring elements), areas with errors first, then by a weighted count. **N** / **Shift+N** go to the next or previous area (zoomed, its flagged elements outlined), with the counts, the worst quality and a suggested fix; **Improve here** (R) runs the hill climb on it; after each change the view goes to the worst area left. With *show each change before keeping it* (on by default), a change made from the walkthrough (Improve here, Delete flagged) waits for review: a card compares the area before and after (flagged elements, worst and mean quality, smallest angle, element count, elements changed), the map draws the new edges in green and the removed ones dashed red, **V** switches to the mesh as it was, and **Enter** keeps the change (then moves on) while **Backspace** undoes it. Each change also gets an estimate of **how likely it needs your review**, with its reasons, from what the server records about it: the elements it replaced and added, the area they cover (a change means a hole or deleted elements), whether the mesh boundary along them moved, how many node rings the new elements are from the boundary, whether fixed, constraint or weir nodes are involved (and the boundary strings, when the boundary itself changes), whether any measure got worse, and its size. A change in the interior where every measure is as good or better is about 2%; touching the boundary without moving its edges about 20%; moving the boundary or deleting elements 50% or more. **Keep automatically** keeps changes at or under the chosen level without showing them (*obvious*, 12%: interior changes; *routine*, 30%: also those touching the boundary), with a note in Messages; Ctrl/&#8984;+Z undoes them. **Fix the obvious ones** goes through all areas, worst first, in rounds of up to 48 that do not touch, on all processor cores (section 7). Changes under the level are kept; the run stops at the first that needs review, or, with *set aside*, leaves it out, lists it and goes on. Each round is one step of Undo. Stop or **Esc** ends the run. A badge in the task bar shows whether every **checked** kind of issue is clear (with depths a time step is needed so the Courant number is checked too), and Save asks before writing a mesh that is not ready. **One tick per kind of issue**: ticking a kind in the issue-marker list (layer list, Mesh) or under *Checked before simulating* (the same ticks) draws its markers, has the walkthrough visit it and counts it for the badge; unticking it accepts it as it is, so it is neither drawn nor suggested for fixing (all are ticked to start; the choice is remembered). Kinds unticked while they still have issues are listed under the badge, and errors among them are named when saving. A **marker legend** on the map (top right, in this stage) shows each kind's marker shape and colour with its count (click a row to step to the next one); the walkthrough's area card and both lists use the same symbols. |
+| Flagged issues: narrow channels | An element with all three nodes on the boundary spans a channel by itself, and no moving or flipping can mend it. The area's card then offers **Refine channel** (its elements are split so that there is a node between the banks; the banks stay where they are; the shortest side halves, so check the time step) and **Delete channel** (the elements go, with any small piece this cuts off), with a suggestion and its reason: refine where the channel joins a part of more than 50 elements to the rest of the mesh, delete otherwise. **Fix narrow channels** below does all of them in one step, *as suggested*, all refined or all deleted; the number of elements that may be cut off and removed can be set. Deleting never cuts off a larger piece, and never takes a weir's side or a constraint edge: those are left, and the message counts them. The command line has `python -m oceanmeshstudio channels in.14 out.14 --method auto --small 50`. |
 | Select an area | Draw a polygon or box; tools can then work on it. |
 | Edit by hand | **Move nodes** (live quality in every element around the node; moves that lower quality can be refused), **flip edges** (both qualities before and after), **create elements**, **delete** by clicking or the drawn area, and **Patch** for quick fixes in small areas: draw a polygon or box and choose *fill empty space* (mesh the part of the area inside the meshing region that has no elements, such as a gap between the mesh and the shoreline in a creek), *remesh* (replace the elements whose centres are inside) or *both*. Sizes come *from the size function* (when one is built; otherwise from the neighbours, and the message says so), *like the neighbouring elements*, or *this size* in metres. The new elements join the mesh edge to edge, reusing its nodes, and follow the meshing boundary where the area reaches past it. The preview colours the new elements by quality and gives the smallest and mean quality before and after; **Accept** adds them as one undo step, **Discard** (or Esc) drops them. Constraint segments stay edges, elements touching a weir are left alone, and new nodes take their depths from the elevation models when there are any (else from the old mesh). An element that would overlap the mesh where the area meets it at a sharp corner is left out, and the message counts it. Above 20,000 elements the viewer asks first, since generation or a nest suits large areas better. |
-| Automatic improvement | Hill climb or one operator on the drawn area, the issues in view, all issues, the view or the whole mesh; renumber nodes (reverse Cuthill&ndash;McKee). |
 | Edit by hand: Add node | Point at the mesh to see the elements a new node would make, coloured by quality; click to add it. Inside an element it makes three of it; close to an edge it goes on the edge, which makes four of two; on the mesh's edge it makes two of one, and a labelled boundary or constraint line along that edge gains the node in order. *Flip edges nearby* (on) improves the elements around without moving any node. Depths and nodal attributes are interpolated. A node on a weir's face is refused, because its nodes are in pairs. One node is one undo step. In Python: `operators.insert_node(mesh, xy)`. |
-| Bathymetry | Interpolate from an elevation model, bilinearly (the default) or by OceanMesh2D's GridData cell averaging. Bilinear reads the model at each node only: when the elements are more than four cells wide the panel says that what lies between nodes is skipped, and offers cell averaging. The mesh's history records the method, a project keeps it, and nodes added by Patch use it too. |
+| Automatic improvement | Hill climb or one operator on the drawn area, the issues in view, all issues, the view or the whole mesh; renumber nodes (reverse Cuthill&ndash;McKee). |
+
+**Depths and heights**
+
+| Tool | What it does |
+|---|---|
+| Bathymetry from an elevation model | Interpolate from an elevation model, bilinearly (the default) or by OceanMesh2D's GridData cell averaging. Bilinear reads the model at each node only: when the elements are more than four cells wide the panel says that what lies between nodes is skipped, and offers cell averaging. The mesh's history records the method, a project keeps it, and nodes added by Patch use it too. |
+| Crests and heights from points | Weir crests and node heights from a survey: see [below](#crests-and-heights-from-points). |
+
+**Time step and channels**
+
+| Tool | What it does |
+|---|---|
+| Time step and Courant number | The time step of the run and the largest Courant number, set in one place, and **Check the mesh**: nodes above the limit are flagged like any other issue. Below that, the largest time step the mesh allows, the places that hold it down, and what to do about them (see [below](#time-step-channels-and-report)). *Remove nodes on short edges* works as OceanMesh2D's CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle; mending the places one by one changes less. |
+| Channel conveyance | The flow each channel of the mesh can carry against the elevation models ([below](#time-step-channels-and-report)), and [matching the mesh to a channel](#matching-the-mesh-to-its-channels). |
+
+**Model input**
+
+| Tool | What it does |
+|---|---|
 | Boundaries | OceanMesh2D make_bc: ocean where deeper than a depth, or on a nest outline for meshes built here; open boundaries (type 0), mainland (20), islands (21) and weir pairs (24). Mark a drawn area ocean or land to override. Or **set them by clicking**: pick a type (ocean, mainland, island, river inflow with type 22, or none), click a boundary node and then another; the boundary between them, the shorter way round, takes the type (Shift for the other way, the same node twice for a whole loop such as an island), with the path and its length shown as you move. The rest keeps its types; **Make the rest land** gives any edge still without a type mainland or island. Boundaries are shown as layers, rivers in blue. **Labelled boundaries** lists them by type with their nodes and length: click a row to see it on the map, press its cross to delete it, or delete a whole type or all of them (weir pairs are kept unless *weirs too* is ticked). **Delete a boundary** does it by clicking on the map. Deleting removes the label, never nodes or elements, and Ctrl+Z brings it back. Command line: `oceanmeshstudio bc-delete mesh.14 out.14 --type island`; with no option it lists them. |
-| Mesh operations | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge; the same code as the Patch tool's *remesh*), **extract** (keep or remove the drawn area; a cut through water becomes open boundary), **merge** other meshes (see *Nest meshes* below), **Courant number limit** (see also *Time step*, which changes less; this removes nodes on edges that are too short for the time step, as CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
-| Can the mesh be relied on? | [What the channels carry](#can-the-mesh-be-relied-on), with [matching the mesh to a channel](#matching-the-mesh-to-its-channels); the time step and what holds it down; a quality report. |
-| Checks and thresholds, Detailed statistics | Courant check for a time step, issue thresholds, the OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
+| Nodal attributes (fort.13), River discharge (fort.20), Run control (fort.15) | The other input files of an ADCIRC run. |
+
+**Remesh and merge**
+
+| Tool | What it does |
+|---|---|
+| Remesh or extract an area | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge; the same code as the Patch tool's *remesh*), **extract** (keep or remove the drawn area; a cut through water becomes open boundary). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
+| Nest meshes | Finished meshes merged into the open one, each with a blend zone. |
+
+**Checks and reports**
+
+| Tool | What it does |
+|---|---|
+| Check limits | What counts as an issue, and the mesh against the size function. |
+| Statistics | The OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
+| Quality report | One page to keep with the mesh or to send on. |
 
 On the ECGC mesh as the iterations leave it, **Fix the obvious ones** with *routine* changes kept automatically visited all 45 areas
 in about 4 s on 2 cores: 35 changes were kept, 7 areas had nothing to gain and 3 were set aside for review (flagged items 72 to 26). From random points, as before version 2.0, the
@@ -660,7 +695,7 @@ same mesh started with 780 flagged items in 312 areas.
 
 ![The walkthrough's review card: the area before and after, and how likely the change needs a look](walk_review.png)
 ![After Fix the obvious ones: the run's summary, with the changes set aside for review listed as links](walk_auto.png)
-![Stage 2: mesh operations, with the issue-marker legend on the map](improve_operations.png)
+![Stage 2: the time step and the largest Courant number, with the largest time step the mesh allows and the places that hold it down](improve_sections.png)
 
 ## 3. Command line
 
@@ -668,7 +703,7 @@ same mesh started with 780 flagged items in 312 areas.
 oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918 [--crs "utm 18N"]
 oceanmeshstudio build    project.om2c [out.14] [--set harbor.h0=30] [--scale 0.5] [--estimate] [--fix [--target 2]]
 oceanmeshstudio transect fort.14 section.csv --line "x,y x,y" [--dem dem.tif] [--level 0]
-oceanmeshstudio conveyance, timestep, quality          # see "Can the mesh be relied on?" below
+oceanmeshstudio conveyance, timestep, quality          # see "Time step, channels and report" below
 oceanmeshstudio conveyance fort.14 --dem dem.tif --fix better.14      # see "Matching the mesh to its channels" below
 oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
 oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
@@ -712,11 +747,11 @@ oceanmeshstudio heights fort.14 levee.xyz out.14 [--to weirs|lines|nodes] [--wit
 
 In Python: `heights.set_heights(mesh, heights.read_xyz("levee.xyz"), to="weirs")`.
 
-### Can the mesh be relied on?
+### Time step, channels and report
 
-Three things under the heading of that name in *Improve mesh* answer that. All three are in the command line and in Python too.
+These tools show what a mesh gives a model run: the time step it allows, the flow its channels carry, and a report of both. All of them are in the command line and in Python too.
 
-**What the channels carry** (under *Improve mesh*) compares every channel of the mesh with the elevation models.
+**Channel conveyance** (*Improve mesh*, *Time step and channels*) compares every channel of the mesh with the elevation models.
 
 ![The channels of the sample harbor: the creek's entrance is too narrow for the elements and loses up to half of its conveyance](channels.png)
 
@@ -731,11 +766,12 @@ Three things under the heading of that name in *Improve mesh* answer that. All t
 
 **What to do about a flagged channel:** build with smaller elements there, or [match the mesh to it](#matching-the-mesh-to-its-channels), which changes a few depths and leaves the rest of the mesh alone.
 
-**Time step** (under *Improve mesh*) shows the largest time step the mesh allows for a Courant number (0.5), and which places hold it down: a short edge in deep water, often only a handful of them.
+**Time step and Courant number** (*Improve mesh*) takes the time step of the run and the largest Courant number, and checks the mesh with them. It also shows the largest time step the mesh allows for that Courant number (0.5 unless you change it), and which places hold it down: a short edge in deep water, often only a handful of them.
 
 - **The curve** is the time step the mesh would allow without its tightest nodes: 1, 10, 100 and so on. Where it climbs steeply, a little work gains a lot.
 - **Aim for** a time step, and the list shows every place in its way, with the edge there and the length that would do. Rings mark them on the map.
 - **Look at the places**, or a click on one in the list, shows what would mend it: see [Making the mesh allow a time step](#making-the-mesh-allow-a-time-step). **Fix all of them** does it for the whole list.
+- **Use 3 s as the time step** (with the number you aim for) sets it for the run's check.
 - **Colour the mesh by it** shows it everywhere: red is below what you aim for, yellow just that, green twice that.
 - **Remove nodes to reach it** only takes nodes off the short edges, a few rounds of it, because the smoothing after one can shorten an edge again. The three rings of nodes round a removed one are smoothed, and nothing beyond them moves. Shorelines, weirs and other
   kept lines stay. It is the quick way for a mesh that is too fine as a whole. It says what is left, and Ctrl+Z takes it back.
@@ -764,7 +800,7 @@ In Python: `conveyance.check(mesh, [dem])`, `timestep.steps(mesh)` and `timestep
 
 A flagged channel often needs only a small change of depths, or a node or two, to carry its flow again. That is done here for one channel at a time, with its surroundings in view, or for all of them.
 
-1. Interpolate the depths, then press **Check the channels** (*Improve mesh*, *What the channels carry*).
+1. Interpolate the depths, then press **Check the channels** (*Improve mesh*, *Channel conveyance*).
 2. Press **Look at the channels**, or click one in the list. The map goes to it and shows what it would become. Nothing in the mesh has changed yet.
 3. Adjust what you like: the outline, the reach, the slider, the limits, or a depth.
 4. **Apply** puts it into the mesh and goes on to the next channel, **Skip** leaves this one as it is.
@@ -838,7 +874,7 @@ F = fit(m, dems, regions(C, dems)[0])     # or one: F.before, F.after, and F.put
 
 A short edge in deep water holds the time step of the whole run down. It often takes only a few nodes moved a little to mend it. That is done here for one place at a time, with its surroundings in view, or for all of them.
 
-1. Interpolate the depths, open **Time step** (*Improve mesh*) and say what you **aim for**.
+1. Interpolate the depths, open **Time step and Courant number** (*Improve mesh*) and say what you **aim for**.
 2. Press **Look at the places**, or click one in the list. The map goes to it and shows what would change. Nothing in the mesh has changed yet.
 3. Adjust what you like: the outline, the reach, what may be done, or the limits.
 4. **Apply** puts it into the mesh and goes on to the next place, **Skip** leaves this one as it is. **Fix all of them** does every place with the settings you see there.
@@ -915,7 +951,7 @@ When the mesh is opened, a message says how many places were fixed and how many 
 - **Blue circle**: quality. **Orange triangle**: time step. **Teal diamond**: channel.
 - **Filled**: changed. **Hollow**: left for you. Signs that would lie over each other are drawn as one, with their number; a click goes closer.
 - **Click a filled sign** for what was done and why, the numbers before and after, and the edges as they were (dashed).
-- **Click a hollow one** for the reason, and to open the tool for it at that place: the walkthrough, *Time step* or the channel view. For a channel, add the elevation model first.
+- **Click a hollow one** for the reason, and to open the tool for it at that place: the walkthrough, *Time step and Courant number* or the channel view. For a channel, add the elevation model first.
 - **It is fine as it is** takes a sign off. Signs of quality and time step go by themselves once nothing is in the way there any more.
 - The arrows in the layer step through one kind; its ticks hide it.
 

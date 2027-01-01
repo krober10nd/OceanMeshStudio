@@ -335,7 +335,7 @@ def page(mesh: Mesh, *, title=None, by="", note="", draft=False, thresholds=None
     else:
         add("<p>Not known: the mesh has no depths yet.</p>")
     # ---- channels
-    add("<h2>What the channels carry</h2>")
+    add("<h2>Channel conveyance</h2>")
     why = ""
     if channels is None and dems and ll is not None:
         try:
