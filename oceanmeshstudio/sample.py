@@ -36,6 +36,7 @@ _M = math.pi * 6371000.0 / 180.0                            # metres in a degree
 FOLDER = "OceanMeshStudio sample"
 SHORELINE, WATERLINE, LEVEE, ELEVATION = "harbor_shoreline.geojson", "harbor_waterline.geojson", "harbor_levee.geojson", "harbor_elevation.tif"
 FILES = {"shoreline": SHORELINE, "waterline": WATERLINE, "levee": LEVEE, "elevation": ELEVATION}
+PROJECT = "harbor.om2c"
 FLOODPLAIN = 5.0                                            # the mesh goes up the land to this contour, metres
 OVERLAND = 150.0                                            # largest element over land, metres: finer than at sea, to follow what guides a flood
 CREST = 4.5                                                 # the top of the levee, metres: below the contour, so that a surge in the mesh can go over it
@@ -173,9 +174,10 @@ def _write_files(folder):
     write_tiff(folder / ELEVATION, z, x0, y0, CELL / (_M * math.cos(math.radians(LAT0))), CELL / _M, epsg=4326, geographic=True)
 
 
-def write(folder=None):
+def write(folder=None, project=False):
     """Write the sample's files and return {"folder", "shoreline", "waterline", "levee", "elevation"}.  Files that are there already and the same are
-    used as they are; if one was changed, the files go to the next free folder, so that nobody's edits are lost."""
+    used as they are; if one was changed, the files go to the next free folder, so that nobody's edits are lost.
+    project: also write harbor.om2c, the sample set up as in the viewer, unless there is one; "project" in the answer is its path."""
     want = Path(folder).expanduser() if folder else Path.home() / FOLDER
     with tempfile.TemporaryDirectory(prefix="oms_sample_") as tmp:
         tmp = Path(tmp)
@@ -190,7 +192,9 @@ def write(folder=None):
                 part = d / (f + ".part")
                 part.write_bytes((tmp / f).read_bytes())
                 os.replace(part, d / f)
-    return {"folder": str(d), **{k: str(d / f) for k, f in FILES.items()}}
+    if project and not (d / PROJECT).exists():
+        (d / PROJECT).write_bytes((Path(__file__).parent / "data" / PROJECT).read_bytes())        # (made by docs/tools/sample_project.js)
+    return {"folder": str(d), **{k: str(d / f) for k, f in FILES.items()}, **({"project": str(d / PROJECT)} if project else {})}
 
 
 def _same(a, b):

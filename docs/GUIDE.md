@@ -89,7 +89,7 @@ a tour of nine steps, from the data to a finished mesh of about 10,900 nodes. Ea
 * **The files** are in `OceanMeshStudio sample` in your home folder: `harbor_shoreline.geojson` (land polygons), `harbor_waterline.geojson` (the same shoreline as lines, for the
   constraint), `harbor_levee.geojson` (the crest line of the levee), `harbor_elevation.tif` (25 m cells) and the meshes you make. A file you changed is never replaced: the sample then goes to `OceanMeshStudio sample 2`.
 
-`oceanmeshstudio sample [folder]` writes the four files. In Python, `sample.nests(sample.write())` gives the two nests, ready for `Domain`.
+`oceanmeshstudio sample [folder]` writes the four files and a project, `harbor.om2c`, to open in the viewer or to [build on the command line](#a-first-run-from-start-to-finish). In Python, `sample.nests(sample.write())` gives the two nests, ready for `Domain`.
 
 ## 2. The viewer
 
@@ -711,32 +711,162 @@ same mesh started with 780 flagged items in 312 areas.
 
 ## 3. Command line
 
+Everything that needs no map can be done without the viewer: `oceanmeshstudio <command> ...`. The viewer and the command line make the same meshes, so you can go back and forth between them.
+
+- `oceanmeshstudio --help` lists the commands, and `oceanmeshstudio check --help` explains one of them with all its options.
+- Without installing: `python -m oceanmeshstudio ...` from the program's folder.
+- **Nothing is replaced.** The mesh you start from stays as it is, and a file that is there already is only written over with `--overwrite`.
+- **The ending says what kind of mesh file it is**: `.14`, `.grd` or `.gr3` (ADCIRC), `.2dm` (SMS), `.msh` (WAVEWATCH III), for reading and for writing.
+- `--cores 8` before the command sets how many processor cores are used: `oceanmeshstudio --cores 8 build harbor.om2c`.
+
+### A first run, from start to finish
+
+This makes a finished mesh of the made-up sample harbor, with nothing to download. It takes about 20 seconds. Each command can be copied as it is.
+
+**1. Get the sample.** It is a shoreline, a levee, an elevation model and a project, `harbor.om2c`, which says how they become a mesh. For your own work, set up a project in the viewer once and save it (*File*, *Save project*).
+
 ```
-oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918 [--crs "utm 18N"]
-oceanmeshstudio build    project.om2c [out.14] [--set harbor.h0=30] [--scale 0.5] [--estimate] [--fix [--target 2]]
-oceanmeshstudio transect fort.14 section.csv --line "x,y x,y" [--dem dem.tif] [--level 0]
-oceanmeshstudio conveyance, timestep, quality          # see "Time step, channels and report" below
-oceanmeshstudio conveyance fort.14 --dem dem.tif --fix better.14      # see "Matching the mesh to its channels" below
-oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
-oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
-oceanmeshstudio fix      fort.14 out.14 [--target 2] [--dem dem.tif] [--keep 30] [--dry-run]      # the obvious ones: quality, time step, channels; see below
-oceanmeshstudio apply    fort.14 out.14 direct_smooth --issues --rings 2
-oceanmeshstudio interp   fort.14 dem.tif out.14 --method ca --N 1
-oceanmeshstudio bc       fort.14 out.14 --depth 10
-oceanmeshstudio merge    parent.14 nest1.14 [nest2.14 ...] out.14 --zone 3 [--zone-m 2000] [--lock 2 | --lock-m 5000] --grade 0.15 --smooth 6
-oceanmeshstudio timestep fort.14 --target 2 --fix better.14          # see "Making the mesh allow a time step" below
-oceanmeshstudio courant  fort.14 out.14 --dt 2 --cr 0.5
-oceanmeshstudio patch    fort.14 out.14 --polygon area.csv --mode fill|remesh|both [--size 200] [--allow-large]   # sizes: --size or the neighbours
-oceanmeshstudio renumber fort.14 out.14
-oceanmeshstudio project  fort.14 out.14 --to EPSG:5070 [--from "utm 18N"]
-oceanmeshstudio fastcopy dem.tif          # a fast copy of a slow GeoTIFF in the cache, used from then on
-oceanmeshstudio recover [1 mesh.14]       # list the copies of unsaved work; write the mesh of the newest
-oceanmeshstudio report [--note "what I was doing"] [--out report.zip]    # a debug report from the recent sessions
-oceanmeshstudio sample [folder]           # the sample harbor's shoreline, waterline, levee and elevation model
-oceanmeshstudio list
-oceanmeshstudio cores                     # time a small job with 1, 2, 4, ... processor cores
-oceanmeshstudio --cores 8 improve fort.14 out.14      # so many cores, for any command
+oceanmeshstudio sample harbor
+cd harbor
 ```
+
+**2. Build the mesh.** First ask how large it will be, then build it. The mesh is written beside the project as `harbor.14`, with its depths and boundaries.
+
+```
+oceanmeshstudio build harbor.om2c --estimate
+oceanmeshstudio build harbor.om2c
+```
+
+The last line sums it up: `wrote harbor.14: 11,746 nodes, 22,912 elements, mean quality 0.970, 6 area change, 1 low valence`.
+
+**3. Check it.** `check` lists the issues, and `timestep` says what time step the mesh allows and how many nodes have to be fixed for a larger one.
+
+```
+oceanmeshstudio check harbor.14
+oceanmeshstudio timestep harbor.14 --target 3
+```
+
+Here the mesh allows 2.81 s, and 10 nodes are in the way of 3 s.
+
+**4. Fix it.** One command does what needs no person: element quality, then the time step, then the channels against the elevation model. It writes a new mesh and lists what it left for you, with the place of each.
+
+```
+oceanmeshstudio fix harbor.14 better.14 --target 3 --dem harbor_elevation.tif
+```
+
+Now the mesh allows 3 s, and the channel that lost most of its flow loses 27% instead of 56%.
+
+**5. Check again, and write the report.** `left.csv` has every issue that is left, one in a row. `report.html` is one page to keep with the mesh or to send on; it opens in any browser.
+
+```
+oceanmeshstudio check better.14 --dt 3 --csv left.csv
+oceanmeshstudio quality better.14 report.html --dem harbor_elevation.tif --dt 3 --title "Sample harbor"
+```
+
+**6. Look at it.** The map shows what was fixed and what was left.
+
+```
+oceanmeshstudio gui better.14
+```
+
+**A mesh from elsewhere** has no project. Start at step 3, and give it depths and boundaries first if it has none:
+
+```
+oceanmeshstudio interp harbor.14 harbor_elevation.tif with_depths.14
+oceanmeshstudio bc with_depths.14 ready.14 --depth 10
+```
+
+**Several resolutions** of one project, for a study:
+
+```
+oceanmeshstudio build harbor.om2c harbor_30m.14 --set harbor.h0=30
+oceanmeshstudio build harbor.om2c twice_as_fine.14 --scale 0.5
+```
+
+### The commands
+
+In the order of the viewer. What stands in square brackets can be left out. Options that several commands share are [at the end](#options-that-several-commands-share).
+
+**Build a mesh**
+
+| Command | What it does |
+|---|---|
+| `sample [folder]` | Writes the sample harbor: data and project. |
+| `build project.om2c [out.14]` | Makes the mesh of a project ([more](#building-a-project-without-the-viewer)). `--set harbor.h0=30` changes a setting for this run, `--scale 0.5` every element size, `--estimate` only says about how many nodes. `--fix`, with `--target 2` for the time step, fixes the mesh as well. `--no-depths` and `--no-boundaries` leave those out. |
+| `gui [mesh]` | Opens the viewer. `--layer shoreline.shp` shows a file (as often as you like; `dem.tif@EPSG:26918` if the file does not say its coordinate system). `--crs "utm 18N"` (or `--utm`) says which one the mesh is in. `--port 8765` and `--host 127.0.0.1` are where the page is served, `--no-browser` does not open it. |
+
+**Mesh quality**
+
+| Command | What it does |
+|---|---|
+| `check mesh` | Counts the issues. `--csv issues.csv` writes every one with its place. |
+| `fix mesh [out]` | Fixes the obvious ones ([more](#fixing-the-obvious-ones-before-opening-the-viewer)). `--target 2`: the time step to reach, at a largest Courant number of `--cr` (0.5). `--dem dem.tif`: match the channels, at a water level of `--level` (0). `--keep 30`: also changes that are routine rather than obvious (12). `--dry-run` only lists them. |
+| `improve mesh out` | Many small trials, each kept only where the mesh gets better (*Hill climb*). `--ops flip_valence,direct_smooth`: with these operators only. `--rounds 4`. `--strategy first` keeps the first improvement, `best` the best of each round. `--max-patch-elems 50000`: the largest area worked on at once. |
+| `apply mesh out operator` | One operator, such as `direct_smooth`, `regularize` or `delete_dangling`. `--param rounds=30` changes one of its settings (`list` shows them). |
+| `channels mesh out` | Channels one element wide: `--method auto` refines those that join a large part of the mesh to the rest and deletes the others; or `refine`, `delete`. `--small 50`: the most elements that may go with a deleted one. |
+| `list` | The operators with their settings, and the kinds of issues. |
+
+**Depths and heights**
+
+| Command | What it does |
+|---|---|
+| `interp mesh dem.tif out` | Depths from an elevation model. `--method linear` takes the value at each node, `ca` the mean of the cells around it, in a box `--N 1` elements wide. `--offset 0.3` is added to the model's values. `--min-depth` and `--max-depth` hold the depths between limits. `--ignore-overland` leaves out cells on land, `--fill` gives a node that is left without a depth that of the nearest node with one. `--depths`: the model holds depths, not elevations. `--dem-crs` and `--crs` (or `--utm`): the coordinate systems of the model and of the mesh. |
+| `heights mesh points.xyz out` | Weir crests and node heights from a survey ([more](#crests-and-heights-from-points)). `--gap 500`: points farther apart than this are not joined. |
+
+**Time step and channels**
+
+| Command | What it does |
+|---|---|
+| `timestep mesh` | The largest time step, and the places that hold it down, `--most 10` of them. `--target 2 --fix better.14` mends them ([more](#making-the-mesh-allow-a-time-step)). |
+| `courant mesh out --dt 2` | Removes nodes until the Courant number is at most `--cr` (0.5), as OceanMesh2D does. `timestep --fix` changes less. |
+| `conveyance mesh [table.csv]` | What the channels carry against `--dem dem.tif` ([more](#time-step-channels-and-report)). `--fix better.14` matches the mesh to them ([more](#matching-the-mesh-to-its-channels)). |
+| `transect mesh table.csv` | A section along `--line "x,y x,y"`, the mesh against `--dem dem.tif`. `--level 0`: the water level. |
+
+**Model input**
+
+| Command | What it does |
+|---|---|
+| `bc mesh out` | Boundaries: ocean where the water is deeper than `--depth` (10 m), land elsewhere. |
+| `bc-delete mesh [out]` | Lists the boundaries; with `--type island`, `--index 0 3` or `--all` it deletes them. `--all` keeps weirs unless `--weirs` is given. |
+| `rivers mesh [fort.20]` | Lists the river boundaries; with `--flow table.csv --start 2026-01-01 --end 2026-02-01` it writes their discharge. `--columns 2,1`: which column is for which river. `--step 900`: seconds between values. |
+
+Nodal attributes (fort.13) and run control (fort.15) are made in the viewer or from Python ([section 4](#4-python-and-how-generation-works)).
+
+**Remesh and merge**
+
+| Command | What it does |
+|---|---|
+| `patch mesh out --polygon area.csv` | Remeshes an area. `--mode fill` only fills empty space, `remesh` only replaces elements, `both` does both. `--size 200`: metres (else like the neighbours). `--allow-large`: more than 20,000 elements. |
+| `merge parent nest1 [nest2 ...] out` | Puts finished meshes into another, each with a blend zone `--zone 3` (or `--gap`) elements wide, or `--zone-m 2000` metres. Nodes within `--lock 2` edges, or `--lock-m 5000` metres, are smoothed, `--smooth 6` times. `--grade 0.15`: how fast sizes change across the zone. |
+| `project mesh out --to EPSG:5070` | Another coordinate system. `--from "utm 18N"`: the one it is in. |
+| `renumber mesh out` | New node numbers, so that neighbours are close together. |
+
+**Checks and reports**
+
+| Command | What it does |
+|---|---|
+| `quality mesh report.html` | The quality report. `--dem dem.tif` adds the channels. `--title`, `--by` and `--note` go on the page, and `--draft` marks it as a draft. `--cr 0.5`: the largest Courant number. |
+
+**The program itself**
+
+| Command | What it does |
+|---|---|
+| `cores` | Times a small job with 1, 2, 4, ... processor cores. |
+| `fastcopy dem.tif` | Makes a fast copy of a slow GeoTIFF, used from then on. |
+| `recover [number out]` | Lists the copies of unsaved work, or writes the mesh of one: `recover 1 mesh.14`. |
+| `report` | Packs a debug report to send when something went wrong: `--note "what I was doing"`, `--out report.zip`, `--sessions 3`. |
+
+#### Options that several commands share
+
+| Option | Where | What it does |
+|---|---|---|
+| `--dt 2` | `gui`, `check`, `fix`, `improve`, `apply`, `quality` | Time step in seconds: flags nodes with a Courant number above 0.5. |
+| `--min-quality 0.3`, `--max-valence 8`, `--max-area-change 0.5`, `--max-slope` | `gui`, `check`, `fix`, `improve`, `apply` | What counts as an issue: elements below this quality, nodes with more neighbours, neighbouring elements that differ by more, and steeper depths (not checked unless given). |
+| `--polygon area.csv`, `--bbox x0 y0 x1 y1`, `--issues` | `improve`, `apply` | Work only there: in an area, in a box, or around the issues. |
+| `--rings 2` | `improve`, `apply`, `fix` | How many rings of nodes around it go along. |
+| `--overwrite` | all that write a file | Replace a file that is there already. |
+
+An `area.csv` has one corner in each row, `x,y`, in the mesh's own coordinates. A command ends with code 0 when it did what was asked and with another one when it did not (also when there was nothing to do, such as no narrow channels), so scripts can test for it.
 
 ### Crests and heights from points
 
@@ -1340,7 +1470,7 @@ does not follow the mesh size function.
 | Small / large angle | warning | below 20&deg; / above 130&deg; |
 | Area change with an edge neighbour, (larger − smaller) / larger | warning | above 0.5 (SMS default) |
 | High / low interior valence | warning | above 8 / 4 or fewer |
-| Courant number, time step &times; (&radic;(g&middot;h) + &radic;(g/h)) / shortest edge (as OceanMesh2D `CalcCFL`) | warning | above 0.7, when a time step is given |
+| Courant number, time step &times; (&radic;(g&middot;h) + &radic;(g/h)) / shortest edge (as OceanMesh2D `CalcCFL`) | warning | above 0.5, when a time step is given |
 | Depth slope; node not used by any element | warning | slope when a limit is given |
 
 Elements of a mesh in longitude and latitude are measured on the sphere itself, not on a flat map. So an element of a whole-globe mesh has the

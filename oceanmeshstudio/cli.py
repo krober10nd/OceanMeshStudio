@@ -50,6 +50,10 @@ def main(argv=None):
         return _main(argv)
     except (KeyboardInterrupt, SystemExit):
         raise
+    except FileExistsError as exc:
+        import sys
+        print(f"{str(exc).rsplit(' exists', 1)[0]} is there already: give another name, or --overwrite", file=sys.stderr)
+        return 1
     except Exception as exc:
         from . import debuglog
         import sys
@@ -235,7 +239,7 @@ def _main(argv=None):
     p = sub.add_parser("recover", help="list the copies of unsaved work, or write the mesh of one to a file (for when the viewer will not start)")
     p.add_argument("number", nargs="?", type=int, help="which one, as listed (1: the newest)"); p.add_argument("out", nargs="?", help="mesh file to write")
     p.add_argument("--overwrite", action="store_true")
-    p = sub.add_parser("sample", help="write the sample harbor's files: shoreline, waterline, levee and elevation model (a small made-up place) to a folder")
+    p = sub.add_parser("sample", help="write the sample harbor's files: shoreline, waterline, levee, elevation model and project (a small made-up place) to a folder")
     p.add_argument("folder", nargs="?", help="where (default: 'OceanMeshStudio sample' in your home folder); a changed file there is never replaced")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)
@@ -410,8 +414,8 @@ def _main(argv=None):
         return 0
     if a.cmd == "sample":
         from .sample import plan, write
-        r = write(a.folder)
-        print(f"Sample harbor (a made-up place) in {r['folder']}:\n  {r['shoreline']}\n  {r['waterline']}  (the shoreline as a line, to keep as element edges)\n  {r['elevation']}")
+        r = write(a.folder, project=True)
+        print(f"Sample harbor (a made-up place) in {r['folder']}:\n  {r['shoreline']}\n  {r['waterline']}  (the shoreline as a line, to keep as element edges)\n  {r['levee']}\n  {r['elevation']}\n  {r['project']}  (the project: open it in the viewer, or build it here)")
         print("Nests: " + "; ".join(f"{n['name']}, h0 {n['h0']:g} m, largest {n['max_el']:g} m, land up to {n['floodplain']:g} m" for n in plan()))
         return 0
     if a.cmd == "cores":

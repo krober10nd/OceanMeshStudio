@@ -228,7 +228,7 @@ vertical grids and boundary forcing files.
 
 ## Learn more
 
-- The [full guide](docs/GUIDE.md) covers every feature, the command line and the Python interface.
+- The [full guide](docs/GUIDE.md) covers every feature, the command line ([a first run from start to finish](docs/GUIDE.md#a-first-run-from-start-to-finish)) and the Python interface.
 - [How OceanMeshStudio makes a mesh](docs/MESHING.md): rows of points, forces, the signed distance, and the way from data to model files.
 - [Parallel processing in OceanMeshStudio](docs/PARALLEL.md): threads, worker processes, tiles, performance, and how to add
   parallel code.

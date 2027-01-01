@@ -1,2 +1,2 @@
 - [x] A. Points handed over after every round, pictures on request, checkbox and drawing, tests, guide, cost measured
-- [ ] B. Section 3 of the guide, and the tests that keep it right
+- [x] B. Section 3 of the guide, the sample's project, one Courant limit for `check` and the viewer, a plain message when a file is there already, and the tests that keep it right

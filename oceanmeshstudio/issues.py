@@ -54,7 +54,7 @@ class Thresholds:
     tiny_island_nodes: int = 6       # interior boundary loops with at most this many nodes
     disconnected_max_elems: int = 0  # 0: flag every group but the largest
     dt: float | None = None          # time step (seconds) for the Courant check; None skips it
-    max_courant: float = 0.7
+    max_courant: float = 0.5
     velocity: float | str = "om2d"
     max_slope: float | None = None   # depth gradient limit; None skips it
     duplicate_tol: float = 1e-3      # metres (or mesh units) for coincident nodes
