@@ -125,14 +125,26 @@ def test_command_line(project, tmp_path, capsys):
     assert main(["build", str(project), "--estimate"]) == 0
 
 
-def test_built_and_fixed(project, tmp_path):
+def new_narrow_places(before, after):
+    """How many elements of after with all three nodes on the edge lie outside those of before.  (Matching a channel that was one element wide already may
+    split one of them at the shore: one more element, but no new place.)"""
+    from oceanmeshstudio.channels import narrow_elements
+    old, at = before.xy[before.tri[narrow_elements(before)]], after.xy[after.tri[narrow_elements(after)]].mean(axis=1)
+    cross = lambda a, b, p: (b[:, 0] - a[:, 0]) * (p[1] - a[:, 1]) - (b[:, 1] - a[:, 1]) * (p[0] - a[:, 0])
+    inside = lambda p: np.any(np.all([cross(old[:, k], old[:, (k + 1) % 3], p) >= 0 for k in range(3)], axis=0))
+    return sum(not inside(p) for p in at)
+
+
+@pytest.mark.parametrize("itmax", [12, 11])            # with 11, a narrow element is split at the shore (with 12 too, on Debian 12)
+def test_built_and_fixed(project, tmp_path, itmax):
     from oceanmeshstudio import changes, timestep
     said = []
-    plain = build_project(project, tmp_path / "a.14", say=lambda m: None)
-    r = build_project(project, tmp_path / "b.14", fix=True, target=round(timestep.steps(plain["mesh"]).now * 1.1, 3), say=said.append)
+    plain = build_project(project, tmp_path / "a.14", {"itmax": itmax}, say=lambda m: None)
+    r = build_project(project, tmp_path / "b.14", {"itmax": itmax}, fix=True, target=round(timestep.steps(plain["mesh"]).now * 1.1, 3), say=said.append)
     c = changes.read(tmp_path / "b.14")
     assert not c.stale and [s["kind"] for s in c.runs[0]["steps"]] == ["quality", "timestep", "channel"] and any(s.startswith("Time step: ") for s in said)
-    assert timestep.steps(r["mesh"]).now > timestep.steps(plain["mesh"]).now and r["issues"].get("bridge") == plain["issues"].get("bridge") and "inverted" not in r["issues"]
+    assert timestep.steps(r["mesh"]).now > timestep.steps(plain["mesh"]).now and "inverted" not in r["issues"]
+    assert plain["issues"].get("bridge") and not new_narrow_places(plain["mesh"], r["mesh"])
     with pytest.raises(ProjectError, match="depths"):
         build_project(project, tmp_path / "c.14", fix=True, target=2, depths=False, say=lambda m: None)
 

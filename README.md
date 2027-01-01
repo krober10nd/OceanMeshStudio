@@ -185,7 +185,7 @@ of a 130,000-node mesh in about 4 seconds on 2 cores.
 | Needed | For |
 |---|---|
 | Python 3.9 or newer | everything |
-| numpy 1.23 or newer, scipy 1.12 or newer | everything (installed for you by `pip`) |
+| numpy 1.23 or newer, scipy 1.10 or newer | everything (from `apt`, or installed for you by `pip`) |
 | A current web browser with WebGL2 (Chrome, Edge, Firefox or Safari) | the viewer |
 | *Optional:* rasterio | GeoTIFF compressions the built-in reader does not handle (JPEG, ZSTD) |
 | *Optional:* pyproj | coordinate systems beyond the built-in ones (UTM, Albers, polar stereographic, Mercator, Lambert, CPP...) |
@@ -195,6 +195,20 @@ of a 130,000-node mesh in about 4 seconds on 2 cores.
 No GDAL, CGAL, MATLAB or compiler is needed. netCDF-4 grids such as SRTM15+ and GEBCO are read with numpy alone.
 
 ## Install and run
+
+**Debian and Ubuntu** (Debian 12, Ubuntu 24.04 or newer), with the system's own packages and no pip:
+
+```
+sudo apt install git python3-numpy python3-scipy
+git clone https://github.com/krober10nd/OceanMeshStudio
+cd OceanMeshStudio
+python3 -m oceanmeshstudio
+```
+
+Run it from that folder; wherever these pages say `oceanmeshstudio`, type `python3 -m oceanmeshstudio`. `git pull` updates it. The
+optional packages are `python3-pyproj` and `python3-rasterio`.
+
+**Windows and macOS**, or any system with pip:
 
 ```
 pip install https://github.com/krober10nd/OceanMeshStudio/archive/refs/heads/main.zip

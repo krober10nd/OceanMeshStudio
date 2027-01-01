@@ -31,7 +31,7 @@ Everything is done in the viewer, which handles meshes of several million nodes,
 issue markers and a floating quality panel showing what each edit changed. The same functions are available
 from Python and the command line.
 
-* **Dependencies:** Python 3.9 or later, **numpy** (1.23 or later) and **scipy** (1.12 or later). No CGAL, GDAL,
+* **Dependencies:** Python 3.9 or later, **numpy** (1.23 or later) and **scipy** (1.10 or later). No CGAL, GDAL,
   MATLAB or compiler. The page is one self-contained file using WebGL2 (current Chrome, Edge, Firefox and
   Safari). Optional: **rasterio**, used automatically for GeoTIFF compressions the built-in reader does not
   handle (JPEG, ZSTD); **imagecodecs**, used automatically to decode LZW-compressed GeoTIFFs faster; **pytest** for
@@ -50,6 +50,17 @@ from Python and the command line.
 ---
 
 ## 1. Install and start
+
+On Debian 12, Ubuntu 24.04 or newer, the system's own packages are enough. Nothing is installed with pip, and there is nothing to build:
+
+```
+sudo apt install git python3-numpy python3-scipy
+git clone https://github.com/krober10nd/OceanMeshStudio
+cd OceanMeshStudio
+python3 -m oceanmeshstudio       # wherever this guide says "oceanmeshstudio", type this, in this folder
+```
+
+(Optional there: `sudo apt install python3-pyproj python3-rasterio`.) On Windows, macOS and elsewhere, with pip:
 
 ```
 cd OceanMeshStudio

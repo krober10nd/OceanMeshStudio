@@ -1,6 +1,7 @@
 # Open changes
 
 - `place-points-by-front`: agreed by Keith on 2026-12-31, being built on `place-points-by-front` (from `main`).
+- `run-on-debian-packages`: in `main` (#21), and in `place-points-by-front` for 2.0; left: a Debian package.
 - `fix-from-the-command-line`: built on `fix-from-the-command-line` (from `courant-fix`), waiting for review; left: a real mesh.
 - `mend-the-time-step`: built on `courant-fix` (from `channels-carry`), waiting for review; left: a real mesh.
 - `match-mesh-to-channels`: built on `channels-carry` (from `main`), waiting for review; left: a real mesh with a 10 m elevation model.

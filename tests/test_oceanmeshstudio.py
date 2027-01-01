@@ -125,6 +125,27 @@ def test_direct_smoother_fast_assembly_and_laplacian_equivalence(bay_planar):
     assert np.abs(x.reshape(-1, 2) - lap).max() < 1e-10
 
 
+@pytest.mark.parametrize("old_scipy", [False, True])
+def test_direct_smoother_iterative_solve_with_any_scipy(bay_planar, monkeypatch, old_scipy):
+    """Above direct_limit the solve is iterative; scipy before 1.12 calls its tolerance tol, not rtol."""
+    import inspect
+    from oceanmeshstudio import operators as O
+    want = O.direct_smooth(bay_planar)
+    scipys, used = O.cg, []
+
+    def old_cg(A, b, x0=None, tol=1e-5, maxiter=None, M=None, callback=None, atol=None):      # as in scipy 1.10
+        used.append(tol)
+        name = "rtol" if "rtol" in inspect.signature(scipys).parameters else "tol"
+        return scipys(A, b, x0=x0, maxiter=maxiter, M=M, atol=atol, **{name: tol})
+    if old_scipy:
+        monkeypatch.setattr(O, "cg", old_cg)
+    got = O.direct_smooth(bay_planar, direct_limit=0)
+    assert used == ([1e-8, 1e-8] if old_scipy else [])
+    size = np.ptp(bay_planar.xy, axis=0).max()
+    assert np.abs(got.mesh.xy - want.mesh.xy).max() < 1e-6 * size
+    assert np.abs(got.mesh.xy - bay_planar.xy).max() > 1e-4 * size      # it did move nodes
+
+
 def test_split_and_remove_fix_valence(bay):
     r = apply(bay, "split_high_valence")
     assert find_issues(r.mesh).counts()["high_valence"] == 0
