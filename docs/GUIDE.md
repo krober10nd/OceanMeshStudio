@@ -394,8 +394,10 @@ elements (L remembers whether they were qualities or the colouring field), the b
 project. An orange dot on Save means there are unsaved changes, and the browser warns before closing the page.
 
 **Large meshes.** The mesh and the data layers are drawn once for each view into an off-screen picture. Hovering,
-measuring, drawing and other cursor feedback reuse that picture, and while you pan or zoom it is moved and scaled
-with you, then drawn sharp again about a sixth of a second after you stop. On a 1.5 million node mesh (3 million
+measuring, drawing and other cursor feedback reuse that picture. While you pan or zoom, the viewer measures how long the picture takes on
+your computer. Where that is quick (20 milliseconds or less) it is drawn in every frame; where it takes longer, several times a second,
+moved and scaled with you in between. Only where it takes very long is it drawn sharp again a sixth of a second after you stop; until then the
+last wider picture fills in what comes into view. On a 1.5 million node mesh (3 million
 elements, software rendering) a frame while panning, zooming or hovering takes about 12 ms instead of 500 to 850 ms;
 only the redraw after stopping takes the full time. Values and edge lengths inside elements are asked for only
 when few enough elements are in view.
@@ -1686,7 +1688,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/trust.py  gui/carrying.py (the channel view)  gui/index.html
-tests/      python -m pytest -q   (786 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (787 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, MESHING.md (how a mesh is made), PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

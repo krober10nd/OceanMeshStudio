@@ -5,6 +5,7 @@ module.exports = async (page, h) => {
   h.ok(await heads("projmenu") === "Project,Mesh,Export" && await heads("setmenu") === "Settings,Examples,Help", 'two menus, in groups');
   for (const [b, m] of [["tbproject", "projmenu"], ["tbsettings", "setmenu"]]) { await page.click('#' + b); await page.waitForTimeout(250); if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/menu_${m}.png` });
     h.ok(await get((m) => { const r = $(m).getBoundingClientRect(); return document.querySelectorAll(".menu.open").length === 1 && r.width > 200 && r.right <= innerWidth && r.bottom <= innerHeight; }, m), m + ' opens alone and fits the window'); }
+  h.ok(await get(() => ["projmenu", "setmenu"].every(m => { const px = (q) => parseFloat(getComputedStyle($(m).querySelector(q)).fontSize); return px(".mhead") >= px("button"); })), 'the headings are not smaller than what they head');
   await page.click('#pjkeys'); h.ok(await get(() => $("keys").style.display === "block"), 'the shortcuts are there'); await page.keyboard.press('Escape');
   // an edited mesh, nothing else: the mesh is what is saved
   await get(async () => { await post("/api/mesh/title", { title: "bay" }); await refresh(null); markUnsaved(); }); await ask();

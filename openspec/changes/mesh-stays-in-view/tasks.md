@@ -1,0 +1,2 @@
+- [x] Drawing, menus, guide, browser check (`zoom_gaps.js`)
+- [ ] On a real graphics card, with a mesh of a million nodes or more (Keith)

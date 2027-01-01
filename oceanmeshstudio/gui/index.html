@@ -82,7 +82,7 @@ const LOOK = (() => {
   .menu button { display:flex; justify-content:space-between; gap:12px; width:100%; text-align:left; border:0; background:none; padding:6px 9px; border-radius:10px; }
   .menu button:hover { background:var(--hover); }
   .menu .msep { border-top:1px solid var(--hair); margin:4px 0; }
-  .menu .mhead { padding:5px 6px 1px; font-size:11px; font-weight:600; color:var(--muted); } .menu .mhead:not(:first-child) { border-top:1px solid var(--hair); margin-top:4px; padding-top:7px; }
+  .menu .mhead { padding:6px 6px 2px; font-size:14px; font-weight:700; color:var(--ink); } .menu .mhead:not(:first-child) { border-top:1px solid var(--hair); margin-top:4px; padding-top:7px; }
   #projmenu button, #setmenu button { padding-top:4px; padding-bottom:4px; } #projmenu, #setmenu { max-height:calc(100vh - 60px); overflow:auto; } #pjname { padding:0 6px 2px; max-width:320px; overflow-wrap:anywhere; } .menu .mset { padding:2px 6px; margin:0; gap:6px; }
   .kbd { color:var(--faint); font-size:11px; }
   #top .more { overflow:visible; }
@@ -494,7 +494,7 @@ const LOOK = (() => {
     <span class="menuwrap"><button id="tbsettings" title="Autosave, processor cores, look; examples, shortcuts and reporting a problem" aria-haspopup="menu" aria-label="Settings and help"><span class="keep">Settings and help</span><span class="cog">&#9881;</span> &#9662;</button>
       <div class="menu" id="setmenu">
         <div class="mhead">Settings</div>
-        <div class="row small mset" title="A copy of unsaved work in the cache folder, for when the program ends unexpectedly. It is no replacement for saving"><label for="autoevery">Autosave</label>
+        <div class="row mset" title="A copy of unsaved work in the cache folder, for when the program ends unexpectedly. It is no replacement for saving"><label for="autoevery">Autosave</label>
           <select id="autoevery"><option value="1">every minute</option><option value="3" selected>every 3 minutes</option><option value="5">every 5 minutes</option><option value="10">every 10 minutes</option><option value="0">off</option></select><span id="autoat"></span></div>
         <button id="pjcores" title="How many of this computer's processor cores the work uses">Processor cores&hellip;</button>
         <button id="pjlook" title="Glass or solid boxes over the map; motion on or off">Look and motion&hellip;</button>
@@ -1287,17 +1287,51 @@ function makeCache() {
   c.fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, c.fb);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0);
   if (samples > 1) {                         // draw multisampled (smooth edges), then resolve into the texture
-    c.rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, c.rb);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
-    c.msfb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, c.msfb);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c.rb);
+    let m = S.smooth;                        // (one for all pictures: only needed while one is drawn)
+    if (!m || m.w !== w || m.h !== h) {
+      if (m) { gl.deleteFramebuffer(m.fb); gl.deleteRenderbuffer(m.rb); }
+      m = S.smooth = { w, h, rb: gl.createRenderbuffer(), fb: gl.createFramebuffer() }; gl.bindRenderbuffer(gl.RENDERBUFFER, m.rb);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, m.fb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, m.rb);
+    }
+    c.msfb = m.fb;
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   return c;
 }
-function dropCache(c) { if (!c) return; gl.deleteTexture(c.tex); gl.deleteFramebuffer(c.fb); if (c.msfb) { gl.deleteFramebuffer(c.msfb); gl.deleteRenderbuffer(c.rb); } }
+function dropCache(c) { if (!c) return; gl.deleteTexture(c.tex); gl.deleteFramebuffer(c.fb); }
+function dropScene() { dropCache(S.cache); dropCache(S.wide); S.cache = S.wide = null; }
+// How long the picture takes, until the graphics card is done with it (what the page itself waits says little).
+function timeScene(n) {
+  if (S.sceneSync) return;
+  const t0 = performance.now(), s = S.sceneSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); if (!s) return;
+  const look = () => { const q = gl.clientWaitSync(s, 0, 0); if (q === gl.TIMEOUT_EXPIRED && performance.now() - t0 < 10000) { setTimeout(look, 2); return; }
+    gl.deleteSync(s); S.sceneSync = null; S.sceneCost = { ms: performance.now() - t0, n }; };
+  setTimeout(look, 0);
+}
+function elementsDrawn() { const [x0, y0, x1, y1] = viewBox(); let n = 1; for (const ch of S.chunks.values()) { const b = ch.box; if (ch.n && turns(b).some(t => b[2] + t >= x0 && b[0] + t <= x1) && b[3] >= y0 && b[1] <= y1) n += ch.n / 3; } return n; }
+// where a picture lands in the current view, in pixels from its middle: [left, top, width, height]
+function landsAt(c) { const v = view(), k = v.Z / c.Z; return [((-c.W / 2) / c.Z + c.C[0] - v.C[0]) * v.Z, ((-c.H / 2) / c.Z + c.C[1] - v.C[1]) * v.Z, c.W * k, c.H * k]; }
+const wideNow = () => S.wide && S.wide.no === S.sceneNo && S.wide.p === PROJ && !(PROJ && PROJ.ball) ? S.wide : null;
+function bare() {                    // the share of the view that no picture covers
+  const cover = (c) => { const [x, y, w, h] = landsAt(c); return Math.max(0, Math.min(S.W / 2, x + w) - Math.max(-S.W / 2, x)) * Math.max(0, Math.min(S.H / 2, y + h) - Math.max(-S.H / 2, y)) / (S.W * S.H); };
+  return 1 - Math.max(S.cache && S.cache.p === PROJ ? cover(S.cache) : 0, wideNow() ? cover(S.wide) : 0);
+}
+// While the view moves: is the picture to be drawn again now?  Each frame where that is quick, now and then where it takes longer, and
+// where it takes very long only for the sake of a large bare part.
+const LIVE_MS = 20, OFTEN_MS = 150, MOST_MS = 600;
+function drawAgain() {
+  const c = S.sceneCost; if (!c) return false;
+  const ms = S.costIs || c.ms * Math.max(1, elementsDrawn() / c.n);            // (costIs: for tests)
+  if (ms <= LIVE_MS) return true;
+  if (S.sceneSync || performance.now() - S.sceneAt < 3 * ms) return false;
+  return ms <= OFTEN_MS || (ms <= MOST_MS && bare() > 0.3);
+}
 function renderScene() {
   const w = $("gl").width, h = $("gl").height;
+  const o = S.cache, Z = view().Z;              // zoomed in: the wider picture is kept, to fill in when zooming out again
+  if (o && o.Z && o.w === w && o.h === h && o.no === S.sceneNo && o.p === PROJ && Z > 1.01 * o.Z && !(wideNow() && S.wide.Z <= o.Z)) { const spare = S.wide; S.wide = o; S.cache = spare && spare.w === w && spare.h === h ? spare : (dropCache(spare), null); }
+  S.sceneAt = performance.now();
   if (!S.cache || S.cache.w !== w || S.cache.h !== h) { dropCache(S.cache); S.cache = makeCache(); }
   const c = S.cache, t0 = performance.now();
   gl.bindFramebuffer(gl.FRAMEBUFFER, c.msfb || c.fb);
@@ -1310,17 +1344,26 @@ function renderScene() {
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  timeScene(elementsDrawn()); c.no = S.sceneNo;
   const v = view(); c.C = v.C; c.Z = v.Z; c.p = PROJ; c.at = [S.cx, S.cy]; c.W = S.W; c.H = S.H;
   S.sceneMs = performance.now() - t0;
 }
 function blitScene() {
   const c = S.cache; if (!c) return;
   if (c.p !== PROJ) return;
-  const v = view(), k = v.Z / c.Z;       // where the cached picture lands in the current view
-  let x0 = ((-c.W / 2) / c.Z + c.C[0] - v.C[0]) * v.Z, y0 = ((-c.H / 2) / c.Z + c.C[1] - v.C[1]) * v.Z;
+  let [x0, y0, cw, ch] = landsAt(c);
+  const wide = (x0 > -S.W / 2 + 0.5 || y0 > -S.H / 2 + 0.5 || x0 + cw < S.W / 2 - 0.5 || y0 + ch < S.H / 2 - 0.5) && wideNow();
+  if (wide) {                          // around the picture, the wider one
+    const d = S.dpr, cut = (a, b, y, t) => { a = Math.max(0, a); b = Math.min(S.W, b); y = Math.max(0, y); t = Math.min(S.H, t); if (b > a && t > y) { gl.scissor(Math.round(a * d), Math.round((S.H - t) * d), Math.round(b * d) - Math.round(a * d), Math.round((S.H - y) * d) - Math.round((S.H - t) * d)); blit(wide, landsAt(wide)); } };
+    const l = x0 + S.W / 2, r = l + cw, t = y0 + S.H / 2, b = t + ch;
+    gl.enable(gl.SCISSOR_TEST); cut(0, S.W, 0, t); cut(0, S.W, b, S.H); cut(0, l, Math.max(0, t), Math.min(S.H, b)); cut(r, S.W, Math.max(0, t), Math.min(S.H, b)); gl.disable(gl.SCISSOR_TEST);
+  }
   if (PROJ && PROJ.ball) { const m = toScreen(...c.at); if (isNaN(m[0])) return; x0 += m[0] - S.W / 2; y0 += m[1] - S.H / 2; }
+  blit(c, [x0, y0, cw, ch]);
+}
+function blit(c, at) {
   gl.useProgram(BLIT.p); gl.bindVertexArray(emptyVAO);
-  gl.uniform2f(BLIT.u.u_view, S.W, S.H); gl.uniform4f(BLIT.u.u_rect, x0, y0, c.W * k, c.H * k);
+  gl.uniform2f(BLIT.u.u_view, S.W, S.H); gl.uniform4f(BLIT.u.u_rect, ...at);
   gl.uniform1i(BLIT.u.u_tex, 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c.tex);
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
@@ -1648,11 +1691,11 @@ function resize() {
   const r = $("map").getBoundingClientRect();
   S.W = r.width; S.H = r.height; S.dpr = window.devicePixelRatio || 1;
   for (const c of [$("gl"), $("ov")]) { c.width = Math.round(S.W * S.dpr); c.height = Math.round(S.H * S.dpr); }
-  S.cache = null; redraw();
+  dropScene(); redraw();
 }
 // redraw(): the mesh or a data layer changed (the cached picture of them is drawn again);
 // redrawOverlay(): only the view, the cursor or the 2D overlay changed (the cached picture is reused)
-function redraw() { S.sceneDirty = true; if (!S.dirty) { S.dirty = true; requestAnimationFrame(draw); } }
+function redraw() { S.sceneDirty = true; S.sceneNo = (S.sceneNo || 0) + 1; if (!S.dirty) { S.dirty = true; requestAnimationFrame(draw); } }
 function redrawOverlay() { if (!S.dirty) { S.dirty = true; requestAnimationFrame(draw); } }
 function interacting() { if (PROJ && PROJ.ball && (!S.meta || !(S.meta.elements > 1500000))) S.sceneDirty = true;      // the sphere turns: drawn again, not moved
   S.lastInteract = performance.now(); clearTimeout(S.settleTimer); S.settleTimer = setTimeout(() => { S.settled = true; redrawOverlay(); }, 160); S.settled = false; }
@@ -3426,10 +3469,10 @@ function draw() {
   const vk = `${PROJ ? PROJ.key : ""}|${S.cx.toFixed(9)},${S.cy.toFixed(9)},${S.zoom.toFixed(3)},${S.W},${S.H}`;
   const moved = vk !== S.viewKey;
   if (moved) { S.viewKey = vk; scheduleLabels(); scheduleEditParts(); }
-  // the mesh and data layers are drawn again only when they changed, or when the view has settled after
-  // panning or zooming; in between, their cached picture is moved and scaled (fast at any mesh size)
+  // the mesh and data layers are drawn again only when they changed or the view moved; while it moves, as often as this
+  // computer can (drawAgain), and in between their cached picture is moved and scaled (fast at any mesh size)
   const fresh = S.cache && S.cache.vk === vk;
-  const quick = S.cache && !S.sceneDirty && (fresh || (!S.settled && performance.now() - (S.lastInteract || 0) < 400));
+  const quick = S.cache && !S.sceneDirty && (fresh || (!S.settled && performance.now() - (S.lastInteract || 0) < 400 && !drawAgain()));
   if (!quick) { renderScene(); S.cache.vk = vk; S.sceneDirty = false; }
   gl.viewport(0, 0, $("gl").width, $("gl").height);
   gl.clearColor(0.93, 0.93, 0.91, 1); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -7459,10 +7502,10 @@ function pictureCanvas(k, o) {      // the map drawn anew at k pixels for each p
   const out = document.createElement("canvas"), W = S.W, H = S.H; out.width = Math.round(W * k); out.height = Math.round(H * k);
   const g = out.getContext("2d");
   try {
-    S.dpr = k; for (const c of C) { c.width = out.width; c.height = out.height; } S.cache = null; S.sceneDirty = true; S.hover = null; S.settled = true; S.noScaleBar = !o.scalebar; S.picturing = true; draw();
+    S.dpr = k; for (const c of C) { c.width = out.width; c.height = out.height; } dropScene(); S.sceneDirty = true; S.hover = null; S.settled = true; S.noScaleBar = !o.scalebar; S.picturing = true; draw();
     g.drawImage(C[0], 0, 0); g.drawImage(C[1], 0, 0);
   } finally {
-    S.noScaleBar = S.picturing = false; S.dpr = keep.dpr; S.hover = keep.hover; C.forEach((c, i) => { c.width = size[i][0]; c.height = size[i][1]; }); S.cache = null; S.sceneDirty = true; draw();
+    S.noScaleBar = S.picturing = false; S.dpr = keep.dpr; S.hover = keep.hover; C.forEach((c, i) => { c.width = size[i][0]; c.height = size[i][1]; }); dropScene(); S.sceneDirty = true; draw();
   }
   g.setTransform(k, 0, 0, k, 0, 0); g.textBaseline = "middle";
   if (o.title) { g.font = "bold 18px Arial"; const w = g.measureText(o.title).width; g.fillStyle = "rgba(255,255,255,.9)"; g.fillRect(W / 2 - w / 2 - 12, 10, w + 24, 32); g.fillStyle = "#1d1d1b"; g.textAlign = "center"; g.fillText(o.title, W / 2, 27); }

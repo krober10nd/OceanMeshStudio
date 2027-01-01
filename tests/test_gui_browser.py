@@ -705,3 +705,9 @@ def test_started_as_an_app_with_a_file(tmp_path, monkeypatch):
             break
         time.sleep(0.5)
     assert st.pages == 0
+
+
+def test_no_gaps_while_zooming():
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.synthetic import coastal_mesh
+    run_part("zoom_gaps", State(coastal_mesh(4000, seed=2, defects=False), None))
