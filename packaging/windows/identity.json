@@ -1,0 +1,7 @@
+{
+  "about": "How the app is called in the Microsoft Store. Partner Center shows these after the name is reserved (Product identity): put them here and set store to true. They are not secret.",
+  "store": false,
+  "name": "KeithRoberts.OceanMeshStudio",
+  "publisher": "CN=OceanMeshStudio trial",
+  "shown": "Keith Roberts"
+}

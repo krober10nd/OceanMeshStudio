@@ -1,0 +1,3 @@
+- [x] Pictures, kept in step with colour, width and colour map
+- [x] Browser check (`layer_icons.js`), guide
+- [x] The guide's and front page's pictures of the whole window

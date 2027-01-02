@@ -1165,12 +1165,12 @@ def untangle(mesh: Mesh, max_iter: int = 30, rings: int = 1) -> OpResult:
 
 
 @planar_op
-def regularize(mesh: Mesh, rounds: int = 60, ratio=None, seed: int = 0, say=None) -> OpResult:
+def regularize(mesh: Mesh, rounds: int = 60, ratio=None, seed: int = 0, say=None, short: float = 0.0) -> OpResult:
     """Give interior nodes six neighbours nearly everywhere: many small trials at once (a node more or less, or a shake, then flips
     and smoothing), each kept only where its surroundings come out better.  Boundary nodes, fixed nodes and constraint edges stay.
-    More rounds bring more, each less than the one before."""
+    More rounds bring more, each less than the one before.  short: no edge is made shorter than this part of its size."""
     from .regular import regularize_mesh
-    return regularize_mesh(mesh, rounds, ratio, seed, say)
+    return regularize_mesh(mesh, rounds, ratio, seed, say, short)
 
 
 # ----------------------------------------------------------------------------- registry

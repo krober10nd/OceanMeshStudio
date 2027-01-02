@@ -11,6 +11,9 @@ as much as the number of flips.  If a triangle is inverted (a point jumped acros
     T.update(points)               # after moving points: flips, or a rebuild if needed
     T.tri, T.nb                    # triangles (counter-clockwise) and neighbours across edge k = (t[k], t[k+1])
     T.bars(keep)                   # unique edges of the kept triangles
+    points, went = T.insert(points, new, at)     # many new points at once, without triangulating anew
+
+exact=True: sides and circles are decided as exact arithmetic would (exact.py); needed where points may lie on edges.
 
 Author: Keith Roberts.
 """
@@ -19,8 +22,9 @@ from __future__ import annotations
 import numpy as np
 from scipy import sparse
 from scipy.sparse import csgraph
-from scipy.spatial import Delaunay
+from scipy.spatial import Delaunay, cKDTree
 
+from . import exact as _exact
 from . import parallel as par
 from . import progress as _progress
 from .cancel import check as _stop_check
@@ -33,8 +37,10 @@ def _orient(p, t):
     return par.rows(some, len(t))
 
 
-def inverted(p, t):
+def inverted(p, t, exact=False):
     """Numbers of the triangles that are flat or turned over."""
+    if exact:
+        return par.pick(lambda s: s.start + np.flatnonzero(_exact.side(p, *t[s].T) <= 0), len(t))
     return par.pick(lambda s: s.start + np.flatnonzero(_orient(p, t[s]) <= 0), len(t))
 
 
@@ -225,8 +231,9 @@ def _corner(t, e, k):
 
 
 class KeptDelaunay:
-    def __init__(self, p, max_rounds=60):
+    def __init__(self, p, max_rounds=60, exact=False):
         self.max_rounds = max_rounds
+        self.exact = exact
         self.rebuilds = 0
         self.flips = 0
         self._rebuild(p)
@@ -246,7 +253,7 @@ class KeptDelaunay:
     def update(self, p, tol=1e-12, checked=False, near=None):
         """Make the triangulation Delaunay again for the moved points p (same number of points).
         checked=True: the caller has made sure no triangle is inverted.  near: the triangles with a point that moved (None: any)."""
-        if len(p) != self.n or (not checked and len(inverted(p, self.tri))):
+        if len(p) != self.n or (not checked and len(inverted(p, self.tri, self.exact))):
             self._rebuild(p)
             return
         t, nb = self.tri, self.nb
@@ -256,7 +263,7 @@ class KeptDelaunay:
             ku = _slot(t, nb, u, tt)
             a, b, c = _corner(t, tt, kk), _corner(t, tt, kk + 1), _corner(t, tt, kk + 2)
             d = _corner(t, u, ku + 2)
-            v = np.flatnonzero(_incircle(p, a, b, c, d) > tol)
+            v = np.flatnonzero((_exact.in_circle(p, a, b, c, d) > 0) if self.exact else (_incircle(p, a, b, c, d) > tol))
             return tuple(x[v] for x in (tt, kk, u, ku, a, b, c, d))
 
         def every(s):                              # first every interior edge once
@@ -285,7 +292,7 @@ class KeptDelaunay:
             t1, k1, t2, k2 = tt[go], kk[go], u[go], ku[go]
             A, B, C, D = a[go], b[go], c[go], d[go]
             new1, new2 = np.c_[A, D, C], np.c_[D, B, C]
-            ok = (_orient(p, new1) > 0) & (_orient(p, new2) > 0)
+            ok = (_exact.side(p, *new1.T) > 0) & (_exact.side(p, *new2.T) > 0) if self.exact else (_orient(p, new1) > 0) & (_orient(p, new2) > 0)
             t1, k1, t2, k2, new1, new2 = t1[ok], k1[ok], t2[ok], k2[ok], new1[ok], new2[ok]
             if len(t1) == 0:
                 return
@@ -333,7 +340,75 @@ class KeptDelaunay:
         num = np.r_[np.where(gone, -1, num), -1]    # (the last for "no neighbour", -1)
         self.tri, self.nb = self.tri[~gone], num[self.nb[~gone]]
 
-    # -- changing the point set without a rebuild (density control)
+    # -- changing the point set without a rebuild
+    def insert(self, p, new, at):
+        """Put new points in: each triangle that holds one is split in three, then edges are flipped.  at: for each a triangle to look from.
+        A point waits when another one goes into the same triangle, when it lies on an edge, or outside the hull.  Returns the points (those
+        put in at the end) and which of the new ones went in."""
+        q, went = self._put(np.vstack([p, new]), len(p) + np.arange(len(new)), at, len(p))
+        return q, went
+
+    def whole(self, p):
+        """Put in the points that the triangulation leaves out: where sizes differ by a factor of a million Qhull runs out of digits and drops
+        some.  Returns how many are still out (those exactly on an edge or on another point)."""
+        left = np.inf
+        while True:
+            out = np.ones(len(p), bool)
+            out[self.tri] = False
+            out = np.flatnonzero(out)
+            if not len(out) or len(out) >= left:
+                return len(out)
+            left = len(out)
+            c = p[self.tri].mean(axis=1)
+            self._put(p, out, cKDTree(c).query(p[out])[1])
+
+    def _put(self, q, num, at, first=None):
+        """Points num of q put in (first: they are the last of q, and those that wait are left out of it)."""
+        t, nb = self.tri, self.nb
+        at, lost, on = np.array(at, np.int64), np.zeros(len(at), bool), np.zeros(len(at), bool)
+        go = np.arange(len(at))                    # still on their way
+        for _ in range(1000):
+            if not len(go):
+                break
+            tt = t[at[go]]
+            s = np.stack([_exact.side(q, tt[:, k], tt[:, (k + 1) % 3], num[go]) for k in range(3)], axis=1)
+            k = s.argmin(axis=1)
+            low = s[np.arange(len(go)), k]
+            on[go] = low == 0
+            go, k = go[low < 0], k[low < 0]
+            n = nb[at[go], k]
+            lost[go[n < 0]] = True
+            go, n = go[n >= 0], n[n >= 0]
+            at[go] = n
+        lost[go] = True
+        went = np.zeros(len(at), bool)
+        i = np.flatnonzero(~lost & ~on)
+        went[i[np.unique(at[i], return_index=True)[1]]] = True
+        if not went.any():
+            return q if first is None else q[:first], went
+        at = at[went]
+        g, m = len(at), len(t)
+        v, q1, q2 = num[went] if first is None else first + np.arange(g), m + np.arange(g), m + g + np.arange(g)
+        A, B, C = t[at].T
+        N0, N1, N2 = nb[at].T
+        t, nb = np.vstack([t, np.c_[B, C, v], np.c_[C, A, v]]), np.vstack([nb, np.c_[N1, q2, at], np.c_[N2, at, q1]])
+        t[at], nb[at] = np.c_[A, B, v], np.c_[N0, q1, q2]
+        piece = np.full(m, -1)
+        piece[at] = np.arange(g)
+        for mine, N, x, y in ((at, N0, A, B), (q1, N1, B, C), (q2, N2, C, A)):       # the edges x-y to the neighbours, themselves perhaps split
+            j = np.flatnonzero(N >= 0)
+            z = piece[N[j]]
+            for other in (N[j], np.where(z >= 0, m + z, N[j]), np.where(z >= 0, m + g + z, N[j])):
+                for k in range(3):
+                    h = np.flatnonzero((t[other, k] == y[j]) & (t[other, (k + 1) % 3] == x[j]))
+                    nb[other[h], k] = mine[j[h]]
+                    nb[mine[j[h]], 0] = other[h]
+        p = q if first is None else np.vstack([q[:first], q[first:][went]])
+        self.tri, self.nb, self.n, self.touched = t, nb, len(p), None
+        self.update(p, checked=True, near=np.r_[at, q1, q2])
+        return p, went
+
+    # -- (density control)
     def _incidence(self):
         t = self.tri
         order = np.argsort(t.reshape(-1), kind="stable")

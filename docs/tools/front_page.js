@@ -37,7 +37,7 @@ if (!SHORE || !DEM) { console.error('Set ECGC_SHORE (GSHHS full resolution, leve
   for (let i = 0; i < 30; i++) {                    // the first area where the change clears everything flagged, inside the domain
     const r = await page.evaluate(async (k) => { await goCluster(k); return await walkImprove(); }, i); if (r !== 'review') continue;
     const card = await page.$eval('#walkcard', e => e.innerText.replace(/\s+/g, ' ')), m = card.match(/flagged elements (\d+) . (\d+)/), all = card.match(/elements (\d+) . \d+ Likely/); say(i, card.slice(60, 230));
-    if (m && +m[1] >= 6 && +m[2] === 0 && all && +all[1] < 160) {                          // moved clear of the quality box
+    if (m && +m[1] >= 4 && +m[2] === 0 && all && +all[1] < 160) {                          // moved clear of the quality box
       await page.evaluate(() => { const b = $("island").getBoundingClientRect(), a = $("map").getBoundingClientRect(), q = toMerc(S.W / 2 - (b.right - a.left) / 2, S.H / 2); S.cx = q[0]; S.cy = q[1]; redraw(); }); await page.waitForTimeout(1000);
       await shot('walk_review'); break; }
     await page.evaluate(() => walkUndoChange()); await idle();

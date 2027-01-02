@@ -56,6 +56,7 @@ def shape(m):
 # --- helpers
 def test_helpers_answer_in_order_and_errors_come_back():
     name = "oceanmeshstudio.crew:_find"
+    crew.close()                                                    # those of earlier tests, as many as the computer has cores
     with par.using(3):
         assert crew.each("operator:neg", list(range(40))) == [-i for i in range(40)]
         assert len(crew._free) == 3                                # kept for the next work

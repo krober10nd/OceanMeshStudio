@@ -842,7 +842,7 @@ def carry(mesh: Mesh, dems, C=None, *, level=0.0, limit=LIMIT, widest=WIDEST, fl
     still = still[np.argsort(-np.abs(new.change[still]), kind="stable")]
     info.update(after=new, nodes=(moved, np.asarray(mesh.depth, float)[moved], now.depth[moved]), added=added, dt=(a, b),
                 left=[{"at": ((new.a[i] + new.b[i]) / 2).tolist(), "change": float(new.change[i]), "why": _reason(new, i, shortest or new.cell, add, ruled)} for i in still])
-    info["message"] = _say(was, new, bad, still, now.depth[moved] - np.asarray(mesh.depth, float)[moved], len(added), a, b, limit)
+    info["message"] = _say(was, new, bad, still, now.depth[moved] - np.asarray(mesh.depth, float)[moved], len(added), a, b, limit, step)
     return OpResult(now, "carry", len(moved) + len(added), info)
 
 
@@ -867,7 +867,7 @@ def _why(mesh, C, bad, limit, shortest, add, ruled):
     return "; ".join(w) + "."
 
 
-def _say(was, now, bad, still, change, added, a, b, limit):
+def _say(was, now, bad, still, change, added, a, b, limit, step=None):
     s = lambda n, one, many=None: f"{n:,} {one if n == 1 else many or one + 's'}"
     lost = lambda C: max(0.0, -float(C.change.min())) if len(C) else 0.0
     m = f"{s(len(bad), 'flagged section')} before, {len(still):,} after; the largest loss was {lost(was):.0f}% and is {lost(now):.0f}%. "
@@ -875,7 +875,8 @@ def _say(was, now, bad, still, change, added, a, b, limit):
     bits = ([f"{s(len(deeper), 'node')} deeper (by {np.median(deeper):.1f} m, at most {deeper.max():.1f} m)"] if len(deeper) else []) + \
            ([f"{s(len(up), 'node')} shallower (by {np.median(up):.1f} m, at most {up.max():.1f} m)"] if len(up) else []) + ([f"{s(added, 'node')} added"] if added else [])
     m += ", ".join(bits) + ". "
-    m += f"Time step {a:.3g} s, as before." if abs(b / a - 1) < 0.005 else f"The mesh allows a time step of {b:.3g} s (was {a:.3g} s)."
+    if step != 0:                                     # (0: it did not matter)
+        m += f"Time step {a:.3g} s, as before." if abs(b / a - 1) < 0.005 else f"The mesh allows a time step of {b:.3g} s (was {a:.3g} s)."
     if now.doubts:
         m += f" The elevation model itself seems wrong at {s(len(now.doubts), 'place')}: settle {'it' if len(now.doubts) == 1 else 'them'} and match again."
     return m

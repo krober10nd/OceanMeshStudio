@@ -3,6 +3,7 @@
     python docs/tools/feature_pictures.py GSHHS_f_L1.shp etopo2.tif [ocean] [nests] [panel] [--also GSHHS_f_L6.shp]
 
     python docs/tools/feature_pictures.py sample                 (the floodplain and the channels of the sample harbor: no data needed)
+    python docs/tools/feature_pictures.py constraints            (the constraint step, with lines that share nodes: no data needed)
     python docs/tools/feature_pictures.py shoreline              (New York's shoreline checked for meshing: no data needed)
 
 The shoreline is GSHHS at full resolution (Wessel and Smith; levels 1 and 5 or 6, so that Antarctica is there), the depths are ETOPO2 (NOAA,
@@ -37,18 +38,20 @@ from oceanmeshstudio.edgefx import SizeOptions, build_size                  # no
 from oceanmeshstudio.gui.server import State, make_handler                  # noqa: E402
 from oceanmeshstudio.issues import find_issues                              # noqa: E402
 from oceanmeshstudio.meshgen import generate                                # noqa: E402
-from oceanmeshstudio.pipeline import improve                                # noqa: E402
+from oceanmeshstudio.pipeline import improve, mend_worst                                # noqa: E402
 
 DOCS = HERE.parent
 
 
-def mesh_of(nests, itmax=100, rounds=200):
-    """Generated, channels one element wide refined or taken out, connections evened out, cleaned."""
+def mesh_of(nests, itmax=100, rounds=200, start="front"):
+    """Generated, channels one element wide refined or taken out, connections evened out, the worst elements mended, cleaned."""
     D = GL.make_domain(nests, need_dem=any(n.size.needs_dem() for n in nests))
     S = build_size(D)
-    m = generate(D, S, itmax=itmax, init="lattice", qual_tol=0.99, max_nodes=10 ** 9)
+    m = generate(D, S, itmax=itmax, init=start, qual_tol=0.99, max_nodes=10 ** 9)
     m = improve(CH.fix_mesh(m)[0]).mesh
-    m = RG.finish(m, D, S, rounds)[0]
+    m = RG.finish(m, D, S, rounds, short=RG.SHORT if start == "front" else 0.0)[0]
+    if start == "front":
+        m = mend_worst(m)
     for _ in range(2):
         m = improve(O.apply(m, "delete_poor_boundary", min_quality=0.35).mesh).mesh
     q = Q.element_quality(m)
@@ -110,8 +113,8 @@ def panels(rows, path, gap=20, top=66):
 BOX = lambda w, e, s, n: np.array([[w, s], [e, s], [e, n], [w, n]], float)
 
 
-def ocean(land, dem):
-    """One mesh from the ocean basins to New York Harbor."""
+def ocean_nests(land, dem):
+    """The world ocean with finer nests down to New York Harbor."""
     z = lambda **a: SizeOptions(**a)
     N = [Nest("world ocean", globe=True, shorelines=[land], h0=45e3, narrow=1.5, dems=[dem], size=z(dis=0.22, slp=10, max_el=330e3, g=0.18)),
          Nest("north-west Atlantic", outline=[np.array([[-82.5, 24.5], [-60, 24.5], [-57, 44], [-62, 47.5], [-72, 47.5], [-82.5, 33.0]])], shorelines=[land],
@@ -122,7 +125,12 @@ def ocean(land, dem):
               size=z(dis=0.12, fs=3, max_el=1.2e3, g=0.12), transition={"rate": 0.12})]
     for name, b, h in (("Strait of Gibraltar", (-6.4, -4.6, 35.3, 36.6), 3.5e3), ("Danish straits", (9.6, 13.2, 54.0, 57.6), 4e3)):
         N.append(Nest(name, outline=[BOX(*b)], shorelines=[land], h0=h, narrow=1.0, size=z(dis=0.25, max_el=5 * h, g=0.3), transition={"rate": 0.3}))
-    m, f = mesh_of(N)
+    return N
+
+
+def ocean(land, dem):
+    """One mesh from the ocean basins to New York Harbor."""
+    m, f = mesh_of(ocean_nests(land, dem))
     _, elevation = G.grid_data(m, dem, CRS.geographic(), method="linear")
     m.node_attrs["depth"] = np.maximum(-elevation, 2.0)
     deep = {"field": "elevation", "range": [-6000, 10], "alpha": 1}
@@ -180,7 +188,7 @@ def sample():
     views = [{"projection": "", "box": box, "field": "elevation", "range": [-15, 15], "alpha": 0.8, "grid": False}]
     with tempfile.TemporaryDirectory() as tmp:
         r = subprocess.run([os.environ.get("NODE", "node"), str(HERE / "feature_pictures.js"), f"http://127.0.0.1:{httpd.server_address[1]}/", tmp,
-                            json.dumps({"sample": True, "views": views, "size": size, "density": sharp})], check=True, capture_output=True, text=True).stdout
+                            json.dumps({"sample": True, "views": views, "size": size, "density": sharp})], check=True, stdout=subprocess.PIPE, text=True).stdout
         facts = json.loads(r.strip().splitlines()[-1])
         print(facts)
         Image.open(Path(tmp) / "0.png").convert("RGB").resize((2250, 1350), Image.LANCZOS).save(DOCS / "floodplain.png")
@@ -212,6 +220,25 @@ def shoreline():
     httpd.shutdown()
 
 
+def constraints():
+    """Step 4 with three lines that meet: a river, a tributary and a levee, whose sets share nodes where they do."""
+    s, t = State(None, None), np.linspace(0, 1, 120)
+    put = lambda name, parts, closed, role: s._register_layer(G.LineLayer(name, "", CRS.geographic(), [np.asarray(p, float) for p in parts], [closed] * len(parts)), role=role)
+    put("outline", [[(-70.12, 39.95), (-69.88, 39.95), (-69.88, 40.05), (-70.12, 40.05)]], True, "domain")
+    w = 2 * np.pi * t[:-1]
+    put("island", [np.c_[-69.915 + 0.014 * np.cos(w), 40.03 + (0.008 + 0.002 * np.sin(3 * w)) * np.sin(w)]], True, "shoreline")
+    put("river", [np.c_[-70.105 + 0.20 * t, 39.995 + 0.012 * np.sin(5 * t)]], False, "constraint")
+    put("tributary", [np.c_[-70.07 + 0.052 * t, 40.035 - 0.0285 * t ** 0.8]], False, "constraint")
+    put("levee", [np.c_[-69.985 + 0.05 * t, 39.962 + 0.066 * t]], False, "constraint")
+    httpd = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(s))
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    with tempfile.TemporaryDirectory() as tmp:
+        subprocess.run([os.environ.get("NODE", "node"), str(HERE / "feature_pictures.js"), f"http://127.0.0.1:{httpd.server_address[1]}/", tmp,
+                        json.dumps({"constraints": True, "size": [1500, 900], "density": 1.0})], check=True)
+        Image.open(Path(tmp) / "constraints.png").convert("RGB").save(DOCS / "build_constraints.png", optimize=True)
+    httpd.shutdown()
+
+
 def done(s, tmp, size, sharp):
     """The harbor's mesh after `oceanmeshstudio fix`, opened."""
     from oceanmeshstudio import read_mesh, timestep, write_mesh
@@ -234,6 +261,9 @@ if __name__ == "__main__":
     args = sys.argv[1:]
     if args == ["sample"]:
         sample()
+        raise SystemExit
+    if args == ["constraints"]:
+        constraints()
         raise SystemExit
     if args == ["shoreline"]:
         shoreline()

@@ -41,6 +41,7 @@ from .. import globe
 from .. import boundary as BC
 from .. import meshops as MO
 import os
+import select
 import string
 from ..io import read_mesh, write_mesh
 from ..issues import CATEGORY_INFO, Thresholds, find_issues, update_report
@@ -52,11 +53,17 @@ from ..pipeline import DEFAULT_SEQUENCE, Objective, apply_on_region, improve
 HERE = Path(__file__).resolve().parent
 
 FIELD_RANGES = {"quality": (0.0, 1.0), "min_angle": (0.0, 60.0), "max_angle": (60.0, 180.0), "area_change": (0.0, 1.0),
-                "valence": (3.0, 10.0), "courant": (0.0, 1.0), "slope": (0.0, 0.1)}
+                "valence": (3.0, 10.0), "courant": (0.0, 1.0), "fine": (0.0, 0.8), "slope": (0.0, 0.1)}
 # draw order and code of the "issues" colouring (most severe first)
 ISSUE_ORDER = ["inverted", "nonmanifold_edge", "pinched_boundary", "dangling", "one_element_hole", "duplicate_node",
                "duplicate_elem", "disconnected", "bridge", "tiny_island", "low_quality", "small_angle", "large_angle",
-               "high_valence", "low_valence", "courant", "area_change", "steep_slope", "unused_node"]
+               "high_valence", "low_valence", "courant", "too_coarse", "area_change", "steep_slope", "unused_node"]
+
+
+ENDED = """<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>OceanMeshStudio has ended</title><style>
+body { margin:0; height:100vh; display:grid; place-content:center; text-align:center; font:15px system-ui, sans-serif; background:#eef1f3; color:#1d2a33; } b { font-size:20px; } p { color:#51606b; }
+@media (prefers-color-scheme: dark) { body { background:#151b20; color:#e6ebee; } p { color:#a4b0b8; } }
+</style></head><body><main><b>OceanMeshStudio has ended</b><p>You can close this window. To start it again, start the program as before.</p></main></body></html>"""
 
 
 class ChunkTree:
@@ -147,9 +154,9 @@ def _build():
 
 
 ICON_FILES = {"favicon.ico": "image/x-icon", "icon-192.png": "image/png", "apple-touch-icon.png": "image/png"}
-QUICK_PATHS = {"/api/done", "/api/done/one", "/api/done/settle", "/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
+QUICK_PATHS = {"/api/build/forming", "/api/done", "/api/done/one", "/api/done/settle", "/api/cancel", "/api/hover", "/api/inspect", "/api/node_at", "/api/pick", "/api/build/size_at", "/api/edge_labels", "/api/size_check",
                "/api/debug/client", "/api/debug/report", "/api/node_plan", "/api/interp/note", "/api/build/transition",
-               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/recovery", "/api/transect", "/api/channels/check", "/api/channels/fit", "/api/timestep", "/api/timestep/fit", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
+               "/api/bc/hover", "/api/bc/at", "/api/bc/list", "/api/rivers", "/api/build/time", "/api/files", "/api/examples/find", "/api/cores", "/api/autosave", "/api/quit", "/api/recovery", "/api/transect", "/api/channels/check", "/api/channels/fit", "/api/timestep", "/api/timestep/fit", "/api/report/file", "/api/recent", "/api/dropped"}          # never reset a pending stop
 CONTOUR_WINDOW_CELLS = 25_000_000                   # grids larger than this are contoured over the area in view
 
 
@@ -222,6 +229,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
         self.mesh_history = []              # what was done to the mesh in view, in order (Layers: its branch)
         self.earlier_meshes = []            # earlier meshes of this session or project: {title, nodes, history}
         self.job = None
+        self.forming = None                            # the points of a generation that runs, for its pictures (forming.py)
         self.mesh = None
         self.report = None
         self.view = ViewTransform(np.zeros((1, 2)), True, None)
@@ -565,7 +573,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
     def meta(self):
         m = self.mesh
         base = {
-            "has_mesh": m is not None, "version": self.version, "georeferenced": bool(self.view.georef),
+            "app": self.app, "has_mesh": m is not None, "version": self.version, "georeferenced": bool(self.view.georef),
             "fields": {k: v[0] for k, v in Q.ELEMENT_FIELDS.items()} | {"issues": "Worst issue (category)"}
                       | ({"size_ratio": "Mesh size / intended size (size function)"} if self.build.get("efx") is not None else {}),
             "field_ranges": FIELD_RANGES, "issue_order": ISSUE_ORDER,
@@ -638,7 +646,10 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                "warnings": int(sum(n for k, n in counts.items() if CATEGORY_INFO[k][0] == "warning")),
                "counts": {k: n for k, n in counts.items() if n}}
         if self.thresholds.dt and m.depth is not None:
-            out["courant_max"] = float(np.nanmax(self.field("courant")))
+            if self.thresholds.model == "schism":
+                out["courant_min"] = float(np.nanmin(self.field("fine")))
+            else:
+                out["courant_max"] = float(np.nanmax(self.field("courant")))
             out["dt"] = self.thresholds.dt
         if m.depth is not None:
             out["depth_min"], out["depth_max"] = float(np.nanmin(m.depth)), float(np.nanmax(m.depth))
@@ -739,7 +750,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
         d = {"quality": self._chart("quality"), "min_angle": self._chart("min_angle"), "size": self._chart("size")}
         val = m.valence[~m.boundary_nodes & m.used_nodes] if hasattr(m, "used_nodes") else m.valence[~m.boundary_nodes]
         d["valence"] = np.bincount(np.clip(val, 0, 10), minlength=11).tolist()
-        if self.thresholds.dt and m.depth is not None:
+        if self.thresholds.dt and m.depth is not None and self.thresholds.model != "schism":
             d["courant"] = self._binned(self.field("courant").astype(float), 0.0, max(1.0, float(np.nanpercentile(self.field("courant"), 99.9))))
         self._dist_key, self._dist = key, d
         return d
@@ -1061,8 +1072,10 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                                            for k in ("inverted", "dangling", "duplicate_elem")
                                            if k in self.report.issues))}
         if self.thresholds.dt and m.depth is not None:
-            cr = self.field("courant")[E]
-            out["courant_max"] = float(cr.max())
+            if self.thresholds.model == "schism":
+                out["courant_min"] = float(self.field("fine")[E].min())
+            else:
+                out["courant_max"] = float(self.field("courant")[E].max())
         return out
 
     def _in_view_estimate(self, bbox):
@@ -1549,9 +1562,9 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             before = self.report.counts()
             self._push_undo()
             self.mesh = new
-            for k in ("depth", "courant", "timestep", "slope", "issues", "elevation"):
+            for k in ("depth", "courant", "timestep", "fine", "slope", "issues", "elevation"):
                 self.fields.pop(k, None)
-            th = Thresholds(**{**asdict(self.thresholds), "checks": ("courant", "steep_slope")})
+            th = Thresholds(**{**asdict(self.thresholds), "checks": ("courant", "too_coarse", "steep_slope")})
             self.report.issues.update(find_issues(new, th).issues)
             self.version += 1
             after = self.report.counts()
@@ -1565,7 +1578,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             self.log.append(msg)
             return {"ok": True, "changed": info["set"], "message": msg, "values_changed": True,
                     "issue_changes": {k: [before.get(k, 0), after.get(k, 0)] for k in after if before.get(k, 0) != after.get(k, 0)},
-                    "changed_categories": ["courant", "steep_slope"]}
+                    "changed_categories": ["courant", "too_coarse", "steep_slope"]}
 
     # -- deletion and renumbering
     DELETE_FIX = ("inverted", "dangling", "bridge", "duplicate_elem", "disconnected", "nonmanifold_edge")
@@ -1793,7 +1806,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                 "saved": time.strftime("%Y-%m-%d %H:%M:%S"), "utm": self.utm, "layers": layers, "mesh": mesh, "heights": self.heights_doc(), "channels": self.flow_doc(),
                 "state": req.get("state") or {}, "constraint_sets": csets,
                 "mesh_history": self.mesh_history if self.mesh is not None else [], "earlier_meshes": self.earlier_meshes,
-                "constraint_settings": {k: C.get(k) for k in ("collar", "clean", "none")}}
+                "constraint_settings": {k: C.get(k) for k in ("collar", "clean", "meeting", "none")}}
 
     def save_project(self, req):
         """Write a project file (JSON): the data layers (by path, relative to the project as well; drawn and
@@ -1892,7 +1905,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             if doc.get("constraint_sets"):                 # kept as they were; out of date until rebuilt or used as they are
                 cst = doc.get("constraint_settings") or {}
                 C = self._csets()
-                C.update(collar=float(cst.get("collar") or 0.5), clean=bool(cst.get("clean", True)))
+                C.update(collar=float(cst.get("collar") or 0.5), clean=bool(cst.get("clean", True)), meeting=cst.get("meeting") or "apart")          # (sets from before 2.0)
                 C["sets"] = [{"nest": int(r["nest"]), "ll": np.asarray(r["ll"], float).reshape(-1, 2),
                               "segs": np.asarray(r["segs"], np.int64).reshape(-1, 2), "h": np.asarray(r["h"], float),
                               "edited": int(r.get("edited", 0)), "undo": [], "redo": [], "built": None}
@@ -2305,7 +2318,8 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             rgba[sel, :3] = self.NEST_TINTS[k % len(self.NEST_TINTS)]
             rgba[sel, 3] = 110
         note = ("land (inverted)" if D.invert else "water") + " inside the outlines; each nest has its own tint"
-        return self._image_layer("meshing region", "region", rgba, W, H, m0, m1, lo, hi, [note])
+        tints = ["#%02x%02x%02x" % self.NEST_TINTS[k % len(self.NEST_TINTS)] for k in range(len(D.data))]
+        return self._image_layer("meshing region", "region", rgba, W, H, m0, m1, lo, hi, [note], {"tints": tints})
 
     def layer_from_points(self, req):
         """Points (each its own part) or an open line drawn on the map, as a line layer; used for attractors."""
@@ -3580,7 +3594,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                                  notes, {"legend": legend})
 
     # -- walking through the problems, worst first
-    CLUSTER_WEIGHT = {"courant": 40, "disconnected": 30, "bridge": 15, "tiny_island": 15, "low_quality": 20,
+    CLUSTER_WEIGHT = {"courant": 40, "too_coarse": 40, "disconnected": 30, "bridge": 15, "tiny_island": 15, "low_quality": 20,
                       "small_angle": 8, "large_angle": 8, "high_valence": 8, "low_valence": 5, "area_change": 3,
                       "steep_slope": 2, "unused_node": 1, "size_mismatch": 2}
 
@@ -3607,7 +3621,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             # missing checks that the mesh needs before a run
             pending = []
             if m.depth is not None and float(np.nanmax(np.abs(m.depth))) > 0 and not self.thresholds.dt:
-                pending.append("The mesh has depths: set a time step (Checks and thresholds) to check the Courant number.")
+                pending.append("The mesh has depths: set a time step (Time step and Courant number) to check the Courant number.")
             if not masks:
                 return {"ok": True, "clusters": [], "ready": not pending, "pending": pending, "total": 0}
             flag = np.zeros(m.n_elems, bool)
@@ -3908,9 +3922,10 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             self._use_constraints(D, req)
             collar = float(req.get("collar") or 0.5)
             clean = bool(req.get("clean", True))
-            cs = build_constraints(D, S, collar=collar, clean=clean)
+            meeting = "apart" if req.get("meeting") == "apart" else "share"
+            cs = build_constraints(D, S, collar=collar, clean=clean, meeting=meeting)
             st = cs.stats
-            C.update(collar=collar, clean=clean, stats=dict(st), per_layer=cs.per_layer, none=False)
+            C.update(collar=collar, clean=clean, meeting=meeting, stats=dict(st), per_layer=cs.per_layer, none=False)
             cl = D.to_lonlat(cs.conflicts) if len(cs.conflicts) else np.zeros((0, 2))
             C["conflicts"] = lonlat_to_merc(cl[:, 0], cl[:, 1]).round(10).tolist() if len(cl) else []
             pieces = []
@@ -3921,15 +3936,17 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                 pieces.append({"reason": FATES[f], "layer": name, "pts": lonlat_to_merc(qll[:, 0], qll[:, 1]).round(10).tolist()})
             C["pieces"] = pieces
             C["sets"] = [dict(self._rec_from(sub, D, k), built=(id(D), id(S)), geom=self._constraint_geoms(D)) for k, sub in split_by_nest(cs, D)]
-            self.build["constraints"] = (D, S, (collar, clean), cs)
+            self.build["constraints"] = (D, S, (collar, clean, meeting), cs)
             if not st["chains_in"]:
                 n = sum(w.ok for w in D.all_weirs())
                 return {**self._cset_payload(f"No constraint lines; the {n} weir{'s are' if n != 1 else ' is'} kept as edges of the mesh in any case." if n else
                                              "No constraints: give line layers the role constraint (Inputs)."), "stats": st}
             msg = (f"{st['chains_in']:,} constraint lines and polygons resampled to {st['points_in']:,} points by the size function; "
                    f"kept {st['points']:,} points and {st['segments']:,} segments in {st['chains']:,} chains"
+                   + (f"; {st['shared']:,} points on nodes shared with other lines" if st["shared"] else "")
                    + (f"; dropped {st['near_boundary']:,} points within {0.5:g} h of the boundary, {st['conflicts']:,} in conflicts "
                       f"(within {collar:g} h of another constraint or crossing it), {st['short']:,} in pieces too short" if clean else "; not cleaned")
+                   + (f"; {100 * st['length_kept'] / st['length']:.0f}% of their length in the water is kept" if st["length"] else "")
                    + f"; {len(C['sets'])} constraint set{'s' if len(C['sets']) != 1 else ''} (one per nest) ({time.time() - t0:.1f} s)")
             self.log.append(msg)
             return self._cset_payload(msg)
@@ -4084,7 +4101,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             self.log.append(msg)
             return self._cset_payload(msg)
 
-    def chosen_constraints(self, D, S, chosen=None, collar=0.5, clean=True, log=None):
+    def chosen_constraints(self, D, S, chosen=None, collar=0.5, clean=True, log=None, meeting="share"):
         """The ConstraintSet generation enforces: the chosen sets (nest indices; None: every up-to-date set),
         merged; with no sets built, they are built now (as before this step existed)."""
         from ..constraints import build_constraints, merge_sets
@@ -4098,8 +4115,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                 log.append("constraints: none chosen")
             return merge_sets([], collar)
         if not C or not C["sets"]:
-            cs = build_constraints(D, S, collar=collar, clean=clean)
-            return cs
+            return build_constraints(D, S, collar=collar, clean=clean, meeting=meeting)
         recs = [r for r in C["sets"] if (chosen is None and not self._cset_stale(r)) or (chosen is not None and r["nest"] in chosen)]
         for r in recs:
             if self._cset_stale(r) and log is not None:
@@ -4353,6 +4369,13 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                                                 + (f"; and {len(bad) - 3} more" if len(bad) > 3 else "")}
             if self.job and self.job.get("running"):
                 return {"ok": False, "message": "Mesh generation is already running."}
+            start = str(req.get("start") or "front")
+            if start not in ("front", "random"):
+                return {"ok": False, "message": f"First points: 'front' or 'random', not {start!r}."}
+            lost = 0.5 if req.get("lost") in (None, "") else min(1.0, max(0.0, float(req["lost"])))
+            gone = self._too_much_lost(req.get("sets"), lost)
+            if gone:
+                return {"ok": False, "message": gone}
             name = None
             if req.get("name") is not None:                    # the viewer always gives one; without it nothing is saved
                 try:
@@ -4363,7 +4386,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             self._use_constraints(D, req)
             CANCEL.clear()
             job = {"running": True, "log": [], "progress": 0.0, "error": None, "done": False, "messages": [], "live": None,
-                   "eta": None, "stage": "iterations", "t0": time.time()}
+                   "eta": None, "stage": "front" if start == "front" else "iterations", "t0": time.time(), "plan": None, "curve": []}
             self.job = job
         itmax = int(req.get("itmax", 100))
         collar = float(req.get("collar") or 0.5)
@@ -4375,17 +4398,32 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
 
         def work():
             token = PROGRESS.start("/api/build/generate")
-            PROGRESS.stage("Generating the mesh: iterations", itmax)
+            expect = self._n_est[1] if getattr(self, "_n_est", None) and self._n_est[0] is S else S.estimate_nodes()
+            if start == "front":
+                PROGRESS.stage("Generating the mesh: points in rows from the shoreline and the constraints", expect)
+            else:
+                PROGRESS.stage("Generating the mesh: iterations", itmax)
             try:
-                clock = {"iter": [], "used": 0, "nodes": 0, "start": time.time()}
+                clock = {"iter": [], "used": 0, "nodes": 0, "start": time.time(), "front": None}
 
-                def note(msg, kind="progress"):
+                def note(msg, kind="progress", at=None):
                     if msg.startswith("warning: "):
                         msg, kind = msg[9:], "warning"
                     job["log"].append(msg if kind == "progress" else f"{kind}: {msg}")
-                    job["messages"].append({"kind": kind, "text": msg})
+                    job["messages"].append({"kind": kind, "text": msg, **({"at": at} if at else {})})
+
+                def rows(n):                                       # the front advances
+                    job["live"] = {"laid": int(n), "expected": int(expect)}
+                    plan.part(n / max(expect, 1))
+                    job["eta"] = max(0, expect - n) * tail["front"] + expect * (itmax * tail["iteration"] + tail["final"] + (tail["clean"] if clean else 0.0) + (tail["even"] if even else 0.0))
+                    PROGRESS.set_done(min(int(n), expect))
 
                 def prog(it, n, msg):
+                    if " points laid in rows from " in msg:
+                        clock["laid"] = time.time()
+                        plan.begin("forces")
+                    elif msg.startswith("stopped a"):
+                        plan.begin("triangles")
                     if not msg.startswith("iteration ") or "/" not in msg.split(":")[0]:      # the counts have their own line
                         note(msg)
                     else:
@@ -4393,8 +4431,15 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
 
                 def step(it, n, elems, mean, lcl):
                     now = time.time()
+                    if job["stage"] == "front":                   # the first iteration after it
+                        clock["front"], clock["start"], job["stage"] = clock["laid"] - clock["start"], clock["laid"], "iterations"
+                        PROGRESS.stage("Generating the mesh: iterations", itmax)
                     clock["iter"] = (clock["iter"] + [now])[-12:]
                     clock["used"], clock["nodes"], clock["last"] = it, n, now
+                    plan.part(it / min(itmax, few) if it < few else it / itmax)
+                    if it == few < itmax:                         # it may go on to the last one
+                        plan.longer((now - clock["start"]) * itmax / it)
+                    job["curve"].append([int(it), round(float(lcl), 4)])
                     T = clock["iter"]
                     per = (T[-1] - T[0]) / (len(T) - 1) if len(T) > 1 else now - clock["start"]
                     after = n * (tail["final"] + (tail["clean"] if clean else 0.0) + (tail["even"] if even else 0.0))
@@ -4405,22 +4450,33 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                     PROGRESS.set_done(min(it, itmax))
                 chosen = req.get("sets")
                 said = []
-                cset = self.chosen_constraints(D, S, None if chosen is None else [int(k) for k in chosen], collar, cclean, said)
+                cset = self.chosen_constraints(D, S, None if chosen is None else [int(k) for k in chosen], collar, cclean, said, "apart" if req.get("meeting") == "apart" else "share")
                 for s in said:
                     note(s, "warning" if "out of date" in s else "progress")
-                tail = SPEED.rates(self._n_est[1] if getattr(self, "_n_est", None) and self._n_est[0] is S else None)[0]
+                tail = SPEED.rates(expect)[0]
+                from .steps import FEW, Plan
+                few = min(FEW[start], itmax)
+                plan = job["plan"] = Plan([s for s, on in [(("rows", "Rows of points", expect * tail.get("front", 0.0)), start == "front"), (("forces", "Iterations", expect * tail["iteration"] * few), True),
+                                                           (("triangles", "Triangles", expect * tail["final"]), True), (("even", "Evening out the connections", expect * tail["even"]), even),
+                                                           (("worst", "Worst elements", expect * 1e-5), start == "front"), (("clean", "Cleaning", expect * tail["clean"]), clean),
+                                                           (("save", "Checking and saving", expect * 2e-5), True)] if on])
+                plan.begin("rows" if start == "front" else "forces")
                 clock["start"] = time.time()
-                mesh = MG.generate(D, S, max_nodes=10 ** 9 if getattr(D, "whole_globe", False) else 8_000_000, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset, on_iteration=step)
+                from .forming import Forming
+                forming = self.forming = Forming(D, S)
+                mesh = MG.generate(D, S, max_nodes=10 ** 9 if getattr(D, "whole_globe", False) else 8_000_000, itmax=itmax, qual_tol=qual, progress=prog, collar=collar, constraints=cset, on_iteration=step,
+                                   init=start, on_front=rows, lost=lost, on_points=forming.take)
                 t_gen = time.time()
                 halted = "iteration" if CANCEL.finish_requested() else None
                 job["eta"], job["stage"] = (mesh.n_nodes * tail["clean"] if clean and not halted else None), "cleaning" if clean else "finishing"
                 even_s = None
                 if even and not halted:
                     from .. import regular as RG
+                    plan.begin("even")
                     job["eta"], job["stage"] = mesh.n_nodes * (tail["even"] + (tail["clean"] if clean else 0.0)), "evening out the connections"
                     PROGRESS.stage("Evening out the connections: interior nodes with six neighbours", 60)
                     note("evening out the connections: small trials all over the mesh, each kept only where it is better")
-                    mesh, f = RG.finish(mesh, D, S, 60, say=lambda rd, six, q, n: PROGRESS.set_done(rd))
+                    mesh, f = RG.finish(mesh, D, S, 60, say=lambda rd, six, q, n: (PROGRESS.set_done(rd), plan.part(rd / 60)), short=RG.SHORT if start == "front" else 0.0)
                     even_s = time.time() - t_gen
                     if f:
                         note(f"interior nodes with six neighbours: {100 * f['six_before']:.0f}% before, {100 * f['six_after']:.0f}% now; mean quality "
@@ -4428,23 +4484,37 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                     if CANCEL.finish_requested():
                         halted, even_s = "cleaning", None
                         note("stopped while evening out, as asked: what it had improved is kept")
+                if start == "front" and not halted:
+                    from ..pipeline import mend_worst
+                    PROGRESS.stage("Improving the worst elements")
+                    plan.begin("worst")
+                    job["stage"] = "improving the worst elements"
+                    mesh = mend_worst(mesh)
+                    if CANCEL.finish_requested():
+                        halted = "cleaning"
                 n_seg = int(len(cset.segs)) + sum(len(w.segments()) for w in D.all_weirs() if w.ok)     # weir faces too
                 n_gen = int(mesh.constraint_edges_present().sum()) if n_seg else 0
                 cleaned = clean and not halted
                 if cleaned:
                     from ..pipeline import improve
                     PROGRESS.stage("Cleaning the mesh: fixing invalid and poor elements, smoothing")
+                    plan.begin("clean")
+                    job["stage"] = "cleaning"
                     note("cleaning: fixing invalid and poor elements, smoothing")
                     mesh = improve(mesh, thresholds=self.thresholds).mesh
                     if CANCEL.finish_requested():
                         halted = "cleaning"
                         note("cleaning stopped as asked: what it had improved is kept")
                     note(f"cleaned: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements")
+                plan.begin("save")
+                job["stage"] = "checking and saving"
+                if start == "front" and not halted:
+                    self._say_what_is_left(mesh, note)
                 elif clean:
                     note("not cleaned, because generation was stopped early: Automatic improvement in stage 2 does the same")
                 if clock["used"]:
                     SPEED.record(clock["nodes"], clock["used"], clock["last"] - clock["start"], t_gen - clock["last"],
-                                 time.time() - t_gen - (even_s or 0.0) if cleaned and not halted else None, even_s)
+                                 time.time() - t_gen - (even_s or 0.0) if cleaned and not halted else None, even_s, clock["front"])
                 if n_seg:
                     n_end = int(mesh.constraint_edges_present().sum())
                     msg = f"constraint edges: {n_gen:,} of {n_seg:,} after generation"
@@ -4455,6 +4525,11 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                         if n_end < n_gen:
                             msg += f" ({n_gen - n_end:,} removed by cleaning)"
                     note(msg)
+                if len(cset.segs):                       # more than was allowed lost on the way: the earlier mesh stays
+                    from ..constraints import check_kept, make_asked
+                    e = mesh.constraints[mesh.constraint_edges_present()] if mesh.constraints is not None and len(mesh.constraints) else np.zeros((0, 2), np.int64)
+                    P = D.from_lonlat(mesh.xy)
+                    check_kept(make_asked(cset), P[e[:, 0]], P[e[:, 1]], lost, when="in the mesh")
                 if len(cset.segs):                       # every kept constraint segment should be an element edge
                     from scipy.spatial import cKDTree
                     d, idx = cKDTree(mesh.xy).query(D.to_lonlat(cset.points))
@@ -4506,7 +4581,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                        + (f", {n_warn} warning{'s' if n_warn != 1 else ''}" if n_warn else ""))
                 note(end, "done")
                 job["result"] = {"path": str(path), "saved": saved, "name": path.stem, "stopped": halted, "iterations": clock["used"],
-                                 "warnings": n_warn, "message": end}
+                                 "warnings": n_warn, "message": end, "nodes": int(mesh.n_nodes), "elements": int(mesh.n_elems), "quality": float(np.mean(self.field("quality"))), "seconds": time.time() - job["t0"]}
                 self.log.append(end)
                 job["done"] = True
             except CANCEL.Cancelled:
@@ -4520,10 +4595,36 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                 job["messages"].append({"kind": "error", "text": job["error"]})
             finally:
                 CANCEL.clear()                       # a stop asked for as it ended must not reach the next action
-                job["running"], job["eta"] = False, None
+                if job["plan"] is not None:
+                    job["plan"].end()
+                job["running"], job["eta"], self.forming = False, None, None
                 PROGRESS.finish(token)
         threading.Thread(target=work, daemon=True).start()
         return {"ok": True, "message": "Mesh generation started."}
+
+    def _too_much_lost(self, chosen, lost):
+        """Why not to generate with these constraint sets: more of what they were made from is lost than allowed (None: go on)."""
+        C = self.build.get("csets") or {}
+        st, sets = C.get("stats") or {}, C.get("sets") or []
+        if not sets or any(r.get("edited") for r in sets) or chosen is not None and not len(chosen) or not st.get("length") or st["length_kept"] >= (1 - lost) * st["length"]:
+            return None
+        rows = [f"{r['layer']} {100 * r['length_kept'] / r['length']:.0f}%" for r in C.get("per_layer") or [] if r.get("length")]
+        return (f"Only {100 * st['length_kept'] / st['length']:.0f}% of the length of the constraint lines is kept in the constraint sets"
+                + (f" ({', '.join(rows)})" if len(rows) > 1 else "") + f", and generation stops when more than {100 * lost:.0f}% is lost. Use smaller sizes where the lines are dense, "
+                "or fewer lines, or change that limit in Generate mesh.")
+
+    def _say_what_is_left(self, mesh, note, least=30.0):
+        """How many elements still have a small angle, with where they are."""
+        a = Q.element_angles(mesh).min(axis=1)
+        k = np.flatnonzero(a < least)
+        if not len(k):
+            note(f"every angle of the mesh is at least {np.floor(a.min()):.0f} degrees" if len(a) else "no elements")
+            return
+        k = k[np.argsort(a[k])]
+        X = mesh.corners(k[:2000])
+        c = X.mean(axis=1)
+        m = np.c_[lonlat_to_merc(c[:, 0], c[:, 1]), 4 * np.ptp(X[:, :, 0], axis=1) / 360]           # and how far around it to look
+        note(f"{len(k):,} element{'s' if len(k) != 1 else ''} left with an angle under {least:.0f} degrees (the smallest {a.min():.0f})", at=m.round(10).tolist())
 
     def mesh_folder(self, folder=None):
         """Where a generated mesh is saved: the folder asked for, else the project's, else that of the open mesh or the
@@ -4536,19 +4637,22 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
 
     def cores(self, req):
         """How many cores the work uses.  {cores: n} (0: all) sets it, for later sessions too; {compare: true} times a small job
-        with 1, 2, 4, ... of them."""
+        with 1, 2, 4, ... of them, and {compare: true, larger: true} one as large as suits this computer (`larger` in the answer, if there is one)."""
         out = {"ok": True}
         if req.get("compare"):
             if self.job and self.job["running"]:
                 return {"ok": False, "message": "A mesh is being generated: compare when it has finished."}
             with self.lock:
-                out["runs"] = SPEED.compare(progress=lambda t: PROGRESS.stage("Trying " + t))
+                big = SPEED.larger() if req.get("larger") else None
+                if req.get("larger") and big is None:
+                    return {"ok": False, "message": "The larger test needs 4 cores and 4 GB of memory, or more."}
+                out["runs"] = SPEED.compare(progress=lambda t: PROGRESS.stage("Trying " + t), **({"nodes": big["nodes"]} if big else {}))
         elif "cores" in req:
             try:
                 PAR.set_cores(req["cores"], keep=True)
             except ValueError as e:
                 return {"ok": False, "message": str(e)[0].upper() + str(e)[1:] + "."}
-        return {**out, "cores": PAR.cores(), "available": PAR.available(), "all": PAR.kept() is None}
+        return {**out, "cores": PAR.cores(), "available": PAR.available(), "all": PAR.kept() is None, "larger": SPEED.larger(None if req.get("larger") else out.get("runs"))}
 
     def build_time(self, req):
         """Before generating: the expected nodes and time for the current size function, and the file the mesh will be
@@ -4567,7 +4671,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             if c is None or c[0] is not S:
                 c = self._n_est = (S, S.estimate_nodes())
         itmax = max(1, int(req.get("itmax") or 100))
-        out.update(nodes=c[1], iterations=itmax, **SPEED.estimate(c[1], itmax, bool(req.get("clean", True)), bool(req.get("even"))))
+        out.update(nodes=c[1], iterations=itmax, **SPEED.estimate(c[1], itmax, bool(req.get("clean", True)), bool(req.get("even")), req.get("start") != "random"))
         return out
 
     # -- whole-mesh operations (boundaries, remesh, extract, merge, Courant limit)
@@ -5067,6 +5171,12 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
                     return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first."}
                 from .. import timestep as TS
                 r = TS.mend(m, float(req["dt"]), float(req.get("cr") or TS.LIMIT), self.thresholds.velocity, coast=bool(req.get("coast", True)), max_turn=float(req.get("turn") or 25))
+            elif op == "refine":                      # what is too coarse for the time step (coarse.py): all of it, or the place an element is in
+                if self._real_depth(m) is None:
+                    return {"ok": False, "message": "The mesh has no depths: interpolate bathymetry first."}
+                r = self._refine(m, req)
+                if isinstance(r, dict):
+                    return r
             else:
                 return {"ok": False, "message": f"unknown operation {op}"}
             if not r.changed:
@@ -5496,6 +5606,7 @@ class State(LocalEdits, Batch, Autosave, Files, Trust, Carrying, Stepping, Done,
             self.report = find_issues(self.mesh, self.thresholds)
             self.fields.pop("issues", None)
             self.fields.pop("courant", None)
+            self.fields.pop("fine", None)
             self.fields.pop("timestep", None)
             self.version += 1
             return {"ok": True}
@@ -5609,6 +5720,7 @@ def size_options(d):
     dt = str(d.get("dt") or "").strip().lower()
     o.dt = -1.0 if dt in ("", "off", "none") else (0.0 if dt == "auto" else float(dt))
     o.cr = (num("cr_min", 0.0), num("cr_max", 0.5))
+    o.model = "schism" if d.get("model") == "schism" else "adcirc"
     return o
 
 
@@ -5673,6 +5785,28 @@ def make_handler(state: State):
             self.end_headers()
             self.wfile.write(body)
 
+        def _here(self):
+            """A page is open as long as this answer goes on (an app counts them, to know when nobody is left)."""
+            self.close_connection = True
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            with state.pages_lock:
+                state.pages += 1
+            try:
+                while not state.quitting:
+                    self.wfile.write(b": here\n\n")
+                    self.wfile.flush()
+                    if select.select([self.connection], [], [], 10.0)[0] and not self.connection.recv(64):
+                        break                                # the page was closed
+            except OSError:
+                pass
+            finally:
+                with state.pages_lock:
+                    state.pages -= 1
+
         def _json(self, obj, code=200):
             self._last_result = obj
             path = getattr(self, "_post_path", None)
@@ -5693,6 +5827,15 @@ def make_handler(state: State):
                     return self._send(200, (HERE / "icons" / parts[0]).read_bytes(), ICON_FILES[parts[0]])
                 if not parts or parts[0] == "index.html":
                     return self._send(200, (HERE / "index.html").read_bytes(), "text/html; charset=utf-8")
+                if parts == ["api", "app"]:
+                    return self._json({"ok": True, "app": bool(state.app and not state.quitting), "pages": state.pages})
+                if parts == ["api", "here"]:
+                    return self._here()
+                if parts == ["ended"]:                           # the page after Quit: shown, then the server stops
+                    self._send(200, ENDED.encode("utf-8"), "text/html; charset=utf-8")
+                    if getattr(state, "quitting", False):
+                        threading.Timer(0.2, self.server.shutdown).start()
+                    return None
                 if parts == ["report"]:                          # the last quality report, as written
                     return self._send(200, (state.report_page or "No report has been written yet.").encode("utf-8"), "text/html; charset=utf-8")
                 if parts[:2] == ["api", "meta"]:
@@ -5724,6 +5867,7 @@ def make_handler(state: State):
                                        "cancelled": bool(j.get("cancelled")), "messages": (j.get("messages") or [])[-200:],
                                        "live": j.get("live"), "eta": j.get("eta"), "stage": j.get("stage"),
                                        "elapsed": time.time() - j["t0"] if j.get("running") and j.get("t0") else None,
+                                       **(j["plan"].view() if j.get("plan") is not None else {"steps": [], "share": 0.0, "left": None}), "curve": j.get("curve") or [], "cores": PAR.cores(),
                                        "doing": PROGRESS.snapshot().get("detail") if j.get("running") else "",
                                        "result": j.get("result"),
                                        "constraints": j.get("constraints") if not j.get("running") else None})
@@ -5811,6 +5955,9 @@ def make_handler(state: State):
                     return self._json(state.layer_from_points(req))
                 if path == "/api/layer/contours":
                     return self._json(state.contour_layer(req))
+                if path == "/api/build/forming":             # without the state lock: a generation is running
+                    F = state.forming if state.job and state.job.get("running") else None
+                    return self._json({"ok": True, "same": True, "round": 0} if F is None else F.picture(req["box"], req.get("have")))
                 if path == "/api/build/transition":
                     return self._json(state.transition(req))
                 if path == "/api/size_check":
@@ -5871,6 +6018,13 @@ def make_handler(state: State):
                     return self._json(state.clear_mesh(bool(req.get("everything"))))
                 if path == "/api/project/save":
                     return self._json(state.save_project(req))
+                if path == "/api/quit":
+                    r = state.quit(req)
+                    if r["ok"]:                              # (should the page not ask for its last page)
+                        last = threading.Timer(5.0, self.server.shutdown)
+                        last.daemon = True
+                        last.start()
+                    return self._json(r)
                 if path == "/api/autosave":
                     return self._json(state.autosave(req))
                 if path == "/api/recent":
@@ -6115,7 +6269,8 @@ def _jsonable(o):
 
 
 def serve(path=None, port=8765, host="127.0.0.1", utm=None, dt=None, open_browser=True, thresholds=None, leaf=65536,
-          layers=()):
+          layers=(), ready=None):
+    """Serve the viewer until it is ended.  ready(state, httpd, port): called once it can be reached, for an app (app.py)."""
     t0 = time.time()
     mesh = None
     if path:
@@ -6159,15 +6314,19 @@ def serve(path=None, port=8765, host="127.0.0.1", utm=None, dt=None, open_browse
         print(f"  using port {p}", flush=True)
     port = p
     url = f"http://{host}:{port}/"
-    print(f"Viewer at {url}  (Ctrl+C to stop)", flush=True)
+    print(f"Viewer at {url}  (File, Quit in the page or Ctrl+C here ends it)", flush=True)
     DEBUG.record("note", message=f"viewer started at {url}", mesh=str(path or ""), system=DEBUG.system_info())
     if DEBUG.session_log():
         print(f"  session log: {DEBUG.session_log()}", flush=True)
+    if ready is not None:
+        state.app = True
+        ready(state, httpd, port)
     if open_browser:
         import webbrowser
         threading.Timer(0.5, lambda: webbrowser.open(url)).start()
     try:
         httpd.serve_forever()
+        print("Ended from the page.", flush=True)
     except KeyboardInterrupt:
         pass
     finally:

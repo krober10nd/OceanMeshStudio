@@ -14,5 +14,5 @@ module.exports = async (page, h) => {
   await page.evaluate((p) => { FB.onOk(p); closeBrowser(); }, process.env.REPORT);
   await page.waitForFunction(() => /Debug report saved/.test($('toast').textContent), null, { timeout: 10000 });
   h.ok(true, 'saved: ' + await page.$eval('#toast', e => e.textContent));
-  h.ok(await page.evaluate(() => !!$('pjdebug') && !!$('msgdebug')), 'also in File and Messages');
+  h.ok(await page.evaluate(() => !!$('pjdebug') && !!$('msgdebug')), 'also in Settings and help and in Messages');
 };

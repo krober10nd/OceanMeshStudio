@@ -16,6 +16,7 @@ Thumbs.db
 
 # Work files: meshes, projects and data belong outside the code (or in a data repository)
 *.om2c
+!oceanmeshstudio/data/harbor.om2c
 *.14
 *.grd
 *.gr3

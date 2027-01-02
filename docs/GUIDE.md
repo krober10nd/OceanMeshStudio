@@ -8,7 +8,7 @@ Coastal ocean mesh generation and mesh improvement in one browser viewer, using 
 pictures in this guide follow one example from start to finish: OceanMesh2D's Example 3, the US East Coast
 and Gulf of Mexico (ECGC), with a New York inset (section 2, *Global elevation models and the ECGC example*).
 
-**New in this version:** [any mesh on the sphere](#the-sphere-3d), [meshes of the whole globe](#meshes-of-the-whole-globe) in one
+**New in this version:** [points laid in rows from the shoreline](MESHING.md), [any mesh on the sphere](#the-sphere-3d), [meshes of the whole globe](#meshes-of-the-whole-globe) in one
 piece, [domains anywhere](#large-domains-across-180-degrees-or-round-a-pole), [nests that join as smoothly as you
 choose](#stage-1-build-a-mesh) (*Between nests*), [six neighbours at nearly every node](#evening-out-the-connections), [a map in the coordinate system of the mesh](#the-maps-projection), and [channels that carry too little given their flow
 back](#matching-the-mesh-to-its-channels).
@@ -21,7 +21,7 @@ back](#matching-the-mesh-to-its-channels).
 
 1. **Build a mesh** as OceanMesh2D and oceanmesh do: shorelines (vector files or an elevation contour),
    floodplains, nested regions with their own resolution (multiscale), every sizing function from both
-   packages, gradation and Courant number limits, and force-balance generation with fixed points, constraint
+   packages, gradation and Courant number limits, and generation by rows of points and forces ([how a mesh is made](MESHING.md)) with fixed points, constraint
    lines and weirs. Boundary conditions follow automatically.
 2. **Improve a mesh**: check it for the usual problems and fix them with operators run one at a time or as a
    hill-climbing sequence; move nodes, flip edges, delete and create elements by hand; interpolate
@@ -78,7 +78,7 @@ The import name is `oceanmeshstudio`, so it installs alongside the CGAL-based `o
 
 ### Try it: the sample harbor
 
-**Try the sample harbor** in the start dialog (later: *File &#9662; Sample harbor*) opens a small harbor with everything a mesh needs and starts
+**Try the sample harbor** in the start dialog (later: *Settings and help &#9662; Sample harbor*) opens a small harbor with everything a mesh needs and starts
 a tour of nine steps, from the data to a finished mesh of about 10,900 nodes. Each step takes a second or a few. Nothing is downloaded.
 
 ![The sample harbor at the first step of the tour](sample_start.png)
@@ -100,16 +100,16 @@ a tour of nine steps, from the data to a finished mesh of about 10,900 nodes. Ea
 * **The files** are in `OceanMeshStudio sample` in your home folder: `harbor_shoreline.geojson` (land polygons), `harbor_waterline.geojson` (the same shoreline as lines, for the
   constraint), `harbor_levee.geojson` (the crest line of the levee), `harbor_elevation.tif` (25 m cells) and the meshes you make. A file you changed is never replaced: the sample then goes to `OceanMeshStudio sample 2`.
 
-`oceanmeshstudio sample [folder]` writes the four files. In Python, `sample.nests(sample.write())` gives the two nests, ready for `Domain`.
+`oceanmeshstudio sample [folder]` writes the four files and a project, `harbor.om2c`, to open in the viewer or to [build on the command line](#a-first-run-from-start-to-finish). In Python, `sample.nests(sample.write())` gives the two nests, ready for `Domain`.
 
 ## 2. The viewer
 
 The **version and the commit** the copy was made from are shown in small text under the name in the title bar
-(*1.8.0 &middot; 94bbc80*; *modified* when a git checkout has uncommitted edits); `oceanmeshstudio --version` prints
+(*2.0.0 &middot; 94bbc80*; *modified* when a git checkout has uncommitted edits); `oceanmeshstudio --version` prints
 the same. The commit comes from git in a checkout, or is written into the package by `git archive` and GitHub's zip
 downloads; otherwise it reads *commit unknown*. The browser tab and bookmarks show the OceanMeshStudio icon.
 
-**Look and motion** (*File &#9662; Look and motion&hellip;*). The boxes over the map are glass: what lies behind them shows
+**Look and motion** (*Settings and help &#9662; Look and motion&hellip;*). The boxes over the map are glass: what lies behind them shows
 through, blurred, and their text is dark enough to read over anything. Windows grow from the button that opened them,
 menus unfold, and buttons give when pressed; the map itself never gets added motion, and a click counts at once, also
 while a window is still fading. Choose **Solid** for the same boxes without the glass, and turn **motion** on or off;
@@ -122,7 +122,7 @@ charts are the same in every choice.
 nodes, quality, angles, size, valence, depths and issues. Its &#8211; button folds it to its title; &#10005; or Esc
 closes it and clears the highlight.
 
-A **task bar** (stages; then undo, redo, save, save as, fit and measure, which stay visible however narrow the window; then the File menu (open a mesh or project, save the project or the domains), add data), the **layer list** on the left, the map,
+A **task bar** (stages; then undo, redo, save, save as, fit and measure, which stay visible however narrow the window; then **File** (open and save projects and meshes, export, quit), **Settings and help** (autosave, processor cores, look, examples, shortcuts, debug report), add data), the **layer list** on the left, the map,
 and the **tools of the current stage** on the right in sections that open one at a time. **Drag the border of
 either side panel to resize it** (double-click the border to reset; widths are remembered). The **floating
 quality panel** (drag it, minimise it) shows nodes, elements, OceanMesh2D's quality summary (mean, mean minus
@@ -144,19 +144,24 @@ is used again if the same file is added later.
 The spacing is *automatic* (about 90 pixels apart, every 30&deg; down to every second) or one you choose, from 30&deg;
 to 1&Prime;; when a chosen spacing is too dense for the zoom, a round multiple of it is drawn until you zoom in.
 
-**Stop and progress**: every long action (adding a large file, building the domain or the size function,
-generation, improvement, bathymetry, contours, a fast copy) shows a box at the top of the map with what it is
-doing, a progress bar (moving back and forth until the total is known), the **time elapsed**, the share done
-and, once a few seconds and a few percent have passed, **about how long is left**; a long read inside a step
-(the blocks of a large elevation model) is shown on a line of its own under it. The box has a **Stop** button
-(and **Esc**); generation has one beside its progress bar too. The action ends at its next step and changes
-nothing: results are only put in place when an action finishes (a raster stopped while it is added is not
-added).
+<a id="the-progress-box"></a>**The progress box.** Every long action (adding a large file, building the domain or the size function, generation, improvement, bathymetry, contours, a fast copy) shows how far it is:
+
+![The progress box below the map in the middle of a run: a bar divided into the steps, the time each step took or will take, the numbers so far, and the quality after every iteration](progress_box.png)
+
+- **The bar** has one part for each step of a generation, as wide as the step is long: green is done, blue is under way. What an action of unknown length has done is not guessed; its bar moves back and forth.
+- **The steps** have a tick and the time they took, or about how long they will take. That comes from earlier runs on this computer, so the first run is the least certain. For other actions the stages they have been through are listed.
+- **The numbers**: time so far and about how long is left, points or nodes, elements, mean quality, cores used, and for longer runs about when it will be ready.
+- **The curve** is the quality after every iteration, the number that *stop at mean &minus; 3&sigma; of* is about. The dashed line is that number: the iterations end when the curve reaches it, or no longer rises.
+- **Move it** by its title. Let go **above the side panel** or **below the map**, where a frame shows while you drag, and it is docked there: the panel or the map makes room, so it covers nothing. Anywhere else it **floats**. The square button offers the
+  same three places without dragging, and a double-click on the title puts it back above the side panel. The small triangle folds the details away. All of this is remembered in your browser.
+- **Stop now** (and **Esc**) ends an action at its next step and changes nothing: results are only put in place when an action finishes (a raster stopped while it is added is not added).
+
+At the end it turns green and says what each step took. It goes by itself after a while, but not while the pointer is on it.
 
 **When something goes wrong: a debug report.** Every action is recorded as it happens (its settings in short, how
 long it took, how it ended), with every error and its details and the page's own errors, in a session log in the
 cache folder (`~/.cache/oceanmeshstudio/logs`, the last 20 sessions; the terminal prints its path at start). Every
-error message has a **Save a debug report&hellip;** button (also under **File** and in **Messages**): it asks what you
+error message has a **Save a debug report&hellip;** button (also under **Settings and help** and in **Messages**): it asks what you
 were doing and saves one zip with that note, the system (versions, cores, optional packages), the last actions and
 errors in full, a summary of the mesh, layers (names and files), nests and constraint sets, and the log. It holds
 no data files and no mesh; it is a plain zip, so you can read it before sending it with your question. If the
@@ -171,6 +176,8 @@ constraints and weirs), **By mesh** (described below),
 **Other data** (layers set to *not used* or *contours (display)*) and **Imagery** (the basemap). Under each layer's
 name is a picker for its role, so a layer moves to its section as soon as its use changes (an elevation model's
 picker chooses all nests or none; each nest's card can choose nest by nest); Build › 1 Inputs lists the layers under the same headings.
+The small picture in each row says what kind of data it is, in the colours it has on the map: a **line** for shorelines, outlines and other lines (it follows the colour and width you give them), **dots** for points, **coloured cells** for a grid
+(an elevation model in its blues, greens and browns; the size function in the colours of its sizes; the meshing region in one colour for each nest), and **triangles** for the mesh, in the colour map it is drawn with, or white when only its edges show.
 
 **By mesh** keeps the inputs a flat list and groups what was made from them by mesh, each layer listed once. The
 mesh in view has a branch that lists, in the order they were made, its meshing boundary and region, its size
@@ -197,7 +204,7 @@ setting, the view, and the mesh, written next to the project as *name*_mesh.14 w
 strings, and its nodal attributes as *name*_mesh.13 (with each attribute's units and any default you set). *Open project* restores all of it, rebuilds the domain and size function if they had been built, and
 lists any file it cannot find. Ctrl+Alt+S saves the project again.
 
-**Autosave, and restoring unsaved work.** While there is work that is not saved, a copy of it is kept every 3 minutes (*File &rsaquo; Autosave*: every 1, 3,
+**Autosave, and restoring unsaved work.** While there is work that is not saved, a copy of it is kept every 3 minutes (*Settings and help &rsaquo; Autosave*: every 1, 3,
 5 or 10 minutes, or off; the menu shows the time of the last one). If the viewer ends without the work being saved (the terminal closed, the computer
 restarted, the program crashed), the next start shows what was kept and when, with **Restore**, **Discard** and **Not now**. *File &rsaquo; Restore unsaved
 work&hellip;* shows it again.
@@ -217,13 +224,12 @@ Reloading the page while the viewer runs is another matter: the mesh and layers 
 **Running generation.** Before you press *Generate mesh*, step 5 shows the expected number of nodes and the time it can take
 at most on this computer. The time comes from the last runs here (kept in the cache folder), or from a trial of about a
 second until there has been one; it is usually shorter, because generation ends when the quality target is reached. While it
-runs, a strip above the right-hand panel (and in the file window) shows the iteration, nodes, elements, quality against
-the target and the time left, in both stages and however far the panel is scrolled. It has two buttons:
-- **Stop after this iteration** finishes the iteration in hand and keeps the mesh: the points so far are triangulated,
+runs, [the progress box](#the-progress-box) shows its steps, in both stages and however far the panel is scrolled. It has two buttons:
+- **Stop after this iteration** (*after the points* while the rows are laid, *Finish early* later on) finishes what is in hand and keeps the mesh: the points so far are triangulated,
   constraint and weir edges put in place and loose elements trimmed. It is not cleaned (*Automatic improvement* does the
   same later). During cleaning it ends after the change in hand and keeps what has been improved.
 - **Stop now** ends as soon as it can and changes nothing: the earlier mesh stays. Esc asks first. The one step that
-  cannot be interrupted is a triangulation of every point (a few seconds for a million nodes); the strip then says what
+  cannot be interrupted is a triangulation of every point (a few seconds for a million nodes); the box then says what
   it is waiting for.
 
 Warnings and errors stay in view under the button and are counted in the closing message; everything else is under
@@ -235,12 +241,26 @@ already is never replaced: *name*_2 is used. The name is also the layer's name, 
 of the constraint and project files' names. fort.13, fort.15 and fort.20 keep the names ADCIRC looks for and are offered in the same
 folder. If the disk is full or the folder cannot be written, the mesh stays open and a warning says that it is not saved.
 
+**Quitting.** *File &#9662; Quit* ends the program itself, not only the page. Closing the browser window leaves it running, so that you can come back to it at the same address.
+- With unsaved work it says what is not saved and offers **Save and quit**, **Quit without saving** and **Cancel**. *Save and quit* saves to the file you used before, or asks for one, and ends only once the file is written.
+- While a mesh is being made it asks whether to stop that.
+- *Quit without saving* also removes the autosave copy, so the next start does not offer it.
+
+#### As an app
+The Windows app, and `oceanmeshstudio app`, have no window of their own to stop them from:
+- Started again, they show the viewer that is running, and open the file you gave, rather than starting a second one.
+- They end by themselves ten minutes after the last page is closed. Not while a mesh is being made, and not with unsaved work when autosave is off. Unsaved work is copied once more first, and offered at the next start.
+- On Windows, `.14`, `.grd`, `.gr3`, `.2dm` and `.om2c` files offer OceanMeshStudio under *Open with*.
+- What the program would print goes to `app.log`, beside the session logs.
+
+With `oceanmeshstudio gui`, Ctrl+C in the window the viewer was started from still ends it at once; unsaved work is then offered at the next start.
+
 **Clearing.** *File &#9662; Clear the mesh* removes the mesh and its boundary layers but keeps the data layers,
-nests and size function, and the view fits what is left; *Start over* also removes every layer and everything
+nests and size function, and the view fits what is left; *File &#9662; New project* also removes every layer and everything
 built, and the view goes back to the whole world. Both ask first when the mesh has unsaved changes; files on disk
 are never touched.
 
-**Saving domains.** *File &#9662; Save domains* (or *Save domains* under Nests) writes the nests' outlines as polygons
+**Saving domains.** *File &#9662; Domains* (or *Save domains* under Nests) writes the nests' outlines as polygons
 (with name, order and h0; a nest using the data's extent gets its box) to an ESRI shapefile (.shp with .shx, .dbf
 and .prj) or GeoJSON, in longitude/latitude (WGS84), and, once the domain is built, the boundary used for meshing,
 after clipping, filtering and smoothing, as lines to *name*_boundary. The outlines can be added again as outline
@@ -254,7 +274,7 @@ Only a file it does not find is copied, to `OceanMeshStudio files` in your home 
 
 **Saved views** (the star in the task bar): type a name to keep the place, zoom and map projection; click a name to come back to it. The same name again replaces the view. They are kept when you save the project.
 
-**The map as a picture.** *File &rsaquo; Save the map as a picture&hellip;* saves what the map shows, with its layers, markers, transect line and labels, as a PNG file: as large as on the screen or two to four times larger, drawn anew at that size, so lines
+**The map as a picture.** *File &rsaquo; Map as a picture&hellip;* saves what the map shows, with its layers, markers, transect line and labels, as a PNG file: as large as on the screen or two to four times larger, drawn anew at that size, so lines
 and text stay sharp. A title, the colour bar, the scale bar and the basemap's credits can be put on it or left off. *Copy* puts it on the clipboard. The panels over the map are not in it. Basemap tiles are the ones on the screen, enlarged.
 
 **Measure** (in the task bar, or M) draws a line of points on the map, snapping to nodes (Alt places freely), and
@@ -374,8 +394,10 @@ elements (L remembers whether they were qualities or the colouring field), the b
 project. An orange dot on Save means there are unsaved changes, and the browser warns before closing the page.
 
 **Large meshes.** The mesh and the data layers are drawn once for each view into an off-screen picture. Hovering,
-measuring, drawing and other cursor feedback reuse that picture, and while you pan or zoom it is moved and scaled
-with you, then drawn sharp again about a sixth of a second after you stop. On a 1.5 million node mesh (3 million
+measuring, drawing and other cursor feedback reuse that picture. While you pan or zoom, the viewer measures how long the picture takes on
+your computer. Where that is quick (20 milliseconds or less) it is drawn in every frame; where it takes longer, several times a second,
+moved and scaled with you in between. Only where it takes very long is it drawn sharp again a sixth of a second after you stop; until then the
+last wider picture fills in what comes into view. On a 1.5 million node mesh (3 million
 elements, software rendering) a frame while panning, zooming or hovering takes about 12 ms instead of 500 to 850 ms;
 only the redraw after stopping takes the full time. Values and edge lengths inside elements are asked for only
 when few enough elements are in view.
@@ -411,9 +433,9 @@ all the numbers, with the change by the last edit and since the start, fold out 
 global file such as GSHHS full resolution is not scanned point by point), cuts polygons that reach far beyond the
 nest (a continent) to its surroundings in longitude/latitude before projecting them (they stay closed rings; the
 cut runs outside the nest), then clips, filters, smooths and resamples them, combines the nests (the finest containing a point decides) and computes the signed distance. |
-| 3 Mesh size | For each nest: from the shoreline, **one** of **distance** (dis) or **feature size** (fs, R elements across, or automatic) or neither (both set sizes from the shoreline and the smaller would hide the other, so they are one choice; a project saved with both opens with feature size and says so), **wavelength** (wl, elements per M2 wavelength, period), **slope** (slp, with the bathymetry filtered first by Rossby radius, baroclinic Rossby radius, low-, band- or high-pass), **channels** (ch, bank angle, smallest channel size), **feature lines**, **max_el** (everywhere or by elevation range), **max_el_ns** near the shore, **size bounds by elevation** (oceanmesh), **gradation** g (everywhere or by elevation range) and the **Courant number** limit (dt, or automatic, with largest and smallest Courant numbers). Values marked &#8597; take elevation ranges: `value zmin zmax; ...`. **Attractors** (all nests): points clicked on the map, a drawn line, or any point or line layer, each with its own minimum, maximum and growth rate (size = min + rate &times; distance, up to max, as oceanmesh's distance_sizing_from_point/line_function); point attractors show a dashed ring where they reach their maximum. Tick **edges** on an attractor (or *also keep it as mesh edges* under Inputs) to make the same line a high-fidelity constraint as well; a constraint layer can likewise *also refine toward it*. The result is shown as a layer in **whole-metre bands** (a step that divides the range from the minimum to the maximum exactly, or one you type) with a legend giving the minimum and maximum, or in smooth logarithmic colours; the size under the cursor, and the mesh element's size there once a mesh exists, are in the status bar. **Compare** flags where the mesh differs from the size function by more than a tolerance (circled patches, and a *vs size* fill). **Save as GeoTIFF** writes the size function in metres (EPSG:4326 or the UTM zone, chosen cell size, nodata outside the region). **Settings checked against each other**: the top of the form gives the nest's smallest size (h0, from its card) and the range of sizes its settings allow; as you type, a setting that conflicts with another or can never take effect is flagged beside it with the reason. Errors (marked &#10006;: a largest size, nearshore largest size or upper size bound below h0, an upper bound below its lower one, an attractor whose largest size is below its smallest) keep **Build size function** off until fixed; warnings (&#9888;: a nearshore limit not below the largest size, overlapping elevation ranges with different values, a lower bound, smallest channel size or attractor minimum below h0, which is raised to h0) do not. When the size function is built, checks across nests and against the elevation models are listed with it: an outer nest whose largest size is below a finer nest's h0, a blend width too narrow for the size step at the gradation rate, and Courant number limits that cannot keep h0 in deep water, the largest size in the deepest water, or h0 in shallow water. |
-| 4 Constraints | A step of its own between the sizes and generation (high-fidelity meshing). **Each constraint layer applies only in the nests ticked in their cards** (by default the finest nest whose outline holds the layer's centre, else the outer nest; Inputs says where each is enforced): it is kept as edges only where those nests decide the domain (inside the outline, outside finer nests), and its lines are cut to the nests' surroundings before resampling, so even a national shoreline used as a constraint costs only the part near its nest. Line layers with the role constraint are resampled by the size function into fixed points (a 1-D mesh of each feature), cleaned (points within half a size of the boundary, points within the *collar* of another constraint or crossing it, and pieces too short are dropped, the shorter constraint giving way) and kept as element edges. **Build constraint sets** makes one set of nodes and edges per nest (the constraint layers ticked in its card, resampled and cleaned) and shows exactly what will be in the mesh: kept pieces in solid green with their fixed points, and every dropped piece by reason: dashed orange within half a size of the boundary, dashed red in a conflict (within the collar of another constraint, or crossing it; a cross marks each dropped point), dotted grey too short. The panel gives the counts with the same colours and a table per constraint layer (points kept and dropped for each reason; *all kept* or *all dropped* is said). While the preview is shown the original constraint lines are hidden (tick *the original lines* to see them; *collars* draws each kept point's collar). After generation, any kept segment that is not an edge of the final mesh (changed by cleaning, or where elements were removed) is marked in thick purple and counted. Each set is listed with its nodes and edges, its checks and its status: a green check, or a red cross when the domain or size function it was built from has changed. **Edit** a set by hand with the same feel as Edit by hand: **Move** (drag a node), **Insert** (click an edge), **Delete** (a node: its neighbours are joined; an edge: the chain is cut there), **Join** (click two nodes), **Draw a line** (resampled by the size function; ends near a node join it). Every edit is checked at once and flagged on the map: edges closer than half the local size (orange) or longer than 1.5 times it (blue), edges crossing another (red), nodes within half a size of the boundary (orange ring). Ctrl/&#8984;+Z undoes, Esc stops. Rebuilding a set that has hand edits asks before discarding them. **Save&hellip;** writes a set as a shapefile or GeoJSON of lines (their vertices are the nodes); **Read a set&hellip;** reads one back without resampling, so hand edits survive; project files keep the sets. **Delete set** (or &#10005; on the set's row in the layer list) deletes one nest's set, and **Delete all sets** every set; a set with hand edits asks first ("Delete the set for nest 2 and its 14 hand edits?"), and **Undo delete** brings the last deletion back. A nest with no set keeps no constraint edges when the mesh is generated (with every set deleted, generation keeps none, and does not build sets by itself as it does when none were ever built); step 4 shows its number again. A mesh already generated keeps its constraint edges. |
-| 5 Generate mesh | Force-balance generation (section 4) with progress; optional cleaning (*clean afterwards*, on) and boundaries (*make boundaries*, **off by default**: look at the mesh first, then make them under Next steps or Boundaries; weir pairs set in the nests are always made). **Constraint edges stay edges**: the mesh records its constraint segments, and cleaning and every later operator leave them alone (their nodes are not moved or removed and their edges are not flipped; other edges between fixed nodes may flip). The log says how many are edges after generation and after cleaning. Saving a fort.14 or .2dm offers *also save the constraint edges*, a file `<name>.constraints.txt` beside it (pairs of node numbers) that is read back when the mesh is opened, so the edges stay protected in later sessions; project files keep them too. **Constraint sets to keep as element edges** lists the sets made in step 4, the up-to-date ones ticked; an out-of-date set can be ticked and is used as it is (the log says so). With no sets built, the constraint layers are resampled when the mesh is generated, as before. |
+| 3 Mesh size | For each nest: from the shoreline, **one** of **distance** (dis) or **feature size** (fs, R elements across, or automatic) or neither (both set sizes from the shoreline and the smaller would hide the other, so they are one choice; a project saved with both opens with feature size and says so), **wavelength** (wl, elements per M2 wavelength, period), **slope** (slp, with the bathymetry filtered first by Rossby radius, baroclinic Rossby radius, low-, band- or high-pass), **channels** (ch, bank angle, smallest channel size), **feature lines**, **max_el** (everywhere or by elevation range), **max_el_ns** near the shore, **size bounds by elevation** (oceanmesh), **gradation** g (everywhere or by elevation range) and the **Courant number** limit (dt, or automatic, with a largest Courant number, or for SCHISM a smallest one: see [what the mesh is for](#models-that-need-a-fine-enough-mesh-such-as-schism)). Values marked &#8597; take elevation ranges: `value zmin zmax; ...`. **Attractors** (all nests): points clicked on the map, a drawn line, or any point or line layer, each with its own minimum, maximum and growth rate (size = min + rate &times; distance, up to max, as oceanmesh's distance_sizing_from_point/line_function); point attractors show a dashed ring where they reach their maximum. Tick **edges** on an attractor (or *also keep it as mesh edges* under Inputs) to make the same line a high-fidelity constraint as well; a constraint layer can likewise *also refine toward it*. The result is shown as a layer in **whole-metre bands** (a step that divides the range from the minimum to the maximum exactly, or one you type) with a legend giving the minimum and maximum, or in smooth logarithmic colours; the size under the cursor, and the mesh element's size there once a mesh exists, are in the status bar. **Compare** flags where the mesh differs from the size function by more than a tolerance (circled patches, and a *vs size* fill). **Save as GeoTIFF** writes the size function in metres (EPSG:4326 or the UTM zone, chosen cell size, nodata outside the region). **Settings checked against each other**: the top of the form gives the nest's smallest size (h0, from its card) and the range of sizes its settings allow; as you type, a setting that conflicts with another or can never take effect is flagged beside it with the reason. Errors (marked &#10006;: a largest size, nearshore largest size or upper size bound below h0, an upper bound below its lower one, an attractor whose largest size is below its smallest) keep **Build size function** off until fixed; warnings (&#9888;: a nearshore limit not below the largest size, overlapping elevation ranges with different values, a lower bound, smallest channel size or attractor minimum below h0, which is raised to h0) do not. When the size function is built, checks across nests and against the elevation models are listed with it: an outer nest whose largest size is below a finer nest's h0, a blend width too narrow for the size step at the gradation rate, and Courant number limits that cannot keep h0 in deep water, the largest size in the deepest water, or h0 in shallow water. |
+| 4 Constraints | A step of its own between the sizes and generation (high-fidelity meshing). **Each constraint layer applies only in the nests ticked in their cards** (by default the finest nest whose outline holds the layer's centre, else the outer nest; Inputs says where each is enforced): it is kept as edges only where those nests decide the domain (inside the outline, outside finer nests), and its lines are cut to the nests' surroundings before resampling, so even a national shoreline used as a constraint costs only the part near its nest. Line layers with the role constraint are resampled by the size function into fixed points (a 1-D mesh of each feature), cleaned (points within half a size of the boundary and pieces too short are dropped) and kept as element edges. **Lines that meet** share nodes: where a line meets, crosses or runs beside a longer one, closer than 0.8 of the size, it uses the longer one's nodes (blue-green). *Are kept apart* is the way before version 2.0: points within the *collar* of another constraint or crossing it are dropped, the shorter constraint giving way. The panel says what share of the length is kept. **Build constraint sets** makes one set of nodes and edges per nest (the constraint layers ticked in its card, resampled and cleaned) and shows exactly what will be in the mesh: kept pieces in solid green with their fixed points, and every dropped piece by reason: dashed orange within half a size of the boundary, dashed red in a conflict (within the collar of another constraint, or crossing it; a cross marks each dropped point), dotted grey too short. The panel gives the counts with the same colours and a table per constraint layer (points kept and dropped for each reason; *all kept* or *all dropped* is said). While the preview is shown the original constraint lines are hidden (tick *the original lines* to see them; *collars* draws each kept point's collar). After generation, any kept segment that is not an edge of the final mesh (changed by cleaning, or where elements were removed) is marked in thick purple and counted. Each set is listed with its nodes and edges, its checks and its status: a green check, or a red cross when the domain or size function it was built from has changed. **Edit** a set by hand with the same feel as Edit by hand: **Move** (drag a node), **Insert** (click an edge), **Delete** (a node: its neighbours are joined; an edge: the chain is cut there), **Join** (click two nodes), **Draw a line** (resampled by the size function; ends near a node join it). Every edit is checked at once and flagged on the map: edges closer than half the local size (orange) or longer than 1.5 times it (blue), edges crossing another (red), nodes within half a size of the boundary (orange ring). Ctrl/&#8984;+Z undoes, Esc stops. Rebuilding a set that has hand edits asks before discarding them. **Save&hellip;** writes a set as a shapefile or GeoJSON of lines (their vertices are the nodes); **Read a set&hellip;** reads one back without resampling, so hand edits survive; project files keep the sets. **Delete set** (or &#10005; on the set's row in the layer list) deletes one nest's set, and **Delete all sets** every set; a set with hand edits asks first ("Delete the set for nest 2 and its 14 hand edits?"), and **Undo delete** brings the last deletion back. A nest with no set keeps no constraint edges when the mesh is generated (with every set deleted, generation keeps none, and does not build sets by itself as it does when none were ever built); step 4 shows its number again. A mesh already generated keeps its constraint edges. |
+| 5 Generate mesh | Points are laid in rows from the shoreline and the constraint lines, then evened out by forces ([how a mesh is made](MESHING.md)), with progress. *First points: at random* gives the way of version 1.8; optional cleaning (*clean afterwards*, on) and boundaries (*make boundaries*, **off by default**: look at the mesh first, then make them under Next steps or Boundaries; weir pairs set in the nests are always made). **Constraint edges stay edges**: the mesh records its constraint segments, and cleaning and every later operator leave them alone (their nodes are not moved or removed and their edges are not flipped; other edges between fixed nodes may flip). The log says how many are edges after generation and after cleaning. Saving a fort.14 or .2dm offers *also save the constraint edges*, a file `<name>.constraints.txt` beside it (pairs of node numbers) that is read back when the mesh is opened, so the edges stay protected in later sessions; project files keep them too. **Constraint sets to keep as element edges** lists the sets made in step 4, the up-to-date ones ticked; an out-of-date set can be ticked and is used as it is (the log says so). With no sets built, the constraint layers are resampled when the mesh is generated, as before. **Stop if more than 50% is lost**: when more than this share of the length of the constraint lines (or of the single points, by number) is not kept, generation stops, or does not start when the sets show it already, and the earlier mesh stays. The closing messages say how many elements have an angle under 30 degrees; *show* goes to them, the worst first. |
 | 6 Next steps | Interpolate bathymetry, check the boundaries, go to stage 2. |
 
 **Shaping an outline.** *Add corner*, then press on a side and drag, or double-click a side, puts a new corner there; the
@@ -506,22 +528,34 @@ along constraint lines are not counted. Once the size function is built, a close
 
 ![Nests and domain: the ECGC outer domain and the New York inset, with the meshing region shaded](build_nests.png)
 ![The size function in whole-metre bands, from 30 m in the New York inset to 50 km offshore](build_edgefx.png)
-![Step 4: a constraint set being edited by hand, one edge flagged as too long for the local size (blue)](build_constraints.png)
+![Step 4: a river, a tributary and a levee as one constraint set. Where the lines meet they share nodes; blue-green shows the lines as they were drawn there](build_constraints.png)
 ![The shape editor: a box over Chesapeake Bay turned 24 degrees, with one edge bowed outwards as an arc](shape_editor.png)
-![The generated ECGC mesh (81,657 nodes) with its open, mainland and island boundaries](build_generated.png)
+![The generated ECGC mesh (99,926 nodes), coloured by quality, with the few places left to look at marked](build_generated.png)
+
+### Watching the mesh form
+
+Tick **show the mesh as it forms** in *Generate mesh* to see a run on the map. It is off at first, and can be switched on and off while the run goes on.
+
+![The sample harbor while its mesh forms: rows of points coming in from the shoreline, the levee and the edge of the nest, the newest in orange](mesh_forming.png)
+
+- **Rows first, then forces.** Points come in from the shoreline and the constraint lines, the newest rows in orange; then the forces move them a little. Evening out and cleaning show only their result.
+- **Zoom in for the triangles.** With up to 12,000 points on the map the triangles are drawn, without them only points, one in each of at most 250 by 160 places. A mesh that is in the viewer already waits out of sight.
+- **It costs little.** Pictures are made only of what is on the map, and only so often that they take about a twentieth of the time at most. A mesh of 248,000 nodes took 12.8 and 13.4 s without them, and 12.6 and 13.0 s with them, on 2 cores. The mesh
+  is the same.
+- **It goes in steps.** Large meshes are worked on in tiles that report after 8 rows or 10 iterations. A small mesh is done before there is much to see.
 
 ### Evening out the connections
 
 In the best triangular mesh every interior node has six neighbours and every element is nearly equilateral. The iterations of
-generation leave about seven nodes in ten that way; the others sit in pairs of five and seven neighbours that smoothing alone cannot
+generation leave about seven nodes in ten that way from random points, and eight to nine in ten when the points are laid in rows from the shoreline; the others sit in pairs of five and seven neighbours that smoothing alone cannot
 remove. *Even out the connections (six neighbours)*, on by default under *Generate mesh*, removes most of them.
 
 * **How it works.** Around each irregular node a small patch is tried in another way: a node more, a node less, or a shake, then edge
   flips and smoothing. The new patch is kept only where it scores better in neighbours, element quality, steps in area and closeness to
-  the sizes asked for. Many patches are tried at once, for 60 rounds, and the result is the same for any number of processor cores.
+  the sizes asked for. When the points were laid in rows, no edge is made shorter than 0.75 of its size. Many patches are tried at once, for 60 rounds, and the result is the same for any number of processor cores.
 * **Along the shoreline** the nodes slide on the domain's own boundary until their spacing follows the sizes. Corners of more than 40
   degrees, fixed nodes and constraint lines stay where they are, and no node moves if that leaves a poor element.
-* **What it brings.** On the example of the front page (111,000 nodes) nodes with six neighbours went from 65% to 85%, mean quality from
+* **What it brings.** With points laid at random, on the example of the front page (then 111,000 nodes), nodes with six neighbours went from 65% to 85%, mean quality from
   0.947 to 0.977. With *clean afterwards* on as well, the mesh came out with 54 flagged items in place of 863. It adds roughly half as much time as the iterations take, and the
   *Generate mesh* estimate counts it.
 * **On a mesh you open:** the operator *Even out the connections* in stage 2 (`regularize` on the command line and in Python) does the
@@ -612,7 +646,7 @@ decoder. Now:
   against 3&ndash;8 MB/s before (6 to 13 times). If the optional package **imagecodecs** is installed, its
   decoder (written in C) is used instead.
 * **Several cores.** Reads that touch many blocks are decoded in parallel worker processes, one for each
-  processor core (as many as set under *File, Processor cores*, at most 16; `OCEANMESHSTUDIO_WORKERS` sets another number for this, 1 turns it off).
+  processor core (as many as set under *Settings and help, Processor cores*, at most 16; `OCEANMESHSTUDIO_WORKERS` sets another number for this, 1 turns it off).
 * **Fast copy.** A large LZW-compressed or uncompressed file can be copied once into the cache
   (`~/.cache/oceanmeshstudio/fastcopy`, or `$OCEANMESHSTUDIO_CACHE`) as Deflate-compressed 512 &times; 512 tiles
   with overviews at 1/2 to 1/64. After that the layer reads from the copy (about 160 MB/s on the test machine,
@@ -635,73 +669,238 @@ map, every chunk is read once to make its preview (tens of seconds); the preview
 curl -L -C - -o SRTM15_V2.7.nc https://topex.ucsd.edu/pub/srtm15_plus/SRTM15_V2.7.nc
 ```
 
-**File &#9662; Example region: ECGC** sets up OceanMesh2D's Example 3: the greater US East Coast and Gulf of
+**Settings and help &#9662; US East and Gulf coasts (ECGC)** sets up OceanMesh2D's Example 3: the greater US East Coast and Gulf of
 Mexico (the example's polygon), h0 1 km, largest element 50 km, feature size 3 elements across, 30 elements per
 M2 wavelength, gradation 0.35 and an automatic time step, with the GSHHS full-resolution level-1 shoreline and
 SRTM15+, which it looks for near the viewer's folder (or browse to them). The New York inset (30 m to 1 km,
 240 m nearshore) can be added as nest 2; Example 3 meshes it with the PostSandyNCEI data, which are not included.
 With GSHHS_f_L1 (180,000 polygons, 9.3 million points; shown at every 5th point, all used for meshing) the domain
-of the outer nest and the New York inset builds in about 9 s (it was 17 s: the North American polygon alone has
-1.16 million points, and the area of the meshing region was found by testing every grid cell against every nest
-outline), the size function in about 13 s and the mesh (81,657 nodes, 141,434 elements, mean quality 0.947) in
-about 42 s on 2 cores. The domain notes end with where the time went. (These figures were measured with the outer nest's shoreline smoothed over 5 points, the default before 1.5; with smoothing now off by default they are being measured again.) The pictures in this guide use an SRTM15+
-window cut around the region and saved as a GeoTIFF; the whole global file gives the same result.
+of the outer nest and the New York inset builds in about 8 s, the size function in about 18 s and the mesh (99,926 nodes, 174,513 elements, mean quality 0.972) in
+about 45 s on 2 cores, evening out and cleaning included. The domain notes end with where the time went. The pictures in this guide use ETOPO2 (NOAA, 2 minutes) in place of SRTM15+, with a finer grid of the US East Coast for
+the New York inset.
 
-![File &#9662; Example region: ECGC](ecgc_example.png)
-![The New York inset after bathymetry from SRTM15+, shaded by topobathymetry](ny_topobathy.png)
+![The example region: US East and Gulf coasts](ecgc_example.png)
+![The New York inset with its depths, shaded by topobathymetry](ny_topobathy.png)
 
 ### Stage 2: improve a mesh
 
-| Section | What it does |
+The panel has six sections, in the order they are usually worked through. While the depths or the time step are missing, the top of *Flagged issues* says so, with a button that goes there.
+
+**Mesh quality**
+
+| Tool | What it does |
 |---|---|
-| Fix the issues, worst first | The problems of the mesh grouped into areas (issues on the same or neighbouring elements), areas with errors first, then by a weighted count. **N** / **Shift+N** go to the next or previous area (zoomed, its flagged elements outlined), with the counts, the worst quality and a suggested fix; **Improve here** (R) runs the hill climb on it; after each change the view goes to the worst area left. With *show each change before keeping it* (on by default), a change made from the walkthrough (Improve here, Delete flagged) waits for review: a card compares the area before and after (flagged elements, worst and mean quality, smallest angle, element count, elements changed), the map draws the new edges in green and the removed ones dashed red, **V** switches to the mesh as it was, and **Enter** keeps the change (then moves on) while **Backspace** undoes it. Each change also gets an estimate of **how likely it needs your review**, with its reasons, from what the server records about it: the elements it replaced and added, the area they cover (a change means a hole or deleted elements), whether the mesh boundary along them moved, how many node rings the new elements are from the boundary, whether fixed, constraint or weir nodes are involved (and the boundary strings, when the boundary itself changes), whether any measure got worse, and its size. A change in the interior where every measure is as good or better is about 2%; touching the boundary without moving its edges about 20%; moving the boundary or deleting elements 50% or more. **Keep automatically** keeps changes at or under the chosen level without showing them (*obvious*, 12%: interior changes; *routine*, 30%: also those touching the boundary), with a note in Messages; Ctrl/&#8984;+Z undoes them. **Fix the obvious ones** goes through all areas, worst first, in rounds of up to 48 that do not touch, on all processor cores (section 7). Changes under the level are kept; the run stops at the first that needs review, or, with *set aside*, leaves it out, lists it and goes on. Each round is one step of Undo. Stop or **Esc** ends the run. A badge in the task bar shows whether every **checked** kind of issue is clear (with depths a time step is needed so the Courant number is checked too), and Save asks before writing a mesh that is not ready. **One tick per kind of issue**: ticking a kind in the issue-marker list (layer list, Mesh) or under *Checked before simulating* (the same ticks) draws its markers, has the walkthrough visit it and counts it for the badge; unticking it accepts it as it is, so it is neither drawn nor suggested for fixing (all are ticked to start; the choice is remembered). Kinds unticked while they still have issues are listed under the badge, and errors among them are named when saving. A **marker legend** on the map (top right, in this stage) shows each kind's marker shape and colour with its count (click a row to step to the next one); the walkthrough's area card and both lists use the same symbols. |
-| Fix the issues: narrow channels | An element with all three nodes on the boundary spans a channel by itself, and no moving or flipping can mend it. The area's card then offers **Refine channel** (its elements are split so that there is a node between the banks; the banks stay where they are; the shortest side halves, so check the time step) and **Delete channel** (the elements go, with any small piece this cuts off), with a suggestion and its reason: refine where the channel joins a part of more than 50 elements to the rest of the mesh, delete otherwise. **Fix narrow channels** below does all of them in one step, *as suggested*, all refined or all deleted; the number of elements that may be cut off and removed can be set. Deleting never cuts off a larger piece, and never takes a weir's side or a constraint edge: those are left, and the message counts them. The command line has `python -m oceanmeshstudio channels in.14 out.14 --method auto --small 50`. |
+| Flagged issues | The problems of the mesh grouped into areas (issues on the same or neighbouring elements), areas with errors first, then by a weighted count. **N** / **Shift+N** go to the next or previous area (zoomed, its flagged elements outlined), with the counts, the worst quality and a suggested fix; **Improve here** (R) runs the hill climb on it; after each change the view goes to the worst area left. With *show each change before keeping it* (on by default), a change made from the walkthrough (Improve here, Delete flagged) waits for review: a card compares the area before and after (flagged elements, worst and mean quality, smallest angle, element count, elements changed), the map draws the new edges in green and the removed ones dashed red, **V** switches to the mesh as it was, and **Enter** keeps the change (then moves on) while **Backspace** undoes it. Each change also gets an estimate of **how likely it needs your review**, with its reasons, from what the server records about it: the elements it replaced and added, the area they cover (a change means a hole or deleted elements), whether the mesh boundary along them moved, how many node rings the new elements are from the boundary, whether fixed, constraint or weir nodes are involved (and the boundary strings, when the boundary itself changes), whether any measure got worse, and its size. A change in the interior where every measure is as good or better is about 2%; touching the boundary without moving its edges about 20%; moving the boundary or deleting elements 50% or more. **Keep automatically** keeps changes at or under the chosen level without showing them (*obvious*, 12%: interior changes; *routine*, 30%: also those touching the boundary), with a note in Messages; Ctrl/&#8984;+Z undoes them. **Fix the obvious ones** goes through all areas, worst first, in rounds of up to 48 that do not touch, on all processor cores (section 7). Changes under the level are kept; the run stops at the first that needs review, or, with *set aside*, leaves it out, lists it and goes on. Each round is one step of Undo. Stop or **Esc** ends the run. A badge in the task bar shows whether every **checked** kind of issue is clear (with depths a time step is needed so the Courant number is checked too), and Save asks before writing a mesh that is not ready. **One tick per kind of issue**: ticking a kind in the issue-marker list (layer list, Mesh) or under *Checked before simulating* (the same ticks) draws its markers, has the walkthrough visit it and counts it for the badge; unticking it accepts it as it is, so it is neither drawn nor suggested for fixing (all are ticked to start; the choice is remembered). Kinds unticked while they still have issues are listed under the badge, and errors among them are named when saving. A **marker legend** on the map (top right, in this stage) shows each kind's marker shape and colour with its count (click a row to step to the next one); the walkthrough's area card and both lists use the same symbols. |
+| Flagged issues: narrow channels | An element with all three nodes on the boundary spans a channel by itself, and no moving or flipping can mend it. The area's card then offers **Refine channel** (its elements are split so that there is a node between the banks; the banks stay where they are; the shortest side halves, so check the time step) and **Delete channel** (the elements go, with any small piece this cuts off), with a suggestion and its reason: refine where the channel joins a part of more than 50 elements to the rest of the mesh, delete otherwise. **Fix narrow channels** below does all of them in one step, *as suggested*, all refined or all deleted; the number of elements that may be cut off and removed can be set. Deleting never cuts off a larger piece, and never takes a weir's side or a constraint edge: those are left, and the message counts them. The command line has `python -m oceanmeshstudio channels in.14 out.14 --method auto --small 50`. |
 | Select an area | Draw a polygon or box; tools can then work on it. |
 | Edit by hand | **Move nodes** (live quality in every element around the node; moves that lower quality can be refused), **flip edges** (both qualities before and after), **create elements**, **delete** by clicking or the drawn area, and **Patch** for quick fixes in small areas: draw a polygon or box and choose *fill empty space* (mesh the part of the area inside the meshing region that has no elements, such as a gap between the mesh and the shoreline in a creek), *remesh* (replace the elements whose centres are inside) or *both*. Sizes come *from the size function* (when one is built; otherwise from the neighbours, and the message says so), *like the neighbouring elements*, or *this size* in metres. The new elements join the mesh edge to edge, reusing its nodes, and follow the meshing boundary where the area reaches past it. The preview colours the new elements by quality and gives the smallest and mean quality before and after; **Accept** adds them as one undo step, **Discard** (or Esc) drops them. Constraint segments stay edges, elements touching a weir are left alone, and new nodes take their depths from the elevation models when there are any (else from the old mesh). An element that would overlap the mesh where the area meets it at a sharp corner is left out, and the message counts it. Above 20,000 elements the viewer asks first, since generation or a nest suits large areas better. |
-| Automatic improvement | Hill climb or one operator on the drawn area, the issues in view, all issues, the view or the whole mesh; renumber nodes (reverse Cuthill&ndash;McKee). |
 | Edit by hand: Add node | Point at the mesh to see the elements a new node would make, coloured by quality; click to add it. Inside an element it makes three of it; close to an edge it goes on the edge, which makes four of two; on the mesh's edge it makes two of one, and a labelled boundary or constraint line along that edge gains the node in order. *Flip edges nearby* (on) improves the elements around without moving any node. Depths and nodal attributes are interpolated. A node on a weir's face is refused, because its nodes are in pairs. One node is one undo step. In Python: `operators.insert_node(mesh, xy)`. |
-| Bathymetry | Interpolate from an elevation model, bilinearly (the default) or by OceanMesh2D's GridData cell averaging. Bilinear reads the model at each node only: when the elements are more than four cells wide the panel says that what lies between nodes is skipped, and offers cell averaging. The mesh's history records the method, a project keeps it, and nodes added by Patch use it too. |
-| Boundaries | OceanMesh2D make_bc: ocean where deeper than a depth, or on a nest outline for meshes built here; open boundaries (type 0), mainland (20), islands (21) and weir pairs (24). Mark a drawn area ocean or land to override. Or **set them by clicking**: pick a type (ocean, mainland, island, river inflow with type 22, or none), click a boundary node and then another; the boundary between them, the shorter way round, takes the type (Shift for the other way, the same node twice for a whole loop such as an island), with the path and its length shown as you move. The rest keeps its types; **Make the rest land** gives any edge still without a type mainland or island. Boundaries are shown as layers, rivers in blue. **Labelled boundaries** lists them by type with their nodes and length: click a row to see it on the map, press its cross to delete it, or delete a whole type or all of them (weir pairs are kept unless *weirs too* is ticked). **Delete a boundary** does it by clicking on the map. Deleting removes the label, never nodes or elements, and Ctrl+Z brings it back. Command line: `oceanmeshstudio bc-delete mesh.14 out.14 --type island`; with no option it lists them. |
-| Mesh operations | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge; the same code as the Patch tool's *remesh*), **extract** (keep or remove the drawn area; a cut through water becomes open boundary), **merge** other meshes (see *Nest meshes* below), **Courant number limit** (see also *Time step*, which changes less; this removes nodes on edges that are too short for the time step, as CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
-| Can the mesh be relied on? | [What the channels carry](#can-the-mesh-be-relied-on), with [matching the mesh to a channel](#matching-the-mesh-to-its-channels); the time step and what holds it down; a quality report. |
-| Checks and thresholds, Detailed statistics | Courant check for a time step, issue thresholds, the OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
+| Automatic improvement | Hill climb or one operator on the drawn area, the issues in view, all issues, the view or the whole mesh; renumber nodes (reverse Cuthill&ndash;McKee). |
 
-On the ECGC mesh as the iterations leave it, **Fix the obvious ones** with *routine* changes kept automatically visited all 247 areas
-in about 12 s on 2 cores: 241 changes were kept, 6 areas had nothing to gain and 6 were set aside for review (flagged items 888 to 32).
+**Depths and heights**
+
+| Tool | What it does |
+|---|---|
+| Bathymetry from an elevation model | Interpolate from an elevation model, bilinearly (the default) or by OceanMesh2D's GridData cell averaging. Bilinear reads the model at each node only: when the elements are more than four cells wide the panel says that what lies between nodes is skipped, and offers cell averaging. The mesh's history records the method, a project keeps it, and nodes added by Patch use it too. |
+| Crests and heights from points | Weir crests and node heights from a survey: see [below](#crests-and-heights-from-points). |
+
+**Time step and channels**
+
+| Tool | What it does |
+|---|---|
+| Time step and Courant number | What the mesh is for (ADCIRC, or [a model such as SCHISM](#models-that-need-a-fine-enough-mesh-such-as-schism)), the time step of the run and the largest Courant number (for SCHISM the smallest), set in one place, and **Check the mesh**: nodes above the limit are flagged like any other issue. Below that, the largest time step the mesh allows, the places that hold it down, and what to do about them (see [below](#time-step-channels-and-report)). *Remove nodes on short edges* works as OceanMesh2D's CheckTimestep, optionally also along the coast where the shoreline turns less than a set angle; mending the places one by one changes less. |
+| Channel conveyance | The flow each channel of the mesh can carry against the elevation models ([below](#time-step-channels-and-report)), and [matching the mesh to a channel](#matching-the-mesh-to-its-channels). |
+
+**Model input**
+
+| Tool | What it does |
+|---|---|
+| Boundaries | OceanMesh2D make_bc: ocean where deeper than a depth, or on a nest outline for meshes built here; open boundaries (type 0), mainland (20), islands (21) and weir pairs (24). Mark a drawn area ocean or land to override. Or **set them by clicking**: pick a type (ocean, mainland, island, river inflow with type 22, or none), click a boundary node and then another; the boundary between them, the shorter way round, takes the type (Shift for the other way, the same node twice for a whole loop such as an island), with the path and its length shown as you move. The rest keeps its types; **Make the rest land** gives any edge still without a type mainland or island. Boundaries are shown as layers, rivers in blue. **Labelled boundaries** lists them by type with their nodes and length: click a row to see it on the map, press its cross to delete it, or delete a whole type or all of them (weir pairs are kept unless *weirs too* is ticked). **Delete a boundary** does it by clicking on the map. Deleting removes the label, never nodes or elements, and Ctrl+Z brings it back. Command line: `oceanmeshstudio bc-delete mesh.14 out.14 --type island`; with no option it lists them. |
+| Nodal attributes (fort.13), River discharge (fort.20), Run control (fort.15) | The other input files of an ADCIRC run. |
+
+**Remesh and merge**
+
+| Tool | What it does |
+|---|---|
+| Remesh or extract an area | **Remesh the drawn area** (OceanMesh2D remesh_patch: new elements join the old edge to edge; the same code as the Patch tool's *remesh*), **extract** (keep or remove the drawn area; a cut through water becomes open boundary). All of them carry the boundary strings over: each boundary node keeps the type (open, mainland, island, weir pair) of the old node at its place, and new boundary takes the depth rule or its neighbours' type. |
+| Nest meshes | Finished meshes merged into the open one, each with a blend zone. |
+
+**Checks and reports**
+
+| Tool | What it does |
+|---|---|
+| Check limits | What counts as an issue, and the mesh against the size function. |
+| Statistics | The OceanMesh2D summary and histograms for the whole mesh, the drawn area or the view. |
+| Quality report | One page to keep with the mesh or to send on. |
+
+On the ECGC mesh as the iterations leave it, **Fix the obvious ones** with *routine* changes kept automatically visited all 45 areas
+in about 4 s on 2 cores: 35 changes were kept, 7 areas had nothing to gain and 3 were set aside for review (flagged items 72 to 26). From random points, as before version 2.0, the
+same mesh started with 780 flagged items in 312 areas.
 `oceanmeshstudio fix` does the same from the command line and lists where the changes left for review are.
 
 ![The walkthrough's review card: the area before and after, and how likely the change needs a look](walk_review.png)
 ![After Fix the obvious ones: the run's summary, with the changes set aside for review listed as links](walk_auto.png)
-![Stage 2: mesh operations, with the issue-marker legend on the map](improve_operations.png)
+![Stage 2: the time step and the largest Courant number, with the largest time step the mesh allows and the places that hold it down](improve_sections.png)
 
 ## 3. Command line
 
+Everything that needs no map can be done without the viewer: `oceanmeshstudio <command> ...`. The viewer and the command line make the same meshes, so you can go back and forth between them.
+
+- `oceanmeshstudio --help` lists the commands, and `oceanmeshstudio check --help` explains one of them with all its options.
+- Without installing: `python -m oceanmeshstudio ...` from the program's folder.
+- **Nothing is replaced.** The mesh you start from stays as it is, and a file that is there already is only written over with `--overwrite`.
+- **The ending says what kind of mesh file it is**: `.14`, `.grd` or `.gr3` (ADCIRC), `.2dm` (SMS), `.msh` (WAVEWATCH III), for reading and for writing.
+- `--cores 8` before the command sets how many processor cores are used: `oceanmeshstudio --cores 8 build harbor.om2c`.
+
+### A first run, from start to finish
+
+This makes a finished mesh of the made-up sample harbor, with nothing to download. It takes about 20 seconds. Each command can be copied as it is.
+
+**1. Get the sample.** It is a shoreline, a levee, an elevation model and a project, `harbor.om2c`, which says how they become a mesh. For your own work, set up a project in the viewer once and save it (*File*, *Save project*).
+
 ```
-oceanmeshstudio gui      [fort.14] --dt 2 --layer shoreline.shp --layer dem.tif@EPSG:26918 [--crs "utm 18N"]
-oceanmeshstudio build    project.om2c [out.14] [--set harbor.h0=30] [--scale 0.5] [--estimate] [--fix [--target 2]]
-oceanmeshstudio transect fort.14 section.csv --line "x,y x,y" [--dem dem.tif] [--level 0]
-oceanmeshstudio conveyance, timestep, quality          # see "Can the mesh be relied on?" below
-oceanmeshstudio conveyance fort.14 --dem dem.tif --fix better.14      # see "Matching the mesh to its channels" below
-oceanmeshstudio check    fort.14 --dt 2 --csv issues.csv
-oceanmeshstudio improve  fort.14 out.14 [--ops flip_valence,direct_smooth] [--polygon area.csv | --bbox x0 y0 x1 y1]
-oceanmeshstudio fix      fort.14 out.14 [--target 2] [--dem dem.tif] [--keep 30] [--dry-run]      # the obvious ones: quality, time step, channels; see below
-oceanmeshstudio apply    fort.14 out.14 direct_smooth --issues --rings 2
-oceanmeshstudio interp   fort.14 dem.tif out.14 --method ca --N 1
-oceanmeshstudio bc       fort.14 out.14 --depth 10
-oceanmeshstudio merge    parent.14 nest1.14 [nest2.14 ...] out.14 --zone 3 [--zone-m 2000] [--lock 2 | --lock-m 5000] --grade 0.15 --smooth 6
-oceanmeshstudio timestep fort.14 --target 2 --fix better.14          # see "Making the mesh allow a time step" below
-oceanmeshstudio courant  fort.14 out.14 --dt 2 --cr 0.5
-oceanmeshstudio patch    fort.14 out.14 --polygon area.csv --mode fill|remesh|both [--size 200] [--allow-large]   # sizes: --size or the neighbours
-oceanmeshstudio renumber fort.14 out.14
-oceanmeshstudio project  fort.14 out.14 --to EPSG:5070 [--from "utm 18N"]
-oceanmeshstudio fastcopy dem.tif          # a fast copy of a slow GeoTIFF in the cache, used from then on
-oceanmeshstudio recover [1 mesh.14]       # list the copies of unsaved work; write the mesh of the newest
-oceanmeshstudio report [--note "what I was doing"] [--out report.zip]    # a debug report from the recent sessions
-oceanmeshstudio sample [folder]           # the sample harbor's shoreline, waterline, levee and elevation model
-oceanmeshstudio list
-oceanmeshstudio cores                     # time a small job with 1, 2, 4, ... processor cores
-oceanmeshstudio --cores 8 improve fort.14 out.14      # so many cores, for any command
+oceanmeshstudio sample harbor
+cd harbor
 ```
+
+**2. Build the mesh.** First ask how large it will be, then build it. The mesh is written beside the project as `harbor.14`, with its depths and boundaries.
+
+```
+oceanmeshstudio build harbor.om2c --estimate
+oceanmeshstudio build harbor.om2c
+```
+
+The last line sums it up: `wrote harbor.14: 11,746 nodes, 22,912 elements, mean quality 0.970, 6 area change, 1 low valence`.
+
+**3. Check it.** `check` lists the issues, and `timestep` says what time step the mesh allows and how many nodes have to be fixed for a larger one.
+
+```
+oceanmeshstudio check harbor.14
+oceanmeshstudio timestep harbor.14 --target 3
+```
+
+Here the mesh allows 2.81 s, and 10 nodes are in the way of 3 s.
+
+**4. Fix it.** One command does what needs no person: element quality, then the time step, then the channels against the elevation model. It writes a new mesh and lists what it left for you, with the place of each.
+
+```
+oceanmeshstudio fix harbor.14 better.14 --target 3 --dem harbor_elevation.tif
+```
+
+Now the mesh allows 3 s, and the channel that lost most of its flow loses 27% instead of 56%.
+
+**5. Check again, and write the report.** `left.csv` has every issue that is left, one in a row. `report.html` is one page to keep with the mesh or to send on; it opens in any browser.
+
+```
+oceanmeshstudio check better.14 --dt 3 --csv left.csv
+oceanmeshstudio quality better.14 report.html --dem harbor_elevation.tif --dt 3 --title "Sample harbor"
+```
+
+**6. Look at it.** The map shows what was fixed and what was left.
+
+```
+oceanmeshstudio gui better.14
+```
+
+**A mesh from elsewhere** has no project. Start at step 3, and give it depths and boundaries first if it has none:
+
+```
+oceanmeshstudio interp harbor.14 harbor_elevation.tif with_depths.14
+oceanmeshstudio bc with_depths.14 ready.14 --depth 10
+```
+
+**Several resolutions** of one project, for a study:
+
+```
+oceanmeshstudio build harbor.om2c harbor_30m.14 --set harbor.h0=30
+oceanmeshstudio build harbor.om2c twice_as_fine.14 --scale 0.5
+```
+
+### The commands
+
+In the order of the viewer. What stands in square brackets can be left out. Options that several commands share are [at the end](#options-that-several-commands-share).
+
+**Build a mesh**
+
+| Command | What it does |
+|---|---|
+| `sample [folder]` | Writes the sample harbor: data and project. |
+| `build project.om2c [out.14]` | Makes the mesh of a project ([more](#building-a-project-without-the-viewer)). `--set harbor.h0=30` changes a setting for this run, `--scale 0.5` every element size, `--estimate` only says about how many nodes. `--fix`, with `--target 2` for the time step (and `--model schism` for such a model), fixes the mesh as well. `--no-depths` and `--no-boundaries` leave those out. |
+| `app [file]` | Opens the viewer the way the Windows app does: with a mesh or a project if you name one. Only one runs at a time, and it ends by itself ten minutes after its last page is closed ([more](#as-an-app)). |
+| `gui [mesh]` | Opens the viewer. `--layer shoreline.shp` shows a file (as often as you like; `dem.tif@EPSG:26918` if the file does not say its coordinate system). `--crs "utm 18N"` (or `--utm`) says which one the mesh is in. `--port 8765` and `--host 127.0.0.1` are where the page is served, `--no-browser` does not open it. |
+
+**Mesh quality**
+
+| Command | What it does |
+|---|---|
+| `check mesh` | Counts the issues. `--csv issues.csv` writes every one with its place. |
+| `fix mesh [out]` | Fixes the obvious ones ([more](#fixing-the-obvious-ones-before-opening-the-viewer)). `--target 2`: the time step to reach, at a largest Courant number of `--cr` (0.5), or with `--model schism` at a smallest one (0.4). `--dem dem.tif`: match the channels, at a water level of `--level` (0). `--keep 30`: also changes that are routine rather than obvious (12). `--dry-run` only lists them. |
+| `improve mesh out` | Many small trials, each kept only where the mesh gets better (*Hill climb*). `--ops flip_valence,direct_smooth`: with these operators only. `--rounds 4`. `--strategy first` keeps the first improvement, `best` the best of each round. `--max-patch-elems 50000`: the largest area worked on at once. |
+| `apply mesh out operator` | One operator, such as `direct_smooth`, `regularize` or `delete_dangling`. `--param rounds=30` changes one of its settings (`list` shows them). |
+| `channels mesh out` | Channels one element wide: `--method auto` refines those that join a large part of the mesh to the rest and deletes the others; or `refine`, `delete`. `--small 50`: the most elements that may go with a deleted one. |
+| `list` | The operators with their settings, and the kinds of issues. |
+
+**Depths and heights**
+
+| Command | What it does |
+|---|---|
+| `interp mesh dem.tif out` | Depths from an elevation model. `--method linear` takes the value at each node, `ca` the mean of the cells around it, in a box `--N 1` elements wide. `--offset 0.3` is added to the model's values. `--min-depth` and `--max-depth` hold the depths between limits. `--ignore-overland` leaves out cells on land, `--fill` gives a node that is left without a depth that of the nearest node with one. `--depths`: the model holds depths, not elevations. `--dem-crs` and `--crs` (or `--utm`): the coordinate systems of the model and of the mesh. |
+| `heights mesh points.xyz out` | Weir crests and node heights from a survey ([more](#crests-and-heights-from-points)). `--gap 500`: points farther apart than this are not joined. |
+
+**Time step and channels**
+
+| Command | What it does |
+|---|---|
+| `timestep mesh` | The largest time step, and the places that hold it down, `--most 10` of them. `--target 2 --fix better.14` mends them ([more](#making-the-mesh-allow-a-time-step)). `--model schism --target 100`: where the mesh is too coarse for that time step, and with `--fix` refined there, with depths from `--dem` ([more](#models-that-need-a-fine-enough-mesh-such-as-schism)). |
+| `courant mesh out --dt 2` | Removes nodes until the Courant number is at most `--cr` (0.5), as OceanMesh2D does. `timestep --fix` changes less. |
+| `conveyance mesh [table.csv]` | What the channels carry against `--dem dem.tif` ([more](#time-step-channels-and-report)). `--fix better.14` matches the mesh to them ([more](#matching-the-mesh-to-its-channels)). |
+| `transect mesh table.csv` | A section along `--line "x,y x,y"`, the mesh against `--dem dem.tif`. `--level 0`: the water level. |
+
+**Model input**
+
+| Command | What it does |
+|---|---|
+| `bc mesh out` | Boundaries: ocean where the water is deeper than `--depth` (10 m), land elsewhere. |
+| `bc-delete mesh [out]` | Lists the boundaries; with `--type island`, `--index 0 3` or `--all` it deletes them. `--all` keeps weirs unless `--weirs` is given. |
+| `rivers mesh [fort.20]` | Lists the river boundaries; with `--flow table.csv --start 2026-01-01 --end 2026-02-01` it writes their discharge. `--columns 2,1`: which column is for which river. `--step 900`: seconds between values. |
+
+Nodal attributes (fort.13) and run control (fort.15) are made in the viewer or from Python ([section 4](#4-python-and-how-generation-works)).
+
+**Remesh and merge**
+
+| Command | What it does |
+|---|---|
+| `patch mesh out --polygon area.csv` | Remeshes an area. `--mode fill` only fills empty space, `remesh` only replaces elements, `both` does both. `--size 200`: metres (else like the neighbours). `--allow-large`: more than 20,000 elements. |
+| `merge parent nest1 [nest2 ...] out` | Puts finished meshes into another, each with a blend zone `--zone 3` (or `--gap`) elements wide, or `--zone-m 2000` metres. Nodes within `--lock 2` edges, or `--lock-m 5000` metres, are smoothed, `--smooth 6` times. `--grade 0.15`: how fast sizes change across the zone. |
+| `project mesh out --to EPSG:5070` | Another coordinate system. `--from "utm 18N"`: the one it is in. |
+| `renumber mesh out` | New node numbers, so that neighbours are close together. |
+
+**Checks and reports**
+
+| Command | What it does |
+|---|---|
+| `quality mesh report.html` | The quality report. `--dem dem.tif` adds the channels. `--title`, `--by` and `--note` go on the page, and `--draft` marks it as a draft. `--cr 0.5`: the largest Courant number, or with `--model schism` a smallest one of 0.4. |
+
+**The program itself**
+
+| Command | What it does |
+|---|---|
+| `cores` | Times a small job with 1, 2, 4, ... processor cores. `--larger`: a larger mesh, as large as suits this computer ([more](#using-several-processor-cores)). |
+| `fastcopy dem.tif` | Makes a fast copy of a slow GeoTIFF, used from then on. |
+| `recover [number out]` | Lists the copies of unsaved work, or writes the mesh of one: `recover 1 mesh.14`. |
+| `report` | Packs a debug report to send when something went wrong: `--note "what I was doing"`, `--out report.zip`, `--sessions 3`. |
+
+#### Options that several commands share
+
+| Option | Where | What it does |
+|---|---|---|
+| `--dt 2` | `gui`, `check`, `fix`, `improve`, `apply`, `quality` | Time step in seconds: flags nodes with a Courant number above 0.5. |
+| `--min-quality 0.3`, `--max-valence 8`, `--max-area-change 0.5`, `--max-slope` | `gui`, `check`, `fix`, `improve`, `apply` | What counts as an issue: elements below this quality, nodes with more neighbours, neighbouring elements that differ by more, and steeper depths (not checked unless given). |
+| `--polygon area.csv`, `--bbox x0 y0 x1 y1`, `--issues` | `improve`, `apply` | Work only there: in an area, in a box, or around the issues. |
+| `--rings 2` | `improve`, `apply`, `fix` | How many rings of nodes around it go along. |
+| `--overwrite` | all that write a file | Replace a file that is there already. |
+
+An `area.csv` has one corner in each row, `x,y`, in the mesh's own coordinates. A command ends with code 0 when it did what was asked and with another one when it did not (also when there was nothing to do, such as no narrow channels), so scripts can test for it.
 
 ### Crests and heights from points
 
@@ -724,11 +923,11 @@ oceanmeshstudio heights fort.14 levee.xyz out.14 [--to weirs|lines|nodes] [--wit
 
 In Python: `heights.set_heights(mesh, heights.read_xyz("levee.xyz"), to="weirs")`.
 
-### Can the mesh be relied on?
+### Time step, channels and report
 
-Three things under the heading of that name in *Improve mesh* answer that. All three are in the command line and in Python too.
+These tools show what a mesh gives a model run: the time step it allows, the flow its channels carry, and a report of both. All of them are in the command line and in Python too.
 
-**What the channels carry** (under *Improve mesh*) compares every channel of the mesh with the elevation models.
+**Channel conveyance** (*Improve mesh*, *Time step and channels*) compares every channel of the mesh with the elevation models.
 
 ![The channels of the sample harbor: the creek's entrance is too narrow for the elements and loses up to half of its conveyance](channels.png)
 
@@ -743,11 +942,12 @@ Three things under the heading of that name in *Improve mesh* answer that. All t
 
 **What to do about a flagged channel:** build with smaller elements there, or [match the mesh to it](#matching-the-mesh-to-its-channels), which changes a few depths and leaves the rest of the mesh alone.
 
-**Time step** (under *Improve mesh*) shows the largest time step the mesh allows for a Courant number (0.5), and which places hold it down: a short edge in deep water, often only a handful of them.
+**Time step and Courant number** (*Improve mesh*) takes the time step of the run and the largest Courant number, and checks the mesh with them. It also shows the largest time step the mesh allows for that Courant number (0.5 unless you change it), and which places hold it down: a short edge in deep water, often only a handful of them.
 
-- **The curve** is the time step the mesh would allow without its tightest nodes: 1, 10, 100 and so on. Where it climbs steeply, a little work gains a lot.
+- **The table** says how many nodes have to be fixed for a larger time step. If a few do, fix them; if it takes thousands, larger elements in the size function are the better way. Click a time step to aim for it.
 - **Aim for** a time step, and the list shows every place in its way, with the edge there and the length that would do. Rings mark them on the map.
 - **Look at the places**, or a click on one in the list, shows what would mend it: see [Making the mesh allow a time step](#making-the-mesh-allow-a-time-step). **Fix all of them** does it for the whole list.
+- **Use 3 s as the time step** (with the number you aim for) sets it for the run's check.
 - **Colour the mesh by it** shows it everywhere: red is below what you aim for, yellow just that, green twice that.
 - **Remove nodes to reach it** only takes nodes off the short edges, a few rounds of it, because the smoothing after one can shorten an edge again. The three rings of nodes round a removed one are smoothed, and nothing beyond them moves. Shorelines, weirs and other
   kept lines stay. It is the quick way for a mesh that is too fine as a whole. It says what is left, and Ctrl+Z takes it back.
@@ -776,7 +976,7 @@ In Python: `conveyance.check(mesh, [dem])`, `timestep.steps(mesh)` and `timestep
 
 A flagged channel often needs only a small change of depths, or a node or two, to carry its flow again. That is done here for one channel at a time, with its surroundings in view, or for all of them.
 
-1. Interpolate the depths, then press **Check the channels** (*Improve mesh*, *What the channels carry*).
+1. Interpolate the depths, then press **Check the channels** (*Improve mesh*, *Channel conveyance*).
 2. Press **Look at the channels**, or click one in the list. The map goes to it and shows what it would become. Nothing in the mesh has changed yet.
 3. Adjust what you like: the outline, the reach, the slider, the limits, or a depth.
 4. **Apply** puts it into the mesh and goes on to the next channel, **Skip** leaves this one as it is.
@@ -850,7 +1050,7 @@ F = fit(m, dems, regions(C, dems)[0])     # or one: F.before, F.after, and F.put
 
 A short edge in deep water holds the time step of the whole run down. It often takes only a few nodes moved a little to mend it. That is done here for one place at a time, with its surroundings in view, or for all of them.
 
-1. Interpolate the depths, open **Time step** (*Improve mesh*) and say what you **aim for**.
+1. Interpolate the depths, open **Time step and Courant number** (*Improve mesh*) and say what you **aim for**.
 2. Press **Look at the places**, or click one in the list. The map goes to it and shows what would change. Nothing in the mesh has changed yet.
 3. Adjust what you like: the outline, the reach, what may be done, or the limits.
 4. **Apply** puts it into the mesh and goes on to the next place, **Skip** leaves this one as it is. **Fix all of them** does every place with the settings you see there.
@@ -894,6 +1094,45 @@ oceanmeshstudio timestep fort.14 --target 2 --fix better.14 --by move,flip,bed -
 
 In Python: `stepfix.fix_all(mesh, 2.0)`, or one place at a time with `stepfix.fit(mesh, stepfix.outline_of(mesh, nodes), 2.0)`; see `stepfix.py`.
 
+### Models that need a fine enough mesh, such as SCHISM
+
+ADCIRC (Advanced Circulation model) needs a Courant number *below* a limit: elements may not be too small for its time step. Models with an Eulerian-Lagrangian scheme, which follow the water back along its path, need one *above* a limit: every time step blurs the flow a little, so elements may not
+be too large for it. SCHISM (Semi-implicit Cross-scale Hydroscience Integrated System Model) is one, and its manual asks for more than 0.4.
+
+**Say what the mesh is for**, at the top of *Time step and Courant number* (*Improve mesh*). It is ADCIRC unless you change it, and then nothing in this section applies. For SCHISM:
+
+1. Give the **time step** of the run and press **Check the mesh**. The Courant number beside it is now the smallest one, 0.4. SCHISM's manual names 100 to 400 s for runs without density differences, and 100 to 200 s with them.
+2. The list shows where the mesh is too coarse for it, worst first, with the longest side there, how long it may be, and about how many nodes refining adds. A click goes there.
+3. **Refine** does one place, **Refine all of them** the whole list. Ctrl+Z takes it back.
+
+The issue check, the markers, the walkthrough (**Refine here**) and the quality report then look for elements that are too coarse, instead of a Courant number that is too large.
+
+#### How it refines
+
+- In rounds: the sides that are too long are halved, the longest of each element first, and the mesh round them is evened out. Then it is measured again, until nothing is too coarse.
+- So a place that is a little too coarse gets few nodes, and one that is far too coarse gets finer step by step. Sides end up at about 0.7 of the longest allowed.
+- New nodes on a shoreline lie on its sides: its shape does not change, and it gets no more detail. Weirs are not split; what stays too coarse on them is listed.
+- New nodes take their depth from the elevation models, if the mesh has any and you leave that ticked. Otherwise it is halfway between the ends of the side.
+- A mesh that would grow to more than 10 times its nodes is left alone, and it says so. Take a longer time step, or build the mesh with this limit.
+
+#### What is measured
+
+Courant number = time step &times; &radic;(g&middot;h) / length of the side, with the depth in the middle of the side. The longest side of an element, against the water it lies in, decides. As in the manual's table of the largest elements, the speed of the water is left out. Water under 0.1 m, and dry land, count as 0.1 m, as the manual
+advises: at 100 s that allows sides of about 250 m. The manual lets small patches pass that are a little too coarse, above all in shallow water; here they are listed all the same, and you decide.
+
+#### When building a mesh, and on the command line
+
+In *Mesh size*, under **Courant number**, choose what the mesh is for and give the time step in seconds. For SCHISM the **smallest Courant number** can be set too (0.4 when empty). An older project that has one for ADCIRC still shows it and builds as before. Sizes are then held small enough, down to the nest's smallest size, h0. If h0 itself is too large for the shallowest water, a note says so. A few elements still come out longer than asked: refine those afterwards.
+
+```
+oceanmeshstudio timestep fort.14 --model schism --target 100                                 # where it is too coarse for 100 s
+oceanmeshstudio timestep fort.14 --model schism --target 100 --fix finer.14 --dem dem.tif    # and refined there
+oceanmeshstudio fix fort.14 better.14 --model schism --target 100 --dem dem.tif              # quality, then this, then the channels
+oceanmeshstudio build harbor.om2c --fix --model schism --target 100
+```
+
+`--cr` gives another limit; the manual says 0.2 may do for tsunamis. In Python: `coarse.refine(mesh, 100.0, dems=[...])`, and `coarse.sizes(mesh).places(100.0)` for the list; see `coarse.py`.
+
 ### Fixing the obvious ones before opening the viewer
 
 `oceanmeshstudio fix` does on the command line what needs no person, writes the mesh, and leaves the rest to you. The viewer then shows on the map what was done and what is left.
@@ -912,6 +1151,7 @@ The steps come in this order, because raising the quality and mending the time s
 |---|---|---|
 | Quality | as *Fix the obvious ones* in the viewer (`--keep`, 12% unless you change it) | changes that likely need a look, such as those that touch the shoreline |
 | Time step, with `--target` | nodes moved, edges flipped, nodes removed ([how](#making-the-mesh-allow-a-time-step)) | places where only the shoreline or the bed could give way |
+| The same, with `--model schism` | elements too coarse for the time step refined ([how](#models-that-need-a-fine-enough-mesh-such-as-schism)) | weirs, and a mesh that would grow too much |
 | Channels, with `--dem` | depths matched, nodes added where they are needed ([how](#matching-the-mesh-to-its-channels)) | places where the elevation model itself seems wrong, and what could not be matched |
 
 - The mesh you started from is never changed: the result is a new file.
@@ -927,7 +1167,7 @@ When the mesh is opened, a message says how many places were fixed and how many 
 - **Blue circle**: quality. **Orange triangle**: time step. **Teal diamond**: channel.
 - **Filled**: changed. **Hollow**: left for you. Signs that would lie over each other are drawn as one, with their number; a click goes closer.
 - **Click a filled sign** for what was done and why, the numbers before and after, and the edges as they were (dashed).
-- **Click a hollow one** for the reason, and to open the tool for it at that place: the walkthrough, *Time step* or the channel view. For a channel, add the elevation model first.
+- **Click a hollow one** for the reason, and to open the tool for it at that place: the walkthrough, *Time step and Courant number* or the channel view. For a channel, add the elevation model first.
 - **It is fine as it is** takes a sign off. Signs of quality and time step go by themselves once nothing is in the way there any more.
 - The arrows in the layer step through one kind; its ticks hide it.
 
@@ -953,7 +1193,7 @@ oceanmeshstudio build harbor.om2c --scale 0.5 --estimate       # only: about how
 * **It is the viewer's mesh.** The same nodes and elements as *Generate mesh* gives with the same settings, on any number of processor cores.
 * **`--set nest.key=value`** changes a setting without touching the project, as often as you like. The nest is its name, its number or `all`. Keys are the names on the page: `h0`, `max_el`, `max_el_land`, `max_el_ns`, `g`, `dis`, `fs`, `wl`,
   `slp`, `ch`, `dt`, `cr_max`, `bounds`, `narrow`, `min_area`, `enabled` and so on; giving `fs`, `wl`, `slp`, `ch` or `dis` a value switches that function on, 0 switches it off. For the generation: `itmax`,
-  `quality`, `clean` and `even`. A wrong name is answered with the right ones.
+  `quality`, `clean`, `even`, `start` (`front` or `random`), `lines` (`share` or `apart`: constraint lines that meet) and `lost` (0.5: stop when more than this share of the constraints is lost). A wrong name is answered with the right ones.
 * **What is wrong is said first:** a data file that is not found, a setting that does not exist, an output that is there already (`--overwrite` replaces it).
 * **Left out:** `--no-depths`, `--no-boundaries`. Nodal attributes, river discharge and hand edits of a mesh are not made again.
 * **Constraint sets edited by hand** are used as they are, unless sizes are changed: then they are made again without the edits, and it says so.
@@ -962,6 +1202,8 @@ oceanmeshstudio build harbor.om2c --scale 0.5 --estimate       # only: about how
 In Python: `build_project("harbor.om2c", "fine.14", {"harbor.h0": 30})` gives the path, the number of nodes, the mean quality, the issues and the mesh.
 
 ## 4. Python, and how generation works
+
+[How OceanMeshStudio makes a mesh](MESHING.md) explains the method with pictures: rows of points, forces, the signed distance and the whole way from data to model files. This section has the details.
 
 ```python
 from oceanmeshstudio import Nest, Domain, SizeOptions, build_size, generate, load_layer, make_bc, write_mesh
@@ -980,17 +1222,33 @@ mesh, counts = make_bc(mesh, method="domain", domain=D)
 write_mesh("fort.14", mesh)
 ```
 
+**How the points are placed.** In short (the [full description](MESHING.md) has the pictures and measurements; *h* is the size asked for at a place, *d* the signed distance to the
+boundary, negative in the water):
+
+1. **Boundary nodes.** Every shoreline and outline gets nodes one *h* apart. Corners of more than 40 degrees keep a node; nodes nearer than 0.8 *h* on one shore are thinned. Nodes of
+   constraint lines and weirs are there already and stay.
+2. **The front.** The points are triangulated. An element is finished when its circumradius times &radic;3 is at most 1.35 *h*. Over each edge between a finished and an unfinished element, and over every edge
+   of the shoreline and the constraint lines, a point is proposed at the height of an equilateral triangle, no farther than the centre of the circle through the unfinished one. It is
+   refused where *d* > &minus;0.45 *h*, nearer than 0.72 *h* to another point, or inside the circle over a constraint edge. The others go into the triangulation, which is
+   repaired by edge flips. This is repeated until nothing fits.
+3. **The forces** (next paragraphs) run until the quality reaches the target or stops rising, usually 10 to 30 iterations. A node with *d* > 0 is put back on the boundary.
+4. **Evening out the connections**, which after a front makes no edge shorter than 0.75 *h*.
+5. **The worst elements**: corners held by a single element are opened, and areas round angles under 30 degrees improved.
+
+`generate(D, S, init="random")` starts from random points instead, as before version 2.0.
+
 Sizing follows Roberts et al. (2019): the smallest of the chosen functions, then the nearshore cap,
 h &ge; h0, max_el and elevation bounds, then gradation, then the Courant number limit.
 
 **High-fidelity constraints.** As OceanMesh2D's high-fidelity meshing (pull request 339): each constraint line or
 polygon is resampled at the local size (a 1-D mesh of the feature), the graph is cleaned (`build_constraints`:
-points too close to the boundary, conflicts within the collar of another constraint or crossing it, the shorter
-one giving way, and short pieces), the points are fixed during generation, and after the last triangulation any
+points too close to the boundary and short pieces; lines that meet share nodes, or with `meeting="apart"` the shorter
+one gives way within the collar of the other), the points are fixed during generation, and after the last triangulation any
 constraint segment that is not an edge is recovered by edge flips (Sloan's algorithm, `recover_edges`), which
 makes the result a constrained Delaunay-like triangulation with every kept segment as an edge. Improvement never
 flips an edge between two fixed nodes, so the constraints stay through cleaning (the log reports how many
-constraint edges are in the final mesh). Thousands of constraints are fine: 3,000 lines clean in 0.4 s.
+constraint edges are in the final mesh). A line that ends near the shoreline stops 0.85 of an element before it, so that an element fits in between.
+A million constraint points were kept in a mesh of 3.2 million nodes, made in 13 minutes on 2 cores ([measured](MESHING.md)).
 
 **Over land.** *Over land* on a nest's card says how far the mesh goes up the land:
 
@@ -1043,8 +1301,8 @@ point continue on the next step); if more than a few points would, the triangula
 The density control every 10 iterations is done on the kept triangulation too: short bars are merged (a free
 point collapsed onto its neighbour where no triangle would invert) and long bars split at their midpoints, then
 flips restore the Delaunay property, so Qhull runs only at the start and when many points would invert at once.
-The force step is DistMesh's 0.2 (OceanMesh2D uses 0.1), which reaches the quality target in about 35 iterations
-instead of 50 to 60; the triangles' inside test is repeated only for triangles changed by flips or touching the
+The force step is DistMesh's 0.2 (OceanMesh2D uses 0.1). From points laid in rows about 10 to 20 iterations are enough
+(from random points 70 to 100); the triangles' inside test is repeated only for triangles changed by flips or touching the
 boundary, and the signed distance only for points within three sizes of the boundary.
 Tests check that the kept triangulation is locally Delaunay everywhere and matches Qhull away from the hull.
 
@@ -1287,7 +1545,8 @@ does not follow the mesh size function.
 | Small / large angle | warning | below 20&deg; / above 130&deg; |
 | Area change with an edge neighbour, (larger − smaller) / larger | warning | above 0.5 (SMS default) |
 | High / low interior valence | warning | above 8 / 4 or fewer |
-| Courant number, time step &times; (&radic;(g&middot;h) + &radic;(g/h)) / shortest edge (as OceanMesh2D `CalcCFL`) | warning | above 0.7, when a time step is given |
+| Courant number, time step &times; (&radic;(g&middot;h) + &radic;(g/h)) / shortest edge (as OceanMesh2D `CalcCFL`) | warning | above 0.5, when a time step is given |
+| Too coarse for the time step: time step &times; &radic;(g&middot;h) / side, at the element's worst side (for models such as SCHISM, instead of the one above) | warning | below 0.4, when a time step is given |
 | Depth slope; node not used by any element | warning | slope when a limit is given |
 
 Elements of a mesh in longitude and latitude are measured on the sphere itself, not on a flat map. So an element of a whole-globe mesh has the
@@ -1300,7 +1559,7 @@ same quality, angles and area wherever it lies, and a check of a part gives the 
 [Parallel processing in OceanMeshStudio](PARALLEL.md) explains the method with pictures. This section has the settings and the measurements.
 
 Building the domain, the size functions and the mesh, joining nests, opening, checking and saving meshes, elevation onto the mesh,
-*Fix the obvious ones* and reading or writing large grids are shared among this computer's processor cores. **File, Processor cores…** sets how many; the *Generate mesh* step shows the number and links to the same dialog. It
+*Fix the obvious ones* and reading or writing large grids are shared among this computer's processor cores. **Settings and help, Processor cores…** sets how many; the *Generate mesh* step shows the number and links to the same dialog. It
 starts with all of them, and the choice is kept for later sessions. Use fewer to leave room for other programs.
 
 * **The result does not depend on the number.** The work is cut into pieces that are the same however many cores there are, so the mesh is the same to the
@@ -1308,8 +1567,11 @@ starts with all of them, and the choice is kept for later sessions. Use fewer to
 * **Compare on this computer** builds the same small mesh (about 120,000 nodes) with 1, 2, 4, ... cores and shows the time of each and
   whether the meshes are equal. More cores help less and less, because some steps wait for memory or cannot be shared; the dialog
   says how many are enough on your computer.
+* **Larger test.** A small mesh cannot keep many cores busy. With 4 cores and 4 GB of memory, or more, the dialog offers a larger one: about 100,000
+  nodes for each core, at most 1.5 million, in at most six tenths of the memory. It says beforehand how long it takes, usually 1 to 7 minutes.
+  The standard comparison stays the one that runs unless you ask for this.
 * The *Generate mesh* time estimate uses only earlier runs with the same number of cores.
-* From the command line: `oceanmeshstudio cores` prints the comparison, and `oceanmeshstudio --cores 8 ...` sets the number for one command. In
+* From the command line: `oceanmeshstudio cores` prints the comparison, `oceanmeshstudio cores --larger` the larger one, and `oceanmeshstudio --cores 8 ...` sets the number for one command. In
   Python: `oceanmeshstudio.parallel.set_cores(8)`. The environment variable `OCEANMESHSTUDIO_CORES` sets it too.
 
 Two nests off the US East Coast with Natural Earth's shoreline, 30 iterations and cleaning, seconds for domain + sizes + generation on
@@ -1423,12 +1685,12 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             meshgen.py (generation)  delaunay.py (kept triangulation, edge flips, merges and splits)
             globe.py (whole-globe domain and sizes)  constraints.py (high-fidelity constraints, edge recovery)  grid.py (grids, gradation, filters)  contour.py (elevation contours)
             boundary.py (boundary conditions)  meshops.py (remesh, extract, merge, Courant limit)
-            conveyance.py (what the channels carry)  carry.py (matching the mesh to them)  transect.py  timestep.py  stepfix.py (making the mesh allow a time step)  obvious.py (all the obvious ones)  changes.py (what was done, for the viewer)  quality_report.py
+            conveyance.py (what the channels carry)  carry.py (matching the mesh to them)  transect.py  timestep.py  stepfix.py (making the mesh allow a time step)  coarse.py (refining for models such as SCHISM)  obvious.py (all the obvious ones)  changes.py (what was done, for the viewer)  quality_report.py
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/trust.py  gui/carrying.py (the channel view)  gui/index.html
-tests/      python -m pytest -q   (679 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
-docs/       this guide, PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
+tests/      python -m pytest -q   (790 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+docs/       this guide, MESHING.md (how a mesh is made), PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```
 

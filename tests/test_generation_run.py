@@ -5,7 +5,8 @@ import time
 import numpy as np
 import pytest
 
-from oceanmeshstudio import cancel, speed
+from oceanmeshstudio import cancel
+from oceanmeshstudio import quality as Q, speed
 from oceanmeshstudio import geodata as G
 from oceanmeshstudio.crs import CRS
 from oceanmeshstudio.domain import Domain, Nest
@@ -65,14 +66,14 @@ def test_after_this_iteration_keeps_a_valid_mesh(at):
         said.append(msg)
         if at == 10 and "short bars merged" in msg:                # every tenth iteration merges and splits, with no step()
             cancel.request_finish()
-    m = generate(D, build_size(D), itmax=60, qual_tol=9, on_iteration=step, progress=say)
+    m = generate(D, build_size(D), itmax=60, qual_tol=9, on_iteration=step, progress=say, init="random")
     assert seen[-1] == (9 if at == 10 else at)                     # not one iteration more
     assert sum(f"stopped after iteration {at}, as asked" in s for s in said) == 1
     assert valid(m) and m.constraint_edges_present().all() and len(m.constraints) > 30
 
 
 def test_state_stop_after_iteration(state):
-    assert state.build_generate({"itmax": 100, "qual_tol": 0.999, "name": "early", "folder": state.folder})["ok"]
+    assert state.build_generate({"itmax": 100, "qual_tol": 0.999, "start": "random", "name": "early", "folder": state.folder})["ok"]
     wait(state, lambda j: j["live"] and j["live"]["iteration"] >= 5)
     cancel.request_finish()
     j = wait(state)
@@ -88,7 +89,7 @@ def test_state_stop_now_keeps_the_earlier_mesh(state):
     state.build_generate({"itmax": 6, "clean": False, "name": "first", "folder": state.folder})
     wait(state)
     before = state.mesh
-    state.build_generate({"itmax": 100, "qual_tol": 0.999, "name": "second", "folder": state.folder})
+    state.build_generate({"itmax": 100, "qual_tol": 0.999, "start": "random", "name": "second", "folder": state.folder})
     wait(state, lambda j: j["live"] and j["live"]["iteration"] >= 3)
     t = time.time()
     cancel.request()
@@ -194,7 +195,7 @@ def test_messages_live_line_and_time_left(state, monkeypatch):
     monkeypatch.setattr(server.MG, "generate", generate)
     monkeypatch.setattr(server.SPEED, "rates", lambda nodes=None: ({"iteration": 1e-4, "final": 1e-4, "clean": 2e-4, "even": 5e-4}, True))
     monkeypatch.setattr(server.SPEED, "record", lambda *a: None)             # the made-up times are not kept for later estimates
-    state.build_generate({"itmax": 40, "qual_tol": 0.999, "clean": True, "name": "x", "folder": state.folder})
+    state.build_generate({"itmax": 40, "qual_tol": 0.999, "start": "random", "clean": True, "name": "x", "folder": state.folder})
     j = wait(state)
     assert j["done"] and not j["error"]
     assert not any(m["text"].startswith("iteration ") and "/" in m["text"].split(":")[0] for m in j["messages"])      # one live line instead
@@ -247,3 +248,98 @@ def test_trimming_from_one_neighbour_table_is_the_same():
         a, b = O.delete_dangling.__wrapped__(m), O._delete_dangling_by_rebuilding(m, 1000)
         assert a.changed == b.changed > 50 and a.info == b.info
         assert np.array_equal(a.mesh.xy, b.mesh.xy) and np.array_equal(a.mesh.tri, b.mesh.tri)
+
+
+# -- generation that starts with the front ---------------------------------------------------------------------------
+
+def test_the_front_tells_how_far_it_is(state):
+    seen = []
+    real = state.build_generate
+    assert real({"itmax": 100, "name": "f", "folder": state.folder})["ok"]
+    assert state.job["stage"] == "front"
+
+    def look(j):
+        v = j["live"]
+        if v:
+            seen.append(("rows", v["laid"], v["expected"], j["eta"]) if "laid" in v else ("iterations", v["iteration"]))
+        return not j["running"]
+    j = wait(state, look)
+    rows = [s for s in seen if s[0] == "rows"]
+    assert j["done"] and not j["error"] and rows and rows == sorted(rows, key=lambda r: r[1]) and all(r[3] > 0 for r in rows)
+    assert abs(rows[0][2] / state.mesh.n_nodes - 1) < 0.3                    # the number it counts towards
+    assert any("points laid in rows from" in m["text"] for m in j["messages"])
+    assert j["result"]["iterations"] < 40 and valid(state.mesh)              # little is left for the forces
+
+
+def test_after_this_iteration_during_the_front(state, monkeypatch):
+    from oceanmeshstudio import front
+    real = front.fill
+
+    def fill(*a, **k):
+        cancel.request_finish()
+        return real(*a, **k)
+    monkeypatch.setattr(front, "fill", fill)
+    assert state.build_generate({"name": "f", "folder": state.folder})["ok"]
+    j = wait(state)
+    assert j["done"] and j["result"]["stopped"] and j["result"]["iterations"] == 0 and valid(state.mesh)
+    assert state.mesh.constraint_edges_present().mean() > 0.9 and not cancel.finish_requested()
+
+
+def test_stop_now_during_the_front(state, monkeypatch):
+    from oceanmeshstudio import front
+    state.build_generate({"name": "first", "folder": state.folder})
+    wait(state)
+    before, real = state.mesh, front.fill
+
+    def fill(*a, **k):
+        cancel.request()
+        return real(*a, **k)
+    monkeypatch.setattr(front, "fill", fill)
+    state.build_generate({"name": "second", "folder": state.folder})
+    j = wait(state)
+    assert j["cancelled"] and state.mesh is before and not list(state.path.parent.glob("second*"))
+
+
+def test_a_start_that_does_not_exist_is_refused(state):
+    r = state.build_generate({"start": "middle", "name": "x", "folder": state.folder})
+    assert not r["ok"] and "front" in r["message"] and state.job is None
+
+
+def test_too_much_of_the_constraints_lost(state, monkeypatch):
+    """Known beforehand: refused at once.  Found at the end: the earlier mesh stays."""
+    r = state.constraints_build({})
+    assert r["ok"] and r["stats"]["length_kept"] > 0.9 * r["stats"]["length"] and "of their length in the water is kept" in r["message"]
+    C = state.build["csets"]
+    kept = C["stats"]["length_kept"]
+    C["stats"]["length_kept"] = 0.4 * C["stats"]["length"]
+    r = state.build_generate({"name": "x", "folder": state.folder})
+    assert not r["ok"] and "40%" in r["message"] and state.job is None
+    assert state.build_generate({"name": "a", "folder": state.folder, "lost": 0.7})["ok"]
+    assert wait(state)["done"]
+    C["stats"]["length_kept"] = kept
+    before = state.mesh
+    from oceanmeshstudio.mesh import Mesh
+    monkeypatch.setattr(Mesh, "constraint_edges_present", lambda self: np.arange(len(self.constraints)) % 10 == 0)
+    assert state.build_generate({"name": "b", "folder": state.folder})["ok"]
+    j = wait(state)
+    assert "ConstraintsLost" in j["error"] and state.mesh is before
+
+
+def test_what_is_left_is_named_with_its_places(state):
+    state.build_generate({"name": "x", "folder": state.folder})
+    j = wait(state)
+    m = [m for m in j["messages"] if "angle" in m["text"]]
+    a = Q.element_angles(state.mesh).min(axis=1)
+    assert len(m) == 1 and (("at least" in m[0]["text"]) == (a.min() >= 30))
+    said = []
+    state._say_what_is_left(state.mesh, lambda t, at=None: said.append((t, at)), least=40.0)
+    assert said[0][0].startswith(f"{(a < 40).sum():,} element") and len(said[0][1]) == min(2000, (a < 40).sum()) and len(said[0][1][0]) == 3
+
+
+def test_the_ways_of_the_constraints_are_kept_in_a_project(state, tmp_path):
+    state.constraints_build({"meeting": "apart"})
+    assert state.build["csets"]["meeting"] == "apart"
+    p = tmp_path / "p.om2c"
+    assert state.save_project({"path": str(p), "state": {}, "ui_layers": {}})["ok"]
+    st = State(None, None)
+    assert st.load_project({"path": str(p)})["ok"] and st.build["csets"]["meeting"] == "apart"

@@ -1,4 +1,4 @@
-"""The viewer's side of what tells whether a mesh can be relied on: the channels (conveyance.py; matching the mesh to them: carrying.py), the time step (timestep.py) and the quality report
+"""The viewer's side of the channels (conveyance.py; matching the mesh to them: carrying.py), the time step (timestep.py) and the quality report
 (quality_report.py).
 
 Author: Keith Roberts.
@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+from .. import progress as PROGRESS
 from ..crs import lonlat_to_merc, merc_to_lonlat
 from ..domain import inpoly, ring_edges
 
@@ -97,6 +98,8 @@ class Trust:
                 return {"ok": False, "message": "There is no mesh yet."}
             if self._real_depth(m) is None:
                 return {"ok": False, "message": "The time step depends on the depth: interpolate the depths first."}
+            if req.get("model") == "schism":
+                return self._too_coarse(req)
             cr = float(req.get("cr") or TS.LIMIT)
             if not cr > 0:
                 return {"ok": False, "message": "The largest Courant number must be more than zero."}
@@ -111,7 +114,39 @@ class Trust:
             for p in P:
                 p["merc"] = [float(v) for v in self.merc[p["node"]]]
                 del p["xy"]
-            return {"ok": True, "now": S.now, "cr": cr, "target": target, "suggested": not asked, "places": P, "n_places": n, "n_nodes": nodes, "ladder": S.ladder(), "nodes": int(len(S.order)), "version": self.version}
+            return {"ok": True, "now": S.now, "cr": cr, "target": target, "suggested": not asked, "places": P, "n_places": n, "n_nodes": nodes, "table": S.table(target), "nodes": int(len(S.order)), "version": self.version}
+
+    def _too_coarse(self, req):
+        """The other way round, for a model such as SCHISM: where the mesh is too coarse for the time step `target` (the one of the check, or 100 s, when it is empty)."""
+        from .. import coarse as CO
+        cr, dt = float(req.get("cr") or CO.LIMIT), req.get("target")
+        if not cr > 0:
+            return {"ok": False, "message": "The smallest Courant number must be more than zero."}
+        asked = dt not in (None, "")
+        dt = float(dt) if asked else self.thresholds.dt or 100.0
+        S = CO.sizes(self.mesh, cr, self.thresholds.velocity)
+        P, n, elems = S.places(dt, SHOWN)
+        groups = S.groups(dt)[:len(P)]
+        for p, g in zip(P, groups):
+            q = self.merc[self.mesh.tri[g]].reshape(-1, 2)
+            p["merc"], p["box"] = [float(v) for v in self.merc[self.mesh.tri[p["elem"]]].mean(axis=0)], [float(v) for v in (*q.min(axis=0), *q.max(axis=0))]
+            del p["xy"]
+        return {"ok": True, "model": "schism", "now": S.now, "cr": cr, "target": dt, "suggested": not asked, "places": P, "n_places": n, "n_elems": elems, "adds": S.nodes(dt),
+                "dems": len(self._dem_stack()), "version": self.version}
+
+    def _refine(self, m, req):
+        """coarse.refine for the page.  req: dt, cr; elem and version: only the place this element is in; dems: whether new nodes take their depth from the elevation models."""
+        from .. import coarse as CO
+        dt, cr, only = float(req["dt"]), float(req.get("cr") or CO.LIMIT), None
+        if req.get("elem") is not None:
+            if req.get("version") != self.version:
+                return {"ok": False, "stale": True, "message": "The mesh has changed since: look at the places again."}
+            only = next((g for g in CO.sizes(m, cr, self.thresholds.velocity).groups(dt) if int(req["elem"]) in g), None)
+            if only is None:
+                return {"ok": False, "message": "This place is fine enough."}
+        dems = self._dem_stack() if req.get("dems", True) and (m.geographic or self.view.georef) else []
+        return CO.refine(m, dt, cr=cr, velocity=self.thresholds.velocity, only=only, dems=dems, place=None if m.geographic else self.view.lonlat, thresholds=self.thresholds,
+                         say=lambda k, new, left: PROGRESS.stage(f"Round {k}: {new:,} nodes added, {left:,} elements too coarse"))
 
     def report_file(self, req):
         """Write the quality report.  req: path, overwrite, title, by, note, draft, channels (compare them too), pictures ([caption, PNG as a data address])."""

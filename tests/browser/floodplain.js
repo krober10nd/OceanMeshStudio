@@ -20,8 +20,8 @@ module.exports = async (page, h) => {
   h.ok(await along(-60.08, 35.022, 35.028) > 2 && await along(-60.08, 35.032, 35.04) < 1, 'and does: elements on land inside it, none beyond');
   // removing the layer takes the choice off
   await page.evaluate((id) => removeLayer(+id, false), id); await until(() => !S.nests[0] || !S.nests[0].flood); h.ok(true, 'removing the layer removes the choice');
-  // the trust tools stand together, and the transect button is a line
-  await page.evaluate(() => { setStage(2); document.querySelectorAll("#pane2 details").forEach(d => { d.open = false; }); $("trusthead").scrollIntoView({ block: "center" }); });
-  h.ok(await page.evaluate(() => { const n = $("trusthead"); return n.nextElementSibling.id === "i-flow" && n.nextElementSibling.nextElementSibling.id === "i-step" && $("i-report") && !!$("tbsection").querySelector("svg path"); }), 'channels, time step and report under one heading'); await shot('trust');
+  // the time step and the channels stand together, and the transect button is a line
+  await page.evaluate(() => { setStage(2); document.querySelectorAll("#pane2 details").forEach(d => { d.open = false; }); $("i-step").scrollIntoView({ block: "center" }); });
+  h.ok(await page.evaluate(() => { const n = $("i-step"); return n.previousElementSibling.textContent === "Time step and channels" && n.nextElementSibling.id === "i-flow" && $("i-report") && !!$("tbsection").querySelector("svg path"); }), 'time step and channels under one heading'); await shot('trust');
   await page.evaluate(() => { openSection("i-report"); $("qropen").click(); }); h.ok(await page.evaluate(() => $("qrdlg").style.display === "block"), 'the report opens from there'); await page.click('#qrcancel');
 };

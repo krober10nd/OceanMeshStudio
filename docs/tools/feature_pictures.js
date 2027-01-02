@@ -28,6 +28,12 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
     await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(2500); await page.screenshot({ path: `${dir}/shoreline.png` });
     console.log(await page.evaluate((id) => JSON.stringify({ map: $("map").getBoundingClientRect(), found: S.layerGL.get(id).vres.replace(/<div.*/, "").replace(/<[^>]*>/g, "|") }), id)); await browser.close(); return;
   }
+  if (JSON.parse(spec).constraints) {                // step 4: lines that meet share nodes
+    await page.evaluate(async () => { $("basemap").value = "none"; $("basemap").onchange(); setStage(1); const L = [...S.layerGL.values()], id = (r) => L.filter(l => l.role === r).map(l => l.info.id); S.nests = [];
+      const n = newNest(id("domain")[0], "bay"); n.h0 = 350; n.constraints = id("constraint"); Object.assign(n.size, { use_dis: true, dis: 0.1, max_el: 700 }); renderNests(); await buildDomain(); await buildEdgefx(); openSection("b-con"); await hfPreview();
+      for (const l of S.layerGL.values()) if (l.role === "edgefx" || l.role === "region") l.visible = false; $("hforig").checked = false; renderLayerList(); fitTo([...llToMerc(-70.112, 40.044), ...llToMerc(-69.888, 39.956)]); $("tip").style.display = "none"; $("toast").style.display = "none"; });
+    await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(2500); await page.evaluate(() => { $("toast").style.display = "none"; }); await page.screenshot({ path: `${dir}/constraints.png` }); await browser.close(); return;
+  }
   if (JSON.parse(spec).sample) {                     // the sample harbor, built by its own tour, with the obvious ones fixed
     const until = (f, a) => page.waitForFunction(f, a, { timeout: 180000 });
     await page.evaluate(() => { $("basemap").value = "none"; $("basemap").onchange(); }); await page.click('#startsample'); await until(() => S.tour);
@@ -35,7 +41,7 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
     for (const f of ["S.meta.has_mesh", "S.meta.real_depth"]) { await page.click('#tourpress'); await until((f) => (0, eval)(f) && !!$("tournext"), f); if (/mesh/.test(f)) await page.click('#tournext'); }
     await page.evaluate(() => TOUR_PRESS.walkbatch()); await until(() => S.tour.ran && !S.batch);
     const bad = await page.evaluate(() => Object.entries(S.meta.counts).filter(([k, v]) => v && S.meta.categories[k].severity === "error")); if (bad.length) throw new Error('errors in the mesh: ' + JSON.stringify(bad));
-    const show = () => page.evaluate(() => { endTour(); $("tip").style.display = "none"; $("toast").style.display = "none"; $("showmarks").checked = false; S.flash = null; S.walkTris = null;
+    const show = () => page.evaluate(() => { endTour(); strip(); $("tip").style.display = "none"; $("toast").style.display = "none"; $("showmarks").checked = false; S.flash = null; S.walkTris = null;
       for (const L of S.layerGL.values()) L.visible = false;
       for (const [n, c, w] of [["harbor_waterline", "#c4161c", 2], ["harbor_levee", "#c014c0", 4]]) { const L = [...S.layerGL.values()].find(l => l.info.name.startsWith(n)); L.visible = true; L.colour = c; L.width = w; }
       renderLayerList(); redraw(); });
@@ -44,14 +50,14 @@ const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
     await page.evaluate(async () => { const f = $("field"); f.value = "elevation"; await f.onchange(); for (const i of ["island", "marklegend"]) $(i).style.display = "none"; fitTo([...llToMerc(-60.047, 35.087), ...llToMerc(-59.937, 35.008)]); $("tip").style.display = "none"; $("toast").style.display = "none"; });
     await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(4000); await page.screenshot({ path: `${dir}/viewer.png` });
     console.log(await page.evaluate(() => JSON.stringify({ map: $("map").getBoundingClientRect(), pane: $("pane2").getBoundingClientRect(), nodes: S.meta.n_nodes, elements: S.meta.n_elems, counts: S.meta.counts })));
-    // the channel where the elevation model seems wrong, opened with its surroundings
-    await page.evaluate(() => { openChannel(S.flow.regions.findIndex(g => g.doubts.length)); $("edgelen").checked = false; $("labels").value = "off"; $("legend").style.visibility = "hidden"; redraw(); }); await until(() => S.ch && S.ch.r && !S.ch.busy);
+    // the channel where the elevation model seems wrong if there is one, else the worst, opened with its surroundings
+    await page.evaluate(() => { openChannel(Math.max(0, S.flow.regions.findIndex(g => g.doubts.length))); $("edgelen").checked = false; $("labels").value = "off"; $("legend").style.visibility = "hidden"; redraw(); }); await until(() => S.ch && S.ch.r && !S.ch.busy);
     await page.evaluate(() => { document.activeElement.blur(); $("tip").style.display = "none"; }); await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(4000); await page.screenshot({ path: `${dir}/channel.png` });
     console.error(await page.evaluate(() => $("chres").textContent)); await page.evaluate(() => { $("legend").style.visibility = ""; closeChannel(true); $("flowclear").click(); }); await show();
     // a place that holds the time step down: what would change there
     await page.evaluate(() => { openSection("i-step"); }); await until(() => S.dtPlaces); await page.evaluate(async () => { await loadSteps(+(S.dtPlaces.now * 1.45).toPrecision(3)); const P = S.dtPlaces.places, k = P.findIndex(p => p.nodes > 5 && p.nodes < 40 && p.depth > 2); openStepFix(Math.max(k, 0)); $("edgelen").checked = false; $("labels").value = "off"; $("legend").style.visibility = "hidden"; redraw(); }); await until(() => S.st && S.st.r && !S.st.busy);
     await page.evaluate(() => { document.activeElement.blur(); $("tip").style.display = "none"; }); await page.mouse.move(size[0] / 2, 20); await page.waitForTimeout(4000); await page.screenshot({ path: `${dir}/step.png` });
-    console.error(await page.evaluate(() => $("stres").textContent)); await page.evaluate(() => { $("legend").style.visibility = ""; closeStepFix(true); }); await show();
+    console.error(await page.evaluate(() => $("stres").textContent)); await page.evaluate(() => { $("legend").style.visibility = ""; closeStepFix(true); S.dtPlaces = null; }); await show();
   }
   if (JSON.parse(spec).done) {                     // a mesh that was fixed on the command line: a place that was changed, and the signs of the others
     await page.evaluate(() => { $("basemap").value = "none"; $("basemap").onchange(); });

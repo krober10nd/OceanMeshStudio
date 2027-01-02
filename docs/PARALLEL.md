@@ -1,8 +1,8 @@
 # Parallel processing in OceanMeshStudio
 
-![New York Harbor and its rivers as a shaded relief of the mesh, one colour for each tile, with a close-up of the boundary between two tiles in the East River at Roosevelt Island](parallel_hero.png)
+![New York Harbor and its rivers as a shaded relief of the mesh, one colour for each tile, with a close-up of the boundary between two tiles in the East River at the Williamsburg Bridge](parallel_hero.png)
 
-*Part of a mesh of the US East Coast and Gulf of Mexico with 194,000 nodes and 348,000 elements. Element size is 35 m in New York Harbor and its
+*Part of a mesh of the US East Coast and Gulf of Mexico with 228,000 nodes and 411,000 elements. Element size is 35 m in New York Harbor and its
 rivers and up to 60 km in the open Atlantic. Each colour is one tile.*
 
 ## Summary
@@ -33,6 +33,7 @@ be started, the main program does the work and the result is the same.
 | Step | Method |
 |---|---|
 | Domain, size function, joining nests | threads; several nests at once if memory allows |
+| **First points, laid in rows, from 6,000 nodes on shorelines and lines** | **worker processes, tiles of about 1,500 points of the front** ([how it works](MESHING.md#in-parallel)) |
 | Mesh generation iterations, under 40,000 points | threads |
 | **Mesh generation iterations, 40,000 points or more** | **worker processes, tiles of about 20,000 points** |
 | Delaunay triangulation, 80,000 points or more | threads, tiles of about 40,000 points |
@@ -95,9 +96,9 @@ computer the last digits can differ, because numpy may use different processor i
 
 ![Left: when each tile was processed in one run with two workers. Right: time to generate 507,000 nodes on three computers, versions 1.7 and 1.8](parallel_time.png)
 
-*Left: the mesh on this page, on 2 cores. Right: a test domain with one nest, 60 iterations ([details](GUIDE.md#7-speed-and-memory-measured)).*
+*Left: the mesh on this page, on 2 cores. Green: rows of points; blue: iterations; orange: connectivity. Right: a test domain with one nest, 60 iterations ([details](GUIDE.md#7-speed-and-memory-measured)).*
 
-- The mesh on this page took about 150 s on 1 core and 105 s on 2 cores (averages of two runs).
+- The mesh on this page took 198 s on 1 core and 123 s on 2 cores, from the shorelines to the finished mesh (one run each).
 - A mesh of 507,000 nodes was 2.3 times as fast on 4 cores as on 1 on Linux, and 2.1 times on Windows. Four independent programs on the same computers did 2.7 and 2.6 times the work
   of one, so that is close to the most they allow.
 - More than 4 cores have not been measured yet.
@@ -123,8 +124,8 @@ python docs/tools/parallel_scaling.py              # the test: every number of c
 
 | Where | How |
 |---|---|
-| Viewer | **File, Processor cores…** The setting is saved. *Compare on this computer* times 1, 2, 4, ... cores |
-| Command line | `oceanmeshstudio --cores 8 improve fort.14 out.14`; `oceanmeshstudio cores` prints the comparison |
+| Viewer | **Settings and help, Processor cores…** The setting is saved. *Compare on this computer* times 1, 2, 4, ... cores; *Larger test* does so on a mesh that keeps them all busy |
+| Command line | `oceanmeshstudio --cores 8 improve fort.14 out.14`; `oceanmeshstudio cores` prints the comparison, with `--larger` on a larger mesh |
 | Python | `oceanmeshstudio.parallel.set_cores(8)` |
 | Environment variable | `OCEANMESHSTUDIO_CORES=8`; `OCEANMESHSTUDIO_WORKERS` for reading GeoTIFF only |
 

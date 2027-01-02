@@ -4,7 +4,7 @@ module.exports = async (page, h) => {
   const until = (f, a) => page.waitForFunction(f, a, { timeout: 60000 }), ready = () => until(() => S.ch && S.ch.r && !S.ch.busy && !S.ch.more), again = async (act) => { await page.evaluate(() => { S.ch.r.seen = true; }); await act(); await until(() => S.ch && S.ch.r && !S.ch.r.seen && !S.ch.busy && !S.ch.more); };
   const bad = () => page.evaluate(() => S.flow.change.filter(c => c < -20).length);
   await page.click('#startsample'); await until(() => S.tour);
-  await page.evaluate(async () => { endTour(); await buildDomain(); await buildEdgefx(); $("gitmax").value = 25; await generateMesh(); }); await until(() => S.meta.has_mesh && !S.build.running);
+  await page.evaluate(async () => { endTour(); await buildDomain(); await buildEdgefx(); $("gitmax").value = 25; $("gstart").value = "random"; $("hfmeet").value = "apart"; await generateMesh(); }); await until(() => S.meta.has_mesh && !S.build.running);      // (generated as in 1.8, which leaves a channel the elevation model closes)
   await page.evaluate(async () => { setStage(2); $("irun").click(); }); await until(() => S.meta.real_depth);
   await page.evaluate(() => { $("islandmin").click(); openSection("i-flow"); $("showmarks").checked = false; $("labels").value = "off"; $("labels").dispatchEvent(new Event("change")); }); await page.click('#flowrun'); await until(() => S.flow);
   const n0 = await bad(), a = await page.evaluate(() => ({ g: S.flow.regions.length, rows: document.querySelectorAll("#flowfix [data-g]").length, doubt: S.flow.regions.findIndex(g => g.doubts.length), v: S.meta.version }));

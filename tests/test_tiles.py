@@ -169,3 +169,28 @@ def _look(s, P):
         return D.sdf(P), S(P)
     finally:
         crew._here.clear()
+
+
+def test_a_tile_whose_flips_do_not_settle(monkeypatch):
+    """Then it is triangulated anew in the middle of an iteration, and which triangles are in the water is asked again (New York's shoreline did it)."""
+    from oceanmeshstudio import delaunay
+    D = Domain([Nest("bay", [np.array([[-70.6, 39.6], [-69.4, 39.6], [-69.4, 40.4], [-70.6, 40.4]])], [layer("isle", [_isle()], True)], h0=400, size=SizeOptions(dis=0.08, max_el=2000))])
+    S = build_size(D)
+    monkeypatch.setattr(MG, "TILE", 2500)
+    real, made = delaunay.KeptDelaunay.__init__, []
+
+    def short(self, p, max_rounds=60, exact=False):
+        real(self, p, 2, exact)
+        made.append(self)
+    with par.using(1):
+        monkeypatch.setattr(delaunay.KeptDelaunay, "__init__", short)
+        for start in ("random", "front"):
+            made.clear()
+            m = MG.generate(D, S, itmax=20, init=start, clean=False)
+            assert max(t.rebuilds for t in made) > 2 and (m.signed_area() > 0).all()
+
+
+def _isle(n=600):
+    t = np.linspace(0, 2 * np.pi, n, endpoint=False)
+    r = 0.12 * (1 + 0.25 * np.sin(5 * t) + 0.05 * np.sin(37 * t))
+    return np.c_[-70 + r * np.cos(t), 40 + r * np.sin(t)]

@@ -1,0 +1,2 @@
+- [x] Library, command line, viewer, guide, tests
+- [ ] A run on a computer with more than 4 cores (Keith's desktop), and the numbers in `docs/PARALLEL.md`

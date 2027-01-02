@@ -24,6 +24,7 @@ Categories follow OceanMesh2D's msh.clean checks and the SMS mesh quality displa
   warning  high_valence     interior node with too many neighbours (OceanMesh2D 'con')
   warning  low_valence      interior node with three or four neighbours
   warning  courant          Courant number above a limit for a given time step (needs depth)
+  warning  too_coarse       Courant number below a limit, for models such as SCHISM (needs depth); instead of the one above
   warning  steep_slope      depth gradient above a limit (needs depth)
   warning  unused_node      node no element uses
 
@@ -54,8 +55,10 @@ class Thresholds:
     tiny_island_nodes: int = 6       # interior boundary loops with at most this many nodes
     disconnected_max_elems: int = 0  # 0: flag every group but the largest
     dt: float | None = None          # time step (seconds) for the Courant check; None skips it
-    max_courant: float = 0.7
+    max_courant: float = 0.5
     velocity: float | str = "om2d"
+    model: str = "adcirc"            # 'schism': a model that needs a Courant number above min_courant instead of below max_courant (coarse.py)
+    min_courant: float = 0.4
     max_slope: float | None = None   # depth gradient limit; None skips it
     duplicate_tol: float = 1e-3      # metres (or mesh units) for coincident nodes
     checks: tuple | None = None      # restrict to these categories
@@ -95,6 +98,7 @@ CATEGORY_INFO = {
     "high_valence": ("warning", "High node valence"),
     "low_valence": ("warning", "Low node valence"),
     "courant": ("warning", "Courant number above the limit"),
+    "too_coarse": ("warning", "Too coarse for the time step"),
     "steep_slope": ("warning", "Steep depth gradient"),
     "unused_node": ("warning", "Node not used by any element"),
 }
@@ -313,7 +317,11 @@ def find_issues(mesh: Mesh, thresholds: Thresholds | None = None, **overrides) -
     if want("low_valence"):
         idx = np.flatnonzero(~bnode & mesh.used_nodes & (val <= th.min_valence))
         _add(rep, "low_valence", "node", idx, val[idx])
-    if want("courant") and th.dt and mesh.depth is not None:
+    if want("too_coarse") and th.dt and mesh.depth is not None and th.model == "schism":
+        c = Q.smallest_courant(mesh, th.dt, th.velocity)
+        idx = np.flatnonzero(c < th.min_courant * (1 - 1e-9))
+        _add(rep, "too_coarse", "element", idx, c[idx])
+    if want("courant") and th.dt and mesh.depth is not None and th.model != "schism":
         cfl = Q.courant_number(mesh, th.dt, th.velocity)
         idx = np.flatnonzero(mesh.used_nodes & (cfl > th.max_courant))
         _add(rep, "courant", "node", idx, cfl[idx])
@@ -354,7 +362,7 @@ def find_issues(mesh: Mesh, thresholds: Thresholds | None = None, **overrides) -
 
 # categories whose status depends only on an element's (or node's) immediate neighbourhood
 LOCAL_ELEMENT = ("inverted", "dangling", "bridge", "low_quality", "small_angle", "large_angle", "area_change",
-                 "steep_slope", "duplicate_elem")
+                 "steep_slope", "too_coarse", "duplicate_elem")
 LOCAL_NODE = ("pinched_boundary", "high_valence", "low_valence", "courant", "unused_node", "duplicate_node")
 GLOBAL = ("nonmanifold_edge", "one_element_hole", "tiny_island", "disconnected")
 

@@ -257,6 +257,17 @@ def test_constraint_edit():
     run_part("constraint_edit", _constraint_state())
 
 
+def test_layer_icons():
+    import json
+
+    import numpy as np
+
+    from oceanmeshstudio.geodata import topo_colours
+    from oceanmeshstudio.gui.server import State
+    z = np.array([[-60.0, -30.0, 20.0, 40.0]])
+    run_part("layer_icons", State(None, None), {"TOPO": json.dumps(topo_colours(z, np.ones_like(z))[0, :, :3].tolist())})
+
+
 def test_layer_tree():
     run_part("layer_tree", _constraint_state())
 
@@ -490,8 +501,12 @@ def test_processor_cores(monkeypatch, tmp_path):
     monkeypatch.setattr(parallel, "_file", lambda: tmp_path / "cores.json")
     monkeypatch.setattr(parallel, "_cores", None)
     was = speed.compare
-    monkeypatch.setattr(speed, "compare", lambda **kw: was(nodes=8000, iterations=4, **kw))
+    monkeypatch.setattr(speed, "compare", lambda **kw: asked.append(kw.pop("nodes", None)) or was(nodes=8000, iterations=4, **kw))
+    asked = []
+    monkeypatch.setattr(parallel, "available", lambda: 8)        # (a computer that suits the larger test)
+    monkeypatch.setattr(parallel, "memory", lambda: 32e9)
     run_part("cores", State(None, None))
+    assert asked[0] is None and len(asked) == 2 and asked[1] > 2e6
 
 
 def test_evening_out_and_narrow_water(monkeypatch, tmp_path):
@@ -618,3 +633,81 @@ def test_making_the_mesh_allow_a_time_step():
 def test_what_the_command_line_did(tmp_path):
     from test_changes import fixed_on_the_command_line
     run_part("done", fixed_on_the_command_line(tmp_path))
+
+
+def test_improve_sections():
+    """The sections of Improve mesh, and one place for the time step and the Courant number."""
+    from oceanmeshstudio.gui.server import State
+    run_part("improve_sections", State(None, None))
+
+
+def test_the_mesh_as_it_forms():
+    from oceanmeshstudio.gui.server import State
+    run_part("forming", State(None, None))
+
+
+def test_the_progress_box():
+    from oceanmeshstudio.gui.server import State
+    run_part("progress_box", State(None, None))
+
+
+def test_generation_by_front(tmp_path, monkeypatch):
+    import time
+
+    from oceanmeshstudio import front
+    from oceanmeshstudio.gui.server import State
+    from test_generation_run import BOX, ISLAND, ROAD, layer
+    st = State(None, None)
+    st._register_layer(layer("outline", [BOX], True), role="domain")
+    st._register_layer(layer("coast", [ISLAND], True), role="shoreline")
+    t = np.linspace(0, 1, 40)
+    near = np.array(ROAD, float)[0] + np.c_[0.2 * t, 0.0008 + 0.2 * t * 27 / 32 + 0.06 * np.maximum(0, t - 0.6)]      # beside the road, then off it
+    st._register_layer(layer("roads", [ROAD, near], False), role="constraint")
+    quick = front._round
+    monkeypatch.setattr(front, "_round", lambda *b: (time.sleep(0.15), quick(*b))[1])      # slow enough for the page to ask while they are laid
+    run_part("front", st, {"OUT": str(tmp_path)})
+
+
+def test_too_coarse_for_schism(tmp_path, monkeypatch):
+    from oceanmeshstudio import geodata as G
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.io import read_mesh
+    from test_coarse import fixed
+    a, _, dem, dt = fixed(tmp_path)
+    st = State(read_mesh(a), a, leaf=4000)
+    st._register_layer(G.load_layer(dem))
+    monkeypatch.setenv("COARSE_DT", str(dt))
+    run_part("coarse", st)
+
+
+def test_quit_and_the_menus(tmp_path, monkeypatch):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.synthetic import coastal_mesh
+    monkeypatch.setenv("OCEANMESHSTUDIO_CACHE", str(tmp_path / "cache"))
+    run_part("quit", State(coastal_mesh(1500, seed=2, defects=False), str(tmp_path / "a.14")), {"PROJ": str(tmp_path / "p.om2c")})
+
+
+def test_started_as_an_app_with_a_file(tmp_path, monkeypatch):
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.io import write_mesh
+    from oceanmeshstudio.synthetic import coastal_mesh
+    monkeypatch.setenv("OCEANMESHSTUDIO_CACHE", str(tmp_path / "cache"))
+    mesh = tmp_path / "a mesh & more.14"
+    write_mesh(mesh, coastal_mesh(300, seed=1, defects=False))
+    old = State(coastal_mesh(400, seed=2, defects=False), None)
+    assert old.save_project({"path": str(tmp_path / "p.om2c"), "state": {"nests": [{"h0": 5, "name": "n", "outline": "extent", "size": {}}]}})["ok"]
+    st = State(None, None)
+    st.app = True
+    run_part("app_start", st, {"MESH": str(mesh), "PROJ": str(tmp_path / "p.om2c")})
+    import time
+    for _ in range(60):
+        if st.pages == 0:
+            break
+        time.sleep(0.5)
+    assert st.pages == 0
+
+
+def test_no_gaps_while_zooming():
+    from oceanmeshstudio.gui.server import State
+    from oceanmeshstudio.synthetic import coastal_mesh
+    run_part("zoom_gaps", State(coastal_mesh(4000, seed=2, defects=False), None))

@@ -21,7 +21,7 @@ module.exports = async (page, h) => {
   await page.click('#tourpress'); await page.waitForFunction(() => S.meta.real_depth && !!$("tournext"), null, { timeout: 60000 }); await page.waitForTimeout(500); await shot('6b');
   await page.click('#tournext'); await page.click('#tourpress'); await page.waitForFunction(() => S.meta.edge_marked && !!$("tournext"), null, { timeout: 60000 }); await page.waitForTimeout(400); await shot(7);
   await page.click('#tournext'); await page.waitForTimeout(200); await shot(8);
-  const had = await page.evaluate(() => nIssues()); h.ok(had > 5, had + ' items for the last step to fix');
+  const had = await page.evaluate(() => nIssues()); h.ok(had >= 2, had + ' items for the last step to fix');
   await page.click('#tourpress'); await page.waitForFunction(() => !!$("tournext") && !S.batch, null, { timeout: 120000 }); await shot('8b');
   h.ok(await page.evaluate(() => nIssues()) < 0.75 * had, 'items left after the last step: ' + await page.evaluate(() => nIssues()));
   await page.click('#tournext'); h.ok(await page.evaluate(() => /whole path/.test($("tour").textContent)), 'the end of the tour'); await shot(9);

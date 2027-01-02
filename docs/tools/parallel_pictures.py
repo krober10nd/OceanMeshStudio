@@ -39,7 +39,7 @@ from oceanmeshstudio import tiles                                           # no
 from oceanmeshstudio.domain import Nest                                     # noqa: E402
 from oceanmeshstudio.edgefx import SizeOptions, build_size                  # noqa: E402
 from oceanmeshstudio.issues import find_issues                              # noqa: E402
-from oceanmeshstudio.pipeline import improve                                # noqa: E402
+from oceanmeshstudio.pipeline import improve, mend_worst                                # noqa: E402
 
 DOCS = HERE.parent
 INK, SOFT, EDGE = "#17324a", "#5b6b79", "#14222e"
@@ -116,12 +116,12 @@ def make(harbor, land, dem):
         at.append(time.perf_counter())
         S = build_size(D)
         at.append(time.perf_counter())
-        m = MG.generate(D, S, itmax=60, init="lattice", qual_tol=0.99)
+        m = MG.generate(D, S, itmax=60, qual_tol=0.99)
         at.append(time.perf_counter())
-        m = RG.finish(m, D, S, 60)[0]
+        m = RG.finish(m, D, S, 60, short=RG.SHORT)[0]
         at.append(time.perf_counter())
     crew._Helper.do = plain
-    m = improve(CH.fix_mesh(m)[0]).mesh
+    m = improve(mend_worst(CH.fix_mesh(m)[0])).mesh
     for _ in range(2):
         m = improve(O.apply(m, "delete_poor_boundary", min_quality=0.35).mesh).mesh
     bad = {k: len(v.index) for k, v in find_issues(m).issues.items() if v.count and v.severity == "error"}
@@ -344,7 +344,7 @@ def hero(M, dem):
     fig.text(0.972, 0.955, "Mesh generation in tiles", fontsize=25, fontweight="bold", va="top", ha="right")
     fig.text(0.972, 0.878, "New York Harbor and its rivers.\nEach colour is one tile.", fontsize=11, color=SOFT, va="top", ha="right", linespacing=1.5)
     fig.text(0.832, 0.180, "Boundary between two tiles", fontsize=12.5, fontweight="bold", ha="center", va="top")
-    fig.text(0.832, 0.143, "East River at Roosevelt Island. White: elements\nwith nodes in more than one tile.", fontsize=10, color=SOFT, ha="center", va="top", linespacing=1.45)
+    fig.text(0.832, 0.143, "East River at the Williamsburg Bridge. White: elements\nwith nodes in more than one tile.", fontsize=10, color=SOFT, ha="center", va="top", linespacing=1.45)
     save(fig, "parallel_hero.png")
 
 
@@ -483,6 +483,19 @@ def three_turns(M):
 
 
 # ----------------------------------------------------------------------------- a tile's halo, and patches
+def _corner(M, parts):
+    """The corner of a tile with the most water round it, near New York."""
+    from scipy.spatial import cKDTree
+    P, h, tree, best = M["P"], M["h"], cKDTree(M["P"]), (0.0, (0.0, 0.0))
+    for _, b, _ in parts:
+        for g in ((x, y) for x in (b[0], b[2]) for y in (b[1], b[3]) if np.isfinite(x + y)):
+            s = h[tree.query(g)[1]]
+            if s < 3000:
+                i = tree.query_ball_point(g, 19 * s)
+                best = max(best, (float((h[i] ** 2).sum() / s ** 2), g))
+    return list(best[1])
+
+
 def halo(M):
     P, T, h = M["P"], M["T"], M["h"]
     parts = tiles.cuts(P, MG.TILE, 1, MG.HALO * h)
@@ -585,7 +598,7 @@ def times(M):
     who = {p: k for k, p in enumerate(dict.fromkeys(p for p, *_ in work))}
     for j, (p, kind, a, b) in enumerate(sorted(work, key=lambda q: q[2])):
         y = who[p] % 2
-        ax.add_patch(Rectangle((a, y - 0.36), b - a, 0.72, facecolor=OCEAN[0] if kind == "meshgen" else OCEAN[1], edgecolor=EDGE, lw=0.6))
+        ax.add_patch(Rectangle((a, y - 0.36), b - a, 0.72, facecolor={"meshgen": OCEAN[0], "front": OCEAN[2]}.get(kind, OCEAN[1]), edgecolor=EDGE, lw=0.15 if kind == "front" else 0.6))
     ax.set_ylim(1.62, -0.62)
     ax.set_xlim(0, at[-1] * 1.005)
     ax.set_yticks([0, 1], ["worker 1", "worker 2"], fontsize=10.5, color=INK)
@@ -594,7 +607,7 @@ def times(M):
         ax.spines[s].set_visible(False)
     ax.tick_params(length=0, labelsize=10)
     ax.tick_params(axis="x", length=3, labelsize=9.5)
-    for a, b, words in zip(at[:-1], at[1:], ("domain", "sizes", "iterations and cleaning", "connectivity")):
+    for a, b, words in zip(at[:-1], at[1:], ("domain", "sizes", "rows, then iterations", "connectivity")):
         ax.plot([a + 0.25, b - 0.25], [-0.62, -0.62], color=EDGE, lw=1.4, clip_on=False)
         ax.text((a + b) / 2, -0.70, words, ha="center", va="bottom", fontsize=9.6)
     ax.add_patch(Rectangle((0, -0.36), at[2], 1.72, facecolor="#eef2f4", edgecolor="#b9c3cb", lw=0.6))
@@ -633,11 +646,9 @@ if __name__ == "__main__":
         if keep is not None:
             np.savez(keep, **M)
     print(f"{len(M['P']):,} nodes, {len(M['T']):,} elements")
-    # where to look closely: the corner of the first cut off Rockaway
-    _, tile, parts = cut(M, 1)
-    box = parts[int(np.argmax(np.bincount(tile[tile >= 0], np.abs(RG._area(M["P"], M["T"]))[tile >= 0])))][1]
-    M["glass"] = [box[0], box[3]]
-    M["bridge"] = _place(M, -73.9505, 40.7600)
+    # where to look closely: the corner of the first cut with the most water round it, and the East River where two tiles meet
+    M["glass"] = _corner(M, cut(M, 1)[2])
+    M["bridge"] = _place(M, -73.9721, 40.7131)
     for what in args[3:] or ("hero", "ways", "tiles", "halo", "time"):
         {"hero": lambda: hero(M, Z), "ways": ways, "tiles": lambda: three_turns(M), "halo": lambda: halo(M), "time": lambda: times(M)}[what]()
     crew.close()

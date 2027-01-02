@@ -207,9 +207,10 @@ class Steps:
     so that over all tiles everything counts once; scale: the sum of the squared lengths over that of the squared sizes, which has to be
     the same for all tiles (from the iterations before); without it, that of the points here."""
 
-    def __init__(self, domain, size, p, nfix, geps, h0, step=0.2, kept_mode=True, density=True, mine=None, scale=None, say=None):
+    def __init__(self, domain, size, p, nfix, geps, h0, step=0.2, kept_mode=True, density=True, mine=None, scale=None, say=None, exact=False):
         self.domain, self.size, self.p, self.nfix, self.geps, self.h0 = domain, size, p, nfix, geps, h0
         self.step, self.kept_mode, self.density, self.mine, self.scale = step, kept_mode, density, mine, scale
+        self.exact = exact                             # sides and circles decided exactly (exact.py)
         self.say = say or (lambda *a: None)
         self.T = self.tri = self.keep = self.bars = self.dp = None
         self.pold = np.full_like(p, np.inf)
@@ -228,7 +229,7 @@ class Steps:
             if T is not None:
                 self.rebuilds += T.rebuilds
                 self.flips += T.flips
-            T = self.T = KeptDelaunay(p)
+            T = self.T = KeptDelaunay(p, exact=self.exact)
             self.pold = p.copy()
             self.tri = None
         elif self.fresh:                               # (its flips are done)
@@ -264,7 +265,7 @@ class Steps:
         if len(need):
             knew[need] = domain.sdf(par.rows(lambda s: p.take(tv[need[s]], axis=0).mean(axis=1), len(need))) < -self.geps
         if self.mine is not None:
-            knew[inverted(p, tv)] = False              # (flat ones along the shore that _walk let be)
+            knew[inverted(p, tv, self.exact)] = False              # (flat ones along the shore that _walk let be)
         self.keep = knew
         T.touched = np.zeros(len(tv), bool)
         self.bars = T.bars(knew)
@@ -281,11 +282,14 @@ class Steps:
             v = p.take(i, axis=0) - p.take(j, axis=0)
             return v, np.hypot(v[:, 0], v[:, 1]), 0.5 * (hp_all.take(i) + hp_all.take(j))
         v, L, hb = par.rows(along, len(bars))
+        # the common scale of the bars: DistMesh weighs them by their length, so 50 km bars decide how 30 m ones push.  After a front the lengths are
+        # right already, and every bar counts the same, against its own size
+        a, b = (L / hb, np.ones(len(L))) if self.exact else (L, hb)
         if self.mine is None:
-            self.sums = float(np.sum(L ** 2)), float(np.sum(hb ** 2))
+            self.sums = float(np.sum(a ** 2)), float(np.sum(b ** 2))
         else:
             w = 0.5 * (self.mine.take(bars[:, 0]).astype(float) + self.mine.take(bars[:, 1]))
-            self.sums = float(np.sum(w * L ** 2)), float(np.sum(w * hb ** 2))
+            self.sums = float(np.sum(w * a ** 2)), float(np.sum(w * b ** 2))
         L0 = hb * FSCALE * math.sqrt(self.sums[0] / max(self.sums[1], 1e-300) if self.scale is None else self.scale)
         if adjust and self._merge_and_split(it, L, hb):
             return None
@@ -317,7 +321,7 @@ class Steps:
             # triangulation can be repaired by flips instead of being rebuilt
             sub = None                                 # every triangle
             for rnd in range(10):
-                bad = inverted(p, T.tri) if sub is None else sub[inverted(p, T.tri[sub])]
+                bad = inverted(p, T.tri, self.exact) if sub is None else sub[inverted(p, T.tri[sub], self.exact)]
                 if len(bad) == 0:
                     break
                 v = np.unique(T.tri[bad])
@@ -355,14 +359,14 @@ class Steps:
 
         def turned(y, sub):
             t = T.tri if sub is None else T.tri[sub]
-            i = inverted(y, t)
+            i = inverted(y, t, self.exact)
             u = t[i]
             i = i[~shore[u].all(axis=1) | (_quality(y, u) < -0.01)]
             return i if sub is None else sub[i]
         for _ in range(4):                                         # flat ones at the rim, outside the domain or among the company: not needed
             t, n = T.tri, T.nb
             rim = np.flatnonzero((n < 0).any(axis=1))
-            rim = rim[inverted(p, t[rim])]
+            rim = rim[inverted(p, t[rim], self.exact)]
             rim = rim[~self.keep[rim] | ~self.mine[t[rim]].any(axis=1)]
             if not len(rim):
                 break
@@ -385,7 +389,13 @@ class Steps:
             else:
                 T.valid = False
                 return p
+            made = T.rebuilds
             T.update(y, checked=True, near=near)
+            if T.rebuilds != made:                                 # the flips did not settle and it was triangulated anew: other triangles
+                self.keep = self.domain.sdf(y.take(T.tri, axis=0).mean(axis=1)) < -self.geps
+                self.held += int(back.sum())
+                self.fresh = True
+                return y
             n = int((back & self.mine).sum())                      # (its own points: the rim of the company is never tidy)
             if not n or n > 0.7 * left:                            # flat triangles on a straight shore stay stuck
                 break
@@ -463,8 +473,8 @@ class Steps:
 class _Watch:
     """Follows the quality from iteration to iteration and says when to stop."""
 
-    def __init__(self, itmax, qual_tol, say, on_iteration):
-        self.itmax, self.qual_tol, self.say, self.on_iteration = itmax, qual_tol, say, on_iteration
+    def __init__(self, itmax, qual_tol, say, on_iteration, laid=False):
+        self.itmax, self.qual_tol, self.say, self.on_iteration, self.laid = itmax, qual_tol, say, on_iteration, laid     # laid: from a front
         self.history = []
 
     def note(self, it, n, elems, mean, var, move):
@@ -476,8 +486,8 @@ class _Watch:
             self.on_iteration(it, n, int(round(elems)), mean, lcl)
         if it % 5 == 0 or it == 1:
             self.say(it, n, f"iteration {it}/{self.itmax}: {n:,} points, {int(round(elems)):,} elements, quality mean {mean:.3f}, mean - 3 std {lcl:.3f}")
-        still = len(h) > 10 and max(h[-6:]) - min(h[-6:]) < 0.002 and it > 40
-        return lcl, move, it > 15 and (lcl >= self.qual_tol or move < 0.001 or still)
+        still = max(h[-6:]) - min(h[-6:]) < 0.002 and (len(h) > 6 if self.laid else len(h) > 10 and it > 40)
+        return lcl, move, it > (4 if self.laid else 15) and (lcl >= self.qual_tol or move < 0.001 or still)
 
     def over(self, it, n, lcl, move, enough):
         """Whether to end after iteration it."""
@@ -495,11 +505,13 @@ def _adjusts(it, itmax):
     return it % 10 == 0 and it < itmax - 5
 
 
-def _run(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iteration, kept_mode=True, density=True):
-    S, W = Steps(domain, size, p, nfix, geps, h0, step, kept_mode, say=say), _Watch(itmax, qual_tol, say, on_iteration)
+def _run(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iteration, kept_mode=True, density=True, laid=False, show=None):
+    S, W = Steps(domain, size, p, nfix, geps, h0, step, kept_mode, say=say, exact=laid), _Watch(itmax, qual_tol, say, on_iteration, laid)
     for it in range(1, itmax + 1):
         _stop_check()
         r = S.do(it, density and _adjusts(it, itmax))
+        if show is not None:
+            show(S.p)
         if r is None:
             if _finish_requested():
                 say(it, len(S.p), f"stopped after iteration {it}, as asked; making the mesh from the points so far")
@@ -513,7 +525,7 @@ def _run(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iterati
 def _tile(a):
     """Some iterations on one tile (what a helper program does): its own points afterwards, and what they add to the sums."""
     domain, size = crew.shared(a["ref"])
-    S = Steps(domain, size, a["p"], a["nfix"], a["geps"], a["h0"], a["step"], mine=a["mine"], scale=a["scale"])
+    S = Steps(domain, size, a["p"], a["nfix"], a["geps"], a["h0"], a["step"], mine=a["mine"], scale=a["scale"], exact=a["laid"])
     facts, n = [], []
     for it in range(a["first"], a["last"] + 1):
         r = S.do(it, _adjusts(it, a["itmax"]))
@@ -536,13 +548,13 @@ def _lean(o):
     return NotImplemented
 
 
-def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iteration, *_):
+def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, on_iteration, kept_mode=True, density=True, laid=False, show=None):
     """The same iterations for many points, by helper programs.  Each tile gets its points and HALO rows of its neighbours', triangulates
     them and does BLOCK iterations by itself.  What it cannot know, how the points beyond move, comes in by about a row an iteration, so
     it reaches at most the outermost of its own points, in the last few iterations and weakened.  The tiles are then cut elsewhere, so nothing
     marks where they met, and there is only one exchange in BLOCK iterations.
     The points are in no order between tiles; the first nfix stay as they are."""
-    W, h, scale, it, turn, total = _Watch(itmax, qual_tol, say, on_iteration), size(p), None, 0, 0, np.zeros(3, np.int64)
+    W, h, scale, it, turn, total = _Watch(itmax, qual_tol, say, on_iteration, laid), size(p), None, 0, 0, np.zeros(3, np.int64)
     pieces = max(2, int(round(len(p) / TILE)))
     with crew.Shared((domain, size), pieces, _lean) as shared:
         while it < itmax:
@@ -557,7 +569,7 @@ def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, o
                 stay = (i < nfix) | far
                 i = np.r_[i[stay], i[~stay]]
                 mine = np.r_[mine[stay], mine[~stay]]
-                return dict(ref=shared.ref, p=p.take(i, axis=0), nfix=int(stay.sum()), mine=mine, scale=scale, geps=geps, h0=h0, step=step, first=it + 1, last=it + some, itmax=itmax)
+                return dict(ref=shared.ref, p=p.take(i, axis=0), nfix=int(stay.sum()), mine=mine, scale=scale, geps=geps, h0=h0, step=step, first=it + 1, last=it + some, itmax=itmax, laid=laid)
             tasks = par.over(task, tiles.cuts(p, TILE, turn, HALO * hs))
             _progress.detail(f"iterations {it + 1} to {it + some}, tile by tile", len(tasks))
             got = shared.each("oceanmeshstudio.meshgen:_tile", tasks, _progress.detail_advance)
@@ -565,6 +577,8 @@ def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, o
             before = len(p)
             p = np.vstack([p[:nfix]] + [g[0] for g in got])
             h = np.concatenate([h[:nfix]] + [g[1] for g in got])
+            if show is not None:
+                show(p)
             total += np.sum([g[5] for g in got], axis=0)
             scale = sum(g[4][0] for g in got) / max(sum(g[4][1] for g in got), 1e-300)
             F, N = np.array([g[2] for g in got]), np.sum([g[3] for g in got], axis=0)
@@ -585,12 +599,15 @@ def _run_in_tiles(domain, size, p, nfix, geps, h0, step, itmax, qual_tol, say, o
 
 
 def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qual_tol=0.85, progress=None,
-             clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="random", step=0.2,
-             on_iteration=None):
+             clean=True, density_control=True, kept_mode=True, constraints=None, collar=0.5, init="front", step=0.2,
+             on_iteration=None, on_front=None, lost=0.5, on_points=None):
     """Generate a mesh of `domain` (Domain) with sizes `size` (SizeField).  pfix: extra fixed points
-    (lon/lat).  Returns a geographic Mesh with depth 0 and, where the nests define them, weir pairs
+    (lon/lat).  init: where the points start, "front" (in rows from the shoreline and the constraints, front.py) or "random" or "lattice", as
+    before version 2.0.  Returns a geographic Mesh with depth 0 and, where the nests define them, weir pairs
     (mesh.node_attrs['_fixed_tag'] marks fixed points).  on_iteration(iteration, nodes, elements, mean quality,
-    mean minus 3 standard deviations) is called after every iteration.  cancel.request_finish() ends the run
+    mean minus 3 standard deviations) is called after every iteration, on_front(points so far) as the front advances.
+    on_points(points, laying) is given the points themselves, on the domain's plane, after every round of rows (laying: true) or of iterations; they must not be changed.
+    lost: constraints.ConstraintsLost is raised when more than this part of the constraints is not kept, before any meshing where that is known.  cancel.request_finish() ends the run
     after the iteration in hand: the mesh made so far is triangulated, its constraint edges recovered, and returned."""
     t0 = time.time()
     rng = np.random.default_rng(seed)
@@ -598,8 +615,11 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
     h0 = size.h0
     # ---- fixed points: high-fidelity constraints (resampled by the size function and cleaned), weirs, then
     # the user's points; constraint segments are recovered as edges after the last triangulation
-    from .constraints import build_constraints, recover_edges
+    from .constraints import build_constraints, check_kept, make_asked, recover_edges
     cs = constraints if constraints is not None else build_constraints(domain, size, collar=collar)
+    ends = lambda c: (c.points[c.segs[:, 0]], c.points[c.segs[:, 1]])
+    asked = make_asked(cs)
+    check_kept(asked, *ends(cs), lost)
     fixed, tags, orders = [], [], []
     weir_count = 0
     if len(cs.points):
@@ -610,7 +630,8 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         say(0, 0, f"constraints: {st['chains_in']:,} lines and polygons resampled to {st['points_in']:,} points; kept "
                   f"{st['points']:,} points and {st['segments']:,} segments in {st['chains']:,} chains"
                   + (f"; dropped {st['near_boundary']:,} near the boundary, {st['conflicts']:,} in conflicts, {st['short']:,} in short pieces"
-                     if st['near_boundary'] or st['conflicts'] or st['short'] else ""))
+                     if st['near_boundary'] or st['conflicts'] or st['short'] else "")
+                  + (f"; {st['shared']:,} on nodes shared with other lines" if st.get("shared") else ""))
     cseg = cs.segs.copy() if len(cs.points) else np.zeros((0, 2), np.int64)
     weirs = [w for w in domain.all_weirs() if w.ok]
     weir_count = len(weirs)
@@ -636,6 +657,7 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
         tags.append(np.full(len(P), -1))
         orders.append(np.arange(len(P)))
     pf = np.vstack(fixed) if fixed else np.zeros((0, 2))
+    single = np.arange(len(pf)) >= len(pf) - (0 if pfix is None else len(pfix))
     ptag = np.concatenate(tags) if tags else np.zeros(0, int)
     pord = np.concatenate(orders) if orders else np.zeros(0, int)
     if len(pf):
@@ -645,24 +667,35 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
             remap = np.cumsum(keep) - 1
             ok = keep[cseg[:, 0]] & keep[cseg[:, 1]]
             cseg = remap[cseg[ok]]
-        pf, ptag, pord = pf[keep], ptag[keep], pord[keep]
+        pf, ptag, pord, single = pf[keep], ptag[keep], pord[keep], single[keep]
     nfix = len(pf)
     # ---- initial points
-    pts = [domain.first_points(size, rng, init, max_nodes) if hasattr(domain, "first_points") else first_points(domain, size, rng, init, max_nodes)]
-    p = np.vstack([pf] + pts)
-    geps = 1e-3 * h0
-    d0 = domain.sdf(p[nfix:])
-    p = np.vstack([pf, p[nfix:][d0 < -geps]])
-    # drop free points that sit on top of fixed points
-    if nfix:
-        from scipy.spatial import cKDTree
-        dd, _ = cKDTree(pf).query(p[nfix:], workers=par.workers(len(p)))
-        p = np.vstack([pf, p[nfix:][dd > 0.5 * np.maximum(size(p[nfix:]), h0)]])
+    geps, laid = 1e-3 * h0, init == "front"
+    if laid:
+        from .front import fill
+        lined = np.zeros(nfix, bool)
+        lined[cseg.ravel()] = True
+        p, facts = fill(domain, size, pf, lined, max_nodes, None if on_front is None else lambda n: on_front(n), cseg, None if on_points is None else lambda q: on_points(q, True))
+        say(0, len(p), f"{len(p) - nfix:,} points laid in rows from {facts['boundary']:,} nodes on the boundary"
+                       + (f" and {nfix:,} fixed ones" if nfix else "") + f", in {facts['turns']:,} turns")
+    else:
+        pts = [domain.first_points(size, rng, init, max_nodes) if hasattr(domain, "first_points") else first_points(domain, size, rng, init, max_nodes)]
+        p = np.vstack([pf] + pts)
+        d0 = domain.sdf(p[nfix:])
+        p = np.vstack([pf, p[nfix:][d0 < -geps]])
+        # drop free points that sit on top of fixed points
+        if nfix:
+            from scipy.spatial import cKDTree
+            dd, _ = cKDTree(pf).query(p[nfix:], workers=par.workers(len(p)))
+            p = np.vstack([pf, p[nfix:][dd > 0.5 * np.maximum(size(p[nfix:]), h0)]])
     p = np.vstack([p[:nfix], p[nfix:][_morton_order(p[nfix:])]])
     say(0, len(p), f"{len(p):,} initial points ({nfix:,} fixed)")
+    if laid and _finish_requested():
+        say(0, len(p), "stopped after the first points, as asked; making the mesh from them")
+        itmax = 0
     many = kept_mode and density_control and len(p) >= 2 * TILE
     p, rebuilds, flips, held = (_run_in_tiles if many else _run)(domain, size, p, nfix, geps, h0, float(step), itmax, qual_tol, say, on_iteration, kept_mode,
-                                                                 density_control)
+                                                                 density_control, laid, None if on_points is None else lambda q: on_points(q, False))
     if weirs:                                    # points pushed onto a weir's face would split its edges
         near = np.zeros(len(p), bool)
         from .weirs import distance_to_line
@@ -672,6 +705,9 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
             sel = nfix + np.flatnonzero((p[nfix:] > r.min(0) - pad).all(1) & (p[nfix:] < r.max(0) + pad).all(1))
             near[sel] |= distance_to_line(p[sel], r)[0] < pad
         p = p[~near]
+    if laid and len(p) > nfix:
+        from .front import spare
+        p = p[~spare(domain, size, p, nfix)]
     # ---- final triangulation, with the constraint segments recovered as edges
     _stop_check()
     _progress.stage("Generating the mesh: final triangulation")
@@ -701,8 +737,14 @@ def generate(domain, size, itmax=100, seed=0, max_nodes=8_000_000, pfix=None, qu
     mesh = Mesh(ll, ren[t], {"depth": np.zeros(int(used.sum())), "_fixed_tag": tag[used].astype(float),
                              "_fixed_order": order[used].astype(float)}, {}, [], fixed=fixed_mask[used],
                 geographic=True, title="generated mesh", constraints=ren[ckeep] if len(ckeep) else None)
+    if len(cs.segs) or pfix is not None and len(pfix):
+        P, e = domain.from_lonlat(mesh.xy), mesh.constraints[mesh.constraint_edges_present()] if mesh.constraints is not None and len(mesh.constraints) else np.zeros((0, 2), np.int64)
+        check_kept(asked, P[e[:, 0]], P[e[:, 1]], lost, (int(single.sum()), int(used[:nfix][single].sum())), "in the mesh")
     if clean:
         from .operators import delete_dangling, fill_holes, keep_largest_piece, make_traversable
+        if laid:                                        # else the corners of the domain are cut off here
+            from .pipeline import open_corners
+            mesh = open_corners(mesh)
         mesh = keep_largest_piece(make_traversable(delete_dangling(mesh).mesh).mesh).mesh
         mesh = fill_holes(mesh).mesh
     if weir_count:

@@ -306,3 +306,48 @@ def improve(mesh: Mesh, ops=DEFAULT_SEQUENCE, *, polygon=None, bbox=None, elemen
     after = find_issues(mesh, thresholds) if final_check else None
     nm, em = maps if maps is not None else (None, None)
     return ImproveResult(mesh, n_patches, n_improved, climbs, time.time() - t0, before, after, nm, em)
+
+
+LEAST_ANGLE = 30.0          # degrees: what generation tries to reach everywhere
+
+
+OPEN_ANGLE, SQUARE = (25.0, 30.0), 75.0      # degrees: no angle of the two elements a corner is opened into is under the first (a corner of 75 or more) or the second (a sharper one)
+
+
+def open_corners(mesh: Mesh) -> Mesh:
+    """A single element in a corner of the domain is joined to the rest by one edge and carries no flow, so cleaning takes it away and cuts the corner
+    off.  Flipping that edge gives the corner node an edge of its own and two sound elements instead.  Corners too sharp for that stay as they are."""
+    from .quality import element_angles, signed_area
+    t, nb = mesh.tri, mesh.neighbors
+    e = np.flatnonzero(((nb >= 0).sum(axis=1) == 1) & ~mesh.frozen)
+    if not len(e):
+        return mesh
+    k = np.argmax(nb[e] >= 0, axis=1)                                 # the corner c is opposite the one edge a-b that has a neighbour
+    n = nb[e, k]
+    c, a, b = t[e, k], t[e, (k + 1) % 3], t[e, (k + 2) % 3]
+    j = np.argmax((t[n] != a[:, None]) & (t[n] != b[:, None]), axis=1)
+    d = t[n, j]
+    ok = ~mesh.frozen[n] & (nb[n] >= 0).all(axis=1) & (np.bincount(n, minlength=len(t))[n] == 1)       # (else one of the two would hang by one edge again)
+    if mesh.constraints is not None and len(mesh.constraints):
+        key = lambda x, y: np.minimum(x, y).astype(np.int64) * mesh.n_nodes + np.maximum(x, y)
+        ok &= ~np.isin(key(a, b), key(mesh.constraints[:, 0], mesh.constraints[:, 1]))
+    e, n, a, b, c, d = (x[ok] for x in (e, n, a, b, c, d))
+    new = np.stack([np.c_[c, a, d], np.c_[c, d, b]])
+    was = Mesh(mesh.xy, np.vstack([new[0], new[1]]), {}, {}, [], geographic=mesh.geographic)
+    if not len(e):
+        return mesh
+    angle = element_angles(was)
+    need = np.where(angle[:, 0].reshape(2, -1).sum(axis=0) >= SQUARE, *OPEN_ANGLE)
+    good = ((angle.min(axis=1).reshape(2, -1) >= need) & (signed_area(was).reshape(2, -1) > 0)).all(axis=0)
+    if not good.any():
+        return mesh
+    tri = t.copy()
+    tri[e[good]], tri[n[good]] = new[0][good], new[1][good]
+    return mesh.derive(mesh.xy, tri, np.arange(mesh.n_nodes), np.arange(mesh.n_elems))
+
+
+def mend_worst(mesh: Mesh, least: float = LEAST_ANGLE) -> Mesh:
+    """The last step of generation by front: the areas round elements with an angle under `least` degrees improved, each change kept only where its
+    area comes out better.  What is left lies mostly where constraint lines meet at a sharp angle.  Corners held by one element are opened first."""
+    return improve(open_corners(mesh), thresholds=Thresholds(min_angle=least), issue_categories=["small_angle"], final_check=False).mesh
+

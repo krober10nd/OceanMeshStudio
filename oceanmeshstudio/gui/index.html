@@ -82,6 +82,8 @@ const LOOK = (() => {
   .menu button { display:flex; justify-content:space-between; gap:12px; width:100%; text-align:left; border:0; background:none; padding:6px 9px; border-radius:10px; }
   .menu button:hover { background:var(--hover); }
   .menu .msep { border-top:1px solid var(--hair); margin:4px 0; }
+  .menu .mhead { padding:6px 6px 2px; font-size:14px; font-weight:700; color:var(--ink); } .menu .mhead:not(:first-child) { border-top:1px solid var(--hair); margin-top:4px; padding-top:7px; }
+  #projmenu button, #setmenu button { padding-top:4px; padding-bottom:4px; } #projmenu, #setmenu { max-height:calc(100vh - 60px); overflow:auto; } #pjname { padding:0 6px 2px; max-width:320px; overflow-wrap:anywhere; } .menu .mset { padding:2px 6px; margin:0; gap:6px; }
   .kbd { color:var(--faint); font-size:11px; }
   #top .more { overflow:visible; }
   .bctypes { flex-wrap:wrap; gap:3px; }
@@ -119,11 +121,20 @@ const LOOK = (() => {
   .menu .vrow { display:flex; align-items:center; } .menu .vrow button:first-child { flex:1; } .menu .vrow .vx { width:auto; color:var(--muted); }
   @media (max-width: 1700px) { #top { gap:8px; } #tbkeys .keep { display:none; } }      /* room for File and Add data */
   @media (max-width: 1580px) { #top { gap:4px; padding:0 6px; } #top .tb { gap:2px; } #top .tb button { padding-left:6px; padding-right:6px; } #top .tab { padding:6px 8px; } #top .sep { margin:0 1px; } }
+  /* narrower still: what the two menus and the layer list hold as well gives way, so that they stay within reach */
+  #tbsettings .cog { display:none; }
+  @media (max-width: 1480px) { #tbsettings .keep { display:none; } #tbsettings .cog { display:inline; } }
+  @media (max-width: 1340px) { #tbsaveas, #tbkeys { display:none; } }
+  @media (max-width: 1240px) { #top .brand .bname, #top .pin .sep { display:none; } #top .brand .mark { margin-right:2px; } }
+  @media (max-width: 1060px) { #top .seg, #tbviews { display:none; } }
   .sechead { padding:14px 12px 5px; font-size:11.5px; font-weight:bold; letter-spacing:.04em; color:var(--accent); border-bottom:1px solid var(--line); }
+  .steptab { width:100%; max-width:340px; border-collapse:collapse; margin:10px 0 4px; } .steptab th { text-align:left; font-weight:normal; color:var(--muted); } .steptab th, .steptab td { padding:3px 6px; border-bottom:1px solid var(--line); } .steptab .n { text-align:right; } .steptab a { color:var(--accent); } .steptab tr.on td { font-weight:bold; background:var(--hover); }
+  #pane2 .sechead { padding:9px 10px 7px; font-size:12.5px; background:var(--hover); }
   /* lists of places: worst channels, tightest places for the time step */
   .tlist { max-height:236px; overflow:auto; border:1px solid var(--line); border-radius:var(--r1); margin:4px 0 6px; }
   .trow { display:grid; grid-template-columns:9px 52px 1fr; gap:7px; align-items:baseline; padding:4px 7px; cursor:pointer; font-size:12px; } .trow + .trow { border-top:1px solid var(--line); } .trow:hover, .trow:focus-visible { background:rgba(31,95,139,.09); }
   .drow { padding:5px 7px; font-size:12px; } .drow + .drow { border-top:1px solid var(--line); } .drow .row { margin:3px 0 0; }
+  .trow:has(.fineone) { grid-template-columns:9px 34px 1fr auto; } .trow .fineone { padding:1px 7px; font-size:11px; align-self:center; }
   .trow i { width:9px; height:9px; border-radius:2px; align-self:center; } .trow span { color:var(--muted); }
   /* the transect: plot along the bottom of the map */
   #secpan { position:absolute; left:12px; right:12px; bottom:10px; height:min(300px, 46%); display:none; z-index:6; padding:6px 10px 8px; }
@@ -207,6 +218,7 @@ const LOOK = (() => {
   .lrow .lname2 .ln { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:bold; }
   .lrow .lname2 .badge { align-self:flex-start; margin-top:1px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .gh b { white-space:nowrap; }
+  .licon { flex:none; width:20px; height:14px; display:block; } label.row .licon { display:inline-block; vertical-align:-2px; }
   .lrow .chip { width:12px; height:12px; border-radius:2px; border:1px solid rgba(0,0,0,.35); flex:none; }
   .lmore { margin:4px 0 2px 20px; }
   .lmore .notes { font-size:11px; color:var(--muted); margin:2px 0; }
@@ -278,13 +290,30 @@ const LOOK = (() => {
   ul.wl { list-style:none; padding-left:2px; } ul.wl li { margin:2px 0; }
   #legend { position:absolute; right:10px; bottom:10px; padding:6px 8px; font-size:11px; }
   #legend canvas { display:block; width:200px; height:10px; margin:3px 0; }
-  #strip { position:absolute; right:0; top:var(--top); width:var(--right); height:80px; box-sizing:border-box; background:var(--dark); color:var(--onfill); padding:5px 10px; z-index:7; display:none; font-size:12px; }
-  body.striped #strip { display:block; } body.striped #right { top:calc(var(--top) + 80px); }
+  /* progress: docked above the side panel (body[data-dock="side"]), below the map ("map"), or floating ("float"); --strip is its height */
+  #strip { position:absolute; box-sizing:border-box; background:var(--dark); color:var(--onfill); padding:6px 10px 7px; z-index:7; display:none; font-size:12px; }
+  body.striped #strip { display:block; }
+  body[data-dock="side"] #strip { right:0; top:var(--top); width:var(--right); } body.striped[data-dock="side"] #right { top:calc(var(--top) + var(--strip, 80px)); }
+  body[data-dock="map"] #strip { left:var(--left); right:var(--right); bottom:var(--status); } body.striped[data-dock="map"] #map { bottom:calc(var(--status) + var(--strip, 80px)); }
+  body[data-dock="float"] #strip { width:340px; max-width:calc(100vw - 16px); border-radius:var(--r2); box-shadow:var(--lift), 0 0 0 1px rgba(255,255,255,.14); z-index:40; }
   #strip .srow { display:flex; align-items:center; gap:6px; white-space:nowrap; } #strip .stxt { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; font-weight:bold; }
-  #strip .ssub { font-size:11px; color:var(--ondark); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  #strip .sbar, #fstrip .sbar { height:4px; background:var(--dark2); border-radius:2px; overflow:hidden; margin:4px 0 3px; } #strip .sbar > div, #fstrip .sbar > div { height:100%; width:0; background:var(--onbar); transition:width .4s; }
+  #strip .shead { cursor:grab; touch-action:none; user-select:none; } #strip.dragged .shead { cursor:grabbing; } #strip .sgrip { color:var(--ondark); font-size:13px; letter-spacing:-2px; margin-right:2px; } #strip .spct { font-variant-numeric:tabular-nums; color:var(--ondark); }
+  #strip .ssub { font-size:11px; color:var(--ondark); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #strip .sbar, #fstrip .sbar { height:6px; margin:5px 0 4px; display:flex; gap:2px; border-radius:3px; overflow:hidden; } #fstrip .sbar { height:4px; }
+  #strip .sbar > div, #fstrip .sbar > div { flex:1 1 0; min-width:3px; background:var(--dark2); } #strip .sbar i, #fstrip .sbar i { display:block; height:100%; width:0; background:var(--onbar); transition:width .4s; } #strip .sbar .ended i { background:#6fce8c; }
+  #strip .sbar .unknown i { width:30%; animation:stripind 1.4s ease-in-out infinite; } @keyframes stripind { from { margin-left:-30%; } to { margin-left:100%; } } html[data-motion="off"] #strip .sbar .unknown i { animation:none; width:100%; opacity:.45; }
   #strip button { border:none; border-radius:6px; padding:2px 7px; cursor:pointer; font-size:11px; background:var(--dark2); color:var(--onfill); } #strip button.now { background:var(--err); } #strip button:disabled { background:var(--onoff); cursor:default; }
-  #strip.done { background:var(--ok); } #strip.failed { background:var(--err); } #strip.stopped { background:var(--warnfill); }
+  #strip button.sic { background:none; padding:2px 5px; } #strip button.sic:hover { background:var(--dark2); } #strip button:focus-visible { outline:2px solid var(--onbar); outline-offset:1px; }
+  #strip .sdetails { display:none; margin-top:5px; padding-top:5px; border-top:1px solid var(--dark2); max-height:46vh; overflow:auto; } #strip.open .sdetails { display:block; } #strip .sbtns { margin-top:6px; }
+  #strip .ssteps { list-style:none; margin:0; padding:0; } #strip .ssteps li { display:flex; gap:7px; padding:1px 0; color:var(--ondark); } #strip .ssteps b { width:12px; text-align:center; font-weight:normal; } #strip .ssteps span:last-child { margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #strip .ssteps .done b { color:#6fce8c; } #strip .ssteps .now { color:var(--onfill); font-weight:bold; } #strip .ssteps .now b { color:var(--onbar); } #strip .ssteps .next, #strip .ssteps .skipped { opacity:.72; }
+  #strip .snums { display:grid; grid-template-columns:auto auto auto 1fr; gap:1px 8px; margin:6px 0 0; font-variant-numeric:tabular-nums; } #strip .snums dt { color:var(--ondark); } #strip .snums dd { margin:0 8px 0 0; white-space:nowrap; }
+  #strip .schart { margin-top:7px; } #strip .schart svg { display:block; width:100%; } #strip .schart .small { color:var(--ondark); }
+  body[data-dock="map"] #strip.open .sdetails { display:flex; gap:26px; align-items:flex-start; } body[data-dock="map"] #strip .ssteps { flex:0 0 270px; } body[data-dock="map"] #strip .snums { margin:0; } body[data-dock="map"] #strip .schart { flex:1 1 220px; max-width:420px; margin:0; }
+  #strip.done { background:#17602b; } #strip.failed { background:#8f1f18; } #strip.stopped { background:#5f4700; } #strip:is(.done, .failed, .stopped) { --dark2:rgba(255,255,255,.22); --ondark:#e8e8ec; }
+  .dockzone { position:fixed; display:none; z-index:39; box-sizing:border-box; border:2px dashed var(--accent); background:rgba(240,245,250,.94); border-radius:var(--r1); color:var(--accent); font-weight:bold; align-items:center; justify-content:center; pointer-events:none; text-align:center; }
+  body.docking .dockzone { display:flex; } .dockzone.on { background:rgba(31,95,139,.94); color:var(--onfill); border-style:solid; }
+  body.striped #busy { visibility:hidden; }              /* the panel says it all */
   #fstrip { display:none; background:var(--dark); color:var(--onfill); font-size:11px; padding:4px 8px; border-radius:var(--r1); margin-bottom:5px; } body.striped #fstrip { display:block; }
   #genlog .gm { padding:1px 0; } #genlog .warning { color:var(--warn); } #genlog .error { color:var(--err); } #genlog .done { color:var(--ok); font-weight:bold; } #genlog .gm b { font-weight:bold; }
   #busy { position:absolute; left:50%; top:12px; transform:translateX(-50%); background:var(--dark); color:var(--onfill); padding:4px 5px 4px 12px; display:none; z-index:6; white-space:nowrap; max-width:min(640px, 90%); border-radius:var(--r2); box-shadow:var(--lift); }
@@ -440,34 +469,41 @@ const LOOK = (() => {
   </div>
   <span class="sep"></span>
   <div class="tb more">
-    <span class="menuwrap"><button id="tbproject" title="Open a mesh; open or save a project (data layers, nests, sizes, settings and the mesh); save the domains">File &#9662;</button>
+    <span class="menuwrap"><button id="tbproject" title="Open and save projects and meshes, export, quit" aria-haspopup="menu">File &#9662;</button>
       <div class="menu" id="projmenu">
-        <button id="pjmesh">Open mesh&hellip; <span class="kbd">.14 .grd .2dm</span></button>
-        <div class="msep"></div>
+        <div class="mhead">Project</div>
+        <div class="small" id="pjname">No project file yet.</div>
+        <button id="pjnew" title="Removes the mesh, every layer and everything built; the view goes back to the whole world. Files on disk are not touched">New project&hellip;</button>
         <button id="pjopen">Open project&hellip; <span class="kbd">Ctrl+O</span></button>
         <div id="pjrecent"></div>
         <button id="pjsave">Save project <span class="kbd">Ctrl+Alt+S</span></button>
         <button id="pjsaveas">Save project as&hellip;</button>
         <button id="pjrecover" title="Copies of unsaved work from viewers that ended without saving it">Restore unsaved work&hellip;</button>
-        <div class="row small" style="padding:2px 8px;margin:0;gap:4px" title="A copy of unsaved work in the cache folder, for when the program ends unexpectedly. It is no replacement for saving"><label for="autoevery">Autosave</label>
-          <select id="autoevery"><option value="1">every minute</option><option value="3" selected>every 3 minutes</option><option value="5">every 5 minutes</option><option value="10">every 10 minutes</option><option value="0">off</option></select><span id="autoat"></span></div>
-        <div class="msep"></div>
-        <button id="pjpicture" title="The map as it is drawn now, as a PNG picture up to four times as large as on the screen">Save the map as a picture&hellip;</button>
+        <div class="mhead">Mesh</div>
+        <button id="pjmesh">Open mesh&hellip; <span class="kbd">.14 .grd .2dm</span></button>
+        <button id="pjmsave" title="To the file last saved, or choose one">Save mesh <span class="kbd">Ctrl+S</span></button>
+        <button id="pjmsaveas">Save mesh as&hellip;</button>
+        <button id="pjclear" title="Removes the mesh; the data layers, nests and size function stay, and the view fits what is left">Clear the mesh</button>
+        <div class="mhead">Export</div>
+        <button id="pjdomains" title="Nest outlines and the meshing boundary, as a shapefile, GeoJSON or KML">Domains&hellip;</button>
+        <button id="pjpicture" title="The map as it is drawn now, as a PNG picture up to four times as large as on the screen">Map as a picture&hellip;</button>
         <button id="pjreport" title="One page to keep with the mesh or send to someone: numbers, pictures, checks, channels, settings and data sources">Quality report&hellip;</button>
-        <button id="pjdomains">Save domains (nest outlines, meshing boundary)&hellip;</button>
         <div class="msep"></div>
+        <button id="pjquit" title="Ends the program. Asks first when something is not saved">Quit</button>
+      </div></span>
+    <span class="menuwrap"><button id="tbsettings" title="Autosave, processor cores, look; examples, shortcuts and reporting a problem" aria-haspopup="menu" aria-label="Settings and help"><span class="keep">Settings and help</span><span class="cog">&#9881;</span> &#9662;</button>
+      <div class="menu" id="setmenu">
+        <div class="mhead">Settings</div>
+        <div class="row mset" title="A copy of unsaved work in the cache folder, for when the program ends unexpectedly. It is no replacement for saving"><label for="autoevery">Autosave</label>
+          <select id="autoevery"><option value="1">every minute</option><option value="3" selected>every 3 minutes</option><option value="5">every 5 minutes</option><option value="10">every 10 minutes</option><option value="0">off</option></select><span id="autoat"></span></div>
         <button id="pjcores" title="How many of this computer's processor cores the work uses">Processor cores&hellip;</button>
         <button id="pjlook" title="Glass or solid boxes over the map; motion on or off">Look and motion&hellip;</button>
-        <div class="msep"></div>
+        <div class="mhead">Examples</div>
         <button id="pjsample" title="A small made-up harbor with its shoreline, elevations and two nests, and a tour of the steps. Nothing to download">Sample harbor, with a short tour</button>
-        <button id="pjecgc" title="OceanMesh2D Example 3: the US East Coast and Gulf of Mexico with GSHHS full-resolution shorelines and SRTM15+">Example region: ECGC (US East and Gulf coasts)&hellip;</button>
-        <div class="msep"></div>
-        <button id="pjclear" title="Remove the mesh; the data layers, nests and size function stay, and the view fits what is left">Clear the mesh</button>
-        <button id="pjnew" title="Remove the mesh, every layer and everything built; the view goes back to the whole world">Start over (clear everything)</button>
-        <div class="msep"></div>
+        <button id="pjecgc" title="OceanMesh2D Example 3: the US East Coast and Gulf of Mexico with GSHHS full-resolution shorelines and SRTM15+">US East and Gulf coasts (ECGC)&hellip;</button>
+        <div class="mhead">Help</div>
+        <button id="pjkeys">Keyboard and mouse shortcuts <span class="kbd">?</span></button>
         <button id="pjdebug" title="When something went wrong: a file with what happened in this session (actions, settings, errors; no data) to send with your question">Save a debug report&hellip;</button>
-        <div class="msep"></div>
-        <div class="small" id="pjname" style="padding:2px 8px">No project file yet.</div>
       </div></span>
     <button id="openmesh" title="Open an ADCIRC fort.14 / .grd or SMS .2dm mesh" style="display:none">Open mesh&hellip;</button>
     <button id="adddata" title="Shorelines, domain outlines and other lines (.shp, .geojson, .kml, ...) and elevation models (.tif, .asc, .nc)">Add data&hellip;</button>
@@ -531,7 +567,7 @@ const LOOK = (() => {
   <div class="grp" id="g-oth"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" title="Show or hide the group"><b>Other data</b><span class="gc"></span><span class="gd">not used for the mesh</span></div><div class="gb"><div id="layers-oth"></div></div></div>
   <div class="grp" id="g-img"><div class="gh"><span class="tw">&#9662;</span><input type="checkbox" class="gvis" checked title="Show or hide the group"><b>Imagery</b><span class="gc"></span><span class="gd">basemap tiles</span></div><div class="gb">
   <div class="lyr" id="ly-base">
-    <div class="lrow"><input type="checkbox" id="showbase" checked><span class="chip" style="background:#9fb7c9"></span><span class="lname" style="flex:0 0 auto">Basemap</span><select id="basemap" style="flex:1;min-width:0" title="Basemap tiles"></select><button class="ic" id="basemore">&#8943;</button></div>
+    <div class="lrow"><input type="checkbox" id="showbase" checked><svg class="licon" data-kind="tiles" viewBox="0 0 20 14" width="20" height="14" role="img" aria-label="Map tiles"><title>Map tiles</title><rect x="1" y="1" width="6" height="6" fill="#a9c7dc"/><rect x="7" y="1" width="6" height="6" fill="#b9d3c0"/><rect x="13" y="1" width="6" height="6" fill="#d9d2b4"/><rect x="1" y="7" width="6" height="6" fill="#9fbdd3"/><rect x="7" y="7" width="6" height="6" fill="#a9c7dc"/><rect x="13" y="7" width="6" height="6" fill="#bfd6b4"/><path d="M7 1V13M13 1V13M1 7H19" stroke="#fff" stroke-width=".8"/><rect x=".5" y=".5" width="19" height="13" fill="none" stroke="rgba(0,0,0,.35)"/></svg><span class="lname" style="flex:0 0 auto">Basemap</span><select id="basemap" style="flex:1;min-width:0" title="Basemap tiles"></select><button class="ic" id="basemore">&#8943;</button></div>
     <div class="lmore" id="basebox" style="display:none">
       <label class="row">opacity <input type="range" id="bmalpha" min="0" max="1" step="0.05" value="1"></label>
       <label id="customrow" style="display:none">Tile URL ({z} {x} {y} or {bbox})<input type="text" id="customurl" style="width:100%" placeholder="https://.../{z}/{x}/{y}.png"></label>
@@ -541,7 +577,7 @@ const LOOK = (() => {
   <div class="lyr" id="ly-proj"><div class="lrow"><span class="chip" style="background:#7d93b8;margin-left:22px"></span><span class="lname" style="flex:0 0 auto">Map projection</span><select id="mapproj" style="flex:1;min-width:0" title="How the map is laid out. Automatic: a mesh in a coordinate system of its own (a UTM zone, a state plane, CPP...) is shown in that system, a mesh of the whole globe on the North Pole's plane it is meshed on, and others on the web map">
     <option value="auto">Automatic</option><option value="web">Web map</option><option value="lonlat">Longitude / latitude</option><option value="sphere">Sphere (3D)</option><option value="robinson">Robinson (whole world)</option><option value="north">North Pole</option><option value="south">South Pole</option></select></div>
     <div class="small" id="projnote" style="margin-left:42px"></div></div>
-  <div class="lyr" id="ly-grat"><div class="lrow"><input type="checkbox" id="showgrat" checked title="Show or hide the lines (G)"><span class="chip" style="background:repeating-linear-gradient(90deg,#fff 0 4px,#8a96a3 4px 5px)"></span><span class="lname2"><span class="ln">Latitude / longitude lines</span><span class="small" id="gratstep"></span></span><select id="gratsel" title="Spacing of the lines (automatic follows the zoom)" style="width:74px;font-size:11px"><option value="auto">automatic</option>
+  <div class="lyr" id="ly-grat"><div class="lrow"><input type="checkbox" id="showgrat" checked title="Show or hide the lines (G)"><svg class="licon" data-kind="line" viewBox="0 0 20 14" width="20" height="14" role="img" aria-label="Lines"><title>Lines</title><path d="M7 1V13M13 1V13M1 4.5H19M1 9.5H19" stroke="#7b8794" stroke-width="1.2" fill="none"/></svg><span class="lname2"><span class="ln">Latitude / longitude lines</span><span class="small" id="gratstep"></span></span><select id="gratsel" title="Spacing of the lines (automatic follows the zoom)" style="width:74px;font-size:11px"><option value="auto">automatic</option>
     <option value="30">30&deg;</option><option value="20">20&deg;</option><option value="10">10&deg;</option><option value="5">5&deg;</option><option value="2">2&deg;</option><option value="1">1&deg;</option>
     <option value="0.5">30&prime;</option><option value="0.25">15&prime;</option><option value="0.16666666666666666">10&prime;</option><option value="0.08333333333333333">5&prime;</option><option value="0.03333333333333333">2&prime;</option><option value="0.016666666666666666">1&prime;</option>
     <option value="0.008333333333333333">30&Prime;</option><option value="0.004166666666666667">15&Prime;</option><option value="0.002777777777777778">10&Prime;</option><option value="0.001388888888888889">5&Prime;</option><option value="0.0002777777777777778">1&Prime;</option></select></div></div>
@@ -607,7 +643,15 @@ const LOOK = (() => {
   <div id="attrib"></div>
 </div>
 
-<div id="strip" role="status" aria-live="polite"><div class="srow"><span class="stxt"></span><button class="shut" title="Close" aria-label="Close">&#10005;</button></div><div class="sbar"><div></div></div><div class="ssub"></div><div class="srow" style="margin-top:4px"><button class="after" title="Finish the iteration in hand and keep the mesh made so far">Stop after this iteration</button><button class="now" title="Stop as soon as possible and change nothing">Stop now</button></div></div>
+<div id="strip" role="region" aria-label="Progress">
+  <div class="srow shead" title="Drag to move this box. Let go above the side panel or below the map to dock it there. Double-click: back above the side panel"><span class="sgrip" aria-hidden="true">&#8942;&#8942;</span><span class="stxt" role="status"></span><span class="spct"></span>
+    <button class="sic sdet" title="Show or hide the details" aria-expanded="false">&#9662;</button><button class="sic splace" title="Where this box is" aria-haspopup="menu">&#9635;</button><button class="sic shut" title="Close" aria-label="Close">&#10005;</button></div>
+  <div class="sbar"></div><div class="ssub"></div>
+  <div class="sdetails"><ol class="ssteps"></ol><dl class="snums"></dl><div class="schart"></div></div>
+  <div class="srow sbtns"><button class="after" title="Finish the iteration in hand and keep the mesh made so far">Stop after this iteration</button><button class="now" title="Stop as soon as possible and change nothing">Stop now</button></div>
+</div>
+<div id="stripmenu" class="menu" role="menu"><button role="menuitemradio" data-dock="side">Above the side panel</button><button role="menuitemradio" data-dock="map">Below the map</button><button role="menuitemradio" data-dock="float">Floating: drag it anywhere</button></div>
+<div class="dockzone" data-dock="side">Above the side panel</div><div class="dockzone" data-dock="map">Below the map</div>
 <div id="right">
   <!-- stage 1: build a mesh -->
   <div id="pane1" class="pane">
@@ -655,6 +699,7 @@ const LOOK = (() => {
       <div id="hfbox">
         <div class="small"><span id="hfcount"></span></div>
         <div class="row">collar <input type="number" id="hfcollar" value="0.5" min="0.1" max="2" step="0.05" style="width:52px"> &times; h <label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hfclean" checked> drop close, crossing and short pieces</label></div>
+        <div class="row"><label for="hfmeet">lines that meet</label> <select id="hfmeet" title="Share nodes: where lines meet, cross or run closer together than an element, they use the same nodes, so nearly all of their length is kept. Keep apart: the shorter line is cut back to the collar of the longer one, as before version 2.0"><option value="share" selected>share nodes</option><option value="apart">are kept apart</option></select></div>
         <div class="row"><button id="hfprev" class="primary">Build constraint sets</button><button id="csimport" title="Read a constraint set from a shapefile or GeoJSON of lines (its vertices become nodes, not resampled)">Read a set&hellip;</button></div>
         <div class="row small"><label class="row" style="margin:0"><input type="checkbox" id="hfcollars"> collars</label><label class="row" style="margin:0 0 0 8px"><input type="checkbox" id="hforig"> the original lines</label></div>
         <div class="small" id="hfweirs"></div>
@@ -668,30 +713,33 @@ const LOOK = (() => {
       </div>
     </div></details>
     <details class="acc" id="b-gen"><summary><span class="step" id="st4">5</span>Generate mesh<span class="state" id="st4s"></span></summary><div class="body">
-      <div class="hint" title="Force-balance generation as OceanMesh2D's meshgen: points placed by the size function, then Delaunay triangulation and spring forces, with long bars split and short ones collapsed every 10 iterations">OceanMesh2D meshgen; stops early when mean &minus; 3&sigma; of quality reaches the target.</div>
+      <div class="hint" title="Points are laid row by row from the shoreline and the constraint lines, each where it makes the best element of the size asked for; spring forces as in OceanMesh2D then even out what is left where the rows meet">Rows of points from the shoreline and the constraints, then OceanMesh2D's forces; stops when the quality no longer improves.</div>
+      <div class="row"><label for="gstart">first points</label> <select id="gstart" title="In rows from the shoreline: and from the constraint lines, each point where it makes the best element. At random: scattered by the size function and moved by the forces alone, as before version 2.0 and in OceanMesh2D"><option value="front" selected>in rows from the shoreline</option><option value="random">at random (as before version 2.0)</option></select></div>
       <div class="grid2"><label>iterations (itmax)</label><input type="number" id="gitmax" value="100" min="5" max="1000">
         <label>stop at mean &minus; 3&sigma; of</label><input type="number" id="gqual" value="0.85" min="0" max="1" step="0.05"></div>
       <label class="row" title="After the iterations: many small trials all over the mesh (a node more or less, flips, smoothing), each kept only where its surroundings come out better. Raises the share of interior nodes with six neighbours from about 7 in 10 to 17 in 20, and the quality of nearly every element. Nodes on the boundary and constraint edges stay. Takes about half as long again"><input type="checkbox" id="geven" checked> even out the connections (six neighbours)</label>
       <label class="row" title="Fix invalid and poor elements, then smooth"><input type="checkbox" id="gclean" checked> clean afterwards</label>
       <label class="row" title="Open, land and island boundaries from the outline (ocean) and the shorelines (land); off by default: make them after looking at the mesh, under Next steps or Boundaries. Weir pairs from the nests are always made"><input type="checkbox" id="gbc"> make boundaries</label>
-      <div class="opts" id="gensetbox"><b>Constraint sets to keep as element edges</b><div id="gensets" class="small"></div></div>
+      <div class="opts" id="gensetbox"><b>Constraint sets to keep as element edges</b><div id="gensets" class="small"></div>
+        <div class="row small">stop if more than <input type="number" id="glost" value="50" min="0" max="100" step="5" style="width:52px" title="Of the length of the constraint lines (and of single points, by number). The earlier mesh then stays as it is"> % is lost</div></div>
       <div class="grid2"><label for="gname">mesh name</label><input type="text" id="gname" placeholder="mesh" autocomplete="off"></div>
       <div class="small"><span id="gfile"></span> <a href="#" id="gfolder">change folder</a></div>
       <div id="gtime" class="small" title="Expected nodes from the size function; time from earlier runs on this computer, or a short trial"></div>
+      <label class="row" title="Pictures of the run while it goes on, a few at a time so that they take about a twentieth of it at most. The newest rows are orange. They show what is on the map: zoom in to see the triangles. The mesh comes out the same. It can be switched on and off during a run"><input type="checkbox" id="genwatch"> show the mesh as it forms</label>
       <button id="bgen" class="primary">Generate mesh</button><div id="genwhy" class="small sev-warning"></div>
       <div class="row" style="align-items:center"><div class="bar" style="flex:1"><div id="gbar"></div></div><button id="genafter" style="display:none" title="Finish the iteration in hand and keep the mesh made so far">Stop after this iteration</button><button id="genstop" style="display:none" title="Stop as soon as possible; the mesh is not changed">&#9632; Stop now</button></div>
-      <div id="genlive" class="small" style="white-space:pre-line"></div>
       <div id="genlog"></div>
     </div></details>
     <details class="acc" id="b-next"><summary><span class="step" id="st5">6</span>Next steps</summary><div class="body">
-      <div class="hint">Interpolate topobathymetry from an elevation model, check the boundaries, then improve the mesh in stage 2.</div>
+      <div class="hint">Give the mesh its depths, then go through <b>Improve mesh</b> from the top: mesh quality, time step, boundaries and the other model input.</div>
       <button id="gobathy">Interpolate bathymetry&hellip;</button> <button id="gobc">Boundaries&hellip;</button> <button id="goimprove" class="primary">Go to 2 Improve mesh</button>
     </div></details>
   </div>
 
   <!-- stage 2: improve a mesh -->
   <div id="pane2" class="pane" style="display:none">
-    <details class="acc" id="i-walk" open><summary>Fix the issues, worst first<span class="state" id="walkstate"></span></summary><div class="body">
+    <div class="sechead">Mesh quality</div>
+    <details class="acc" id="i-walk" open><summary>Flagged issues<span class="state" id="walkstate"></span></summary><div class="body">
       <div id="walkready" class="small"></div>
       <div class="row"><button id="walkprev" title="Previous problem area (Shift+N)">&#9664; Previous</button><button id="walknext" class="primary" title="Next problem area (N)">Next &#9654;</button><span id="walkpos" class="small"></span></div>
       <div id="walkcard"></div>
@@ -709,13 +757,13 @@ const LOOK = (() => {
         <div id="chaninfo" class="small"></div></div>
       <label class="row"><input type="checkbox" id="walkauto" checked> after each change, go to the worst area left</label>
       <details class="sub"><summary>Checked before simulating</summary>
-        <div class="small">The same ticks as the issue markers (layer list, Mesh &rsaquo; Issue markers): a ticked kind is drawn, visited by the walkthrough and must be clear before <b>Save</b> treats the mesh as ready (Save asks first otherwise); an unticked kind is accepted as it is. With depths, a time step is needed so the Courant number can be checked.</div>
+        <div class="small">The same ticks as the issue markers (layer list, Mesh &rsaquo; Issue markers): a ticked kind is drawn, visited by the walkthrough and must be clear before <b>Save</b> treats the mesh as ready (Save asks first otherwise); an unticked kind is accepted as it is. With depths, a time step is needed so the Courant number can be checked (Time step and Courant number).</div>
         <div id="walkreq" class="grid2"></div>
-        <label class="row"><input type="checkbox" id="walksize"> also flag elements off the size function (tolerance as under Checks)</label>
+        <label class="row"><input type="checkbox" id="walksize"> also flag elements off the size function (tolerance under Check limits)</label>
         <label class="row"><input type="checkbox" id="walksave" checked> ask before saving a mesh that is not ready</label>
       </details>
     </div></details>
-    <details class="acc" id="i-select" open><summary>Select an area<span class="state" id="selstate"></span></summary><div class="body">
+    <details class="acc" id="i-select"><summary>Select an area<span class="state" id="selstate"></span></summary><div class="body">
       <div class="hint">A drawn area can be improved automatically, deleted, summarised or given new depths. <b>Draw polygon</b>: click the corners, then double-click, press Enter or right-click to close (Backspace removes a corner). <b>Draw box</b>: drag. Esc cancels.</div>
       <div class="row"><button id="drawpoly" title="P">Draw polygon</button><button id="drawbox" title="B">Draw box</button><button id="clearsel">Clear</button></div>
       <div id="seldesc" class="small">No selection.</div>
@@ -779,6 +827,7 @@ const LOOK = (() => {
       </details>
       <div class="row" style="margin-top:6px"><button id="renumber" title="Reverse Cuthill-McKee ordering to minimise the bandwidth">Renumber nodes (reverse Cuthill&ndash;McKee)</button></div>
     </div></details>
+    <div class="sechead">Depths and heights</div>
     <details class="acc" id="i-bathy"><summary>Bathymetry from an elevation model</summary><div class="body">
       <div class="hint">Interpolate topobathymetry from an elevation model layer (add one with <b>Add data&hellip;</b>). <b>Bilinear</b> takes the value at each node. <b>Cell averaging</b> follows OceanMesh2D's GridData: each node gets the mean of the grid cells in a box sized by its elements (times N).</div>
       <div class="row"><label style="flex:1">Elevation model <select id="idem"></select></label><button id="idemwin" title="Order the elevation models of the stack">Order&hellip;</button></div>
@@ -811,8 +860,24 @@ const LOOK = (() => {
       <div class="row"><button id="xyzlook">Look first</button><button id="xyzrun" class="primary">Set the heights</button><button id="xyzhide" style="display:none">Clear the map</button></div>
       <div id="xyzout" class="small"></div><div id="xyzkept" class="small"></div>
     </div></details>
-    <div class="sechead" id="trusthead">Can the mesh be relied on?</div>
-    <details class="acc" id="i-flow"><summary>What the channels carry<span class="state" id="flowstate"></span></summary><div class="body">
+    <div class="sechead">Time step and channels</div>
+    <details class="acc" id="i-step"><summary>Time step and Courant number<span class="state" id="stepstate"></span></summary><div class="body">
+      <div class="row"><label for="stepmodel">The mesh is for</label> <select id="stepmodel" style="min-width:0;flex:1" title="An explicit model, such as ADCIRC (Advanced Circulation model), needs a Courant number below a limit: elements may not be too small. SCHISM (Semi-implicit Cross-scale Hydroscience Integrated System Model) follows the water back along its path, and needs one above a limit: elements may not be too large"><option value="adcirc">ADCIRC, or another explicit model</option><option value="schism">SCHISM, or another Eulerian-Lagrangian model</option></select></div>
+      <div class="hint" id="stephint"></div>
+      <div class="grid2">
+        <label for="dt">time step (s)</label><input type="number" id="dt" min="0" step="any" placeholder="not set">
+        <label for="cfl" id="stepcrsay">largest Courant number</label><input type="number" id="cfl" min="0.01" step="0.05" value="0.5">
+      </div>
+      <div class="row"><button id="applydt" class="primary">Check the mesh</button></div>
+      <div id="dtsays" class="small"></div>
+      <div id="stepout"></div>
+      <details class="sub" id="cropts"><summary>Remove nodes on short edges</summary>
+        <div class="small">Collapses edges whose Courant number is above the limit for the time step set above, as OceanMesh2D's CheckTimestep. Along the coast a node is removed only where the shoreline is nearly straight, so it moves very little; fixed nodes, weirs and string ends stay. Boundary strings are carried over.</div>
+        <label class="row"><input type="checkbox" id="crcoast" checked> also along the coast, where it turns less than <input type="number" id="crturn" value="25" step="5" style="width:44px">&deg;</label>
+        <div class="row"><button id="crrun">Remove nodes</button></div>
+      </details>
+    </div></details>
+    <details class="acc" id="i-flow"><summary>Channel conveyance<span class="state" id="flowstate"></span></summary><div class="body">
       <div class="hint">Cross-sections from bank to bank, the mesh against the elevation models. <b>Conveyance</b> is what the flow is proportional to: depth to the power 5/3, summed over the width. It drops faster than the area where elements are too coarse for a channel.</div>
       <div class="row">Look in <select id="flowwhere"><option value="all">the whole mesh</option><option value="view">the part in view</option><option value="area">the drawn area</option></select></div>
       <div class="row">Channels <select id="flowlines" title="Found where water has two opposite banks, or along lines you have, such as thalwegs"><option value="">found from the banks</option></select></div>
@@ -824,16 +889,28 @@ const LOOK = (() => {
       <div id="flowout"></div>
       <div id="flowkept" class="small"></div>
     </div></details>
-    <details class="acc" id="i-step"><summary>Time step<span class="state" id="stepstate"></span></summary><div class="body">
-      <div class="hint">The largest time step a mesh allows is set by its tightest place: a short edge in deep water. Often a handful of them hold the whole run back.</div>
-      <div class="row">Largest Courant number <input type="number" id="stepcr" value="0.5" min="0.01" step="0.05" style="width:56px"></div>
-      <div id="stepout"></div>
-    </div></details>
-    <details class="acc" id="i-report"><summary>Quality report</summary><div class="body">
-      <div class="hint">One page to keep with the mesh, or to send to someone who has to rely on it: numbers, pictures, checks, channels, time step, settings and data sources. It opens in any browser and prints to PDF.</div>
-      <div class="row"><button id="qropen" class="primary">Write a report&hellip;</button></div>
-    </div></details>
     <div class="sechead">Model input</div>
+    <details class="acc" id="i-bc"><summary>Boundaries</summary><div class="body">
+      <div class="hint">As OceanMesh2D's make_bc: each boundary loop is split into ocean runs (open boundaries) and land runs (mainland, type 20; islands, type 21). Weir pairs (type 24) are kept. Draw an area and mark it to override.</div>
+      <div class="row">ocean where <select id="bcm"><option value="depth">deeper than</option><option value="domain">on an outline (meshes built here)</option></select> <input type="number" id="bcd" value="10" step="any" style="width:56px"> m</div>
+      <div class="row"><button id="bcrun" class="primary">Make boundaries</button></div>
+      <div class="row"><button id="bcocean">Mark the drawn area ocean</button><button id="bcland">Mark it land</button><button id="bcclear">Clear marks</button></div>
+      <div class="opts"><b>Set by clicking the start and end</b>
+        <div class="row bctypes">
+          <button class="bct on" data-t="ocean" title="Open boundary, elevation specified (ADCIRC type 0)"><span class="sw" style="background:#16c0d8"></span>Ocean</button>
+          <button class="bct" data-t="mainland" title="Mainland, no normal flow (ADCIRC type 20)"><span class="sw" style="background:#f08c1c"></span>Mainland</button>
+          <button class="bct" data-t="island" title="Island, no normal flow (ADCIRC type 21)"><span class="sw" style="background:#e3c916"></span>Island</button>
+          <button class="bct" data-t="river" title="River inflow, specified normal flux (ADCIRC type 22)"><span class="sw" style="background:#2f6fd6"></span>River</button>
+          <button class="bct" data-t="none" title="Remove the type"><span class="sw" style="background:#fff;border:1px dashed #999"></span>None</button>
+        </div>
+        <div class="row"><button id="bcpick">Click start and end&hellip;</button><button id="bcfill" title="Every boundary edge without a type becomes land: mainland on the outer boundary, island on the others">Make the rest land</button></div>
+        <div class="small">Click a node on the boundary, then another: the boundary between them, the shorter way round, gets the type (hold <b>Shift</b> for the other way; the same node twice sets the whole loop, such as an island). The way it will go is shown as you move. The rest keeps its types; Ctrl+Z undoes.</div></div>
+      <div id="bcinfo" class="small"></div>
+      <div class="opts" id="bclistbox"><b>Labelled boundaries</b>
+        <div class="row"><button id="bcdelpick" title="Click a labelled boundary on the map to delete its label">Delete a boundary&hellip;</button><button id="bcdelall" title="Delete every label at once; the mesh is unchanged">Delete all</button><label class="small" title="Weir pairs hold crest heights, so Delete all leaves them unless this is ticked"><input type="checkbox" id="bcdelweirs"> weirs too</label></div>
+        <div id="bclist" class="small"></div>
+        <div class="small">Deleting removes the label only, never nodes or elements. Ctrl+Z undoes.</div></div>
+    </div></details>
     <details class="acc" id="i-f13"><summary>Nodal attributes (fort.13)</summary><div class="body">
       <div class="hint">ADCIRC nodal attributes, as OceanMesh2D makes them: set an attribute everywhere, inside polygons, from a raster, by calculation (tau0) or from land cover (Manning's n, canopy, directional wind roughness). Values follow the mesh through every edit; each step can be undone. Colour the mesh by an attribute from <i>Colour by</i> or <i>show</i> below.</div>
       <div id="f13list" class="small"></div>
@@ -902,35 +979,11 @@ const LOOK = (() => {
       <div class="small" id="f15riv"></div>
       <div class="row"><button id="f15go" class="primary">Write fort.15&hellip;</button></div>
     </div></details>
-    <details class="acc" id="i-bc"><summary>Boundaries</summary><div class="body">
-      <div class="hint">As OceanMesh2D's make_bc: each boundary loop is split into ocean runs (open boundaries) and land runs (mainland, type 20; islands, type 21). Weir pairs (type 24) are kept. Draw an area and mark it to override.</div>
-      <div class="row">ocean where <select id="bcm"><option value="depth">deeper than</option><option value="domain">on an outline (meshes built here)</option></select> <input type="number" id="bcd" value="10" step="any" style="width:56px"> m</div>
-      <div class="row"><button id="bcrun" class="primary">Make boundaries</button></div>
-      <div class="row"><button id="bcocean">Mark the drawn area ocean</button><button id="bcland">Mark it land</button><button id="bcclear">Clear marks</button></div>
-      <div class="opts"><b>Set by clicking the start and end</b>
-        <div class="row bctypes">
-          <button class="bct on" data-t="ocean" title="Open boundary, elevation specified (ADCIRC type 0)"><span class="sw" style="background:#16c0d8"></span>Ocean</button>
-          <button class="bct" data-t="mainland" title="Mainland, no normal flow (ADCIRC type 20)"><span class="sw" style="background:#f08c1c"></span>Mainland</button>
-          <button class="bct" data-t="island" title="Island, no normal flow (ADCIRC type 21)"><span class="sw" style="background:#e3c916"></span>Island</button>
-          <button class="bct" data-t="river" title="River inflow, specified normal flux (ADCIRC type 22)"><span class="sw" style="background:#2f6fd6"></span>River</button>
-          <button class="bct" data-t="none" title="Remove the type"><span class="sw" style="background:#fff;border:1px dashed #999"></span>None</button>
-        </div>
-        <div class="row"><button id="bcpick">Click start and end&hellip;</button><button id="bcfill" title="Every boundary edge without a type becomes land: mainland on the outer boundary, island on the others">Make the rest land</button></div>
-        <div class="small">Click a node on the boundary, then another: the boundary between them, the shorter way round, gets the type (hold <b>Shift</b> for the other way; the same node twice sets the whole loop, such as an island). The way it will go is shown as you move. The rest keeps its types; Ctrl+Z undoes.</div></div>
-      <div id="bcinfo" class="small"></div>
-      <div class="opts" id="bclistbox"><b>Labelled boundaries</b>
-        <div class="row"><button id="bcdelpick" title="Click a labelled boundary on the map to delete its label">Delete a boundary&hellip;</button><button id="bcdelall" title="Delete every label at once; the mesh is unchanged">Delete all</button><label class="small" title="Weir pairs hold crest heights, so Delete all leaves them unless this is ticked"><input type="checkbox" id="bcdelweirs"> weirs too</label></div>
-        <div id="bclist" class="small"></div>
-        <div class="small">Deleting removes the label only, never nodes or elements. Ctrl+Z undoes.</div></div>
-    </div></details>
-    <details class="acc" id="i-ops"><summary>Mesh operations</summary><div class="body">
+    <div class="sechead">Remesh and merge</div>
+    <details class="acc" id="i-ops"><summary>Remesh or extract an area</summary><div class="body">
       <div class="opts"><b>Remesh the drawn area</b><div class="row">element size <input type="number" id="rmh" placeholder="as now" step="any" style="width:80px"> m <button id="rmrun">Remesh</button></div>
         <div class="small">The new elements join the old ones edge to edge (OceanMesh2D remesh_patch); boundary strings are kept.</div></div>
       <div class="opts"><b>Extract</b><div class="row"><select id="exk"><option value="inside">keep the drawn area</option><option value="outside">remove the drawn area</option></select> <button id="exrun">Apply</button></div></div>
-      <div class="opts"><b>Merge other meshes into this one</b><div class="small">See <a href="#" id="gonest">Nest meshes</a> below: one or more meshes, each with a blend zone you can see and adjust on the map.</div></div>
-      <div class="opts"><b>Courant number limit</b><div class="row">dt <input type="number" id="crdt" step="any" style="width:56px"> s, largest <input type="number" id="crmax" value="0.5" step="0.05" style="width:50px"> <button id="crrun">Remove nodes</button></div>
-        <label class="row"><input type="checkbox" id="crcoast" checked> also along the coast, where it turns less than <input type="number" id="crturn" value="25" step="5" style="width:44px">&deg;</label>
-        <div class="small">Collapses edges whose Courant number is too high, as OceanMesh2D's CheckTimestep. Along the coast a node is removed only where the shoreline is nearly straight, so it moves very little; fixed nodes, weirs and string ends stay. Boundary strings are carried over.</div></div>
     </div></details>
     <details class="acc" id="i-nest"><summary>Nest meshes (merge with blend zones)</summary><div class="body">
       <div class="hint">Put finished meshes into this one, OceanMesh2D's <i>plus</i>: this mesh is the parent and each nest goes on top, in the order listed (a nest can sit inside an earlier one). For each nest the parent's elements under it and in its <b>blend zone</b> (hatched on the map) are removed, the gap is filled with elements graded between the two meshes, and nodes within the <b>lock distance</b> (dashed line) are smoothed; beyond it nothing moves. Drag the zone's outer edge or the lock line on the map, or set them below. An alternative to building one multiscale mesh.</div>
@@ -939,8 +992,9 @@ const LOOK = (() => {
       <div class="row"><button id="npmerge" class="primary">Merge all</button><span class="small" id="npstate"></span></div>
       <div id="npreport" class="small"></div>
     </div></details>
-    <details class="acc" id="i-checks"><summary>Checks and thresholds</summary><div class="body">
-      <div class="row">Courant: time step <input type="number" id="dt" min="0" step="any" style="width:60px"> s, limit <input type="number" id="cfl" min="0" step="0.05" style="width:50px"> <button id="applydt">Apply</button></div>
+    <div class="sechead">Checks and reports</div>
+    <details class="acc" id="i-checks"><summary>Check limits</summary><div class="body">
+      <div class="hint">What counts as an issue. The limit of the Courant number is under <a href="#" onclick="openSection('i-step'); return false">Time step and Courant number</a>.</div>
       <div class="grid2 params" id="thresholds" style="margin-top:6px"></div>
       <button id="applyth">Apply and recheck</button>
       <div class="opts sizeops" style="margin-top:6px"><b>Against the size function</b> <span class="small">(build it in stage 1)</span>
@@ -950,10 +1004,14 @@ const LOOK = (() => {
         <div class="row"><button class="sizetiff">Save as GeoTIFF&hellip;</button></div>
         <div class="small cmpinfo"></div></div>
     </div></details>
-    <details class="acc" id="i-stats"><summary>Detailed statistics</summary><div class="body">
+    <details class="acc" id="i-stats"><summary>Statistics</summary><div class="body">
       <div class="hint">Element quality qm = 4&radic;3 &middot; area / sum of squared edge lengths, summarised as OceanMesh2D's msh.clean reports it.</div>
       <div class="row"><button id="statall">Whole mesh</button><button id="statsel">Selection</button><button id="statview">View</button></div>
       <div id="stats"></div>
+    </div></details>
+    <details class="acc" id="i-report"><summary>Quality report</summary><div class="body">
+      <div class="hint">One page to keep with the mesh, or to send to someone who has to rely on it: numbers, pictures, checks, channels, time step, settings and data sources. It opens in any browser and prints to PDF.</div>
+      <div class="row"><button id="qropen" class="primary">Write a report&hellip;</button></div>
     </div></details>
   </div>
   <details class="acc" id="msgs"><summary>Messages</summary><div class="body"><div class="row"><button id="msgdebug" title="When something went wrong: a file with what happened in this session (actions, settings, errors; no data) to send with your question">Save a debug report&hellip;</button></div><div id="log"></div></div></details>
@@ -999,6 +1057,11 @@ const LOOK = (() => {
   <div class="small" id="qrdone"></div>
   <div class="row" style="justify-content:flex-end;margin-top:8px"><button id="qrcancel">Close</button><button id="qrok" class="primary">Save report&hellip;</button></div>
 </div></div>
+<div id="quitdlg" class="modal" role="dialog" aria-modal="true" aria-labelledby="quithead"><div class="mbox" style="width:470px">
+  <div class="mh"><b id="quithead">Quit OceanMeshStudio?</b><button class="ic" id="quitclose" aria-label="Close">&#10005;</button></div>
+  <div id="quitsay"></div>
+  <div class="row" style="justify-content:flex-end;margin-top:12px"><button id="quitcancel">Cancel</button><button id="quitdiscard">Quit without saving</button><button id="quitsave" class="primary">Save and quit</button></div>
+</div></div>
 <div id="recdlg" class="modal"><div class="mbox" style="width:560px">
   <div class="mh"><b>Unsaved work was found</b><button class="ic" id="recclose">&#10005;</button></div>
   <div class="small" id="rechint">The viewer ended before this was saved. Restoring it brings back the mesh, the nests, the sizes and the layers. Your own files are not changed.</div>
@@ -1012,6 +1075,7 @@ const LOOK = (() => {
   <div class="row" style="margin:8px 0"><label for="corenum">Use</label> <input type="number" id="corenum" min="1" step="1" style="width:64px"> <span id="coreof"></span>
     <button id="coreall">Use all</button></div>
   <div class="row"><button id="corecmp" title="Builds the same small mesh of about 120,000 nodes with 1, 2, 4, ... cores">Compare on this computer</button> <span class="small">takes about 10 seconds for each number</span></div>
+  <div class="row" id="corebig" style="display:none"><button id="corelarge" title="The same comparison on a mesh large enough to keep all cores of this computer busy">Larger test</button> <span class="small" id="corebigsay"></span></div>
   <div id="coreres"></div>
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="corecancel">Cancel</button><button id="coreok" class="primary">Use this number</button></div>
 </div></div>
@@ -1024,7 +1088,7 @@ const LOOK = (() => {
   <div class="row" style="justify-content:flex-end;margin-top:6px"><button id="lookok" class="primary">Done</button></div>
 </div></div>
 <div id="fdlg" class="modal"><div class="mbox">
-  <div id="fstrip"><span class="stxt"></span><div class="sbar"><div></div></div></div>
+  <div id="fstrip"><span class="stxt"></span><div class="sbar"></div></div>
   <div class="mh"><b id="ftitle">Choose a file</b><button class="ic" id="fclose">&#10005;</button></div>
   <div class="row"><button id="fup" title="Parent folder">&#8593; Up</button><button id="fhome">Home</button><span id="fdrives"></span><span class="small" id="ffilter" style="margin-left:auto"></span></div>
   <input id="fdir" type="text" title="Folder: type or paste a path and press Enter">
@@ -1052,7 +1116,7 @@ const CAT_STYLE = {   // colour, marker shape (0 circle 1 square 2 triangle 3 di
   inverted:[0.70,0.00,0.00,4], nonmanifold_edge:[0.55,0.00,0.35,4], pinched_boundary:[0.85,0.10,0.55,3], dangling:[0.90,0.20,0.10,2],
   one_element_hole:[0.95,0.45,0.00,1], duplicate_node:[0.45,0.10,0.10,4], duplicate_elem:[0.45,0.10,0.10,4], disconnected:[0.30,0.30,0.30,1],
   bridge:[0.60,0.35,0.85,2], tiny_island:[0.20,0.55,0.20,1], low_quality:[0.85,0.00,0.00,0], small_angle:[1.00,0.55,0.00,0],
-  large_angle:[0.80,0.45,0.10,3], high_valence:[0.10,0.35,0.85,2], low_valence:[0.30,0.70,0.95,2], courant:[0.95,0.10,0.75,1],
+  large_angle:[0.80,0.45,0.10,3], high_valence:[0.10,0.35,0.85,2], low_valence:[0.30,0.70,0.95,2], courant:[0.95,0.10,0.75,1], too_coarse:[0.95,0.10,0.75,3],
   area_change:[0.95,0.80,0.10,0], steep_slope:[0.45,0.30,0.15,3], unused_node:[0.5,0.5,0.5,4],
 };
 
@@ -1223,40 +1287,83 @@ function makeCache() {
   c.fb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, c.fb);
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, c.tex, 0);
   if (samples > 1) {                         // draw multisampled (smooth edges), then resolve into the texture
-    c.rb = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, c.rb);
-    gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
-    c.msfb = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, c.msfb);
-    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c.rb);
+    let m = S.smooth;                        // (one for all pictures: only needed while one is drawn)
+    if (!m || m.w !== w || m.h !== h) {
+      if (m) { gl.deleteFramebuffer(m.fb); gl.deleteRenderbuffer(m.rb); }
+      m = S.smooth = { w, h, rb: gl.createRenderbuffer(), fb: gl.createFramebuffer() }; gl.bindRenderbuffer(gl.RENDERBUFFER, m.rb);
+      gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.RGBA8, w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, m.fb); gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, m.rb);
+    }
+    c.msfb = m.fb;
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   return c;
 }
-function dropCache(c) { if (!c) return; gl.deleteTexture(c.tex); gl.deleteFramebuffer(c.fb); if (c.msfb) { gl.deleteFramebuffer(c.msfb); gl.deleteRenderbuffer(c.rb); } }
+function dropCache(c) { if (!c) return; gl.deleteTexture(c.tex); gl.deleteFramebuffer(c.fb); }
+function dropScene() { dropCache(S.cache); dropCache(S.wide); S.cache = S.wide = null; }
+// How long the picture takes, until the graphics card is done with it (what the page itself waits says little).
+function timeScene(n) {
+  if (S.sceneSync) return;
+  const t0 = performance.now(), s = S.sceneSync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); if (!s) return;
+  const look = () => { const q = gl.clientWaitSync(s, 0, 0); if (q === gl.TIMEOUT_EXPIRED && performance.now() - t0 < 10000) { setTimeout(look, 2); return; }
+    gl.deleteSync(s); S.sceneSync = null; S.sceneCost = { ms: performance.now() - t0, n }; };
+  setTimeout(look, 0);
+}
+function elementsDrawn() { const [x0, y0, x1, y1] = viewBox(); let n = 1; for (const ch of S.chunks.values()) { const b = ch.box; if (ch.n && turns(b).some(t => b[2] + t >= x0 && b[0] + t <= x1) && b[3] >= y0 && b[1] <= y1) n += ch.n / 3; } return n; }
+// where a picture lands in the current view, in pixels from its middle: [left, top, width, height]
+function landsAt(c) { const v = view(), k = v.Z / c.Z; return [((-c.W / 2) / c.Z + c.C[0] - v.C[0]) * v.Z, ((-c.H / 2) / c.Z + c.C[1] - v.C[1]) * v.Z, c.W * k, c.H * k]; }
+const wideNow = () => S.wide && S.wide.no === S.sceneNo && S.wide.p === PROJ && !(PROJ && PROJ.ball) ? S.wide : null;
+function bare() {                    // the share of the view that no picture covers
+  const cover = (c) => { const [x, y, w, h] = landsAt(c); return Math.max(0, Math.min(S.W / 2, x + w) - Math.max(-S.W / 2, x)) * Math.max(0, Math.min(S.H / 2, y + h) - Math.max(-S.H / 2, y)) / (S.W * S.H); };
+  return 1 - Math.max(S.cache && S.cache.p === PROJ ? cover(S.cache) : 0, wideNow() ? cover(S.wide) : 0);
+}
+// While the view moves: is the picture to be drawn again now?  Each frame where that is quick, now and then where it takes longer, and
+// where it takes very long only for the sake of a large bare part.
+const LIVE_MS = 20, OFTEN_MS = 150, MOST_MS = 600;
+function drawAgain() {
+  const c = S.sceneCost; if (!c) return false;
+  const ms = S.costIs || c.ms * Math.max(1, elementsDrawn() / c.n);            // (costIs: for tests)
+  if (ms <= LIVE_MS) return true;
+  if (S.sceneSync || performance.now() - S.sceneAt < 3 * ms) return false;
+  return ms <= OFTEN_MS || (ms <= MOST_MS && bare() > 0.3);
+}
 function renderScene() {
   const w = $("gl").width, h = $("gl").height;
+  const o = S.cache, Z = view().Z;              // zoomed in: the wider picture is kept, to fill in when zooming out again
+  if (o && o.Z && o.w === w && o.h === h && o.no === S.sceneNo && o.p === PROJ && Z > 1.01 * o.Z && !(wideNow() && S.wide.Z <= o.Z)) { const spare = S.wide; S.wide = o; S.cache = spare && spare.w === w && spare.h === h ? spare : (dropCache(spare), null); }
+  S.sceneAt = performance.now();
   if (!S.cache || S.cache.w !== w || S.cache.h !== h) { dropCache(S.cache); S.cache = makeCache(); }
   const c = S.cache, t0 = performance.now();
   gl.bindFramebuffer(gl.FRAMEBUFFER, c.msfb || c.fb);
   gl.viewport(0, 0, w, h); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
   gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
   drawLayers("raster");
-  if (S.meta) { if (S.meta.has_mesh) drawMesh(); drawLayers("lines"); if (S.meta.has_mesh) drawMarkers(); }
+  if (S.meta) { const old = S.meta.has_mesh && !S.form; if (old) drawMesh(); drawLayers("lines"); if (old) drawMarkers(); }      // (the earlier mesh waits while a new one is shown forming)
   if (c.msfb) {
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, c.msfb); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, c.fb);
     gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
   }
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  timeScene(elementsDrawn()); c.no = S.sceneNo;
   const v = view(); c.C = v.C; c.Z = v.Z; c.p = PROJ; c.at = [S.cx, S.cy]; c.W = S.W; c.H = S.H;
   S.sceneMs = performance.now() - t0;
 }
 function blitScene() {
   const c = S.cache; if (!c) return;
   if (c.p !== PROJ) return;
-  const v = view(), k = v.Z / c.Z;       // where the cached picture lands in the current view
-  let x0 = ((-c.W / 2) / c.Z + c.C[0] - v.C[0]) * v.Z, y0 = ((-c.H / 2) / c.Z + c.C[1] - v.C[1]) * v.Z;
+  let [x0, y0, cw, ch] = landsAt(c);
+  const wide = (x0 > -S.W / 2 + 0.5 || y0 > -S.H / 2 + 0.5 || x0 + cw < S.W / 2 - 0.5 || y0 + ch < S.H / 2 - 0.5) && wideNow();
+  if (wide) {                          // around the picture, the wider one
+    const d = S.dpr, cut = (a, b, y, t) => { a = Math.max(0, a); b = Math.min(S.W, b); y = Math.max(0, y); t = Math.min(S.H, t); if (b > a && t > y) { gl.scissor(Math.round(a * d), Math.round((S.H - t) * d), Math.round(b * d) - Math.round(a * d), Math.round((S.H - y) * d) - Math.round((S.H - t) * d)); blit(wide, landsAt(wide)); } };
+    const l = x0 + S.W / 2, r = l + cw, t = y0 + S.H / 2, b = t + ch;
+    gl.enable(gl.SCISSOR_TEST); cut(0, S.W, 0, t); cut(0, S.W, b, S.H); cut(0, l, Math.max(0, t), Math.min(S.H, b)); cut(r, S.W, Math.max(0, t), Math.min(S.H, b)); gl.disable(gl.SCISSOR_TEST);
+  }
   if (PROJ && PROJ.ball) { const m = toScreen(...c.at); if (isNaN(m[0])) return; x0 += m[0] - S.W / 2; y0 += m[1] - S.H / 2; }
+  blit(c, [x0, y0, cw, ch]);
+}
+function blit(c, at) {
   gl.useProgram(BLIT.p); gl.bindVertexArray(emptyVAO);
-  gl.uniform2f(BLIT.u.u_view, S.W, S.H); gl.uniform4f(BLIT.u.u_rect, x0, y0, c.W * k, c.H * k);
+  gl.uniform2f(BLIT.u.u_view, S.W, S.H); gl.uniform4f(BLIT.u.u_rect, ...at);
   gl.uniform1i(BLIT.u.u_tex, 0); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, c.tex);
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
@@ -1306,7 +1413,7 @@ function setColormap() {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   const lc = $("legbar").getContext("2d"), img = lc.createImageData(200, 10);
   for (let x = 0; x < 200; x++) { const i = Math.round(x / 199 * 255); for (let y = 0; y < 10; y++) for (let k = 0; k < 4; k++) img.data[4 * (y * 200 + x) + k] = px[4 * i + k]; }
-  lc.putImageData(img, 0, 0);
+  lc.putImageData(img, 0, 0); showMeshIcon();
   redraw();
 }
 
@@ -1584,11 +1691,11 @@ function resize() {
   const r = $("map").getBoundingClientRect();
   S.W = r.width; S.H = r.height; S.dpr = window.devicePixelRatio || 1;
   for (const c of [$("gl"), $("ov")]) { c.width = Math.round(S.W * S.dpr); c.height = Math.round(S.H * S.dpr); }
-  S.cache = null; redraw();
+  dropScene(); redraw();
 }
 // redraw(): the mesh or a data layer changed (the cached picture of them is drawn again);
 // redrawOverlay(): only the view, the cursor or the 2D overlay changed (the cached picture is reused)
-function redraw() { S.sceneDirty = true; if (!S.dirty) { S.dirty = true; requestAnimationFrame(draw); } }
+function redraw() { S.sceneDirty = true; S.sceneNo = (S.sceneNo || 0) + 1; if (!S.dirty) { S.dirty = true; requestAnimationFrame(draw); } }
 function redrawOverlay() { if (!S.dirty) { S.dirty = true; requestAnimationFrame(draw); } }
 function interacting() { if (PROJ && PROJ.ball && (!S.meta || !(S.meta.elements > 1500000))) S.sceneDirty = true;      // the sphere turns: drawn again, not moved
   S.lastInteract = performance.now(); clearTimeout(S.settleTimer); S.settleTimer = setTimeout(() => { S.settled = true; redrawOverlay(); }, 160); S.settled = false; }
@@ -1938,7 +2045,7 @@ async function refreshFields() {
   const m = await (await fetch("/api/meta")).json();
   S.meta.fields = m.fields; S.meta.topobathy = m.topobathy;
   const f = $("field"); f.innerHTML = "";
-  for (const [k, v] of Object.entries(m.fields)) { if (["depth", "slope", "courant", "timestep"].includes(k) && !m.has_depth) continue; f.add(new Option(v, k)); }
+  for (const [k, v] of Object.entries(m.fields)) { if (["depth", "slope", "courant", "timestep", "fine"].includes(k) && !m.has_depth) continue; f.add(new Option(v, k)); }
   if (![...f.options].some(o => o.value === S.field)) { S.field = "quality"; f.value = "quality"; await setRangeDefault(); await loadAllChunks(null, false); }
   else { f.value = S.field; if (S.field === "elevation") { await setRangeDefault(); await loadAllChunks(null, false); } }
   updateFillButtons(); legend(); redraw();
@@ -2044,11 +2151,37 @@ async function makeFastCopy(id, L) {
   logLine(r.message); toast(r.message, r.ok ? "ok" : "err");
   if (r.ok && r.layer) { L.info = r.layer; renderLayerList(); }
 }
+// ---- the small picture of a layer in the list: a line, points, or cells in the colours the map has
+function iconSVG(kind, title, inside) { return `<svg class="licon" data-kind="${kind}" viewBox="0 0 20 14" width="20" height="14" role="img" aria-label="${escHtml(title)}"><title>${escHtml(title)}</title>${inside}</svg>`; }
+const rgbText = (c) => `rgb(${c.map(v => Math.round(255 * Math.max(0, Math.min(1, v)))).join(",")})`;
+function lineIcon(colour, width = 1.5) {      // (the dark line under it keeps yellow and white ones visible)
+  const d = "M2 11 L7 4 L12.5 9.5 L18 3", w = Math.max(1.8, Math.min(4, 0.9 + 0.7 * width)), p = (c, k) => `<path d="${d}" fill="none" stroke="${c}" stroke-width="${k.toFixed(1)}" stroke-linecap="round" stroke-linejoin="round"/>`;
+  return iconSVG("line", "Lines, in their colour on the map", p("rgba(40,45,52,.55)", w + 1.3) + p(colour, w));
+}
+function pointIcon(colour) { return iconSVG("points", "Points, in their colour on the map", [[4, 9.5], [10, 4], [16, 9.5]].map(([x, y]) => `<circle cx="${x}" cy="${y}" r="2.3" fill="${colour}" stroke="rgba(40,45,52,.65)" stroke-width=".9"/>`).join("")); }
+function gridIcon(title, colourAt) {          // six by four cells, from the low end of the colour map (bottom left) to the high end (top right)
+  let h = ""; for (let y = 0; y < 4; y++) for (let x = 0; x < 6; x++) h += `<rect x="${1 + 3 * x}" y="${1 + 3 * y}" width="3" height="3" fill="${colourAt((x + 0.7 * (3 - y)) / 7.1)}"/>`;
+  return iconSVG("grid", title, `<g shape-rendering="crispEdges">${h}</g><rect x=".5" y=".5" width="19" height="13" fill="none" stroke="rgba(0,0,0,.35)"/>`);
+}
+function elevationColour(t) {                 // as geodata.topo_colours draws it: water to 60 m deep, land to 40 m high
+  if (t < 0.5) { const d = Math.log1p(60 * (1 - 2 * t)) / Math.log1p(60); return rgbText([0.62 - 0.55 * d, 0.80 - 0.50 * d, 0.95 - 0.40 * d]); }
+  const e = 2 * t - 1; return rgbText([0.45 + 0.35 * e, 0.65 - 0.10 * e, 0.38 - 0.10 * e]);
+}
+function layerIcon(L) {
+  const i = L.info; if (i.kind !== "raster") return i.points_merc ? pointIcon(rgbText(lineRGB(L))) : lineIcon(rgbText(lineRGB(L)), L.width || 1.5);
+  if (L.role === "region") { const c = i.tints || ["#2878dc"]; return gridIcon("A grid: the area to be meshed, a colour for each nest", (t) => c[Math.min(c.length - 1, Math.floor(t * c.length))]); }
+  const g = i.legend && i.legend.colors; if (g && g.length) return gridIcon("A grid, in the colours of its element sizes: small to large", (t) => g[Math.min(g.length - 1, Math.floor(t * g.length))]);
+  return gridIcon("A grid, in the colours of its elevations: deep water to high land", elevationColour);
+}
+function meshIcon() {                         // triangles, filled with the colour map in use
+  const on = !S.fillOff, P = [[1, 13], [7, 13], [13, 13], [19, 13], [4, 7], [10, 7], [16, 7], [7, 1], [13, 1]], T = [[0, 1, 4], [1, 5, 4], [1, 2, 5], [2, 6, 5], [2, 3, 6], [4, 5, 7], [5, 8, 7], [5, 6, 8]], f = $("field"), name = on && f && f.selectedOptions[0] ? f.selectedOptions[0].textContent : "";
+  const at = (t) => Math.max(0, Math.min(1, (P[t[0]][0] + P[t[1]][0] + P[t[2]][0]) / 3 / 20));
+  return iconSVG("mesh", on ? `The mesh, in the colours of: ${name || "its elements"}` : "The mesh: edges only", T.map(t => `<path d="M${t.map(k => P[k].join(" ")).join(" L")} Z" fill="${on ? `rgb(${cmapRGB(at(t)).join(",")})` : "#fff"}" stroke="#4a5561" stroke-width=".7" stroke-linejoin="round"/>`).join(""));
+}
+function showMeshIcon() { const a = $("ly-mesh").querySelector(".licon, .chip"); if (a) a.outerHTML = meshIcon(); }
 function layerRow(id, L) {
   const i = L.info, d = document.createElement("div"); d.className = "lyr";
-  const c = i.kind === "raster" ? (L.role === "region" ? "#4f86cf" : L.role === "edgefx" ? "linear-gradient(90deg,#440154,#21918c,#fde725)" : "linear-gradient(90deg,#2b5c8a,#b9d6a2,#8a6a3a)")
-    : `rgb(${lineRGB(L).map(v => Math.round(255 * v)).join(",")})`;
-  d.innerHTML = `<div class="lrow"><input type="checkbox" class="vis" ${L.visible ? "checked" : ""}><span class="chip" style="background:${c}"></span>
+  d.innerHTML = `<div class="lrow"><input type="checkbox" class="vis" ${L.visible ? "checked" : ""}>${layerIcon(L)}
     <span class="lname2" title="${escHtml(i.path || i.name)}"><span class="ln">${escHtml(i.name)}${usedMark(L)}</span>${roleControl(L)}</span>
     <button class="ic zoom" title="Zoom to the layer">&#8982;</button><button class="ic more" title="Details">&#8943;</button><button class="ic rm" title="Remove">&#10005;</button></div>
     <div class="lmore" style="display:${L.open ? "block" : "none"}">
@@ -2092,8 +2225,8 @@ function layerRow(id, L) {
     logLine(r.message); toast(r.message, "ok"); afterLayersChanged(); redraw();
   };
   if (i.kind !== "raster") {
-    d.querySelector(".lc").oninput = (e) => { L.colour = e.target.value; d.querySelector(".chip").style.background = e.target.value; redraw(); };
-    d.querySelector(".lw").oninput = (e) => { L.width = +e.target.value; redraw(); };
+    d.querySelector(".lc").oninput = (e) => { L.colour = e.target.value; d.querySelector(".licon").outerHTML = layerIcon(L); redraw(); };
+    d.querySelector(".lw").oninput = (e) => { L.width = +e.target.value; d.querySelector(".licon").outerHTML = layerIcon(L); redraw(); };
     const sp = d.querySelector(".sp"); if (sp) sp.onchange = (e) => { L.showSpacing = e.target.checked; redraw(); };
     if (!i.generated) wireVectorPanel(d, id, L);
   }
@@ -2372,7 +2505,7 @@ function renderBranches(box, rows) {
     box.appendChild(b);
   };
   const setLine = (nests) => nests.map(k => { const s = sets.find(x => x.nest === k);
-    return { html: `<label class="row" style="margin:0"><input type="checkbox" class="hfvis" ${s && !csShown(s) ? 'disabled title="Out of date: build it again, or tick it under Generate mesh to use it as it is"' : (S.hfHidden ? "" : "checked") + ' title="Show or hide the constraint sets on the map"'}><span class="chip" style="background:${HF_STYLE.kept.colour}"></span><b>constraints, nest ${k + 1}</b></label>` + (s ? `<button class="ic csrm" data-nest="${k}" title="Delete this constraint set (undoable)" style="float:right">&#10005;</button>` : "") +
+    return { html: `<label class="row" style="margin:0"><input type="checkbox" class="hfvis" ${s && !csShown(s) ? 'disabled title="Out of date: build it again, or tick it under Generate mesh to use it as it is"' : (S.hfHidden ? "" : "checked") + ' title="Show or hide the constraint sets on the map"'}>${lineIcon(HF_STYLE.kept.colour)}<b>constraints, nest ${k + 1}</b></label>` + (s ? `<button class="ic csrm" data-nest="${k}" title="Delete this constraint set (undoable)" style="float:right">&#10005;</button>` : "") +
       `<div class="small">${s ? `${s.points.toLocaleString()} nodes, ${s.segments.toLocaleString()} edges${s.edited ? ", edited" : ""}${s.stale ? " &middot; out of date" + (csShown(s) ? "" : ": off the map") : ""}` : "set no longer in view"}</div>`, from: "", hl: false }; });
   if (m.has_mesh) {
     const items = [];
@@ -2721,6 +2854,7 @@ function drawOverlay() {
   drawSizeFlags();
   drawContourLabels();
   drawPointLayers();
+  drawForm();
   drawWalk();
   drawWeirs(); drawHf();
   drawFlow(path); drawChannel(path); drawStepFix(path); drawDone(path); drawStepPlaces(); drawHeights(); drawSeeds(); drawSection(path); drawMeasure(path);
@@ -2794,6 +2928,7 @@ async function setMeshShow(v) {
 }
 function updateFillButtons() {
   if ($("meshshow")) $("meshshow").value = meshShowValue();
+  showMeshIcon();
   $("fillq").classList.toggle("on", !S.fillOff && S.field === "quality");
   $("fills").classList.toggle("on", !S.fillOff && S.field === "size");
   $("fill0").classList.toggle("on", !!S.fillOff);
@@ -3334,10 +3469,10 @@ function draw() {
   const vk = `${PROJ ? PROJ.key : ""}|${S.cx.toFixed(9)},${S.cy.toFixed(9)},${S.zoom.toFixed(3)},${S.W},${S.H}`;
   const moved = vk !== S.viewKey;
   if (moved) { S.viewKey = vk; scheduleLabels(); scheduleEditParts(); }
-  // the mesh and data layers are drawn again only when they changed, or when the view has settled after
-  // panning or zooming; in between, their cached picture is moved and scaled (fast at any mesh size)
+  // the mesh and data layers are drawn again only when they changed or the view moved; while it moves, as often as this
+  // computer can (drawAgain), and in between their cached picture is moved and scaled (fast at any mesh size)
   const fresh = S.cache && S.cache.vk === vk;
-  const quick = S.cache && !S.sceneDirty && (fresh || (!S.settled && performance.now() - (S.lastInteract || 0) < 400));
+  const quick = S.cache && !S.sceneDirty && (fresh || (!S.settled && performance.now() - (S.lastInteract || 0) < 400 && !drawAgain()));
   if (!quick) { renderScene(); S.cache.vk = vk; S.sceneDirty = false; }
   gl.viewport(0, 0, $("gl").width, $("gl").height);
   gl.clearColor(0.93, 0.93, 0.91, 1); gl.clear(gl.COLOR_BUFFER_BIT);
@@ -3544,6 +3679,7 @@ window.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && ($("busy").style.display === "block" || S.batch)) { e.preventDefault(); stopAction(); return; }
   if (e.key === "Escape" && S.build.running && !S.build.stopping && !S.drawing && !S.vedit && !S.cedit && !S.measure && !S.bcPick && !S.bcDel && $("fdlg").style.display !== "block") { e.preventDefault();
     if (confirm("Stop generating now and discard the mesh made so far?\n\nTo keep it, press Cancel and use 'Stop after this iteration'.")) stopGeneration(false); return; }
+  if (e.key === "Escape" && $("quitdlg").style.display === "block") { e.preventDefault(); closeQuit(); return; }
   if (e.key === "Escape" && $("keys").style.display !== "none") { toggleKeys(false); return; }
   const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
   if (mod && e.altKey && (key === "s" || e.code === "KeyS")) { e.preventDefault(); if ($("fdlg").style.display !== "block") saveProject(); return; }
@@ -4007,7 +4143,7 @@ async function stopAction() {
   logLine("Stop asked for: the action ends at its next step and changes nothing.");
 }
 $("busystop").onclick = stopAction;
-$("pjdebug").onclick = () => { $("projmenu").classList.remove("open"); debugReportDialog(""); };
+$("pjdebug").onclick = () => { closeMenus(); debugReportDialog(""); };
 $("msgdebug").onclick = () => debugReportDialog("");
 $("genstop").onclick = () => stopGeneration(false); $("genafter").onclick = () => stopGeneration(true);
 async function post(url, body) {
@@ -4049,19 +4185,81 @@ function debugReportDialog(what) {
 
 // progress of the action in hand: stage, bar, elapsed time and time left, read from /api/progress (no state lock)
 function clockText(s) { s = Math.max(0, Math.round(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return h ? `${h}:${String(m).padStart(2, "0")}:${String(x).padStart(2, "0")}` : `${m}:${String(x).padStart(2, "0")}`; }
-// the status strip above the right-hand panel (and in the file window): what is running, how far it is, and Stop
+// the progress box: what is running, its steps, how far it is and how long it will take, and Stop (also, shorter, in the file window)
+// o: text, sub, frac (0 to 1; null: not known), kind (done, failed, stopped: it is over), gen (a generation), steps [{name, state, seconds, weight, part}], nums [[name, value]], curve [[iteration, quality]], target
 let stripTimer = null;
+const STRIP = { dock: "side", x: null, y: null, open: null };                // where it is and whether the details show, kept in this browser
+try { Object.assign(STRIP, JSON.parse(localStorage.getItem("progressBox") || "{}")); } catch (e) {}
+if (!["side", "map", "float"].includes(STRIP.dock)) STRIP.dock = "side";
+function stripKeep() { try { localStorage.setItem("progressBox", JSON.stringify(STRIP)); } catch (e) {} }
 function strip(o) {
-  clearTimeout(stripTimer); const el = $("strip");
-  if (!o) { document.body.classList.remove("striped"); return; }
-  document.body.classList.add("striped"); el.className = o.kind || "";
-  for (const b of [el, $("fstrip")]) { b.querySelector(".stxt").textContent = o.text; b.querySelector(".stxt").title = o.text; b.querySelector(".sbar").style.visibility = o.kind ? "hidden" : "visible"; b.querySelector(".sbar > div").style.width = (100 * Math.min(1, o.frac || 0)).toFixed(1) + "%"; }
-  el.querySelector(".ssub").textContent = o.sub || ""; el.querySelector(".ssub").title = o.sub || "";
-  const gen = !!o.gen && !o.kind; el.querySelector(".after").style.display = gen ? "" : "none"; el.querySelector(".after").disabled = !!S.build.stopping;
-  el.querySelector(".now").style.display = o.kind ? "none" : ""; el.querySelector(".now").disabled = gen ? S.build.stopping === "now" : $("busystop").disabled;
-  el.querySelector(".shut").style.display = o.kind ? "" : "none";
-  if (o.kind) stripTimer = setTimeout(() => strip(null), o.kind === "failed" ? 30000 : 8000);
+  clearTimeout(stripTimer); const el = $("strip"), q = (c) => el.querySelector(c);
+  if (!o) { document.body.classList.remove("striped"); $("stripmenu").style.display = "none"; stripRoom(); return; }
+  if (o.kind && S.stripLast) { const L = S.stripLast; o = { steps: L.steps && L.steps.map(s => s.state === "now" ? { ...s, state: o.kind === "done" ? "done" : "skipped" } : s), nums: (L.nums || []).filter(n => n && n[0] !== "Left" && n[0] !== "Ready at"), curve: L.curve, target: L.target, ...o }; } else S.stripLast = o.gen ? o : null;
+  document.body.classList.add("striped"); document.body.dataset.dock = STRIP.dock; el.className = o.kind || "";
+  const W = o.steps && o.steps.every(s => s.weight > 0) ? o.steps : null, all = W ? W.reduce((a, s) => a + s.weight, 0) : 1, pct = (v) => (100 * Math.min(1, Math.max(0, v || 0))).toFixed(1) + "%";
+  for (const b of [el, $("fstrip")]) {
+    b.querySelector(".stxt").textContent = o.text; b.querySelector(".stxt").title = o.text; const bar = b.querySelector(".sbar"), parts = W || [{ weight: 1, part: o.frac, state: o.frac == null && !o.kind ? "unknown" : "now", name: o.text }];
+    bar.style.display = o.kind && !W ? "none" : ""; while (bar.children.length > parts.length) bar.lastChild.remove(); while (bar.children.length < parts.length) bar.appendChild(document.createElement("div")).appendChild(document.createElement("i"));      // (kept, so that they slide)
+    parts.forEach((s, i) => { const d = bar.children[i]; d.style.flexGrow = Math.max(0.03, s.weight / all); d.className = s.state === "unknown" ? "unknown" : s.state === "done" ? "ended" : ""; d.title = s.name + (s.seconds != null ? `: ${stepTime(s.seconds)}` : ""); d.firstChild.style.width = s.state === "unknown" ? "" : pct(s.state === "done" ? 1 : s.state === "skipped" ? 0 : s.part); });
+  }
+  q(".spct").textContent = o.frac != null && !o.kind ? Math.floor(100 * Math.min(0.99, o.frac)) + "%" : "";
+  q(".ssub").textContent = o.sub || ""; q(".ssub").title = o.sub || "";
+  // the details
+  const steps = o.steps || [], nums = (o.nums || []).filter(Boolean), some = steps.length + nums.length > 0, open = some && (STRIP.open == null ? !!o.gen || (!!o.kind && !!o.steps) : STRIP.open), SIGN = { done: "\u2713", now: "\u25cf", next: "\u25cb", skipped: "\u2013" };
+  el.classList.toggle("open", open); q(".sdet").style.display = some ? "" : "none"; q(".sdet").innerHTML = open ? "&#9662;" : "&#9656;"; q(".sdet").setAttribute("aria-expanded", open);
+  q(".ssteps").innerHTML = steps.map(s => `<li class="${s.state}"><b aria-hidden="true">${SIGN[s.state]}</b><span>${escHtml(s.name)}</span><span>${s.state === "skipped" ? "not done" : s.state === "next" ? (s.weight >= 1 ? "about " + stepTime(s.weight) : "") : s.seconds != null ? stepTime(s.seconds) : ""}</span></li>`).join("");
+  q(".snums").innerHTML = nums.map(([n, v]) => `<dt>${n}</dt><dd>${escHtml(String(v))}</dd>`).join("");
+  q(".schart").innerHTML = o.curve && o.curve.length > 1 ? qualityCurve(o.curve, o.target) : "";
+  const gen = !!o.gen && !o.kind; q(".after").style.display = gen ? "" : "none"; if (gen) { q(".after").textContent = o.early || "Stop after this iteration"; q(".after").title = "Finish what is in hand, leave out the rest, and keep the mesh made so far"; } q(".after").disabled = !!S.build.stopping;
+  q(".now").style.display = o.kind ? "none" : ""; q(".now").disabled = gen ? S.build.stopping === "now" : $("busystop").disabled; q(".sbtns").style.display = o.kind ? "none" : "";
+  q(".shut").style.display = o.kind ? "" : "none";
+  stripRoom();
+  const end = () => { if (el.matches(":hover, :focus-within")) stripTimer = setTimeout(end, 2000); else strip(null); };      // (not while someone reads it)
+  if (o.kind) stripTimer = setTimeout(end, o.kind === "failed" ? 30000 : open ? 15000 : 8000);
 }
+const stepTime = (s) => s < 10 ? `${s.toFixed(1)} s` : s < 60 ? `${Math.round(s)} s` : clockText(s);
+function qualityCurve(C, target) {      // the quality after every iteration, with the value at which the run stops
+  const W = 300, H = 46, n = Math.max(C[C.length - 1][0], 8), v = C.map(q => q[1]), lo = Math.min(...v, target) - 0.02, hi = Math.max(...v, target) + 0.02, x = (i) => 3 + (i - 1) / (n - 1) * (W - 8), y = (q) => 3 + (hi - q) / (hi - lo) * (H - 6), e = C[C.length - 1];
+  return `<div class="small">Quality after iteration ${e[0]}: <b style="color:var(--onfill)">${e[1].toFixed(2)}</b>. The iterations end at ${target} (dashed), or when it no longer rises.</div><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Quality after each iteration, now ${e[1].toFixed(2)}, and the target ${target}">
+    <line x1="0" x2="${W}" y1="${y(target).toFixed(1)}" y2="${y(target).toFixed(1)}" stroke="#ffd27a" stroke-dasharray="4 3"/><polyline points="${C.map(q => `${x(q[0]).toFixed(1)},${y(q[1]).toFixed(1)}`).join(" ")}" fill="none" stroke="#8fc1ff" stroke-width="2" stroke-linejoin="round"/>
+    <circle cx="${x(e[0]).toFixed(1)}" cy="${y(e[1]).toFixed(1)}" r="3.2" fill="#8fc1ff"/>${C.map(q => `<rect x="${(x(q[0]) - 2).toFixed(1)}" y="0" width="4" height="${H}" fill="transparent"><title>iteration ${q[0]}: ${q[1].toFixed(3)}</title></rect>`).join("")}</svg>`;
+}
+// room for it: the side panel starts below it, or the map ends above it, with what the map shows left where it was
+function stripRoom() {
+  const on = document.body.classList.contains("striped"), el = $("strip"), root = document.documentElement.style;
+  if (on) root.setProperty("--strip", el.offsetHeight + "px");
+  if (on && STRIP.dock === "float") { const w = el.offsetWidth, h = el.offsetHeight, x = STRIP.x == null ? innerWidth / 2 - w / 2 : STRIP.x, y = STRIP.y == null ? 60 : STRIP.y; el.style.left = Math.max(4, Math.min(innerWidth - w - 4, x)) + "px"; el.style.top = Math.max(4, Math.min(innerHeight - h - 4, y)) + "px"; } else el.style.left = el.style.top = "";
+  const H = $("map").clientHeight; if (S.H && Math.abs(H - S.H) > 0.5) { const c = toMerc(S.W / 2, H / 2); resize(); if (isFinite(c[0] + c[1])) { S.cx = c[0]; S.cy = c[1]; redraw(); } }
+}
+function stripDock(dock, x, y) { STRIP.dock = dock; if (x !== undefined) { STRIP.x = Math.round(x); STRIP.y = Math.round(y); } document.body.dataset.dock = dock; stripRoom(); }
+document.body.dataset.dock = STRIP.dock;
+window.addEventListener("resize", () => { if (document.body.classList.contains("striped")) stripRoom(); });
+if (window.ResizeObserver) new ResizeObserver(() => { if (document.body.classList.contains("striped")) stripRoom(); }).observe($("strip"));
+(function stripDrag() {
+  const el = $("strip"), head = el.querySelector(".shead"), zones = [...document.querySelectorAll(".dockzone")], menu = $("stripmenu"); let d = null;
+  const place = () => { const cs = getComputedStyle(document.documentElement), v = (k) => parseFloat(cs.getPropertyValue(k)), L = v("--left"), R = v("--right"), t = v("--top"), s = v("--status");
+    Object.assign(zones[0].style, { left: innerWidth - R + "px", width: R + "px", top: t + "px", height: "84px" }); Object.assign(zones[1].style, { left: L + "px", width: innerWidth - L - R + "px", top: innerHeight - s - 84 + "px", height: "84px" }); };
+  const over = (e) => zones.find(z => { const r = z.getBoundingClientRect(); return e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top - 10 && e.clientY <= r.bottom + 30; });
+  const end = (keep) => { document.body.classList.remove("docking"); el.classList.remove("dragged"); zones.forEach(z => z.classList.remove("on")); if (!keep && d && d.on) stripDock(d.was.dock, d.was.x ?? undefined, d.was.y ?? undefined); d = null; };
+  head.addEventListener("pointerdown", (e) => { if (e.button || e.target.closest("button")) return; const r = el.getBoundingClientRect(); d = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top, w: r.width, was: { ...STRIP }, on: false }; head.setPointerCapture(e.pointerId); });
+  head.addEventListener("pointermove", (e) => {
+    if (!d) return; if (!d.on) { if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return; d.on = true; place(); document.body.classList.add("docking"); el.classList.add("dragged"); }
+    stripDock("float", e.clientX - Math.min(d.dx, 300 * d.dx / d.w), e.clientY - d.dy); const z = over(e); zones.forEach(q => q.classList.toggle("on", q === z)); });
+  head.addEventListener("pointerup", (e) => { if (!d) return; const on = d.on, z = on && over(e); if (z) stripDock(z.dataset.dock); end(true); if (on) stripKeep(); });
+  head.addEventListener("pointercancel", () => end(false));
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && d && d.on) { e.stopPropagation(); e.preventDefault(); end(false); } else if (e.key === "Escape" && menu.style.display === "block") { e.stopPropagation(); shutMenu(true); } }, true);
+  head.addEventListener("dblclick", (e) => { if (e.target.closest("button")) return; stripDock("side"); stripKeep(); });
+  for (const ev of ["mousedown", "dblclick", "wheel"]) el.addEventListener(ev, (e) => e.stopPropagation());
+  // the same without dragging
+  const shutMenu = (back) => { menu.style.display = "none"; if (back) el.querySelector(".splace").focus(); };
+  el.querySelector(".splace").onclick = (e) => { e.stopPropagation(); if (menu.style.display === "block") return shutMenu(); for (const b of menu.children) { b.setAttribute("aria-checked", b.dataset.dock === STRIP.dock); b.style.fontWeight = b.dataset.dock === STRIP.dock ? "bold" : ""; }
+    menu.style.display = "block"; const r = e.currentTarget.getBoundingClientRect(), h = menu.offsetHeight; menu.style.left = Math.max(4, Math.min(innerWidth - menu.offsetWidth - 4, r.right - menu.offsetWidth)) + "px"; menu.style.top = (r.bottom + h + 8 > innerHeight ? r.top - h - 4 : r.bottom + 4) + "px"; menu.children[0].focus(); };
+  for (const b of menu.children) b.onclick = () => { stripDock(b.dataset.dock); stripKeep(); shutMenu(true); };
+  menu.addEventListener("keydown", (e) => { const k = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (k) { e.preventDefault(); menu.children[(menu.children.length + [...menu.children].indexOf(document.activeElement) + k) % menu.children.length].focus(); } });
+  window.addEventListener("pointerdown", (e) => { if (menu.style.display === "block" && !e.target.closest("#stripmenu, .splace")) shutMenu(); }, true);
+  el.querySelector(".sdet").onclick = () => { STRIP.open = !el.classList.contains("open"); stripKeep(); el.classList.toggle("open", STRIP.open); el.querySelector(".sdet").innerHTML = STRIP.open ? "&#9662;" : "&#9656;"; el.querySelector(".sdet").setAttribute("aria-expanded", STRIP.open); stripRoom(); };
+})();
 $("strip").querySelector(".after").onclick = () => stopGeneration(true);
 $("strip").querySelector(".now").onclick = () => { if ($("busy").style.display === "block") stopAction(); else stopGeneration(false); };
 $("strip").querySelector(".shut").onclick = () => strip(null);
@@ -4073,19 +4271,27 @@ async function stopGeneration(after) {
 }
 function roughTime(s) { return s < 90 ? `${Math.max(1, Math.round(s))} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`; }
 function genStrip(j) {
-  const v = j.live, st = S.build.stopping, wait = j.doing ? `: waiting for "${j.doing}" to finish` : "";
-  const text = st === "after" ? (j.stage === "cleaning" ? "Stopping after this patch" : "Stopping after this iteration") + wait : st === "now" ? "Stopping now" + (wait || ": waiting for the current step") : j.stage === "cleaning" ? "Cleaning the mesh" + (j.eta != null ? `, about ${roughTime(j.eta)} in all` : "") : v ? `Iteration ${v.iteration} of ${v.of}` + (j.eta != null ? `, at most ${roughTime(j.eta)} left` : "") : "Generating the mesh: placing the first points";
-  const sub = [j.elapsed != null ? clockText(j.elapsed) + " elapsed" : "", v ? `${v.nodes.toLocaleString()} nodes` : "", v && j.stage === "iterations" ? `quality ${v.reached.toFixed(2)} of ${v.target}` : ""].filter(Boolean).join(" \u00b7 ");
-  $("genlive").textContent = text + (sub ? "\n" + sub : "");
-  strip({ text, sub, frac: j.progress, gen: true });
+  const v = j.live || {}, st = S.build.stopping, wait = j.doing ? `: waiting for "${j.doing}" to finish` : "", run = (j.steps || []).find(s => s.state === "now"), key = run ? run.key : "", num = (x) => x.toLocaleString();
+  const doing = { rows: "Laying points from the shoreline", forces: v.iteration ? `Iteration ${v.iteration} of at most ${v.of}` : "Starting the iterations", triangles: "Making the triangles", even: "Evening out the connections", worst: "Improving the worst elements", clean: "Cleaning the mesh", save: "Checking and saving" };
+  const text = st === "after" ? (key === "clean" ? "Stopping after this patch" : key === "rows" ? "Stopping once the points are laid" : "Stopping after this iteration") + wait : st === "now" ? "Stopping now" + (wait || ": waiting for the current step") : doing[key] || "Generating the mesh: placing the first points";
+  const left = j.left != null && !st ? j.left : null, points = v.laid != null ? `${num(v.laid)} of about ${num(+v.expected.toPrecision(2))} points` : v.nodes != null ? `${num(v.nodes)} nodes` : "";
+  const sub = [points, j.elapsed != null ? clockText(j.elapsed) + " elapsed" : "", left != null ? `about ${roughTime(left)} left` : ""].filter(Boolean).join(" \u00b7 ");
+  const nums = [j.elapsed != null && ["Elapsed", clockText(j.elapsed)], left != null && ["Left", "about " + roughTime(left)], v.laid != null ? ["Points", `${num(v.laid)} of ~${num(+v.expected.toPrecision(2))}`] : v.nodes != null && ["Nodes", num(v.nodes)], v.elements != null && ["Elements", num(v.elements)],
+    v.quality != null && ["Mean quality", v.quality.toFixed(3)], left > 90 && ["Ready at", "about " + new Date(Date.now() + 1000 * left).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })], j.cores && ["Cores used", j.cores]];
+  const early = { rows: "Stop after the points", forces: "Stop after this iteration" }[key] || "Finish early";
+  strip({ text, sub, early, frac: j.share, gen: true, steps: j.steps, nums, curve: j.curve, target: v.target || +$("gqual").value || 0.85 });
 }
 function renderGenLog(j) {
   const M = j.messages || [], bad = M.filter(m => m.kind === "warning" || m.kind === "error"), end = M.filter(m => m.kind === "done").slice(-1), W = { warning: "Warning", error: "Error", done: "Done", progress: "" };
-  const row = (m) => `<div class="gm ${m.kind}">${W[m.kind] && !(m.kind === "done" && /^(done|stopped)/.test(m.text)) ? `<b>${W[m.kind]}:</b> ` : ""}${escHtml(m.text)}${/marked on the map/.test(m.text) && j.constraints && j.constraints.missing.length ? ` <a href="#" class="gmiss">show</a>` : ""}</div>`;
+  const row = (m) => `<div class="gm ${m.kind}">${W[m.kind] && !(m.kind === "done" && /^(done|stopped)/.test(m.text)) ? `<b>${W[m.kind]}:</b> ` : ""}${escHtml(m.text)}${/marked on the map/.test(m.text) && j.constraints && j.constraints.missing.length ? ` <a href="#" class="gmiss">show</a>` : ""}${m.at && m.at.length ? ` <a href="#" class="gat" data-k="${M.indexOf(m)}">show</a>` : ""}</div>`;
   const open = $("gendet") && $("gendet").open;
   $("genlog").innerHTML = bad.map(row).join("") + end.map(row).join("") + (M.length ? `<details id="gendet" ${open ? "open" : ""}><summary>Details</summary>${M.map(row).join("")}</details>` : "");
+  for (const a of $("genlog").querySelectorAll(".gat")) a.onclick = (e) => { e.preventDefault(); showWorst(M[+a.dataset.k].at); };
   for (const a of $("genlog").querySelectorAll(".gmiss")) a.onclick = (e) => { e.preventDefault(); const P = j.constraints.missing.flat(), xs = P.map(p => p[0]), ys = P.map(p => p[1]), d = 0.2 * Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys), 1e-7); setStage(1); fitTo([Math.min(...xs) - d, Math.min(...ys) - d, Math.max(...xs) + d, Math.max(...ys) + d]); };
 }
+// the elements the generation left with a small angle: the map goes to the worst, then to the next one at each press
+let worstAt = null, worstK = -1;
+function showWorst(P) { if (worstAt !== P) { worstAt = P; worstK = -1; } worstK = (worstK + 1) % P.length; const [x, y, d] = P[worstK]; setStage(2); fitTo([x - d, y - d, x + d, y + d]); toast(`${worstK + 1} of ${P.length}, the smallest angles first`, "ok"); }
 // the mesh's name and folder, and the time generation will take, before it starts
 S.genDir = null; let genTimer = null;
 function genName() { return $("gname").value.trim() || (S.project ? S.project.split(/[\\/]/).pop().replace(/\.om2c$/, "") : "mesh"); }
@@ -4094,14 +4300,14 @@ function scheduleGenTime() { clearTimeout(genTimer); genTimer = setTimeout(genTi
 async function genTime(always) {        // always: also while the step is folded, so that it is right when it opens
   if ((always !== true && !$("b-gen").open) || S.build.running) return;
   $("gname").placeholder = S.project ? genName() : "mesh";
-  let r; try { r = await post("/api/build/time", { name: genName(), folder: genFolder(), itmax: +$("gitmax").value || 100, clean: $("gclean").checked, even: $("geven").checked }); } catch (e) { return; }
+  let r; try { r = await post("/api/build/time", { name: genName(), folder: genFolder(), itmax: +$("gitmax").value || 100, clean: $("gclean").checked, even: $("geven").checked, start: $("gstart").value }); } catch (e) { return; }
   S.nameError = r.name_error || null;
   $("gfile").innerHTML = r.name_error ? `<span class="sev-error">${escHtml(r.name_error)}</span>` : `Saved as <b>${escHtml(r.file)}</b> in ${escHtml(r.folder)}`;
   $("gtime").innerHTML = S.build.efx && r.nodes ? `About <b>${(+r.nodes.toPrecision(3)).toLocaleString()} nodes</b>; at most <b>${roughTime(r.low)} to ${roughTime(r.high)}</b> on this computer, less if the quality target is reached before iteration ${r.iterations}${r.known ? "" : ` (a rough figure until one mesh has been generated here with ${r.cores} core${r.cores === 1 ? "" : "s"})`}. ` : "";
   $("gtime").insertAdjacentHTML("beforeend", `Uses <a href="#" id="gcores" title="Change how many processor cores are used">${r.cores} processor core${r.cores === 1 ? "" : "s"}</a>.`); $("gcores").onclick = (e) => { e.preventDefault(); coresDialog(); };
   updateButtons();
 }
-for (const id of ["gname", "gitmax", "gclean", "geven"]) $(id).addEventListener("input", scheduleGenTime);
+for (const id of ["gname", "gstart", "gitmax", "gclean", "geven"]) $(id).addEventListener("input", scheduleGenTime);
 $("b-gen").addEventListener("toggle", scheduleGenTime);
 $("gfolder").onclick = (e) => { e.preventDefault(); openBrowser({ kind: "mesh", mode: "save", title: "Name and folder of the generated mesh", okLabel: "Use", name: genName() + ".14", dir: genFolder(), extra: `<div class="small">Nothing is written now. An existing file is never replaced: the next free name is used.</div>`,
   onOk: (p) => { S.genDir = p.replace(/[\\/][^\\/]*$/, ""); $("gname").value = p.split(/[\\/]/).pop().replace(/\.(14|grd)$/i, ""); genTime(); } }); };
@@ -4121,7 +4327,10 @@ function showProgress(p, text) {
   $("busytime").textContent = tt;
   $("busydet").textContent = p && p.active && p.detail ? p.detail + (p.detail_fraction != null ? ` (${Math.round(100 * p.detail_fraction)} %)` : "") : "";
   S.lastProgress = p;
-  if (el > 1.5 && !S.build.running) strip({ text: $("busytxt").textContent, sub: [tt, $("busydet").textContent].filter(Boolean).join(" \u00b7 "), frac: p && p.active ? p.fraction : 0 });
+  if (el > 1.5 && !S.build.running) {
+    const on = p && p.active, steps = on && p.past && p.past.length ? [...p.past.map(q => ({ name: q.name, seconds: q.seconds, state: "done" })), { name: stage, seconds: null, state: "now" }] : null;
+    strip({ text: $("busytxt").textContent, sub: [tt, $("busydet").textContent].filter(Boolean).join(" \u00b7 "), frac: on ? p.fraction : null, steps, nums: [["Elapsed", clockText(elapsed)], on && p.eta_s != null && ["Left", "about " + clockText(p.eta_s)], on && p.total && ["Done", `${p.done.toLocaleString()} of ${p.total.toLocaleString()}`]] });
+  }
 }
 async function pollProgress(text) {
   if ($("busy").style.display !== "block") return;
@@ -4228,7 +4437,7 @@ function buildSigs() {
   const efx = canon({ domain, sizes: nests.map(n => ({ ...n.size, dems: sizeNeedsDem(n.size) ? n.dems : null })), features: R.features.map(f => ({ ...f, id: geomStamp(f.id) })), channels: at(R.channels),
     between: nests.slice(1).map(n => n.transition) });
   const cons = nests.map(n => at(n.constraints));
-  return { domain, efx, con: canon({ efx, cons, how: cons.some(c => c.length) ? [$("hfcollar").value, $("hfclean").checked] : null }) };
+  return { domain, efx, con: canon({ efx, cons, how: cons.some(c => c.length) ? [$("hfcollar").value, $("hfclean").checked, $("hfmeet").value] : null }) };
 }
 const STALE_NAMES = { prepared: "meshing boundary", region: "meshing region", edgefx: "size function" };
 function setAside(role, stale) {                 // layers of one built role off the map and the panel, or back
@@ -4351,7 +4560,7 @@ const ISLAND_ROWS = [   // label, key, digits, which way is better (+1 up, -1 do
   ["nodes", "nodes", 0, 0], ["elements", "elements", 0, 0],
   ["quality mean", "q_mean", 4, 1], ["mean \u2212 3 std. dev.", "q_m3s", 4, 1], ["minimum quality", "q_min", 4, 1],
   ["% elements under 0.3", "pct_below_03", 3, -1], ["smallest angle (\u00b0)", "min_angle", 2, 1], ["largest interior valence", "max_valence", 0, -1],
-  ["invalid (errors)", "errors", 0, -1], ["warnings", "warnings", 0, -1], ["Courant number max", "courant_max", 3, -1],
+  ["invalid (errors)", "errors", 0, -1], ["warnings", "warnings", 0, -1], ["Courant number max", "courant_max", 3, -1], ["Courant number min", "courant_min", 3, 1],
 ];
 // small charts for the quality panel: a histogram (with the starting mesh as a grey outline) above a
 // box-and-whisker plot (whiskers 5th to 95th percentile, box 25th to 75th, median line, mean diamond, min and max dots)
@@ -4458,7 +4667,7 @@ async function updateIsland() {
     `<span class="chip2${s.errors ? " err" : ""}" title="invalid elements and other errors">${s.errors ? "\u26a0 " + s.errors.toLocaleString() + " invalid" : "\u2713 no invalid elements"}</span>` +
     `<span class="chip2${s.warnings ? " warn" : ""}">${s.warnings.toLocaleString()} warnings</span>` +
     `<span class="chip2" title="share of elements with quality under 0.3">${s.pct_below_03.toFixed(2)}% under 0.3</span>` +
-    (s.courant_max !== undefined ? `<span class="chip2${s.courant_max > 1 ? " err" : ""}">Courant max ${s.courant_max.toFixed(2)}</span>` : "") + `</div>`;
+    (s.courant_max !== undefined ? `<span class="chip2${s.courant_max > 1 ? " err" : ""}">Courant max ${s.courant_max.toFixed(2)}</span>` : "") + (s.courant_min !== undefined ? `<span class="chip2${s.courant_min < S.meta.thresholds.min_courant ? " err" : ""}">Courant min ${s.courant_min.toFixed(2)}</span>` : "") + `</div>`;
   if (D.quality) h += `<div class="qv"><div class="qt"><b>Element quality</b><span class="qn">mean ${s.q_mean.toFixed(3)}${since("q_mean", 3, 1)} &middot; &mu;&minus;3&sigma; ${s.q_m3s.toFixed(3)} &middot; min ${s.q_min.toFixed(2)}</span></div><canvas id="qc-q"></canvas></div>`;
   if (D.min_angle) h += `<div class="qv"><div class="qt"><b>Smallest angle</b><span class="qn">median ${D.min_angle.box[3].toFixed(1)}&deg; &middot; min ${s.min_angle.toFixed(1)}&deg;${since("min_angle", 1, 1)}</span></div><canvas id="qc-a"></canvas></div>`;
   if (D.size) h += `<div class="qv"><div class="qt"><b>Element size</b><span class="qn">median ${fmtLen(D.size.box[3])} &middot; ${fmtLen(D.size.box[0])} to ${fmtLen(D.size.box[6])}</span></div><canvas id="qc-s"></canvas></div>`;
@@ -4642,7 +4851,7 @@ function drawDemFootprints() {
 function defaultSize(h0) {
   return { use_dis: true, dis: 0.15, use_fs: false, fs: 3, fs_auto: false, use_wl: false, wl: 30, period: 12.42, use_slp: false, slp: 15,
            fl: "none", flarg: "", use_ch: false, ch: 0.5, angle: 60, min_el_ch: 100, max_el: "", max_el_ns: "", max_el_land: "", land_from: "", g: 0.2, bounds: "",
-           dt: "", cr_max: 0.5, cr_min: "" };
+           dt: "", cr_max: 0.5, cr_min: "", model: "adcirc" };
 }
 function makeGlobe(n) {                       // the first nest covers the whole globe
   n.globe = true; n.outline = "extent"; if (!(+n.h0 >= 4000)) { n.h0 = 4000; n.size = { ...n.size, h0: "" }; }
@@ -4890,6 +5099,7 @@ function renderHfCount() {
 }
 const HF_STYLE = {          // what happens to each piece of a constraint line
   kept: { colour: "#1a7f37", label: "kept: becomes element edges", dash: [] },
+  shared: { colour: "#0b7285", label: "kept on nodes shared with another line", dash: [] },
   near_boundary: { colour: "#e67e00", label: "dropped: within half a size of the boundary", dash: [6, 4] },
   conflict: { colour: "#d32f2f", label: "dropped: within the collar of another constraint, or crossing it", dash: [6, 4] },
   short: { colour: "#7a7a7a", label: "dropped: piece too short (under 3 points)", dash: [2, 4] },
@@ -4898,7 +5108,7 @@ const HF_STYLE = {          // what happens to each piece of a constraint line
 async function hfPreview(discard) {
   if (!S.build.efx) { toast("Build the domain and the size function first: constraints are resampled with it.", "err"); return; }
   busy(true, "Building the constraint sets...");
-  const body = { collar: +$("hfcollar").value || 0.5, clean: $("hfclean").checked, discard: !!discard, nests: buildRequest().nests, page: pageState(S.built) };
+  const body = { collar: +$("hfcollar").value || 0.5, clean: $("hfclean").checked, meeting: $("hfmeet").value, discard: !!discard, nests: buildRequest().nests, page: pageState(S.built) };
   let r; try { r = await post("/api/build/constraints", body); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
   if (!r.ok && r.confirm) { if (confirm(r.message)) return hfPreview(true); return; }
   if (!r.ok) { toast(r.message, "err"); return; }
@@ -5040,19 +5250,20 @@ function renderHfInfo() {
   if (H.sets && !H.sets.length) { $("hfinfo").innerHTML = H.none ? "No constraint sets (deleted)." : ""; $("hftable").innerHTML = ""; return; }
   const st = H.stats || {}, f = (n) => (n || 0).toLocaleString();
   const sw = (k) => `<span class="hfsw" style="border-top:3px ${HF_STYLE[k].dash.length ? "dashed" : "solid"} ${HF_STYLE[k].colour}"></span>`;
-  const SHORT = { kept: "kept (element edges)", near_boundary: "near the boundary", conflict: "conflict or crossing", short: "too short" };
+  const SHORT = { kept: "kept (element edges)", shared: "on shared nodes", near_boundary: "near the boundary", conflict: "conflict or crossing", short: "too short" };
   let h = st.points_in ? `<div>${f(st.points)} of ${f((st.points_in || 0) - (st.outside_nest || 0))} points kept, in ${f(st.chains)} pieces.</div><div class="hfleg">` : `<div>${f(st.points)} nodes, ${f(st.segments)} edges.</div><div class="hfleg">`;
-  h += [["kept", st.points], ["near_boundary", st.near_boundary], ["conflict", st.conflicts], ["short", st.short]].filter(([k, n]) => k === "kept" || n)
+  h += [["kept", st.points], ["shared", st.shared], ["near_boundary", st.near_boundary], ["conflict", st.conflicts], ["short", st.short]].filter(([k, n]) => k === "kept" || n)
     .map(([k, n]) => `<div title="${HF_STYLE[k].label}">${sw(k)}<span>${SHORT[k]}</span><b>${f(n)}</b></div>`).join("");
   if (H.missing && H.missing.length) h += `<div title="${HF_STYLE.missing.label}">${sw("missing")}<span>not edges after generation</span><b>${f(H.missing.length)}</b></div>`;
   h += `</div>`;
+  if (st.length) { const k = st.length_kept / st.length; h += `<div class="small${k < 0.5 ? " sev-error" : ""}" id="hfshare" title="By length, of the lines in the water of their nests and more than half an element from the shoreline">${(100 * k).toFixed(0)}% of their length is kept${k < 0.5 ? ": use smaller sizes where the lines are dense, or fewer lines" : ""}.</div>`; }
   if (st.outside_nest) h += `<div class="small" style="color:var(--muted)">${f(st.outside_nest)} points outside their nest: not used, not drawn.</div>`;
   $("hfinfo").innerHTML = h;
   const rows = H.per_layer || [];
   const col = (k) => HF_STYLE[k].colour;
-  $("hftable").innerHTML = rows.length ? `<table class="hftab"><tr><th></th><th style="color:${col("kept")}">kept</th><th style="color:${col("near_boundary")}" title="near the boundary">bound.</th><th style="color:${col("conflict")}" title="conflict or crossing">confl.</th><th style="color:${col("short")}" title="too short">short</th></tr>` +
-    rows.map(r => `<tr class="hfname"><td colspan="5"><b>${escHtml(r.layer)}</b> <span class="small">nest ${(r.nests || []).join(", ")}${r.kept === 0 ? ' &middot; <b style="color:var(--err)">all dropped</b>' : r.kept === r.points - (r.outside_nest || 0) ? ' &middot; <span style="color:var(--ok)">all kept</span>' : ""}</span></td></tr>` +
-      `<tr><td class="small" title="resampled points in its nest">${f(r.points - (r.outside_nest || 0))}</td><td>${f(r.kept)}</td><td>${r.near_boundary ? f(r.near_boundary) : ""}</td><td>${r.conflict ? f(r.conflict) : ""}</td><td>${r.short ? f(r.short) : ""}</td></tr>`).join("") + `</table>` : "";
+  $("hftable").innerHTML = rows.length ? `<table class="hftab"><tr><th></th><th style="color:${col("kept")}">kept</th><th style="color:${col("shared")}" title="on nodes shared with another line">shared</th><th style="color:${col("near_boundary")}" title="near the boundary">bound.</th><th style="color:${col("conflict")}" title="conflict or crossing">confl.</th><th style="color:${col("short")}" title="too short">short</th></tr>` +
+    rows.map(r => `<tr class="hfname"><td colspan="6"><b>${escHtml(r.layer)}</b> <span class="small">nest ${(r.nests || []).join(", ")}${r.kept + (r.shared || 0) === 0 ? ' &middot; <b style="color:var(--err)">all dropped</b>' : r.kept + (r.shared || 0) === r.points - (r.outside_nest || 0) ? ' &middot; <span style="color:var(--ok)">all kept</span>' : ""}</span></td></tr>` +
+      `<tr><td class="small" title="resampled points in its nest">${f(r.points - (r.outside_nest || 0))}</td><td>${f(r.kept)}</td><td>${r.shared ? f(r.shared) : ""}</td><td>${r.near_boundary ? f(r.near_boundary) : ""}</td><td>${r.conflict ? f(r.conflict) : ""}</td><td>${r.short ? f(r.short) : ""}</td></tr>`).join("") + `</table>` : "";
 }
 function hideConstraintLayer(L) { return !!S.hf && S.stage === 1 && !$("hforig").checked && (L.role === "constraint" || (L.role === "feature" && L.both)); }
 // a set that is out of date is off the map, unless it is being edited or ticked to be used as it is (Generate mesh)
@@ -5115,7 +5326,7 @@ function drawHf() {
   ov.restore();
 }
 $("hfprev").onclick = () => hfPreview(false); $("hfcollars").onchange = () => redrawOverlay(); $("hforig").onchange = () => redraw();
-for (const id of ["hfcollar", "hfclean"]) $(id).onchange = () => { if (S.hf) hfPreview(); };
+for (const id of ["hfcollar", "hfclean", "hfmeet"]) $(id).onchange = () => { if (S.hf) hfPreview(); };
 
 // ---------------------------------------------------------------- walking through the issues, worst first
 S.walk = null;
@@ -5127,8 +5338,8 @@ const FIX_HINT = {
   disconnected: "delete the group", low_quality: "Improve here (smoothing and flips), or move nodes", small_angle: "Improve here, or flip the long edge",
   large_angle: "flip the edge opposite the large angle, or Improve here", area_change: "Improve here (smoothing evens sizes)",
   high_valence: "Improve here (valence reduction), or collapse an edge", low_valence: "Improve here, or merge nearby nodes",
-  courant: "Fix the time step here, or use a smaller one", steep_slope: "refine here (remesh) or smooth the depths",
-  unused_node: "delete unused nodes (Improve here)", size_mismatch: "remesh the area (Mesh operations) so sizes follow the size function" };
+  courant: "Fix the time step here, or use a smaller one", too_coarse: "Refine here, or use a longer time step", steep_slope: "refine here (remesh) or smooth the depths",
+  unused_node: "delete unused nodes (Improve here)", size_mismatch: "remesh the area (Remesh or extract an area) so sizes follow the size function" };
 // One setting per issue category: ticked = its markers are drawn AND it is checked (the walkthrough, the
 // ready-to-simulate badge, Save); unticked = accepted as it is. The marker list and "Required before
 // simulating" are two views of the same ticks. (The tick on "Issue markers" only hides the drawing.)
@@ -5191,18 +5402,23 @@ function readiness() {                 // from the issue counts, without asking 
   const pending = S.meta.has_depth && !(S.meta.thresholds && S.meta.thresholds.dt);
   const unticked = Object.keys(S.meta.categories || {}).filter(k => !S.shown.has(k) && c[k] > 0);
   const offErr = unticked.filter(k => S.meta.categories[k].severity === "error").reduce((a, k) => a + c[k], 0);
-  return { ok: n === 0 && !pending, n, e, pending, unticked, offErr };
+  const flat = pending && !S.meta.real_depth;            // no depths yet: these come before the time step
+  const why = [n ? `${n.toLocaleString()} flagged item${n === 1 ? "" : "s"}${e ? ` (${e.toLocaleString()} errors)` : ""}` : "", flat ? "the mesh has no depths yet" : pending ? "no time step is set, so the Courant number is not checked" : ""].filter(Boolean).join("; ");
+  return { ok: n === 0 && !pending, n, e, pending, flat, why, unticked, offErr };
 }
+function openPending() { if (readiness().flat) openSection("i-bathy"); else { openSection("i-step"); $("dt").focus(); } }
 function updateReady() {
-  renderChanRow();
+  renderChanRow(); renderCourant();
   const r = readiness(), b = $("tbready");
   if (!r) { b.style.display = "none"; return; }
   b.style.display = ""; b.className = r.ok ? "ok" : "bad";
-  b.innerHTML = r.ok ? "&#10003; ready" : `&#9888; ${r.n ? r.n.toLocaleString() : ""}${r.pending ? (r.n ? " &middot; " : "") + "dt?" : ""}`;
-  b.title = r.ok ? "Every required check is clear: ready to simulate" : `Not ready to simulate: ${r.n.toLocaleString()} flagged item${r.n === 1 ? "" : "s"}${r.e ? ` (${r.e.toLocaleString()} errors)` : ""}${r.pending ? "; depths but no time step for the Courant check" : ""}. Click to walk through them, worst first (N).`;
+  b.innerHTML = r.ok ? "&#10003; ready" : `&#9888; ${r.n ? r.n.toLocaleString() : ""}${r.pending ? (r.n ? " &middot; " : "") + (r.flat ? "no depths" : "no time step") : ""}`;
+  b.title = r.ok ? "Every required check is clear: ready to simulate" : `Not ready to simulate: ${r.why}. ${r.n ? "Click to walk through them, worst first (N)." : r.flat ? "Click to add them." : "Click to set it."}`;
   const offTxt = r.unticked.length ? `<div class="small" style="margin-top:2px">Unticked, so not checked: ${r.unticked.map(k => `${markerSVG(k, 11)} ${S.meta.categories[k].label.toLowerCase()} (${S.meta.counts[k].toLocaleString()})`).join(", ")}${r.offErr ? ` &mdash; <b style="color:var(--err)">${r.offErr.toLocaleString()} of them are errors</b>` : ""}.</div>` : "";
   $("walkready").innerHTML = (r.ok ? "<b style='color:var(--ok)'>&#10003; Every ticked check is clear: the mesh is ready to simulate.</b>"
-    : `<b style="color:var(--err)">Not ready to simulate</b>: ${r.n.toLocaleString()} flagged item${r.n === 1 ? "" : "s"}${r.e ? ` (${r.e.toLocaleString()} errors)` : ""}${r.pending ? "; the mesh has depths but no time step, so the Courant number is not checked (Checks and thresholds)" : ""}.`) + offTxt;
+    : `<b style="color:var(--err)">Not ready to simulate</b>: ${r.why}.`)
+    + (r.pending ? `<div class="row"><button id="walkdt" class="${r.n ? "" : "primary"}" title="Opens ${r.flat ? "Bathymetry from an elevation model" : "Time step and Courant number"}">${r.flat ? "Add depths" : "Set the time step"}&hellip;</button></div>` : "") + offTxt;
+  if ($("walkdt")) $("walkdt").onclick = openPending;
   if (r.offErr) b.title += ` Note: ${r.offErr.toLocaleString()} errors are in unticked categories and not checked.`;
 }
 async function loadClusters(keepPlace) {
@@ -5237,9 +5453,10 @@ function renderWalk() {
   const items = Object.entries(c.counts).sort((a, b) => b[1] - a[1]);
   card.innerHTML = `<div class="wc${c.errors ? "" : " warn"}"><b>${c.errors ? "Errors" : "Warnings"}</b> &middot; ${c.elements.toLocaleString()} element${c.elements === 1 ? "" : "s"}${c.worst_quality !== null ? ` &middot; worst quality ${c.worst_quality.toFixed(3)}` : ""}
     <ul class="wl">${items.map(([k, n]) => `<li>${markerSVG(k)} <b>${W.labels[k] || k}</b>: ${n.toLocaleString()} &mdash; <span class="small">${FIX_HINT[k] || ""}</span></li>`).join("")}</ul>
-    <div class="row"><button id="walkfix" class="primary" title="Hill climb on this area and two node rings around it (R)">Improve here</button>${c.counts.courant ? `<button id="walkstep" title="Opens this place in the Time step section, with the time step and the limit of the check: move, flip or remove, or a shallower bed">Fix the time step here</button>` : ""}${["inverted", "dangling", "bridge", "duplicate_elem", "disconnected", "nonmanifold_edge"].some(k => c.counts[k]) ? `<button id="walkdel" title="Delete the elements here whose deletion is the fix (inverted, dangling, bridge, duplicate, disconnected)">Delete flagged</button>` : ""}<button id="walkzoom" title="Zoom to it again">&#8982;</button></div>${c.counts.bridge ? `<div class="row" id="walkchan"><span class="small">Narrow channel: looking...</span></div>` : ""}</div>`;
+    <div class="row"><button id="walkfix" class="primary" title="Hill climb on this area and two node rings around it (R)">Improve here</button>${c.counts.courant ? `<button id="walkstep" title="Opens this place in the Time step section, with the time step and the limit of the check: move, flip or remove, or a shallower bed">Fix the time step here</button>` : ""}${c.counts.too_coarse ? `<button id="walkfine" title="Refines this place, round by round, until it is fine enough for the time step. Ctrl+Z takes it back">Refine here</button>` : ""}${["inverted", "dangling", "bridge", "duplicate_elem", "disconnected", "nonmanifold_edge"].some(k => c.counts[k]) ? `<button id="walkdel" title="Delete the elements here whose deletion is the fix (inverted, dangling, bridge, duplicate, disconnected)">Delete flagged</button>` : ""}<button id="walkzoom" title="Zoom to it again">&#8982;</button></div>${c.counts.bridge ? `<div class="row" id="walkchan"><span class="small">Narrow channel: looking...</span></div>` : ""}</div>`;
   if (c.counts.bridge) chanCard(c);
   if ($("walkstep")) $("walkstep").onclick = () => stepFixIn(c.box);
+  if ($("walkfine")) $("walkfine").onclick = () => refineIn(c.box);
   $("walkfix").onclick = () => walkImprove(); $("walkzoom").onclick = () => goCluster(W.k);
   if ($("walkdel")) $("walkdel").onclick = async () => {
     if (!$("walkpreview").checked && !confirm("Delete this area's inverted, dangling, bridge, duplicate or disconnected elements?")) return;
@@ -5503,14 +5720,14 @@ function drawWalk() {
   ov.restore();
 }
 $("walknext").onclick = () => walkStep(1); $("walkprev").onclick = () => walkStep(-1);
-$("tbready").onclick = () => { setStage(2); openSection("i-walk"); loadClusters(true); };
+$("tbready").onclick = () => { const q = readiness(); setStage(2); if (q && q.pending && !q.n) { openPending(); return; } openSection("i-walk"); loadClusters(true); };
 $("walksize").onchange = () => { if (S.walk) loadClusters(true); };
 async function confirmReadyToSave() {
   if (!$("walksave").checked) return true;
   const r = readiness(); if (!r || (r.ok && !r.offErr)) return true;
   const off = r.offErr ? `${r.offErr.toLocaleString()} invalid element${r.offErr === 1 ? "" : "s"} (errors) ${r.offErr === 1 ? "is" : "are"} in unticked categories, so not checked: ${r.unticked.filter(k => S.meta.categories[k].severity === "error").map(k => S.meta.categories[k].label.toLowerCase()).join(", ")}.` : "";
   if (r.ok) return confirm(`Every ticked check is clear, but ${off}\n\nSave anyway?`);
-  return confirm(`The mesh is not ready to simulate: ${r.n.toLocaleString()} flagged item${r.n === 1 ? "" : "s"}${r.e ? ` (${r.e.toLocaleString()} errors)` : ""}${r.pending ? ", and no time step to check the Courant number" : ""}.${off ? "\n\nAlso: " + off : ""}\n\nSave it anyway?`);
+  return confirm(`The mesh is not ready to simulate: ${r.why}.${off ? "\n\nAlso: " + off : ""}\n\nSave it anyway?`);
 }
 
 // ---------------------------------------------------------------- attractors (oceanmesh distance_sizing_from_point/line_function)
@@ -5716,7 +5933,7 @@ const EFX_FIELDS = [
   ["Slope (slp)", "use_slp", [["nodes per slope length &#8597;", "slp", "text"], ["filter first", "fl", "filter"], ["filter value", "flarg", "text"]]],
   ["Channels (ch)", "use_ch", [["ch (depth / h)", "ch", 0.05], ["bank angle (&deg;)", "angle", 1], ["smallest channel h (m)", "min_el_ch", 1]]],
   ["Bounds and gradation", null, [["max_el, largest h (m) &#8597;", "max_el", "text"], ["max_el_ns, nearshore (m)", "max_el_ns", 1], ["largest over land (m)", "max_el_land", 1], ["land starts at elevation (m; empty: the shoreline)", "land_from", 1], ["gradation g &#8597;", "g", "text"], ["size bounds by elevation: min max zmin zmax; &hellip;", "bounds", "text"]]],
-  ["Courant number (dt)", null, [["time step dt (s, or auto)", "dt", "text"], ["largest Courant number", "cr_max", 0.05], ["smallest Courant number", "cr_min", 0.05]]],
+  ["Courant number (dt)", null, [["the mesh is for", "model", "model"], ["time step dt (s, or auto)", "dt", "text"], ["largest Courant number", "cr_max", 0.05], ["smallest Courant number", "cr_min", 0.05]]],
 ];
 function renderEfxNestSelect() {
   const sel = $("efxnest"); sel.innerHTML = "";
@@ -5736,15 +5953,17 @@ function renderEfxForm() {
   if (!n) { box.innerHTML = "<div class='small'>Add a nest first.</div>"; return; }
   normaliseShore(n);
   const sz = n.size, shore = shoreChoice(sz), off = new Set(SHORE_OFF[shore]), dem = nestHasDem(n);
-  if (!dem) for (const k of ["wl", "period", "slp", "fl", "flarg", "ch", "angle", "min_el_ch", "bounds", "dt", "cr_max", "cr_min"]) off.add(k);
+  if (!dem) for (const k of ["wl", "period", "slp", "fl", "flarg", "ch", "angle", "min_el_ch", "bounds", "dt", "cr_max", "cr_min", "model"]) off.add(k);
+  if (sz.model === "schism") off.add("cr_max");
   const need = `<div class="needdem small">needs an elevation model in this nest &middot; <a href="#" class="adddem">${demLayers().length ? "choose one" : "add one"}</a></div>`;
   box.innerHTML = `<div id="efxrange" class="efxrange" title="The nest's smallest element size (h0, set in its card) and the largest the settings allow; every size below is checked against them"></div>` +
     EFX_FIELDS.map(([title, use, fields]) => `<div class="opts"><label class="row" style="margin:0 0 3px"><b>${use ? `<input type="checkbox" data-k="${use}" ${sz[use] ? "checked" : ""} ${dem ? "" : "disabled"}> ` : ""}${title}</b></label>${!dem && (use || title.startsWith("Courant")) ? need : ""}<div class="grid2">` +
-    fields.map(([lab, key, kind]) => {
+    fields.filter(([, key]) => key !== "cr_min" || sz.model === "schism" || +sz.cr_min > 0).map(([lab, key, kind]) => {      // the smallest Courant number is for SCHISM; an older project that has one for ADCIRC keeps it
       const dis = off.has(key) ? "disabled" : "";
       const flag = (key === "bounds" && !dem ? `<div style="grid-column:1/-1">${need}</div>` : (key === "max_el" || key === "g") && !dem ? `<div class="nodem needdem small" data-nodem="${key}"></div>` : "") + `<div class="flag" data-flag="${key}"></div>`;
       if (kind === "shore") return `<label>${lab}</label><select data-k="shore" title="Distance and feature size both set sizes from the shoreline, and the smaller would hide the other: choose one"><option value="dis" ${shore === "dis" ? "selected" : ""}>distance (dis)</option><option value="fs" ${shore === "fs" ? "selected" : ""}>feature size (fs)</option><option value="none" ${shore === "none" ? "selected" : ""}>neither</option></select>` + flag;
       if (kind === "check") return `<label class="${dis ? "off" : ""}">${lab}</label><input type="checkbox" data-k="${key}" ${sz[key] ? "checked" : ""} ${dis}>` + flag;
+      if (kind === "model") return `<label class="${dis ? "off" : ""}">${lab}</label><select data-k="model" ${dis} style="width:100%;min-width:0" title="SCHISM, and other models with an Eulerian-Lagrangian scheme, need a Courant number above a limit (0.4 when the smallest is left empty): sizes are held small enough for the time step, and not at a largest number"><option value="adcirc">ADCIRC, or another explicit model</option><option value="schism" ${sz.model === "schism" ? "selected" : ""}>SCHISM, or another Eulerian-Lagrangian model</option></select>` + flag;
       if (kind === "filter") return `<label class="${dis ? "off" : ""}">${lab}</label><select data-k="${key}" ${dis}>${[["none", "none"], ["rossby", "Rossby radius / value"], ["baroclinic", "baroclinic Rossby / value"], ["lowpass", "low-pass (m)"], ["bandpass", "band-pass (m,m)"], ["highpass", "high-pass (m)"]].map(([v, l]) => `<option value="${v}" ${sz[key] === v ? "selected" : ""}>${l}</option>`).join("")}</select>`;
       return `<label class="${dis ? "off" : ""}">${lab}</label><input type="${kind === "text" ? "text" : "number"}" data-k="${key}" value="${sz[key] ?? ""}" ${kind === "text" ? "" : `step="${kind}"`} ${dis}>` + flag;
     }).join("") + `</div></div>`).join("") +
@@ -5756,10 +5975,11 @@ function renderEfxForm() {
     const k = el.dataset.k;
     const apply = () => {
       if (k === "shore") { sz.use_dis = el.value === "dis"; sz.use_fs = el.value === "fs"; }
+      else if (k === "model") { sz.model = el.value; if (el.value !== "schism") sz.cr_min = ""; }       // it was SCHISM's
       else sz[k] = el.type === "checkbox" ? el.checked : (el.type === "number" ? (el.value === "" ? "" : +el.value) : el.value);
       ranges(); syncBuild();
     };
-    el.onchange = () => { apply(); if (k === "shore") renderEfxForm(); else scheduleSizeCheck(); };
+    el.onchange = () => { apply(); if (k === "shore" || k === "model") renderEfxForm(); else scheduleSizeCheck(); };
     if (el.tagName === "INPUT" && el.type !== "checkbox") el.oninput = () => { apply(); scheduleSizeCheck(); };
   }
   scheduleSizeCheck(0);
@@ -5890,25 +6110,59 @@ async function generateMesh() {
   S.genSig = buildSigs().con;
   const r = await post("/api/build/generate", { nests: buildRequest().nests, page: pageState(S.built), ...generationRequest(), sets, folder: genFolder() });
   if (!r.ok) { toast(r.message, "err"); return; }
-  S.build.running = true; S.build.stopping = null; S.build.job = null; updateButtons(); $("genlog").innerHTML = ""; genStrip({}); $("st4s").textContent = "running";
+  S.build.running = true; S.build.stopping = null; S.build.job = null; S.stripLast = null; updateButtons(); $("genlog").innerHTML = ""; genStrip({}); $("st4s").textContent = "running";
   for (const b of [$("genstop"), $("genafter")]) { b.style.display = "inline-block"; b.disabled = false; }
-  pollJob();
+  pollJob(); followForming();
+}
+// ---- the mesh as it forms: pictures of the run, asked for while the box is ticked (gui/forming.py)
+S.form = null;                  // the picture shown
+S.forms = 0;                    // how many were shown in this run
+const unpack = (t, kind) => new kind(Uint8Array.from(atob(t), c => c.charCodeAt(0)).buffer);
+let forming = false;
+async function followForming() {
+  if (forming) return; forming = true; S.forms = 0; let last = -1e9, wait = 200, seen = "";
+  while (S.build.running) {
+    const on = $("genwatch").checked && !document.hidden, t = performance.now(), moved = seen !== S.viewKey && t - (S.lastInteract || 0) > 180;
+    if (!$("genwatch").checked && S.form) endForming();
+    if (on && (moved || t - last > wait)) {
+      const key = S.viewKey; let r; try { r = await post("/api/build/forming", { box: viewBox(), have: !moved && S.form ? S.form.round : null }); } catch (e) { r = null; }
+      if (r && r.ok && !r.same && S.build.running && $("genwatch").checked) { const first = !S.form; S.form = { ...r, at: unpack(r.at, Uint16Array), new: unpack(r.new, Uint8Array), tri: unpack(r.tri, Uint16Array) }; S.forms++; if (first) S.sceneDirty = true; redrawOverlay(); }
+      seen = key; last = performance.now(); if (r && !r.same) wait = Math.min(2000, Math.max(200, 20 * (last - t)));        // a twentieth of the time at most
+    }
+    await new Promise(ok => setTimeout(ok, 100));
+  }
+  forming = false;
+}
+function endForming() { if (!S.form) return; S.form = null; S.sceneDirty = true; redrawOverlay(); }
+$("genwatch").onchange = () => { if (!$("genwatch").checked) endForming(); };
+function drawForm() {
+  const f = S.form; if (!f) return;
+  const n = f.at.length / 2, X = new Float32Array(n), Y = new Float32Array(n), [x0, y0, x1, y1] = f.box, kx = (x1 - x0) / 65535, ky = (y1 - y0) / 65535;
+  for (let i = 0; i < n; i++) { const q = toScreen(x0 + f.at[2 * i] * kx, y0 + f.at[2 * i + 1] * ky); X[i] = q[0]; Y[i] = q[1]; }
+  ov.save();
+  if (f.tri.length) for (const [want, fill, line] of [[0, "rgba(255,255,255,.45)", "#1f5f8b"], [1, "rgba(255,226,200,.6)", "#d4570a"]]) {        // close up: triangles, those of the newest rows in orange
+    ov.beginPath(); for (let k = 0; k < f.tri.length; k += 3) { const a = f.tri[k], b = f.tri[k + 1], c = f.tri[k + 2]; if ((f.new[a] | f.new[b] | f.new[c]) !== want || isNaN(X[a] + X[b] + X[c])) continue; ov.moveTo(X[a], Y[a]); ov.lineTo(X[b], Y[b]); ov.lineTo(X[c], Y[c]); ov.closePath(); }
+    ov.fillStyle = fill; ov.fill(); ov.lineWidth = 0.9; ov.strokeStyle = line; ov.stroke(); }
+  else for (const [want, colour, r] of [[0, "#17415f", 1], [1, "#e0630c", 1.5]]) { ov.beginPath(); for (let i = 0; i < n; i++) if (f.new[i] === want && X[i] > -4 && Y[i] > -4 && X[i] < S.W + 4 && Y[i] < S.H + 4) ov.rect(X[i] - r, Y[i] - r, 2 * r, 2 * r); ov.fillStyle = colour; ov.fill(); }
+  ov.restore();
 }
 async function pollJob() {
   let j;
   try { j = await (await fetch("/api/job")).json(); } catch (e) { setTimeout(pollJob, 1500); return; }
-  $("gbar").style.width = (100 * Math.min(1, j.progress || 0)).toFixed(0) + "%";
+  $("gbar").style.width = (100 * Math.min(1, j.share || 0)).toFixed(0) + "%";
   S.build.job = j; renderGenLog(j);
   if (j.running) { genStrip(j); setTimeout(pollJob, 500); return; }
-  S.build.running = false; S.build.stopping = null; updateButtons(); $("genstop").style.display = "none"; $("genafter").style.display = "none"; $("genlive").textContent = "";
+  S.build.running = false; S.build.stopping = null; updateButtons(); $("genstop").style.display = "none"; $("genafter").style.display = "none";
+  if (S.stripLast && j.steps) Object.assign(S.stripLast, { steps: j.steps, curve: j.curve });
+  if (j.cancelled || j.error) endForming();
   if (j.cancelled) strip({ text: "Stopped: the earlier mesh is unchanged", sub: "Mesh generation", kind: "stopped" }); else if (j.error) strip({ text: "Mesh generation failed", sub: j.error, kind: "failed" });
   if (j.cancelled) { toast("Mesh generation stopped; the mesh was not changed.", "ok"); logLine("Mesh generation stopped by the user."); $("st4s").textContent = "stopped"; $("gbar").style.width = "0%"; return; }
   if (j.error) { toast("Mesh generation failed: " + j.error, "err"); logLine("Mesh generation failed: " + j.error); $("st4s").textContent = "failed"; return; }
   $("gbar").style.width = "100%";
-  const res = j.result || {}; strip({ text: res.stopped === "cleaning" ? "Stopped while cleaning: the mesh so far is shown" : res.stopped ? `Stopped after iteration ${res.iterations}: the mesh so far is shown` : "Mesh generated" + (res.warnings ? `, ${res.warnings} warning${res.warnings > 1 ? "s" : ""}` : ""), sub: res.saved ? "saved as " + res.path : res.path && res.warnings ? "NOT saved: see the messages under Generate mesh" : "", kind: res.stopped ? "stopped" : "done" });
+  const res = j.result || {}, fin = res.nodes != null ? { nums: [["Took", clockText(res.seconds)], ["Nodes", res.nodes.toLocaleString()], ["Elements", res.elements.toLocaleString()], ["Mean quality", res.quality.toFixed(3)], j.cores && ["Cores used", j.cores]] } : {}; strip({ ...fin, text: res.stopped === "cleaning" ? "Stopped while cleaning: the mesh so far is shown" : res.stopped ? `Stopped after iteration ${res.iterations}: the mesh so far is shown` : "Mesh generated" + (res.warnings ? `, ${res.warnings} warning${res.warnings > 1 ? "s" : ""}` : ""), sub: res.saved ? "saved as " + res.path : res.path && res.warnings ? "NOT saved: see the messages under Generate mesh" : "", kind: res.stopped ? "stopped" : "done" });
   if (j.constraints) { if (!S.hf) S.hf = { points: [], chains: [], dropped: [], conflicts: [], h: [], stats: {}, per_layer: [] };
     S.hf.missing = j.constraints.missing; renderHfInfo(); }
-  await reloadMesh(true);
+  S.form = null; await reloadMesh(true);
   if (S.builtInputs) S.recipe = { ...S.builtInputs, sig: S.genSig, when: new Date().toISOString(), nodes: S.meta.nodes, elements: S.meta.elements, version: S.meta.version }; keepRecipe();
   S.recipeOnly = false;
   if (res.saved) { S.save = { path: res.path, renumber: true, format: null, constraints: true }; S.savedVersion = S.meta.version; rememberDir("mesh", res.path.replace(/[\\/][^\\/]*$/, "")); markUnsaved(); }
@@ -6346,7 +6600,7 @@ const ECGC = {
 };
 const llToMerc = (lon, lat) => [(lon + 180) / 360, (1 - Math.log(Math.tan(Math.PI / 4 + lat * Math.PI / 360)) / Math.PI) / 2];
 async function exampleDialog() {
-  $("projmenu").classList.remove("open");
+  closeMenus();
   $("exdlg").style.display = "block";
   $("exny").onchange = () => { $("exnyn").style.display = $("exny").checked ? "block" : "none"; };
   const note = (id, t) => { $(id).textContent = t; };
@@ -6363,11 +6617,15 @@ async function exampleDialog() {
 }
 $("pjecgc").onclick = exampleDialog;
 async function coresDialog() {
-  $("projmenu").classList.remove("open");
+  closeMenus();
   const r = await post("/api/cores", {}); if (!r.ok) { toast(r.message, "err"); return; }
   $("corenum").value = r.cores; $("coreof").textContent = `of ${r.available} on this computer`; $("coreall").onclick = () => { $("corenum").value = r.available; $("corenum").dataset.all = "1"; };
   $("corenum").dataset.all = r.all ? "1" : ""; $("corenum").oninput = () => { $("corenum").dataset.all = ""; };
-  $("coreres").innerHTML = ""; $("coredlg").style.display = "block";
+  $("coreres").innerHTML = ""; showLarger(r.larger); $("coredlg").style.display = "block";
+}
+function showLarger(b) {       // offered where the computer has the cores and the memory for it
+  $("corebig").style.display = b ? "" : "none"; if (!b) return; const m = Math.max(1, Math.round(b.seconds / 60));
+  $("corebigsay").textContent = `about ${b.expect.toLocaleString()} nodes, for ${b.cores} cores and ${Math.round(b.memory / 1e9)} GB of memory; takes about ${m} minute${m === 1 ? "" : "s"}`;
 }
 function renderLook() {
   const n = LOOK.now(), why = LOOK.why();
@@ -6384,16 +6642,17 @@ $("coreok").onclick = async () => {
   const r = await post("/api/cores", { cores: el.dataset.all ? 0 : n }); if (!r.ok) { toast(r.message, "err"); return; }
   $("coredlg").style.display = "none"; toast(`Using ${r.cores} processor core${r.cores === 1 ? "" : "s"} from now on, in later sessions too.`, "ok"); genTime();
 };
-$("corecmp").onclick = async () => {
-  $("corecmp").disabled = true; $("coreres").innerHTML = "<div class='small'>Comparing&hellip;</div>"; busy(true, "Building the same mesh with different numbers of cores...");
-  let r; try { r = await post("/api/cores", { compare: true }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); $("corecmp").disabled = false; }
+$("corecmp").onclick = () => compareCores(false); $("corelarge").onclick = () => compareCores(true);
+async function compareCores(larger) {
+  $("corecmp").disabled = $("corelarge").disabled = true; $("coreres").innerHTML = "<div class='small'>Comparing&hellip;</div>"; busy(true, "Building the same mesh with different numbers of cores...");
+  let r; try { r = await post("/api/cores", { compare: true, larger }); } catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); $("corecmp").disabled = $("corelarge").disabled = false; }
   if (!r.ok) { $("coreres").innerHTML = `<div class="small sev-error">${escHtml(r.message)}</div>`; return; }
-  const t1 = r.runs[0].seconds, best = r.runs.reduce((a, b) => b.seconds < 0.95 * a.seconds ? b : a);
+  showLarger(r.larger); const t1 = r.runs[0].seconds, best = r.runs.reduce((a, b) => b.seconds < 0.95 * a.seconds ? b : a);
   $("coreres").innerHTML = `<table class="small" style="margin:6px 0"><tr><th>cores</th><th style="padding-left:16px">seconds</th><th style="padding-left:16px">times as fast</th><th style="padding-left:16px">same mesh</th></tr>` +
     r.runs.map(q => `<tr${q === best ? " style='font-weight:bold'" : ""}><td>${q.cores}</td><td style="padding-left:16px">${q.seconds.toFixed(1)}</td><td style="padding-left:16px">${(t1 / q.seconds).toFixed(2)}</td><td style="padding-left:16px">${q.same ? "yes" : "NO"}</td></tr>`).join("") +
-    `</table><div class="small">${best.cores} core${best.cores === 1 ? " is" : "s are"} enough here: more bring less than 5%. Larger meshes gain more from many cores.</div>`;
-  logLine("Processor cores compared: " + r.runs.map(q => `${q.cores}: ${q.seconds.toFixed(1)} s`).join(", ")); $("corenum").value = best.cores; $("corenum").dataset.all = "";
-};
+    `</table><div class="small">${best.cores} core${best.cores === 1 ? " is" : "s are"} enough for this mesh of ${r.runs[0].nodes.toLocaleString()} nodes: more bring less than 5%.${larger ? "" : " Larger meshes gain more from many cores" + (r.larger ? "; the larger test shows how much." : ".")}</div>`;
+  logLine(`Processor cores compared (${r.runs[0].nodes.toLocaleString()} nodes): ` + r.runs.map(q => `${q.cores}: ${q.seconds.toFixed(1)} s`).join(", ")); $("corenum").value = best.cores; $("corenum").dataset.all = "";
+}
 $("exclose").onclick = $("excancel").onclick = () => { $("exdlg").style.display = "none"; };
 $("excoastb").onclick = () => openBrowser({ kind: "data", mode: "open", title: "Shoreline: GSHHS_f_L1.shp", okLabel: "Use", onOk: (p) => { $("excoast").value = p; $("fdlg").style.display = "none"; } });
 $("exdemb").onclick = () => openBrowser({ kind: "data", mode: "open", title: "Elevation model: SRTM15+", okLabel: "Use", onOk: (p) => { $("exdem").value = p; $("fdlg").style.display = "none"; } });
@@ -6507,7 +6766,7 @@ function renderTour(done) {
   tourMark(end || done ? null : t.mark);
   $("tour").innerHTML = end
     ? `<div class="th"><b>That is the whole path</b><button class="ic" id="tourx" title="Close" aria-label="Close the tour">&#10005;</button></div><div class="tt"><p>The mesh was saved as you made it, in <b>${escHtml(S.sample ? S.sample.folder : "")}</b>. <b>Save</b> writes it again with its depths and boundaries.</p>
-       <p>For your own coast, start over and add a shoreline and an elevation model. The sample stays under <b>File</b>.</p></div><div class="row"><button id="tourback">Back</button><span class="grow"></span><button id="toursave">Save the mesh&hellip;</button><button id="tournew" class="primary">Start over with my data</button></div>`
+       <p>For your own coast, choose <b>File, New project</b>, then add a shoreline and an elevation model. The sample stays under <b>Settings and help</b>.</p></div><div class="row"><button id="tourback">Back</button><span class="grow"></span><button id="toursave">Save the mesh&hellip;</button><button id="tournew" class="primary">Start over with my data</button></div>`
     : `<div class="th"><b>${t.title}</b><span>${k + 1} of ${TOUR.length}</span><button class="ic" id="tourx" title="End the tour" aria-label="End the tour">&#10005;</button></div><div class="tt">${done && t.after ? t.after() : t.text()}${done ? `<span class="tdone">&#10003; Done</span>` : ""}</div>
        <div class="row">${k ? `<button id="tourback">Back</button>` : ""}<span class="grow"></span>${t.press && !done ? `<button id="tourpress" class="primary">${t.press}</button>` : `<button id="tournext" class="primary">${k === TOUR.length - 1 ? "Finish" : "Next"}</button>`}</div>`;
   $("tour").style.display = "block"; T.shown = done;
@@ -6898,7 +7157,6 @@ async function runOp(body, label) {
 }
 $("rmrun").onclick = () => S.sel ? runOp({ op: "remesh", region: S.sel, h: $("rmh").value }, "Remeshing") : toast("Draw an area first (Select an area).", "err");
 $("exrun").onclick = () => S.sel ? runOp({ op: "extract", region: S.sel, keep: $("exk").value }, "Extracting") : toast("Draw an area first (Select an area).", "err");
-$("gonest").onclick = (e) => { e.preventDefault(); openSection("i-nest"); };
 // ---------------------------------------------------------------- nest meshes: a plan of meshes merged in order, blend zones on the map
 const NEST_DEFAULTS = { gap: 3, width_unit: "elements", width_m: "", lock: 2, lock_unit: "edge", lock_m: "", grade: 0.15, smooth: 6, zone_merc: null };
 S.nestPlan = [];          // [{step, name, path, layer, colour, nodes, elements, q_min, h_min, settings}]
@@ -7070,7 +7328,7 @@ function nestDragTo(m) {
   if (card) { if (d.kind === "zone") { card.querySelector(".npgu").value = "metres"; card.querySelector(".npg").value = s.width_m; } else { card.querySelector(".nplu").value = "metres"; card.querySelector(".npl").value = s.lock_m; } }
   nestChanged(d.st);
 }
-$("crrun").onclick = () => +$("crdt").value > 0 ? runOp({ op: "courant", dt: $("crdt").value, cr: $("crmax").value, coast: $("crcoast").checked, turn: $("crturn").value }, "Limiting the Courant number") : toast("Give the time step.", "err");
+$("crrun").onclick = () => +$("dt").value > 0 ? runOp({ op: "courant", dt: $("dt").value, cr: $("cfl").value, coast: $("crcoast").checked, turn: $("crturn").value }, "Limiting the Courant number") : toast("Set the time step first.", "err");
 
 // ---------------------------------------------------------------- the white pill that slides under the choice
 function slidingPill(box) {
@@ -7244,10 +7502,10 @@ function pictureCanvas(k, o) {      // the map drawn anew at k pixels for each p
   const out = document.createElement("canvas"), W = S.W, H = S.H; out.width = Math.round(W * k); out.height = Math.round(H * k);
   const g = out.getContext("2d");
   try {
-    S.dpr = k; for (const c of C) { c.width = out.width; c.height = out.height; } S.cache = null; S.sceneDirty = true; S.hover = null; S.settled = true; S.noScaleBar = !o.scalebar; S.picturing = true; draw();
+    S.dpr = k; for (const c of C) { c.width = out.width; c.height = out.height; } dropScene(); S.sceneDirty = true; S.hover = null; S.settled = true; S.noScaleBar = !o.scalebar; S.picturing = true; draw();
     g.drawImage(C[0], 0, 0); g.drawImage(C[1], 0, 0);
   } finally {
-    S.noScaleBar = S.picturing = false; S.dpr = keep.dpr; S.hover = keep.hover; C.forEach((c, i) => { c.width = size[i][0]; c.height = size[i][1]; }); S.cache = null; S.sceneDirty = true; draw();
+    S.noScaleBar = S.picturing = false; S.dpr = keep.dpr; S.hover = keep.hover; C.forEach((c, i) => { c.width = size[i][0]; c.height = size[i][1]; }); dropScene(); S.sceneDirty = true; draw();
   }
   g.setTransform(k, 0, 0, k, 0, 0); g.textBaseline = "middle";
   if (o.title) { g.font = "bold 18px Arial"; const w = g.measureText(o.title).width; g.fillStyle = "rgba(255,255,255,.9)"; g.fillRect(W / 2 - w / 2 - 12, 10, w + 24, 32); g.fillStyle = "#1d1d1b"; g.textAlign = "center"; g.fillText(o.title, W / 2, 27); }
@@ -7375,7 +7633,7 @@ $("xyzpick").onclick = () => openBrowser({ kind: "points", mode: "open", title: 
 $("xyzlook").onclick = lookHeights; $("xyzrun").onclick = setHeights; $("xyzhide").onclick = () => { S.xyz = null; $("xyzhide").style.display = "none"; redrawOverlay(); };
 $("xyzto").onchange = () => { $("xyzclearrow").style.display = $("xyzto").value === "weirs" ? "" : "none"; };
 
-// ---------------------------------------------------------------- can the mesh be relied on: channels, time step, report
+// ---------------------------------------------------------------- channels, time step, report
 S.flow = null;               // the last check of the channels: the server's answer
 const flowColour = (c, limit) => c < -limit ? "#c62828" : c > limit ? "#6a3fb5" : c < -limit / 2 ? "#e08a00" : "#2e7d32";
 const pctText = (v) => Math.abs(v) < 0.5 ? "0%" : `${v < 0 ? "\u2212" : "+"}${Math.abs(v).toFixed(0)}%`;
@@ -7653,11 +7911,51 @@ function openStepFix(k) {
   $("streach").value = 3; $("stpan").style.display = "block"; $("stres").textContent = ""; $("stwhat").innerHTML = ""; const c = $("stalong"); c.width = c.width; renderStHead(); loadStepFix(true);
 }
 async function stepFixAt(target, cr, at) {   // the place nearest to a point of the map
-  if (S.stage !== 2) setStage(2); $("stepcr").value = cr; await loadSteps(target); openSection("i-step"); const P = S.dtPlaces ? S.dtPlaces.places : []; if (!P.length) return false;
+  if (S.stage !== 2) setStage(2); $("cfl").value = cr; await loadSteps(target); openSection("i-step"); const P = S.dtPlaces ? S.dtPlaces.places : []; if (!P.length) return false;
   let k = 0; P.forEach((p, i) => { if (stNear(p.merc, at) < stNear(P[k].merc, at)) k = i; }); openStepFix(k); return true;
 }
+const schism = () => !!(S.meta.thresholds && S.meta.thresholds.model === "schism");
+S.modelStep = {};           // the time step each kind of model had, for going back
+async function setModel(model, dt, cr) {      // which kind of model the mesh is for: what the Courant number is checked for, everywhere
+  const t = S.meta.thresholds; if (!t || !S.meta.has_mesh) return; S.modelStep[t.model] = t.dt;
+  if (dt === undefined) dt = model === t.model ? t.dt : S.modelStep[model] !== undefined ? S.modelStep[model] : model === "schism" ? 100 : null;
+  const body = { model, dt }; if (cr) body[model === "schism" ? "min_courant" : "max_courant"] = cr;
+  closeStepFix(true); busy(true, "Rechecking Courant numbers...");
+  try { await post("/api/thresholds", body); await refresh(null); } finally { busy(false); }
+  $("chstep").checked = model !== "schism";       // matching a channel need not keep a largest time step for a model that has none
+  showModel(); S.dtPlaces = null; await loadSteps(); if (S.field === "fine" || S.field === "courant") { await setRangeDefault(); await loadAllChunks(null, false); }
+}
+function showModel() {       // the words and limits of the section, by what the mesh is for
+  const on = schism(), t = S.meta.thresholds || {}; $("stepmodel").value = on ? "schism" : "adcirc"; $("dt").value = t.dt ?? ""; $("cfl").value = (on ? t.min_courant : t.max_courant) || (on ? 0.4 : 0.5);
+  $("stepcrsay").textContent = on ? "smallest Courant number" : "largest Courant number"; $("cropts").style.display = on ? "none" : "block";       // (removing nodes would undo the refining)
+  $("stephint").textContent = on ? "This kind of model blurs the flow where elements are too large for its time step. Set the time step of the run, then check the mesh. Elements that are too coarse are flagged like any other issue, and can be refined here. SCHISM's manual asks for a Courant number above 0.4. Needs depths."
+    : "Set the time step of the run and the largest Courant number, then check the mesh. Nodes above the limit are flagged like any other issue. Needs depths.";
+}
+const nearestCoarse = (at) => { const P = S.dtPlaces && S.dtPlaces.model === "schism" ? S.dtPlaces.places : []; let b = null; for (const p of P) if (!b || stNear(p.merc, at) < stNear(b.merc, at)) b = p; return b; };
+function goCoarse(p) { const b = p.box, w = 0.8 * Math.max(b[2] - b[0], b[3] - b[1]) + 1e-9; fitTo([b[0] - w, b[1] - w, b[2] + w, b[3] + w]); }
+async function refineCoarse(p) {        // one place, or all of them
+  const r = S.dtPlaces; if (!r) return; const dems = $("finedems") ? $("finedems").checked : true;
+  await runOp({ op: "refine", dt: r.target, cr: r.cr, dems, ...(p ? { elem: p.elem, version: r.version } : {}) }, p ? "Refining the place" : "Refining what is too coarse"); await loadSteps(); if (S.field === "fine") { await setRangeDefault(); await loadAllChunks(null, false); }
+}
+async function refineIn(box) {          // from the walkthrough
+  await loadSteps(); const P = S.dtPlaces ? S.dtPlaces.places : [], p = P.find(p => p.merc[0] >= box[0] - 1e-12 && p.merc[0] <= box[2] + 1e-12 && p.merc[1] >= box[1] - 1e-12 && p.merc[1] <= box[3] + 1e-12) || nearestCoarse([(box[0] + box[2]) / 2, (box[1] + box[3]) / 2]);
+  if (p) await refineCoarse(p); else toast("Nothing is too coarse here.", "ok");
+}
+function renderCoarse() {
+  const r = S.dtPlaces, box = $("stepout"), P = r.places.slice(0, 40), n = (v, one) => `${v.toLocaleString()} ${one}${v === 1 ? "" : "s"}`;
+  box.innerHTML = `<div style="margin:8px 0 4px">${r.n_places ? `<b>${n(r.n_places, "place")}</b> (${n(r.n_elems, "element")}) too coarse for ${secs(r.target)}. Refining adds about ${n(r.adds, "node")} to the ${S.meta.nodes.toLocaleString()} there are.` : `Nothing is too coarse for ${secs(r.target)}.`}</div>
+    ${P.length ? `<div class="tlist">${P.map((p, i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Go there"><i style="background:${p.courant < r.cr / 2 ? "#c62828" : "#e08a00"}"></i><b>${p.courant.toPrecision(2)}</b><span>a side of ${fmtLen(p.side)} ${p.depth >= 0.05 ? `in ${p.depth.toFixed(1)} m of water` : p.depth > -0.05 ? "at the waterline" : "on land"}; at most ${fmtLen(p.most)}${p.elems > 1 ? ` (${n(p.elems, "element")})` : ""}</span><button class="fineone" title="Refine only this place">Refine</button></div>`).join("")}</div>` : ""}
+    ${r.n_places > P.length ? `<div class="small">and ${(r.n_places - P.length).toLocaleString()} more places</div>` : ""}
+    ${r.n_places && r.dems ? `<div class="row"><label title="Without it, a new node lies halfway between the depths at the ends of the side it halves"><input type="checkbox" id="finedems" checked> new nodes take their depth from the elevation model${r.dems > 1 ? "s" : ""}</label></div>` : ""}
+    ${r.n_places ? `<div class="row"><button id="fineall" class="primary" title="Halves the sides that are too long, evens out the mesh round them, and measures again, until nothing is too coarse. Ctrl+Z takes it back">Refine all of them</button></div>` : ""}
+    <div class="row"><button id="stepcolour" title="Red: too coarse; yellow: just fine enough; green: twice that">Colour the mesh by it</button></div>`;
+  for (const el of box.querySelectorAll(".trow")) { const p = P[+el.dataset.i], go = () => goCoarse(p); el.onclick = go; el.onkeydown = (e) => { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); go(); } }; el.querySelector(".fineone").onclick = (e) => { e.stopPropagation(); refineCoarse(p); }; }
+  if ($("fineall")) $("fineall").onclick = () => refineCoarse(null);
+  $("stepcolour").onclick = async () => { if (S.field === "fine" && !S.fillOff) return; await setFill("fine"); };
+}
+$("stepmodel").onchange = () => { if (S.meta.has_mesh) setModel($("stepmodel").value); else { $("stepmodel").value = "adcirc"; toast("There is no mesh yet.", ""); } };
 async function stepFixIn(box) {         // from the walkthrough: the place in a box, for the time step and the limit of the Courant check
-  const t = S.meta.thresholds; $("stepcr").value = t.max_courant; await loadSteps(t.dt); openSection("i-step");
+  const t = S.meta.thresholds; $("cfl").value = t.max_courant; await loadSteps(t.dt); openSection("i-step");
   const P = S.dtPlaces ? S.dtPlaces.places : [], k = P.findIndex(p => p.merc[0] >= box[0] - 1e-12 && p.merc[0] <= box[2] + 1e-12 && p.merc[1] >= box[1] - 1e-12 && p.merc[1] <= box[3] + 1e-12);
   if (k >= 0) openStepFix(k); else toast("It is part of a larger place: look through the list under Time step.", "");
 }
@@ -7813,6 +8111,7 @@ function renderDoneCard() {
 }
 async function goDone(r) {                // the tool for what was left, at its place
   closeDone(); if (S.stage !== 2) setStage(2);
+  if (r.kind === "timestep" && r.model === "schism") { await setModel("schism", r.target, r.cr || 0.4); openSection("i-step"); const p = nearestCoarse(r.at); if (p) goCoarse(p); else toast("Nothing is too coarse there any more.", "ok"); return; }
   if (r.kind === "timestep") { if (!await stepFixAt(r.target, r.cr || 0.5, r.at)) toast("Nothing is in the way there any more.", "ok"); return; }
   if (r.kind === "quality") {
     openSection("i-walk"); await loadClusters(true); const C = S.walk ? S.walk.clusters : [], far = (c) => Math.hypot(Math.max(c.box[0] - r.at[0], 0, r.at[0] - c.box[2]), Math.max(c.box[1] - r.at[1], 0, r.at[1] - c.box[3])); let k = -1; C.forEach((c, i) => { if (k < 0 || far(c) < far(C[k])) k = i; });
@@ -7852,45 +8151,69 @@ $("toast").addEventListener("mousedown", (e) => e.stopPropagation());        // 
 for (const ev of ["mousedown", "dblclick", "wheel", "contextmenu"]) $("dopan").addEventListener(ev, (e) => e.stopPropagation());
 
 S.dtPlaces = null;              // what holds the time step down: the server's answer
+const secsDown = (t) => { const p = Math.pow(10, Math.floor(Math.log10(t)) - 2); return secs(Math.floor(t / p + 1e-9) * p); };      // never more than the mesh allows
+const secsUp = (t) => { if (!(t > 0)) return secs(0); const p = Math.pow(10, Math.floor(Math.log10(t)) - 2); return secs(Math.ceil(t / p - 1e-9) * p); };           // never less than it takes
 const secs = (t) => t >= 100 ? `${Math.round(t)} s` : `${+t.toPrecision(3)} s`;
 async function loadSteps(target) {
   if (!S.meta.has_mesh) { S.dtSeen = S.meta.version; S.dtPlaces = null; renderTimeStep("There is no mesh yet."); return; }
   const n = S.dtAsk = (S.dtAsk || 0) + 1; S.dtSeen = S.meta.version;
-  let r; try { r = await post("/api/timestep", { cr: +$("stepcr").value || 0.5, target: target === undefined ? "" : target }); } catch (e) { r = { ok: false, message: String(e) }; }
+  let r; try { r = await post("/api/timestep", schism() ? { model: "schism", cr: S.meta.thresholds.min_courant, target: S.meta.thresholds.dt || "" } : { cr: +$("cfl").value || 0.5, target: target === undefined ? "" : target }); } catch (e) { r = { ok: false, message: String(e) }; }
   if (n !== S.dtAsk) return;
   S.dtPlaces = r.ok ? r : null; renderTimeStep(r.message); redrawOverlay();
 }
+async function checkCourant() {      // the time step and the limit, set for the check of the mesh
+  if (!S.meta.has_mesh) { toast("There is no mesh yet.", ""); return; }
+  const on = schism(), dt = +$("dt").value > 0 ? +$("dt").value : null, cfl = +$("cfl").value || (on ? 0.4 : 0.5);
+  busy(true, "Rechecking Courant numbers..."); await post("/api/thresholds", on ? { dt, min_courant: cfl } : { dt, max_courant: cfl }); await refresh(null); busy(false);
+  const n = (S.meta.counts || {})[on ? "too_coarse" : "courant"] || 0;
+  logLine(!dt ? "Courant check off (no time step)." : on ? `Courant check with time step ${dt} s, at least ${cfl}: ${n.toLocaleString()} elements too coarse.` : `Courant check with time step ${dt} s, limit ${cfl}: ${n.toLocaleString()} nodes above the limit.`);
+  if (dt && !S.meta.real_depth) toast("The mesh has no depths yet: interpolate bathymetry first.", "");
+  if (S.field === "courant" || S.field === "fine") { await setRangeDefault(); await loadAllChunks(null, false); }
+  if (on) await loadSteps(); else if (dt && S.dtPlaces && dt > S.dtPlaces.now) loadSteps(dt);          // the places in the way of it
+}
+function renderCourant() {           // what the check says, under its button and in the section's title
+  const m = S.meta, t = (m && m.thresholds) || {}, box = $("dtsays"), on = t.model === "schism", n = (m && m.counts && m.counts[on ? "too_coarse" : "courant"]) || 0, lim = on ? t.min_courant : t.max_courant; let say = "", state = "";
+  if (m && m.has_mesh && !m.real_depth) { say = `The mesh has no depths yet: see <a href="#" onclick="openSection('i-bathy'); return false">Bathymetry from an elevation model</a>.`; state = "needs depths"; }
+  else if (m && m.has_mesh) {
+    const P = S.dtPlaces, known = P && P.version === m.version && (P.model === "schism") === on && P.cr === (on || t.dt ? lim : +$("cfl").value), bad = (w) => `<b style="color:var(--err)">${w}</b>`, good = (w) => `<b style="color:var(--ok)">&#10003; ${w}</b>`;
+    const may = !known ? "" : on ? ` It is fine enough for <b>${secsUp(P.now)}</b> or longer.` : ` This mesh allows ${t.dt && !n ? "up to " : ""}<b>${secsDown(P.now)}</b>.`;
+    if (!t.dt) { say = "No time step is set, so the Courant number is not checked." + may; state = "not set"; }
+    else if (on) { say = (n ? `${bad(`The mesh is too coarse for ${t.dt} s`)}: ${n.toLocaleString()} element${n === 1 ? " is" : "s are"} below a Courant number of ${lim}.` : `${good(`The mesh is fine enough for ${t.dt} s`)}: no element is below a Courant number of ${lim}.`) + may; state = `${t.dt} s, ${n ? "too coarse" : "passed"}`; }
+    else { say = (n ? `${bad(`${t.dt} s is too large`)}: ${n.toLocaleString()} node${n === 1 ? " exceeds" : "s exceed"} a Courant number of ${lim}.` : `${good(`${t.dt} s is fine`)}: no node exceeds a Courant number of ${lim}.`) + may; state = `${t.dt} s, ${n ? "too large" : "passed"}`; }
+  }
+  box.innerHTML = say; $("stepstate").textContent = state;
+}
 function renderTimeStep(why) {
-  const r = S.dtPlaces, box = $("stepout"); if (!r) { box.innerHTML = why ? `<div class="small">${escHtml(why)}</div>` : ""; $("stepstate").textContent = ""; return; }
-  $("stepstate").textContent = secs(r.now);
-  const L = r.ladder, W = 300, H = 92, x = (n) => 34 + (n ? (Math.log10(n) + 0.5) / (Math.log10(Math.max(L[L.length - 1][0], 10)) + 0.5) : 0) * (W - 48), hi = Math.max(L[L.length - 1][1], r.target) * 1.08, y = (t) => H - 18 - t / hi * (H - 30);
-  const plot = `<svg viewBox="0 0 ${W} ${H}" style="width:100%;max-width:340px" role="img" aria-label="Largest time step against the number of tightest nodes mended"><line x1="34" x2="${W - 14}" y1="${y(r.target)}" y2="${y(r.target)}" stroke="#c2570c" stroke-dasharray="4 3"/>
-    <path d="${L.map(([n, t], i) => `${i ? "L" : "M"}${x(n).toFixed(1)} ${y(t).toFixed(1)}`).join("")}" fill="none" stroke="#1f5f8b" stroke-width="2"/>${L.map(([n, t]) => `<circle cx="${x(n).toFixed(1)}" cy="${y(t).toFixed(1)}" r="2.6" fill="#1f5f8b"><title>without the ${n.toLocaleString()} tightest nodes: ${secs(t)}</title></circle>`).join("")}
-    <line x1="34" x2="${W - 14}" y1="${H - 18}" y2="${H - 18}" stroke="#a9a7a0"/><g font-size="10" fill="#6b6a65"><text x="30" y="${y(r.now) + 3}" text-anchor="end">${secs(r.now)}</text>${L.filter(([n], i) => !n || Number.isInteger(Math.log10(n))).map(([n]) => `<text x="${x(n).toFixed(1)}" y="${H - 6}" text-anchor="middle">${n >= 1000 ? n / 1000 + "k" : n}</text>`).join("")}</g></svg>`;
+  renderCourant();
+  const r = S.dtPlaces, box = $("stepout"); if (!r) { box.innerHTML = why ? `<div class="small">${escHtml(why)}</div>` : ""; return; }
+  if (r.model === "schism") { renderCoarse(); return; }
+  const rows = r.table.map(([t, n], i) => `<tr${Math.abs(t - r.target) < 1e-9 && i ? ' class="on"' : ""}><td>${i ? `<a href="#" data-t="${t}" title="Aim for this time step">${secs(t)}</a>` : `${secsDown(t)} (now)`}</td><td class="n">${n ? n.toLocaleString() : "none"}</td></tr>`).join("");
   const P = r.places.slice(0, 40), gain = r.target / r.now;
-  box.innerHTML = `<div style="margin:4px 0">The mesh allows <b>${secs(r.now)}</b>.</div>${plot}<div class="small">The time step it would allow without its tightest nodes (0, 1, 10, ...).</div>
+  box.innerHTML = `<table class="steptab"><tr><th>Time step</th><th class="n">Nodes to fix</th></tr>${rows}</table>
     <div class="row" style="margin-top:6px">Aim for <input type="number" id="stepaim" value="${+r.target.toPrecision(4)}" min="0" step="any" style="width:66px"> s</div>
     <div style="margin:4px 0">${r.n_places ? `<b>${r.n_places.toLocaleString()} place${r.n_places === 1 ? "" : "s"}</b> (${r.n_nodes.toLocaleString()} node${r.n_nodes === 1 ? "" : "s"}) in the way${gain > 1.005 ? `. With ${secs(r.target)} a run takes ${(100 / gain).toFixed(0)}% of the steps` : ""}.` : "Nothing is in the way of it."}</div>
-    ${P.length ? `<div class="tlist">${P.map((p, i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Look at this place"><i style="background:${p.limit < r.target / 2 ? "#c62828" : "#e08a00"}"></i><b>${secs(p.limit)}</b><span>an edge of ${fmtLen(p.edge)} ${p.depth >= 0.05 ? `in ${p.depth.toFixed(1)} m of water` : p.depth > -0.05 ? "at the waterline" : "on land"}; ${fmtLen(p.needs)} would do${p.nodes > 1 ? ` (${p.nodes.toLocaleString()} nodes)` : ""}</span></div>`).join("")}</div>` : ""}
+    ${P.length ? `<div class="tlist">${P.map((p, i) => `<div class="trow" data-i="${i}" role="button" tabindex="0" title="Look at this place"><i style="background:${p.limit < r.target / 2 ? "#c62828" : "#e08a00"}"></i><b>${secsDown(p.limit)}</b><span>an edge of ${fmtLen(p.edge)} ${p.depth >= 0.05 ? `in ${p.depth.toFixed(1)} m of water` : p.depth > -0.05 ? "at the waterline" : "on land"}; ${fmtLen(p.needs)} would do${p.nodes > 1 ? ` (${p.nodes.toLocaleString()} nodes)` : ""}</span></div>`).join("")}</div>` : ""}
     ${r.n_places > P.length ? `<div class="small">and ${(r.n_places - P.length).toLocaleString()} more places</div>` : ""}
     ${r.n_places ? `<div class="row"><button id="steplook" class="primary" title="One place at a time: what would change there, and what you can adjust. Nothing changes until you apply it">Look at the places</button><button id="stepall" title="Every place at once, with the settings of the place view. Each is changed as little as possible, and nothing else moves">Fix all of them</button></div>` : ""}<div id="stepdone"></div>
     <div class="row"><button id="stepcolour" title="Red: below what you aim for; yellow: just that; green: twice that">Colour the mesh by it</button>${r.n_places ? `<button id="stepmend" title="Only removes nodes, on every short edge, and smooths the three rings of nodes round each. Quick on a mesh that is too fine as a whole. Ctrl+Z takes it back">Remove nodes to reach it</button>` : ""}</div>
-    <div class="row"><button id="stepuse" title="Checks and thresholds: the time step and the largest Courant number">Check the mesh with ${secs(r.target)}</button></div>`;
+    <div class="row"><button id="stepuse" title="Sets it above and checks the mesh with it">Use ${secs(r.target)} as the time step</button></div>`;
   $("stepaim").onchange = () => { const v = +$("stepaim").value; loadSteps(v > 0 ? v : undefined).then(() => { if (S.field === "timestep") setRangeDefault().then(redraw); }); };
+  for (const el of box.querySelectorAll(".steptab a")) el.onclick = (e) => { e.preventDefault(); $("stepaim").value = el.dataset.t; $("stepaim").onchange(); };
   for (const el of box.querySelectorAll(".trow")) { const go = () => openStepFix(+el.dataset.i); el.onclick = go; el.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } }; }
   if ($("steplook")) { $("steplook").onclick = () => openStepFix(0); $("stepall").onclick = fixAllSteps; }
   renderStepDone();
   $("stepcolour").onclick = async () => { if (S.field === "timestep" && !S.fillOff) return; await setFill("timestep"); };
   if ($("stepmend")) $("stepmend").onclick = async () => { await runOp({ op: "timestep", dt: r.target, cr: r.cr, coast: $("crcoast").checked, turn: $("crturn").value }, "Removing nodes on short edges"); loadSteps(r.target); };
-  $("stepuse").onclick = () => { $("dt").value = +r.target.toPrecision(4); $("cfl").value = r.cr; $("applydt").click(); };
+  $("stepuse").onclick = () => { $("dt").value = +r.target.toPrecision(4); $("cfl").value = r.cr; checkCourant(); };
 }
 function drawStepPlaces() {       // rings round the places in the list, while the section is open
   const r = S.dtPlaces; if (!r || S.st || !$("i-step").open || S.stage !== 2 || r.version !== S.meta.version) return;
-  ov.save(); for (const p of r.places) { const [x, y] = toScreen(p.merc[0], p.merc[1]); if (!(x > -9 && y > -9 && x < S.W + 9 && y < S.H + 9)) continue; ov.beginPath(); ov.arc(x, y, 9, 0, 7); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = 2.4; ov.strokeStyle = p.limit < r.target / 2 ? "#c62828" : "#e08a00"; ov.stroke(); }
+  ov.save(); for (const p of r.places) { const [x, y] = toScreen(p.merc[0], p.merc[1]); if (!(x > -9 && y > -9 && x < S.W + 9 && y < S.H + 9)) continue; ov.beginPath(); ov.arc(x, y, 9, 0, 7); ov.lineWidth = 4.5; ov.strokeStyle = "rgba(255,255,255,.95)"; ov.stroke(); ov.lineWidth = 2.4; ov.strokeStyle = (r.model === "schism" ? p.courant < r.cr / 2 : p.limit < r.target / 2) ? "#c62828" : "#e08a00"; ov.stroke(); }
   ov.restore();
 }
 $("i-step").addEventListener("toggle", () => { if ($("i-step").open && (!S.dtPlaces || S.dtPlaces.version !== S.meta.version)) loadSteps(); else redrawOverlay(); });
-$("stepcr").onchange = () => loadSteps().then(async () => { if (S.field === "timestep") { await setRangeDefault(); await loadAllChunks(null, false); } });
+$("dt").onkeydown = (e) => { if (e.key === "Enter") checkCourant(); };
+$("cfl").onchange = () => schism() ? checkCourant() : loadSteps().then(async () => { if (S.meta.thresholds && S.meta.thresholds.dt) await checkCourant(); if (S.field === "timestep") { await setRangeDefault(); await loadAllChunks(null, false); } });
 function trustStale() {           // called whenever the mesh may have changed
   loadDone();
   if (S.flowFix && S.flowFix.changed && S.flowFix.version !== S.meta.version) { S.flowFix = null; $("flowdone").innerHTML = ""; }
@@ -8028,15 +8351,16 @@ if (IS_MAC) for (const el of document.querySelectorAll(".kbd")) el.textContent =
 
 // ---------------------------------------------------------------- projects
 S.project = null;          // path of the project file
-const FORM_IDS = { build: ["ninvert", "gitmax", "gqual", "geven", "gclean", "gbc", "gname"],
-                   improve: ["im", "iN", "bcm", "bcd", "crdt", "crmax", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
+const FORM_IDS = { build: ["ninvert", "gstart", "gitmax", "gqual", "geven", "gclean", "gbc", "glost", "gname", "hfcollar", "hfclean", "hfmeet"],
+                   improve: ["im", "iN", "bcm", "bcd", "crcoast", "crturn", "rmh", "exk", "mgg", "mgpath", "walkpreview", "walkauto", "walkautokeep", "walkbatchskip",
                              "f15s", "f15e", "f15dt", "f15c", "f15db", "f15nws", "f15track", "f15storm", "f15bl", "f15geo", "f15owi", "f15int", "f15mult", "f15ramp", "f20step"],
-                   display: ["labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
+                   display: ["genwatch", "labels", "edgelen", "hoveron", "wire", "alpha", "showgrat", "gratsel", "layerfollow"] };
 function formValues(ids) { const o = {}; for (const id of ids) { const el = $(id); if (el) o[id] = el.type === "checkbox" ? el.checked : el.value; } return o; }
 function setFormValues(o) { for (const [id, v] of Object.entries(o || {})) { const el = $(id); if (!el) continue; if (el.type === "checkbox") el.checked = !!v; else el.value = v; } }
+function lostShare() { const v = parseFloat($("glost").value); return isFinite(v) ? Math.min(100, Math.max(0, v)) / 100 : 0.5; }
 function generationRequest() {      // step 5's settings
   return { itmax: +$("gitmax").value, qual_tol: +$("gqual").value, clean: $("gclean").checked, even: $("geven").checked, bc: $("gbc").checked ? "domain" : "none",
-    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, name: genName() };
+    collar: +$("hfcollar").value || 0.5, clean_constraints: $("hfclean").checked, meeting: $("hfmeet").value, start: $("gstart").value, lost: lostShare(), name: genName() };
 }
 function projectPayload() {
   const ui = {};
@@ -8052,7 +8376,7 @@ function projectPayload() {
   };
 }
 async function saveProjectTo(path, overwrite) {
-  const includeMesh = !$("pjmesh") || $("pjmesh").checked;
+  const includeMesh = !$("pjwithmesh") || $("pjwithmesh").checked;
   busy(true, S.meta.has_mesh && includeMesh ? "Saving the project and its mesh..." : "Saving the project...");
   let r; try { r = await post("/api/project/save", { path, overwrite, include_mesh: includeMesh, ...projectPayload() }); }
   catch (e) { r = { ok: false, message: String(e) }; } finally { busy(false); }
@@ -8061,16 +8385,16 @@ async function saveProjectTo(path, overwrite) {
   return r;
 }
 function showProjectName() { $("pjname").textContent = S.project ? "Project: " + S.project : "No project file yet."; document.title = (S.project ? S.project.split(/[\\/]/).pop().replace(/\.om2c$/, "") + " \u2013 " : "") + "OceanMeshStudio"; }
-function saveProjectAs() {
+function saveProjectAs(then) {       // then: what to do once it is saved
   closeMenus();
   const p = S.project || (S.save && !S.project ? S.save.path.replace(/\.[^.\\/]*$/, "") + ".om2c" : ""), base = p.split(/[\\/]/).pop() || "project.om2c", dir = p ? p.slice(0, p.length - base.length) : null;
   openBrowser({ kind: "project", mode: "save", title: "Save the project", okLabel: "Save", dir, name: base,
-    extra: `<label class="row"><input type="checkbox" id="pjmesh" checked> include the mesh (written next to the project as <i>name</i>_mesh.14, with its boundaries)</label>
+    extra: `<label class="row"><input type="checkbox" id="pjwithmesh" checked> include the mesh (written next to the project as <i>name</i>_mesh.14, with its boundaries)</label>
       <label class="row"><input type="checkbox" id="overwrite" ${S.project ? "checked" : ""}> overwrite an existing file</label>
       <div class="small">An OceanMeshStudio project (.om2c) keeps the data layers (by their file paths, and relative to the project so the folder can be moved; lines drawn on the map are kept in the file), the nests and size settings, the generation and boundary options and the view. Later, <b>Save project</b> (Ctrl+Alt+S) writes to this file again.</div>`,
-    onOk: async (path) => { await saveProjectTo(path, $("overwrite").checked); } });
+    onOk: async (path) => { const r = await saveProjectTo(path, $("overwrite").checked); if (r.ok && typeof then === "function") then(); } });
 }
-async function saveProject() { closeMenus(); if (!S.project) { saveProjectAs(); return; } await saveProjectTo(S.project, true); }
+async function saveProject(then) { closeMenus(); if (!S.project) { saveProjectAs(then); return; } const r = await saveProjectTo(S.project, true); if (r.ok && typeof then === "function") then(); }
 function openProjectDialog() {
   closeMenus();
   openBrowser({ kind: "project", mode: "open", title: "Open a project (.om2c)", okLabel: "Open", onOk: openProject });
@@ -8097,7 +8421,7 @@ async function openProject(path, recover) {            // recover: the id of a c
     renderNestPlan();
     if (st.dem_order) { S.demOrder = st.dem_order.map(map).filter(v => v !== null && v !== "extent").map(Number); S.demOff = new Set((st.dem_off || []).map(map).filter(v => v !== null && v !== "extent").map(Number)); demSent = null; syncDemOrder(); }
     S.curNest = Math.min(st.cur_nest || 0, Math.max(0, S.nests.length - 1));
-    const f = st.forms || {}; setFormValues(f.build); setFormValues(f.improve); setFormValues(f.display); if (+$("f15nws").value) windCheck();
+    const f = st.forms || {}; setFormValues({ gstart: "front", hfmeet: "share", glost: 50 }); setFormValues(f.build); setFormValues(f.improve); setFormValues(f.display); if (+$("f15nws").value) windCheck();
     oldBlend(S.nests, f.build);
     if (st.bc_type) { S.bcType = st.bc_type; document.querySelectorAll(".bct").forEach(x => x.classList.toggle("on", x.dataset.t === S.bcType)); }
     S.built = { domain: null, efx: null, con: null }; S.build.domain = false; S.build.efx = false; S.build.restored = false; S.mstale = { hid: null, shownFor: null };
@@ -8133,6 +8457,7 @@ async function openProject(path, recover) {            // recover: the id of a c
     setStage(v.stage || (S.meta.has_mesh ? 2 : 1));
     redraw(); scheduleLabels();
     toast(r.message, r.missing && r.missing.length ? "err" : "ok"); logLine(r.message);
+    if (st.forms && st.forms.build && S.nests.length && st.forms.build.gstart === undefined) { const t = "This project is from before version 2.0: a new mesh now starts from rows of points laid from the shoreline, and constraint lines that meet share nodes. To mesh as before, set First points and Lines that meet back."; logLine(t); toast(t, "ok"); }
     S.hf = null; if (r.constraint_sets) await refreshConstraintSets(); else { renderHfInfo(); renderCsets(); renderGenSets(); }
     await autosave(recover ? { replaces: recover } : { mark: "saved" });
   } catch (e) { busy(false); toast("Opening the project stopped: " + e, "err"); logLine(String(e)); }
@@ -8154,18 +8479,19 @@ function saveDomainsDialog() {
     } });
 }
 function closeMenus() { document.querySelectorAll(".menu.open").forEach(m => m.classList.remove("open")); }
-$("tbproject").onclick = (e) => {
-  e.stopPropagation(); const m = $("projmenu"), open = !m.classList.contains("open"); closeMenus();
-  if (open) { const r = $("tbproject").getBoundingClientRect(); m.style.top = (r.bottom + 4) + "px"; m.classList.add("open"); const left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)); m.style.left = left + "px"; m.style.setProperty("--ox", (r.left - left + r.width / 2) + "px"); }
+for (const [b, menu] of [["tbproject", "projmenu"], ["tbsettings", "setmenu"]]) $(b).onclick = (e) => {
+  e.stopPropagation(); const m = $(menu), open = !m.classList.contains("open"); closeMenus();
+  if (open) { const r = $(b).getBoundingClientRect(); m.style.top = (r.bottom + 4) + "px"; m.classList.add("open"); const left = Math.max(4, Math.min(r.left, innerWidth - m.offsetWidth - 8)); m.style.left = left + "px"; m.style.setProperty("--ox", (r.left - left + r.width / 2) + "px"); }
 };
 document.addEventListener("click", (e) => { if (!e.target.closest(".menu")) closeMenus(); });
 $("pjmesh").onclick = () => { closeMenus(); $("openmesh").click(); };
+$("pjmsave").onclick = () => { closeMenus(); quickSave(); }; $("pjmsaveas").onclick = () => { closeMenus(); saveAs(); }; $("pjkeys").onclick = (e) => { e.stopPropagation(); closeMenus(); toggleKeys(true); };
 $("pjopen").onclick = openProjectDialog; $("pjsave").onclick = saveProject; $("pjsaveas").onclick = saveProjectAs; $("pjdomains").onclick = saveDomainsDialog;
 async function clearMesh(everything, sure) {
   closeMenus();
   const unsaved = $("unsaved").classList.contains("on");
   if (sure) { /* asked already */ } else if (everything) {
-    if (!confirm("Start over? The mesh, every layer, the nests and everything built are removed from the viewer (files on disk are not touched)." + (unsaved ? "\n\nThe mesh has unsaved changes." : ""))) return;
+    if (!confirm("Start a new project? The mesh, every layer, the nests and everything built are removed from the viewer (files on disk are not touched)." + (unsaved ? "\n\nThe mesh has unsaved changes." : ""))) return;
   } else {
     if (!S.meta.has_mesh) { toast("There is no mesh to clear.", ""); return; }
     if (unsaved && !confirm("Clear the mesh? It has unsaved changes, which will be lost (this cannot be undone).")) return;
@@ -8202,7 +8528,7 @@ const onlySample = () => !!S.sample && !S.project && S.layerGL.size - [...S.laye
 async function autosave(opts = {}) {      // asked for by the timer, or with a mark when something was opened, saved or given up (see gui/autosave.py)
   if (!S.auto.every || onlySample()) opts = { ...opts, off: true };          // the sample alone is nobody's work
   S.auto.tried = performance.now();
-  let r; try { r = await post("/api/autosave", { ...projectPayload(), ...opts }); } catch (e) { return null; }      // the server is gone: nothing to tell it
+  let r; try { r = await post("/api/autosave", { ...projectPayload(), sample: onlySample(), ...opts }); } catch (e) { return null; }      // the server is gone: nothing to tell it
   if (r.busy) { S.auto.tried -= S.auto.every * 60000; return r; }                              // something else runs: soon again
   if (!r.ok) { if (!S.auto.failed) toast(r.message, "err"); S.auto.failed = true; return r; }
   S.auto.failed = false; S.auto.at = r.at; showAutosave(); if (opts.mark) loadRecent(); return r;
@@ -8235,6 +8561,26 @@ async function recoveryDialog(ask) {      // ask: at the start, and only when th
 }
 $("pjrecover").onclick = () => recoveryDialog(false); $("recclose").onclick = $("reclater").onclick = () => { $("recdlg").style.display = "none"; };
 
+// ---------------------------------------------------------------- quit: save first if need be, then end the program itself, not only this page
+async function quit(discard) {
+  closeMenus(); const all = projectPayload(); busy(true, "Ending the program...");
+  let r; try { r = await post("/api/quit", { ...all, sample: onlySample(), discard: !!discard }); } catch (e) { r = { ok: false, message: "The program does not answer. It may have ended already." }; }
+  busy(false);
+  if (r.ok) { S.quitting = true; location.replace("/ended"); return; }
+  if (!r.unsaved) { toast(r.message, "err"); return; }
+  const mesh = r.unsaved.mesh, work = r.unsaved.work, whole = work || !!S.project, file = (p) => `<b>${escHtml(p.split(/[\\/]/).pop())}</b>`, L = [];      // a project keeps its mesh too
+  if (r.running) $("quitsay").innerHTML = `${r.running}. Quitting stops it, and what it has made so far is lost, along with any other unsaved work.`;
+  else {
+    if (mesh) L.push(`the mesh${r.title ? ` <b>${escHtml(r.title)}</b>` : ""} (${r.nodes.toLocaleString()} nodes)`); if (work) L.push("the nests, sizes, drawn lines and settings");
+    $("quitsay").innerHTML = `<div>Not saved yet:</div><ul style="margin:6px 0 8px;padding-left:20px">${L.map(x => `<li>${x}</li>`).join("")}</ul><div class="small"><b>Save and quit</b> ${whole ? (S.project ? `saves the project ${file(S.project)}` : "asks where to save a project file") + (S.meta.has_mesh ? ", with the mesh beside it." : ".") : S.save ? `saves the mesh to ${file(S.save.path)}.` : "asks where to save the mesh."}</div>`;
+  }
+  $("quitsave").style.display = r.running ? "none" : ""; $("quitdiscard").textContent = r.running ? "Stop and quit" : "Quit without saving"; $("quitcancel").textContent = r.running ? "Keep working" : "Cancel";
+  $("quitsave").onclick = () => { closeQuit(); const on = () => quit(); if (whole) saveProject(on); else quickSave(on); };
+  $("quitdlg").style.display = "block"; (r.running ? $("quitcancel") : $("quitsave")).focus();
+}
+function closeQuit() { $("quitdlg").style.display = "none"; }
+$("pjquit").onclick = () => quit(); $("quitcancel").onclick = $("quitclose").onclick = closeQuit; $("quitdiscard").onclick = () => { closeQuit(); quit(true); };
+
 S.save = null;            // {path, renumber} of the last save
 async function saveTo(path, overwrite, renumber, format, constraints) {
   busy(true, "Saving...");
@@ -8246,7 +8592,7 @@ async function saveTo(path, overwrite, renumber, format, constraints) {
   if (r.ok !== false) await autosave({ mark: "mesh" });
   return r;
 }
-async function saveAs() {
+async function saveAs(then) {        // then: what to do once it is saved
   if (!S.meta.has_mesh) { toast("There is no mesh to save yet.", "err"); return; }
   if (!(await confirmReadyToSave())) return;
   const p = (S.save && S.save.path) || S.meta.path || "", base = p.split(/[\\/]/).pop() || "mesh.14", dot = base.lastIndexOf(".");
@@ -8257,13 +8603,13 @@ async function saveAs() {
       <div class="row">Format <select id="savefmt"><option value="">by the extension</option><option value="schism" ${S.save && S.save.format === "schism" ? "selected" : ""}>SCHISM hgrid.gr3 (+ hgrid.ll)</option></select></div>
       ${S.meta.n_constraints ? `<label class="row" title="The mesh's ${S.meta.n_constraints.toLocaleString()} constraint edges, as pairs of node numbers, in a file beside the mesh (fort.14 and .2dm); read back when the mesh is opened, so they stay edges through later improvement"><input type="checkbox" id="saveconstr" ${!S.save || S.save.constraints !== false ? "checked" : ""}> also save the constraint edges (<i>file</i>.constraints.txt)</label>` : ""}
       <label class="row"><input type="checkbox" id="overwrite"> overwrite an existing file</label><div class="small">.14 / .grd / .gr3: ADCIRC fort.14; .2dm: SMS; .msh: WAVEWATCH III (Gmsh, longitude/latitude). SCHISM: hgrid.gr3 with land (0) and island (1) boundaries, and hgrid.ll beside it when the mesh is projected. Later, <b>Save</b> (Ctrl+S) writes to this file again.</div>`,
-    onOk: async (path) => { await saveTo(path, $("overwrite").checked, $("saverenum").checked, $("savefmt").value || null, $("saveconstr") ? $("saveconstr").checked : true); } });
+    onOk: async (path) => { const r = await saveTo(path, $("overwrite").checked, $("saverenum").checked, $("savefmt").value || null, $("saveconstr") ? $("saveconstr").checked : true); if (r.ok !== false && typeof then === "function") then(); } });
 }
-async function quickSave() {
+async function quickSave(then) {
   if (!S.meta.has_mesh) { toast("There is no mesh to save yet.", "err"); return; }
+  if (!S.save) { saveAs(then); return; }                        // (asks about open issues itself)
   if (!(await confirmReadyToSave())) return;
-  if (!S.save) { saveAs(); return; }
-  saveTo(S.save.path, true, S.save.renumber, S.save.format, S.save.constraints);
+  const r = await saveTo(S.save.path, true, S.save.renumber, S.save.format, S.save.constraints); if (r.ok !== false && typeof then === "function") then();
 }
 function fitAll() {
   if (S.meta && S.meta.has_mesh && S.meta.bbox) { fitTo(S.meta.bbox); return; }
@@ -8272,15 +8618,15 @@ function fitAll() {
 }
 function markUnsaved() {
   if (S.sec && S.sec.r && S.sec.asked !== S.meta.version) loadSection();      // the mesh changed under the transect
-  trustStale(); renderHeightsKept();
+  trustStale(); renderHeightsKept(); updateReady();
   const on = !!(S.meta && S.meta.has_mesh && (S.meta.can_undo || S.recovered) && S.savedVersion !== S.meta.version);
   $("unsaved").classList.toggle("on", on);
   $("tbsave").title = on ? "Save (Ctrl+S): there are unsaved changes" : "Save (Ctrl+S): to the file last saved, or choose one";
 }
-$("tbsave").onclick = quickSave;
-$("tbsaveas").onclick = saveAs;
+$("tbsave").onclick = () => quickSave();
+$("tbsaveas").onclick = () => saveAs();
 $("tbfit").onclick = fitAll;
-window.addEventListener("beforeunload", (e) => { if ($("unsaved").classList.contains("on")) { e.preventDefault(); e.returnValue = ""; } });
+window.addEventListener("beforeunload", (e) => { if (!S.quitting && $("unsaved").classList.contains("on")) { e.preventDefault(); e.returnValue = ""; } });
 
 // ---------------------------------------------------------------- controls
 function buildControls() {
@@ -8291,7 +8637,7 @@ function buildControls() {
   bm.onchange = () => { S.basemap = bm.value; $("customrow").style.display = bm.value === "custom" ? "block" : "none"; if (bm.value === "custom") $("basebox").style.display = "block"; redraw(); };
   $("customurl").onchange = redraw; $("bmalpha").oninput = redraw;
   const f = $("field"); f.innerHTML = "";
-  for (const [k, v] of Object.entries(m.fields)) { if (["depth", "slope", "courant", "timestep"].includes(k) && !m.has_depth) continue; f.add(new Option(v, k)); }
+  for (const [k, v] of Object.entries(m.fields)) { if (["depth", "slope", "courant", "timestep", "fine"].includes(k) && !m.has_depth) continue; f.add(new Option(v, k)); }
   if (![...f.options].some(o => o.value === S.field)) S.field = "quality";
   f.value = S.field;
   f.onchange = async () => { S.field = f.value; S.fillOff = false; await setRangeDefault(); await loadAllChunks(null, false); updateFillButtons(); };
@@ -8300,20 +8646,11 @@ function buildControls() {
   for (const id of ["vmin", "vmax"]) $(id).onchange = () => { S.vmin = +$("vmin").value; S.vmax = +$("vmax").value; legend(); redraw(); };
   $("auto").onclick = async () => { const p = (await (await fetch(`/api/range?field=${S.field}`)).json()).percentiles; S.vmin = p[2]; S.vmax = p[4]; legend(); redraw(); };
   $("fit").onclick = fitAll;
-  $("dt").value = m.thresholds.dt ?? ""; $("cfl").value = m.thresholds.max_courant;
-  $("applydt").onclick = async () => {
-    if (!S.meta.has_mesh) return;
-    const dt = $("dt").value.trim() === "" ? null : +$("dt").value, cfl = +$("cfl").value;
-    busy(true, "Rechecking Courant numbers..."); await post("/api/thresholds", { dt, max_courant: cfl });
-    await refresh(null); busy(false);
-    const n = (S.meta.counts || {}).courant || 0;
-    logLine(dt ? `Courant check with time step ${dt} s, limit ${cfl}: ${n.toLocaleString()} nodes above the limit.` : "Courant check off (no time step).");
-    if (dt && !S.meta.has_depth) toast("The mesh has no depths yet: interpolate bathymetry first for a meaningful Courant number.", "");
-    if (S.field === "courant") { await setRangeDefault(); await loadAllChunks(null, false); }
-  };
+  showModel();
+  $("applydt").onclick = checkCourant;
   const th = $("thresholds"); th.innerHTML = "";
   for (const [k, v] of Object.entries(m.thresholds)) {
-    if (k === "checks" || k === "velocity" || k === "dt" || k === "max_courant") continue;
+    if (k === "checks" || k === "velocity" || k === "dt" || k === "max_courant" || k === "min_courant" || k === "model") continue;
     th.insertAdjacentHTML("beforeend", `<label>${k.replaceAll("_", " ")}</label><input type="text" data-k="${k}" value="${v ?? ""}">`);
   }
   $("applyth").onclick = async () => {
@@ -8397,6 +8734,7 @@ async function setRangeDefault() {
   if (S.field === "size_ratio") { const tol = +(document.querySelector(".cmptol") || { value: 50 }).value / 100 || 0.5; S.vmin = 1 / (1 + tol) / (1 + tol); S.vmax = (1 + tol) * (1 + tol); $("cmap").value = "bwr"; $("rev").checked = false; }
   else if (S.field === "quality" || S.field === "min_angle") { $("cmap").value = "ryg"; $("rev").checked = false; }
   else if (S.field === "timestep") { if (!S.dtPlaces) await loadSteps(); const t = S.dtPlaces ? S.dtPlaces.target : 1; S.vmin = 0; S.vmax = 2 * t; $("cmap").value = "ryg"; $("rev").checked = false; }      // yellow: just what is aimed for
+  else if (S.field === "fine") { S.vmin = 0; S.vmax = 2 * (S.meta.thresholds.min_courant || 0.4); $("cmap").value = "ryg"; $("rev").checked = false; }      // yellow: just fine enough
   else if (S.field === "area_change" || S.field === "courant" || S.field === "max_angle" || S.field === "slope") { $("cmap").value = "ryg"; $("rev").checked = true; }
   else { $("cmap").value = "viridis"; $("rev").checked = false; }
   setColormap(); legend();
@@ -8435,6 +8773,9 @@ async function init() {
   renderWalkReq(); updateReady();
   await autosave({ mark: "start" });
   window.__ready = true;
+  if (S.meta.app) S.here = new EventSource("/api/here");          // as long as this page is open: an app ends by itself when none is left
+  const file = new URLSearchParams(location.search).get("open");     // a file the program was started with
+  if (file) { history.replaceState(null, "", location.pathname); if (/\.om2c$/i.test(file)) await openProject(file); else await openMeshFile(file); }
   recoveryDialog(true);
 }
 init().catch(e => { console.error(e); logLine("Error: " + e); });

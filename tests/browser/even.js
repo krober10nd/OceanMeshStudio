@@ -7,7 +7,7 @@ module.exports = async (page, h) => {
   h.ok(await page.evaluate(() => S.build.efx && /narrower than/.test($("bdominfo").textContent)), 'the domain says what was left out');
   const make = (even) => page.evaluate(async ([even, dir]) => { $("geven").checked = even; const r = await post("/api/build/generate", { nests: buildRequest().nests, itmax: 40, clean: true, even: $("geven").checked, bc: "none", name: "even", folder: dir }); let j;
     do { await new Promise(f => setTimeout(f, 200)); j = await (await fetch("/api/job")).json(); } while (j.running); await reloadMesh(); return { ok: r.ok, why: j.error, said: j.messages.map(m => m.text).join(" | "), n: S.meta.nodes }; }, [even, process.env.OUT_DIR || "/tmp"]);
-  r = await make(true); h.ok(r.ok && !r.why && /six neighbours: \d+% before, 8\d% now/.test(r.said), 'generated and evened out: ' + (r.said.match(/interior nodes[^|]*/) || [r.said])[0]);
+  r = await make(true); h.ok(r.ok && !r.why && /six neighbours: \d+% before, [89]\d% now/.test(r.said), 'generated and evened out: ' + (r.said.match(/interior nodes[^|]*/) || [r.said])[0]);
   r = await make(false); h.ok(r.ok && !r.why && !/six neighbours/.test(r.said), 'not when it is off');
   await page.evaluate(() => { setStage(2); const o = $("op") || [...document.querySelectorAll("select")].find(s => [...s.options].some(o => o.value === "regularize")); o.value = "regularize"; o.dispatchEvent(new Event("change")); });
   await page.evaluate(() => { $("target").value = "all"; $("runop").click(); }); await page.waitForFunction(() => S.meta.can_undo, null, { timeout: 60000 }).catch(() => {}); await h.idle();

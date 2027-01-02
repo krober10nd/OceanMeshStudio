@@ -1,0 +1,3 @@
+- [x] Quit in the program and the page; tests, among them one that ends the real program
+- [x] The two menus, narrow windows; browser check (`quit.js`), guide, README
+- [ ] Ending on Windows and macOS when started by double click (needs Keith)

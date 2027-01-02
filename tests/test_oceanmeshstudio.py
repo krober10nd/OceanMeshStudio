@@ -1077,7 +1077,8 @@ def test_issue_clusters_worst_first_and_constraints_kept(bay):
     assert len(miss) == 0 and segments_present(t2, segs) == 1 and (a2(t2) > 0).all() and abs(a2(t2).sum() - a2(tri).sum()) < 1e-9
 
 
-def test_high_fidelity_constraints_in_generated_mesh(build_inputs):
+@pytest.mark.parametrize("meeting", ["apart", "share"])
+def test_high_fidelity_constraints_in_generated_mesh(build_inputs, meeting):
     from oceanmeshstudio.crs import CRS
     from oceanmeshstudio.geodata import LineLayer
     from oceanmeshstudio.domain import Domain, Nest
@@ -1089,13 +1090,16 @@ def test_high_fidelity_constraints_in_generated_mesh(build_inputs):
     t = np.linspace(0, 1, 60)
     c1 = np.c_[150.05 + 0.5 * t, -33.95 + 0.04 * np.sin(5 * t)]
     c2 = c1 + [0, 0.002]                                          # too close to c1: dropped
-    c3 = np.c_[np.full(60, 150.45), -33.99 + 0.2 * t]             # crosses c1: loses the crossing
+    c3 = np.c_[np.full(60, 150.3), -33.96 + 0.2 * t]              # crosses c1, two elements from the shore: loses the crossing
     cons = LineLayer("c", "", CRS.geographic(), [c1, c2, c3], [False] * 3)
     D = Domain([Nest("n", dom.parts, [shore], h0=1000, size=SizeOptions(h0=1000, dis=0.2, max_el=4000), constraints=[cons])])
     S = build_size(D)
-    cs = build_constraints(D, S)
+    cs = build_constraints(D, S, meeting=meeting)
     st = cs.stats
-    assert st["chains_in"] == 3 and st["conflicts"] > 0 and st["chains"] >= 2
+    if meeting == "apart":
+        assert st["chains_in"] == 3 and st["conflicts"] > 0 and st["chains"] >= 2
+    else:                                                          # c2 on the nodes of c1, c3 joined to it
+        assert st["chains_in"] == 3 and st["conflicts"] == 0 and st["shared"] >= 5 and st["chains"] == 1
     A, B = cs.points[cs.segs[:, 0]], cs.points[cs.segs[:, 1]]       # no two kept segments cross
     from oceanmeshstudio.constraints import _cross
     for i in range(len(cs.segs)):

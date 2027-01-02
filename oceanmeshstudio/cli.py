@@ -44,12 +44,21 @@ def _params(items):
     return out
 
 
+def _minutes(s):
+    m = max(1, round(s / 60))
+    return f"{m} minute{'s' if m != 1 else ''}"
+
+
 def main(argv=None):
     """Run a command; an error is recorded in the session log (for `oceanmeshstudio report`) and raised again."""
     try:
         return _main(argv)
     except (KeyboardInterrupt, SystemExit):
         raise
+    except FileExistsError as exc:
+        import sys
+        print(f"{str(exc).rsplit(' exists', 1)[0]} is there already: give another name, or --overwrite", file=sys.stderr)
+        return 1
     except Exception as exc:
         from . import debuglog
         import sys
@@ -63,14 +72,57 @@ def main(argv=None):
 
 def _thresholds(a):
     from .issues import Thresholds
+    more = {}
+    if getattr(a, "model", "adcirc") == "schism":     # checked against the time step it is refined for
+        more = {"model": "schism", "min_courant": a.cr or 0.4}
     return Thresholds(min_quality=a.min_quality, max_valence=a.max_valence, max_area_change=a.max_area_change,
-                    dt=a.dt, max_slope=a.max_slope)
+                    dt=a.dt or (a.target if more else None), max_slope=a.max_slope, **more)
 
 
 def _record(done, out):
     p = done.save(out)
     if p:
         print(f"wrote {p.name}: open the mesh in the viewer to see on the map what was done and what is left")
+
+
+def _too_coarse(a, argv):
+    """timestep --model schism: where the mesh is too coarse for the time step, and refining it there."""
+    from . import changes as CH
+    from .coarse import LIMIT, refine, sizes
+    from .geodata import load_layer
+    from .io import read_mesh, write_mesh
+    cr = LIMIT if a.cr is None else a.cr
+    try:
+        if a.mend:
+            raise ValueError("--mend removes nodes, which is for models that need a small time step: use --fix")
+        mesh = read_mesh(a.mesh).oriented()
+        S = sizes(mesh, cr)
+        print(f"the mesh is fine enough for a time step of {S.now:.3g} s or longer, at a Courant number of at least {cr:g}")
+        if not a.target:
+            if a.fix:
+                raise ValueError("--fix needs the time step: --target")
+            return 0
+        G = S.groups(a.target)
+        P, n, elems = S.places(a.target, len(G))
+        print(f"{n:,} places ({elems:,} elements) are too coarse for {a.target:.3g} s" + (f"; refining them adds about {S.nodes(a.target):,} nodes:" if n else ""))
+        for p in P[:a.most]:
+            print(f"  {p['xy'][0]:.5f}, {p['xy'][1]:.5f}: Courant number {p['courant']:.2g}, depth {p['depth']:.1f} m, longest side {p['side']:,.0f} m (at most {p['most']:,.0f} m)"
+                  + (f", {p['elems']:,} elements" if p["elems"] > 1 else ""))
+        if not a.fix:
+            return 0
+        r = refine(mesh, a.target, cr=cr, dems=[load_layer(d) for d in a.dem], say=lambda k, new, left: print(f"  round {k}: {new:,} nodes added, {left:,} elements too coarse", flush=True))
+    except ValueError as e:
+        print(f"not changed: {e}", file=sys.stderr)
+        return 1
+    print(r.info["message"])
+    if not r.changed:
+        return 1 if r.info["refused"] else 0
+    done = CH.before(a.mesh).begin("oceanmeshstudio " + " ".join(argv), a.mesh)
+    CH.add_refined(done, r, mesh, list(zip(G, P)), a.target, cr)
+    write_mesh(a.fix, r.mesh, overwrite=a.overwrite, constraints=True)
+    print(f"wrote {a.fix}")
+    _record(done, a.fix)
+    return 0
 
 
 def _main(argv=None):
@@ -89,7 +141,8 @@ def _main(argv=None):
     ap.add_argument("--cores", type=int, metavar="N", help="processor cores to use, before the command (default: the number kept in the viewer, else all). "
                     "The answers are the same for any number")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    sub.add_parser("cores", help="time a small meshing job with 1, 2, 4, ... cores on this computer, and show how many are used")
+    p = sub.add_parser("cores", help="time a small meshing job with 1, 2, 4, ... cores on this computer, and show how many are used")
+    p.add_argument("--larger", action="store_true", help="a larger mesh, as large as suits this computer's cores and memory (4 cores or more)")
 
     def common(p):
         p.add_argument("--dt", type=float, help="time step (s) for the Courant check")
@@ -116,7 +169,9 @@ def _main(argv=None):
     p = sub.add_parser("fix", help="Fix the obvious ones before opening the viewer: element quality, with --target the time step, with --dem what the channels carry; what needs a look is listed and left")
     p.add_argument("mesh"); p.add_argument("out", nargs="?"); common(p)
     p.add_argument("--target", type=float, help="the time step the mesh should allow, seconds: places in its way are changed, without touching the shoreline or the depths")
-    p.add_argument("--cr", type=float, default=0.5, help="largest Courant number, with --target")
+    p.add_argument("--model", choices=["adcirc", "schism"], default="adcirc", help="what the mesh is for: adcirc (or another explicit model) needs a Courant number below --cr; schism (or another "
+                   "Eulerian-Lagrangian model) needs one above it: with --target, its time step, elements that are too coarse for it are refined")
+    p.add_argument("--cr", type=float, help="with --target: largest Courant number (0.5), or with --model schism the smallest (0.4)")
     p.add_argument("--dem", action="append", default=[], help="elevation model (more than one: later ones win): channels that carry too little are matched to it, but not where it seems wrong itself")
     p.add_argument("--level", type=float, default=0.0, help="water level, metres, with --dem")
     p.add_argument("--dry-run", action="store_true", help="only list what would be done and what would be left")
@@ -126,6 +181,7 @@ def _main(argv=None):
     p.add_argument("--port", type=int, default=8765); p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--utm", "--crs", dest="utm", help="coordinate system of a planar mesh, for basemaps: utm 18N, EPSG:5070, cpp -75 38 or a .prj file"); p.add_argument("--no-browser", action="store_true")
     p.add_argument("--layer", action="append", help="line or grid file to show (append @CRS if the file has none)")
+    p = sub.add_parser("app", help="open the viewer as an app does: one at a time, and it ends by itself ten minutes after its last page is closed"); p.add_argument("file", nargs="?", help="a mesh or a project to open")
     p = sub.add_parser("interp", help="depth from an elevation model"); p.add_argument("mesh"); p.add_argument("dem"); p.add_argument("out")
     p.add_argument("--method", default="linear", choices=["linear", "ca"], help="linear: bilinear (default); ca: cell averaging (OceanMesh2D GridData)"); p.add_argument("--N", type=float, default=1.0)
     p.add_argument("--offset", type=float, default=0.0, help="added to the grid values (m), e.g. a vertical datum shift")
@@ -190,11 +246,12 @@ def _main(argv=None):
     p = sub.add_parser("build", help="make the mesh of a saved project (.om2c) without the viewer: domain, sizes, mesh, depths and boundaries")
     p.add_argument("project"); p.add_argument("out", nargs="?", help="mesh file (default: the mesh's name, beside the project)")
     p.add_argument("--set", action="append", default=[], metavar="NEST.KEY=VALUE", dest="settings",
-                   help="change a setting for this run: harbor.h0=30, 2.max_el=500, all.g=0.15; for the generation itmax=60, quality=0.9, clean=no, even=no")
+                   help="change a setting for this run: harbor.h0=30, 2.max_el=500, all.g=0.15; for the generation itmax=60, quality=0.9, clean=no, even=no, start=random, lines=apart, lost=0.7")
     p.add_argument("--scale", type=float, help="multiply every element size (0.5: twice as fine)")
     p.add_argument("--estimate", action="store_true", help="only say about how many nodes it will have")
     p.add_argument("--fix", action="store_true", help="then fix the obvious ones, as the fix command does: quality, the channels against the project's elevation models, and with --target the time step")
     p.add_argument("--target", type=float, help="with --fix: the time step the mesh should allow, seconds")
+    p.add_argument("--model", choices=["adcirc", "schism"], default="adcirc", help="with --fix and --target: schism refines what is too coarse for the time step, as the fix command does")
     p.add_argument("--no-depths", action="store_true"); p.add_argument("--no-boundaries", action="store_true"); p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("transect", help="a section along a line: elevation model against mesh, element sizes and flow area, as a table")
     p.add_argument("mesh"); p.add_argument("out", help="table to write (.csv)")
@@ -221,7 +278,9 @@ def _main(argv=None):
     p.add_argument("--step", type=float, help="with --fix: the time step (s) that new nodes must allow (default: what the mesh allows now; 0: any)")
     p.add_argument("--overwrite", action="store_true")
     p = sub.add_parser("timestep", help="the largest time step the mesh allows, and the places that hold it down")
-    p.add_argument("mesh"); p.add_argument("--cr", type=float, default=0.5, help="largest Courant number"); p.add_argument("--target", type=float, help="the time step wanted, seconds")
+    p.add_argument("mesh"); p.add_argument("--cr", type=float, help="largest Courant number (0.5), or with --model schism the smallest (0.4)"); p.add_argument("--target", type=float, help="the time step wanted, seconds")
+    p.add_argument("--model", choices=["adcirc", "schism"], default="adcirc", help="schism (or another Eulerian-Lagrangian model): list the places too coarse for the time step --target, and with --fix refine them")
+    p.add_argument("--dem", action="append", default=[], help="with --model schism --fix: elevation model that new nodes take their depth from (more than one: later ones win)")
     p.add_argument("--most", type=int, default=10, help="places to list")
     p.add_argument("--fix", metavar="OUT", help="change every place in the way of the target as little as possible, and nothing else, and write the mesh here")
     p.add_argument("--by", type=lambda v: v.split(","), default=["move", "flip", "remove"], help="with --fix: what may be done, of move,flip,remove,bed; the bed only for what the others leave (default move,flip,remove)")
@@ -232,10 +291,11 @@ def _main(argv=None):
     p.add_argument("mesh"); p.add_argument("out", help="page to write (.html)"); p.add_argument("--dem", action="append", default=[], help="elevation model, to compare the channels with")
     p.add_argument("--title"); p.add_argument("--by", default="", help="who prepared it"); p.add_argument("--note", default=""); p.add_argument("--draft", action="store_true", help="mark it as a draft")
     p.add_argument("--cr", type=float, default=0.5, help="largest Courant number, for the time step"); p.add_argument("--dt", type=float, help="time step (s) for the Courant check"); p.add_argument("--overwrite", action="store_true")
+    p.add_argument("--model", choices=["adcirc", "schism"], default="adcirc", help="schism: a Courant number of at least 0.4 is asked for, instead of at most --cr")
     p = sub.add_parser("recover", help="list the copies of unsaved work, or write the mesh of one to a file (for when the viewer will not start)")
     p.add_argument("number", nargs="?", type=int, help="which one, as listed (1: the newest)"); p.add_argument("out", nargs="?", help="mesh file to write")
     p.add_argument("--overwrite", action="store_true")
-    p = sub.add_parser("sample", help="write the sample harbor's files: shoreline, waterline, levee and elevation model (a small made-up place) to a folder")
+    p = sub.add_parser("sample", help="write the sample harbor's files: shoreline, waterline, levee, elevation model and project (a small made-up place) to a folder")
     p.add_argument("folder", nargs="?", help="where (default: 'OceanMeshStudio sample' in your home folder); a changed file there is never replaced")
     sub.add_parser("list", help="list operators and issue categories")
     a = ap.parse_args(argv)
@@ -244,6 +304,9 @@ def _main(argv=None):
         if a.cores < 0:
             ap.error("--cores must be 1 or more (0: all)")
         parallel.set_cores(a.cores)
+    if a.cmd == "app":
+        from .app import start
+        return start(a.file)
     if a.cmd == "build":
         from .headless import ProjectError, build_project
         bad = [s for s in a.settings if "=" not in s]
@@ -251,9 +314,11 @@ def _main(argv=None):
             ap.error(f"--set {bad[0]}: write it as harbor.h0=30")
         if a.target is not None and not a.fix:
             ap.error("build: --target goes with --fix")
+        if a.model != "adcirc" and a.target is None:
+            ap.error("build: --model goes with --fix and --target, the model's time step")
         try:
             build_project(a.project, a.out, dict(s.split("=", 1) for s in a.settings), scale=a.scale, depths=not a.no_depths, boundaries=not a.no_boundaries,
-                          overwrite=a.overwrite, estimate=a.estimate, fix=a.fix, target=a.target, command="oceanmeshstudio " + " ".join(argv), say=lambda m: print(m, flush=True))
+                          overwrite=a.overwrite, estimate=a.estimate, fix=a.fix, target=a.target, model=a.model, command="oceanmeshstudio " + " ".join(argv), say=lambda m: print(m, flush=True))
         except (ProjectError, OSError, ValueError) as e:
             print(f"not built: {e}", file=sys.stderr)
             return 1
@@ -332,6 +397,9 @@ def _main(argv=None):
         return 0
     if a.cmd == "timestep":
         from .timestep import steps
+        if a.model == "schism":
+            return _too_coarse(a, argv)
+        a.cr = 0.5 if a.cr is None else a.cr
         try:
             mesh = read_mesh(a.mesh).oriented()
             S = steps(mesh, a.cr)
@@ -341,7 +409,7 @@ def _main(argv=None):
         t = a.target or S.suggest()
         P, n, nodes = S.places(t, a.most)
         print(f"the mesh allows {S.now:.3g} s at a Courant number of {a.cr:g}")
-        print("without its tightest nodes: " + ", ".join(f"{k:,}: {v:.3g} s" for k, v in S.ladder()[1:]))
+        print("nodes to fix for a larger time step: " + ", ".join(f"{t:.3g} s: {n:,}" for t, n in S.table(a.target)[1:]))
         print(f"{n:,} places ({nodes:,} nodes) stand in the way of {t:.3g} s" + (":" if P else ""))
         for p in P:
             print(f"  node {p['node'] + 1:,}: {p['limit']:.3g} s, depth {p['depth']:.1f} m, shortest edge {p['edge']:.1f} m (needs {p['needs']:.1f} m)" + (f", {p['nodes']} nodes" if p["nodes"] > 1 else ""))
@@ -380,7 +448,7 @@ def _main(argv=None):
         from .quality_report import write
         try:
             out = write(read_mesh(a.mesh).oriented(), a.out, overwrite=a.overwrite, title=a.title, by=a.by, note=a.note, draft=a.draft, dems=[load_layer(d) for d in a.dem], cr=a.cr,
-                        thresholds=Thresholds(dt=a.dt) if a.dt else None, file=a.mesh)
+                        thresholds=Thresholds(dt=a.dt, model=a.model) if a.dt or a.model != "adcirc" else None, file=a.mesh)
         except (FileExistsError, ValueError) as e:
             print(f"not written: {e}", file=sys.stderr)
             return 1
@@ -410,17 +478,28 @@ def _main(argv=None):
         return 0
     if a.cmd == "sample":
         from .sample import plan, write
-        r = write(a.folder)
-        print(f"Sample harbor (a made-up place) in {r['folder']}:\n  {r['shoreline']}\n  {r['waterline']}  (the shoreline as a line, to keep as element edges)\n  {r['elevation']}")
+        r = write(a.folder, project=True)
+        print(f"Sample harbor (a made-up place) in {r['folder']}:\n  {r['shoreline']}\n  {r['waterline']}  (the shoreline as a line, to keep as element edges)\n  {r['levee']}\n  {r['elevation']}\n  {r['project']}  (the project: open it in the viewer, or build it here)")
         print("Nests: " + "; ".join(f"{n['name']}, h0 {n['h0']:g} m, largest {n['max_el']:g} m, land up to {n['floodplain']:g} m" for n in plan()))
         return 0
     if a.cmd == "cores":
-        from .speed import compare
-        print(f"{parallel.cores()} of {parallel.available()} cores are used (--cores N, the viewer's File menu or OCEANMESHSTUDIO_CORES change it)")
-        runs = compare()
+        from .speed import compare, larger
+        print(f"{parallel.cores()} of {parallel.available()} cores are used (--cores N, the viewer's Settings and help menu or OCEANMESHSTUDIO_CORES change it)")
+        big = larger() if a.larger else None
+        if big:
+            print(f"The larger test: about {big['expect']:,} nodes, for {big['cores']} cores and {big['memory'] / 1e9:.0f} GB of memory. It takes about {_minutes(big['seconds'])}.", flush=True)
+            runs = compare(nodes=big["nodes"], progress=lambda t: print(f"  trying {t}", file=sys.stderr, flush=True))
+        else:
+            if a.larger:
+                print("The larger test needs 4 cores and 4 GB of memory, or more. This is the standard one.", flush=True)
+            runs = compare()
         print("cores   seconds   times as fast   same mesh")
         for r in runs:
             print(f"{r['cores']:5d}{r['seconds']:10.2f}{runs[0]['seconds'] / r['seconds']:16.2f}   {'yes' if r['same'] else 'NO'}")
+        more = None if a.larger else larger(runs)
+        if more:
+            print(f"This computer can do a larger test, which shows better what its {more['cores']} cores bring: about {more['expect']:,} nodes, about {_minutes(more['seconds'])}.\n"
+                  "  oceanmeshstudio cores --larger")
         return 0 if all(r["same"] for r in runs) else 1
 
     if a.cmd == "report":
@@ -490,6 +569,8 @@ def _main(argv=None):
         return 0
 
     if a.cmd == "fix":
+        if a.model == "schism" and not a.target:
+            ap.error("fix: --model schism needs --target, the model's time step in seconds")
         from . import changes as CH
         from . import obvious as OB
         from .geodata import load_layer
@@ -501,7 +582,7 @@ def _main(argv=None):
             mesh = read_mesh(a.mesh).oriented()
             done = CH.before(a.mesh).begin("oceanmeshstudio " + " ".join(argv), a.mesh)
             print(f"{a.mesh}: {mesh.n_nodes:,} nodes, {mesh.n_elems:,} elements, {OB.issues(mesh, th)}", flush=True)
-            mesh, done = OB.fix(mesh, target=a.target, dems=[load_layer(d) for d in a.dem], cr=a.cr, level=a.level, keep=max(a.keep, 0.1) / 100, rounds=a.rounds, rings=a.rings, thresholds=th,
+            mesh, done = OB.fix(mesh, target=a.target, dems=[load_layer(d) for d in a.dem], cr=a.cr, model=a.model, level=a.level, keep=max(a.keep, 0.1) / 100, rounds=a.rounds, rings=a.rings, thresholds=th,
                                 done=done, files=a.dem, say=lambda m: print(m, flush=True))
         except ValueError as e:
             print(f"not fixed: {e}", file=sys.stderr)

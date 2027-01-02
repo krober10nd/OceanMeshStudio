@@ -15,7 +15,7 @@ module.exports = async (page, h) => {
   // Stop part-way: nothing is added
   await page.evaluate((p) => { window.__add2 = addLayerPath(p); }, path);
   await page.waitForFunction(() => $("busyprog").style.display === "block" && parseFloat($("busybar").style.width) > 0, null, { timeout: 30000 });
-  await page.click('#busystop');
+  await page.click(await page.evaluate(() => document.body.classList.contains('striped')) ? '#strip .now' : '#busystop');
   await page.evaluate(() => window.__add2);
   await h.idle();
   h.ok(await page.evaluate(() => S.layerGL.size) === 1, 'stopped: no second layer');

@@ -1,0 +1,4 @@
+- [x] Sections, titles and one place for the time step and the Courant number
+- [x] The ready message leads to it
+- [x] Browser check (`improve_sections.js`), guide, front page
+- [x] Pictures that show the panel

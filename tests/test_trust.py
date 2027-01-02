@@ -121,6 +121,9 @@ def test_time_step_by_hand():
     P, n, nodes = S.places(4.0)
     assert (n, nodes) == (1, 2) and set([P[0]["node"]]) <= {v, v + 1} and np.isclose(P[0]["needs"], 4 * U / 0.5, rtol=3e-3) and P[0]["nodes"] == 2
     assert S.places(S.now) == ([], 0, 0) and S.ladder()[0] == (0, S.now)
+    T = S.table(1.5 * S.now)
+    assert T[0] == (S.now, 0) and T[1] == (1.5 * S.now, S.places(1.5 * S.now)[2]) and all(n == S.places(t)[2] for t, n in T)
+    assert [t for t, _ in T] == sorted({t for t, _ in T}) and S.table()[0] == (S.now, 0) and len(S.table()) > 1
     f = oms.quality.element_field(m, "timestep", cr=0.5)
     assert np.isclose(f.min(), S.now) and np.isclose(oms.quality.element_field(m, "courant", dt=S.now).max(), 0.5)
     with pytest.raises(ValueError, match="depths first"):
