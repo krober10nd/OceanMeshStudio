@@ -7,7 +7,8 @@ points of the generation.  After the last triangulation, any constraint segment 
 recovered by edge flips (Sloan's algorithm), so the final connectivity contains every kept segment.
 
 Cleaning (in the spirit of OceanMesh2D's CleanPSLG):
-  * points closer than `boundary_gap` x h to the meshing boundary are dropped (they would make slivers there);
+  * points closer than `boundary_gap` x h to the meshing boundary are dropped (they would make slivers there), and a line that ends
+    near it stops with room for an element before it;
   * a point closer than `collar` x h to a point or segment of another constraint (or of a far part of its own)
     is in conflict; the shorter constraint loses the point (longer chains are kept, as preserveLongChains);
     crossings are conflicts too, since crossing lines come within the collar of each other;
@@ -26,7 +27,7 @@ from dataclasses import dataclass, field
 import numpy as np
 from scipy.spatial import cKDTree
 
-from .meeting import NEAR, lay, pairs, which_meet
+from .meeting import NEAR, lay, pairs, short_of_shore, which_meet
 
 
 @dataclass
@@ -302,6 +303,11 @@ def build_constraints(domain, size, collar=0.5, boundary_gap=0.5, min_points=3, 
         cuts = np.flatnonzero(np.diff(np.r_[0, k.astype(int), 0]))
         for a, b in zip(cuts[0::2], cuts[1::2]):
             run = idx[a:b]
+            if clean:                                   # where it ends near the shoreline: with room for an element before it
+                u, v = short_of_shore(P[run], d[run], h[run], fate[idx[a - 1]] == 1 if a else not closed_of[c], fate[idx[b]] == 1 if b < len(idx) else not closed_of[c])
+                n_boundary += len(run) - (v - u)
+                fate[run[:u]] = fate[run[v:]] = 1
+                run = run[u:v]
             if len(run) < min_points:
                 n_short += len(run)
                 fate[run] = 3

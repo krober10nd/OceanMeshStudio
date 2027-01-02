@@ -21,7 +21,8 @@ One commit for each part, on a new branch from `main`. Nothing starts before Kei
 - [x] Fronts from both sides of constraint and weir edges; single points met by the front
 - [x] No node in the circle over a constraint edge, in the front and in the forces
 - [x] Tests: crossing lines, single points, weirs, hand-edited sets, constraints on tile borders
-- [ ] A test of 100,000 constraint nodes for every run, one of a million by hand
+- [x] A test of 100,000 constraint points for every run, one of a million by hand (`docs/tools/constraints_at_scale.py`)
+- [x] Lines that end at the shoreline leave room for an element
 
 ## D. The chain
 - [x] Stop rule: from iteration 5 on after a front; the old rule for the random start

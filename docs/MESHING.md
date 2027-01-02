@@ -133,8 +133,22 @@ and two roads side by side become one line until there is room for two. *Lines t
 **When too much is lost.** The program measures how much of the length of the lines is kept: how much lies within half an element of a constraint edge. If more than 50% is lost, generation stops and the earlier mesh stays.
 Where the sets show this already, it does not start. The limit can be changed. Parts on land or within half an element of the shoreline do not count, since the shoreline has its own nodes. Single points count by number.
 
-**Many constraints.** Work grows about in step with the number of constraint nodes. In a test with 105,549 line edges and 29,579 single points in a mesh of 713,000 nodes, all of them
-were kept and no element had an angle under 30 degrees. It took 110 s on 2 cores and 1.7 GB of memory in the main program.
+**Where a line ends at the shoreline** it stops 0.85 *h* before it, so that an element fits in between. Ending closer, as at first, made the worst elements of meshes with many lines.
+
+**Many constraints.** Time and memory grow in step with their number. Measured on 2 cores, with winding lines 2.6 elements apart, lines across them, and single points two elements apart, so that three in ten nodes are constraints:
+
+| Constraint points | 117,000 | 1,012,000 |
+|---|---|---|
+| of them nodes of lines / single points | 93,000 / 24,000 | 804,000 / 208,000 |
+| Nodes in the mesh | 378,000 | 3,237,000 |
+| Constraint edges and points kept | all | all |
+| Edges that had to be recovered by flips | 0 | 1 |
+| Smallest angle (degrees) | 25.9 | 20.9 |
+| Elements with an angle under 30 degrees | 30 | 895 (1 in 7,200) |
+| Time, from the shoreline to the cleaned mesh | 1 min 46 s | 12 min 39 s |
+| Memory, all programs together | 1.1 GB | 6.3 GB |
+
+*`python docs/tools/constraints_at_scale.py 100000 860000`, one run each.*
 
 ## In parallel
 
@@ -156,15 +170,15 @@ spans the globe and a harbor; those are put in one by one with the exact tests.
 
 | At random &rarr; in rows | Sample harbor | Island | Island, 60 lines | Globe, 3 nests |
 |---|---|---|---|---|
-| Nodes | 10,831 &rarr; 11,633 | 47,971 &rarr; 49,701 | 48,169 &rarr; 49,327 | 5,637 &rarr; 6,404 |
+| Nodes | 10,831 &rarr; 11,633 | 47,971 &rarr; 49,701 | 48,254 &rarr; 49,390 | 5,637 &rarr; 6,404 |
 | Interior nodes with six neighbours | 85% &rarr; 87% | 87% &rarr; 95% | 87% &rarr; 94% | 84% &rarr; 87% |
-| Quality, mean minus 3 standard deviations | 0.892 &rarr; 0.917 | 0.937 &rarr; 0.960 | 0.924 &rarr; 0.946 | 0.902 &rarr; 0.925 |
-| Quality of the worst 1% | 0.856 &rarr; 0.898 | 0.926 &rarr; 0.943 | 0.910 &rarr; 0.932 | 0.879 &rarr; 0.907 |
-| Elements with an angle under 30 degrees | 7 &rarr; 0 | 3 &rarr; 0 | 30 &rarr; 7 | 1 &rarr; 0 |
-| Elements with an angle over 90 degrees | 0.66% &rarr; 0.12% | 0.04% &rarr; 0.02% | 0.21% &rarr; 0.12% | 0.44% &rarr; 0.08% |
-| Edges shorter than 0.7 *h* | 0.23% &rarr; 0.01% | 0.03% &rarr; 0.00% | 0.09% &rarr; 0.04% | 0.08% &rarr; 0.00% |
+| Quality, mean minus 3 standard deviations | 0.892 &rarr; 0.917 | 0.937 &rarr; 0.960 | 0.921 &rarr; 0.947 | 0.902 &rarr; 0.925 |
+| Quality of the worst 1% | 0.856 &rarr; 0.898 | 0.926 &rarr; 0.943 | 0.906 &rarr; 0.932 | 0.879 &rarr; 0.907 |
+| Elements with an angle under 30 degrees | 7 &rarr; 0 | 3 &rarr; 0 | 48 &rarr; 3 | 1 &rarr; 0 |
+| Elements with an angle over 90 degrees | 0.66% &rarr; 0.12% | 0.04% &rarr; 0.02% | 0.24% &rarr; 0.12% | 0.44% &rarr; 0.08% |
+| Edges shorter than 0.7 *h* | 0.23% &rarr; 0.01% | 0.03% &rarr; 0.00% | 0.12% &rarr; 0.04% | 0.08% &rarr; 0.00% |
 | Iterations of the forces | 93 &rarr; 14 | 79 &rarr; 9 | 100 &rarr; 9 | 74 &rarr; 11 |
-| Time (s) | 5.6 &rarr; 3.3 | 13.5 &rarr; 7.8 | 15.3 &rarr; 9.8 | 2.8 &rarr; 1.9 |
+| Time (s) | 5.6 &rarr; 3.3 | 13.5 &rarr; 7.8 | 14.0 &rarr; 8.7 | 2.8 &rarr; 1.9 |
 
 *Quality is 1 for an equilateral triangle. All domains are made up, so that everyone can repeat this: `python docs/tools/compare_starts.py`. One run each on 2 cores.*
 

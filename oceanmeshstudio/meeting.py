@@ -20,6 +20,23 @@ from .front import _Points
 
 NEAR = 0.8                                   # lines nearer to each other than this many local sizes share nodes
 STEP = 0.12                                  # how finely lines are followed, in local sizes
+ROOM = 0.85                                  # a line that runs into the shoreline ends this many local sizes before it: room for one element
+
+
+def short_of_shore(run, d, h, before, after, most=2.0):
+    """Where a run of points, which ends at its first (before) or last point (after) or was cut off there at the shoreline, is to start and stop instead, so that an element
+    fits between its end and the shoreline.  d: signed distances, h: sizes, at the points.  A line that goes on alongside the shore stays."""
+    a, b = 0, len(run)
+    step = np.r_[0.0, np.hypot(*np.diff(run, axis=0).T)] if b > 1 else np.zeros(b)
+    far = np.cumsum(step)
+    clear = np.flatnonzero(d <= -ROOM * h)
+    if before:
+        k = int(clear[0]) if len(clear) else b
+        a = k if k < b and far[k] <= most * h[0] else a
+    if after:
+        k = int(clear[-1]) if len(clear) else -1
+        b = k + 1 if k >= a and far[-1] - far[k] <= most * h[-1] else b
+    return a, b
 
 
 def _flat(got):
@@ -144,11 +161,16 @@ def lay(domain, size, lines, order, nests_of, itself, near, boundary_gap, min_po
             _stop_check()
         f, hf, back = _followed(lines[c], size, h0, itself[c], near)
         inside = np.isin(np.asarray(domain.nest_of(f)), list(nests_of[c]))
-        shore = domain.sdf(f) > -boundary_gap * hf
+        d = domain.sdf(f)
+        shore = d > -boundary_gap * hf
         used = back | (S.along.nearest(f, near * float(hf.max()))[0] < near * hf) if S.along.n else back
         what = np.where(~inside, 4, np.where(shore, 1, np.where(used, 5, 0)))
+        own = not np.array_equal(f[0], f[-1])                  # its own two ends count too, unless it is closed
         ends = np.flatnonzero(np.diff(np.r_[0, (what == 0).astype(int), 0]))
         for a, b in zip(ends[0::2].tolist(), ends[1::2].tolist()):
+            u, v = short_of_shore(f[a:b], d[a:b], hf[a:b], what[a - 1] == 1 if a else own, what[b] == 1 if b < len(f) else own)
+            what[a:a + u] = what[a + v:b] = 1
+            a, b = a + u, a + v
             q = f[a:b]
             L = float(np.hypot(*np.diff(q, axis=0).T).sum()) if len(q) > 1 else 0.0
             before, after = a > 0 and what[a - 1] == 5, b < len(f) and what[b] == 5

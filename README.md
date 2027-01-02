@@ -61,7 +61,7 @@ about 70% of the nodes get the six neighbours that equilateral triangles need, a
 4. **Evening out**: a node more or less, or a few edges flipped, wherever that makes the surroundings better.
 5. **Worst elements first**: areas with small angles are improved, and what is left is listed with its place on the map.
 
-It works with the same shorelines, nests and sizes as before, on one core or many with the same result, and keeps every constraint edge, 105,000 of them in our largest
+It works with the same shorelines, nests and sizes as before, on one core or many with the same result, and keeps every constraint, a million of them in our largest
 test. On real coasts from the Mid-Atlantic to the whole globe it left a third or fewer of the small angles that the earlier method did, in less time. ([The method in full, with measurements](docs/MESHING.md))
 
 ## What's new

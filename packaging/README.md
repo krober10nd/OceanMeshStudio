@@ -4,7 +4,7 @@ What happens by itself, and what only Keith can do. The workflow is `.github/wor
 
 | Where | By itself | Keith |
 |---|---|---|
-| GitHub | Publishing a release builds the wheel and the source package from its tag, tries them on Windows, macOS and Linux, and attaches them | Writes the notes and publishes the release, tag `v2.0.0` |
+| GitHub | Publishing a release builds the wheel and the source package from its tag, tries them on Windows, macOS and Linux, and attaches them | Publishes the release, tag `v2.0.0`, with the notes from `release-notes-2.0.md` |
 | Python Package Index | The same files are sent there, once approved | Sets it up once (below), then approves each version |
 | Microsoft Store | The Windows app is built, installed, used and checked as the Store does; it is kept with the run as *windows app* for 90 days | Sets it up once (below), then sends in each version |
 

@@ -1247,7 +1247,8 @@ one gives way within the collar of the other), the points are fixed during gener
 constraint segment that is not an edge is recovered by edge flips (Sloan's algorithm, `recover_edges`), which
 makes the result a constrained Delaunay-like triangulation with every kept segment as an edge. Improvement never
 flips an edge between two fixed nodes, so the constraints stay through cleaning (the log reports how many
-constraint edges are in the final mesh). Thousands of constraints are fine: 3,000 lines clean in 0.4 s.
+constraint edges are in the final mesh). A line that ends near the shoreline stops 0.85 of an element before it, so that an element fits in between.
+A million constraint points were kept in a mesh of 3.2 million nodes, made in 13 minutes on 2 cores ([measured](MESHING.md)).
 
 **Over land.** *Over land* on a nest's card says how far the mesh goes up the land:
 
@@ -1688,7 +1689,7 @@ oceanmeshstudio/  domain.py (nests, shorelines, signed distance, outline smoothi
             mesh.py  io.py  quality.py  issues.py  operators.py  patch.py  pipeline.py  crew.py (helper programs)  numtext.py (numbers in text files)
             crs.py  tiff.py (GeoTIFF, overviews, LZW, fast copy writer)  geodata.py  h5lite.py (netCDF-4 / HDF5 grids)
             cancel.py (Stop)  speed.py (time estimates)  progress.py (progress, elapsed time, time left)  debuglog.py (session log, debug reports)  cli.py  synthetic.py  gui/server.py  gui/localedit.py  gui/batch.py  gui/trust.py  gui/carrying.py (the channel view)  gui/index.html
-tests/      python -m pytest -q   (787 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
+tests/      python -m pytest -q   (790 tests); data/ two copies of a small grid (netCDF-4 and netCDF-3)
 docs/       this guide, MESHING.md (how a mesh is made), PARALLEL.md (how processor cores are used), their pictures, and logo/ (the logo and icon for light, dark and either background, and make_logo.py, which draws them from GSHHS)
 start_viewer_windows.bat  start_viewer_mac.command  pyproject.toml  LICENSE.txt
 ```

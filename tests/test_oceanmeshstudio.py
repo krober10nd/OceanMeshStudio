@@ -1090,7 +1090,7 @@ def test_high_fidelity_constraints_in_generated_mesh(build_inputs, meeting):
     t = np.linspace(0, 1, 60)
     c1 = np.c_[150.05 + 0.5 * t, -33.95 + 0.04 * np.sin(5 * t)]
     c2 = c1 + [0, 0.002]                                          # too close to c1: dropped
-    c3 = np.c_[np.full(60, 150.45), -33.99 + 0.2 * t]             # crosses c1: loses the crossing
+    c3 = np.c_[np.full(60, 150.3), -33.96 + 0.2 * t]              # crosses c1, two elements from the shore: loses the crossing
     cons = LineLayer("c", "", CRS.geographic(), [c1, c2, c3], [False] * 3)
     D = Domain([Nest("n", dom.parts, [shore], h0=1000, size=SizeOptions(h0=1000, dis=0.2, max_el=4000), constraints=[cons])])
     S = build_size(D)

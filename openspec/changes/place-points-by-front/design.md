@@ -40,7 +40,8 @@ A throwaway prototype outside the repository, against `main` at 51cafa5, on 2 co
 
 - The island with half the sizes and more: 509,334 and 516,902 nodes, six neighbours 87% and 97%, 8 and 0 elements under 30 degrees, 99 and 61 s.
 - The front alone, 518,000 points: 26 s on 1 core, 21 s on 2, the same points to the last bit. That is 0.8 of the time; the spec aimed at 0.75 and now says 0.8.
-- Constraints at scale: 105,549 line edges and 29,579 single points in 713,602 nodes. All kept, no edge needed a flip, smallest angle 30.1 degrees, quality of the worst 1% of the elements beside them 0.886. Front 23 s, to the mesh 37 s, everything 131 s, 1.7 GB in the main program. A million constraints were not tried.
+- Constraints at scale: 105,549 line edges and 29,579 single points in 713,602 nodes. All kept, no edge needed a flip, smallest angle 30.1 degrees, quality of the worst 1% of the elements beside them 0.886. Front 23 s, to the mesh 37 s, everything 131 s, 1.7 GB in the main program.
+- A million constraints (1 January 2027): 1,012,250 points in 3,236,934 nodes, all kept, one edge flipped, 759 s, 6.3 GB. Lines that end at the shoreline had made most of the worst elements (smallest angle 4.5 degrees at 117,000 points); ending 0.85 of a size before it gives 25.9.
 
 **Found while building**
 - *A corner of the domain with one element* was cut off by cleaning, as an element with one neighbour carries no flow. The front leaves more of these than a random start (12 against 6 on the island). They are opened by a flip before the last step.
