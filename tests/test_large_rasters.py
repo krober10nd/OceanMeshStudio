@@ -39,9 +39,14 @@ def test_numpy_lzw_matches_the_reference_decoder(kind):
 def test_numpy_lzw_is_faster_on_float_data():
     raw = _dem(256, 256).tobytes()
     enc = tiff.lzw_encode(raw)
-    t = time.perf_counter(); tiff.lzw_decode_py(enc); tp = time.perf_counter() - t
-    t = time.perf_counter(); tiff.lzw_decode_np(enc); tn = time.perf_counter() - t
-    assert tn < tp / 2
+
+    def best(read):  # of five: one pause of a busy computer must not decide
+        times = []
+        for _ in range(5):
+            t = time.perf_counter(); read(enc); times.append(time.perf_counter() - t)
+        return min(times)
+
+    assert best(tiff.lzw_decode_np) < best(tiff.lzw_decode_py) / 2
 
 
 @pytest.mark.parametrize("ovr", [False, True])
